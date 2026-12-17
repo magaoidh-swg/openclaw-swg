@@ -363,7 +363,19 @@ export interface Overview {
   setting?: string;
   online?: string;
   /** What the game's bridge said it is (its hello), and what this service uses that it lacks. Left out while the game is not up. */
-  bridge?: { text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; detached?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> };
+  bridge?: {
+    text: string;
+    bridge: number;
+    hello: boolean;
+    protocol: number;
+    eval?: boolean;
+    detached?: boolean;
+    /** Whether the game was started with the character builder on, and whether it hands out credits; left out when the game did not say (bridge 7 or older). */
+    builder?: boolean;
+    builderCredits?: boolean;
+    verbs: string[];
+    lacks: Array<{ verb: string; since: number; use: string }>;
+  };
   /** Characters that answer by themselves and reached their hourly ceiling in the last hour. */
   voiceCeilings?: Array<{ scene: string; character?: string; ts: string }>;
   error?: string;

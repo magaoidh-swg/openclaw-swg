@@ -208,6 +208,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         }
         // bridge 6: the verb place says when its line of sight is not to be trusted (issue #238)
         // bridge 7: what world (kind object) and prop create loses its template's scripts unless the call says scripts=keep (issue #267)
+        // bridge 8: ask takes kind=ok, and hello says whether the game was started with the character builder on (issues #313, #267)
+        if (m[1] === "hello" && more.bridge8 === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=8 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday"].join(",")} eval=0 scene=tatooine detached=1 builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0}\n` };
         if (m[1] === "hello" && more.detaching === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=7 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday"].join(",")} eval=0 scene=tatooine detached=1\n` };
         if (m[1] === "hello" && more.placeSight === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=${more.helloBridge ?? 6} verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` };
         if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
@@ -255,6 +257,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (m[1] === "ask" || m[1] === "waypoint") {
           // player verbs: refused at once for someone who is not in the game, otherwise one result event
           if (!online.includes(params.player ?? "")) return { code: 0, stdout: `ERROR ${params.id} player offline\n` };
+          // a bridge before 8 has no window with an OK button only
+          if (m[1] === "ask" && params.kind === "ok" && more.bridge8 !== true) return { code: 0, stdout: `ERROR ${params.id} kind: yesno, list or text\n` };
           let ok = true;
           let detail = "";
           let objects: string[] | undefined;
@@ -1402,6 +1406,76 @@ describe("a playable story", () => {
     await game.server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
     expect(game.calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => c.params.title)).toEqual(["Dravis calls", "Dravis calls"]);
     expect(advanced().map((c) => c.params.task)).toEqual(["1"]);
+  });
+
+  it("on bridge 8 a plain message is a window with OK only: OK completes the step, closing it does not, and it is shown again at the next login and on restage (#313)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const game = await boot(file, ["kira"], true, { bridge8: true });
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await game.server.gm.draft(story))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const run = /as story (\S+):/.exec(await game.server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    const asks = () => game.calls.filter((c) => c.method === "ask");
+    const advanced = () => game.calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`);
+    const read = () => game.server.gm.story({ action: "read", story: run });
+    const login = () => {
+      const raw = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
+      return game.server.gm.gameEvents([{ ...raw, raw: JSON.stringify(raw) }] as never);
+    };
+
+    // shown with the OK window, not with narrate, and not completed when shown
+    expect(asks().map((c) => `${c.params.kind} ${c.params.title}: ${c.params.text}`)).toEqual(["ok Dravis calls: Pell owes me four thousand. Find him."]);
+    expect(game.calls.filter((c) => c.method === "narrate" && c.params.how === "box")).toEqual([]);
+    expect(advanced()).toEqual([]);
+    expect(await read()).toContain("the message is open in a window: the step is done when the player presses OK");
+    const window = asks()[0]?.params.ask ?? "";
+    // a login in the same minute (the story was started at it) opens no second window
+    await login();
+    expect(asks()).toHaveLength(1);
+
+    // closed without OK: nothing is completed, the message stays the step
+    await game.server.gm.gameEvents([answerEvent(window, "closed", { kind: "ok" })]);
+    expect(advanced()).toEqual([]);
+    expect(await read()).toContain('"Dravis calls": the player closed the message without pressing OK. It stays the step');
+    expect(await read()).toContain("the player closed the message without pressing OK: it stays the step, and is shown again when they next arrive or speak");
+    // shown again at the next login, with the same id
+    await login();
+    expect(asks().map((c) => c.params.ask)).toEqual([window, window]);
+    // logged out with it open: the game sends nothing, and it is shown again at the next login
+    tick += 61_000;
+    await login();
+    expect(asks()).toHaveLength(3);
+    // restage shows it again, and completes nothing
+    expect(await game.server.gm.story({ action: "restage", story: run })).toBe('task 1 of "What Pell Owes" (message: Dravis calls) was set up again for kira');
+    expect(asks()).toHaveLength(4);
+    expect(advanced()).toEqual([]);
+
+    // OK: the step is completed for the player
+    await game.server.gm.gameEvents([answerEvent(window, "yes", { kind: "ok" })]);
+    expect(advanced()).toEqual(["700 task 1"]);
+    expect(await read()).toContain('"Dravis calls": the player pressed OK');
+    // the OK of a second copy of the window changes nothing
+    await game.server.gm.gameEvents([answerEvent(window, "yes", { kind: "ok" })]);
+    expect(advanced()).toEqual(["700 task 1"]);
+    // the game reports the task done: the next step opens, and the message is not shown again
+    await game.server.gm.gameEvents([quest("task", { task: 1 })]);
+    expect((await game.server.gm.storyRun(run))?.task).toBe(2);
+    await login();
+    expect(asks()).toHaveLength(4);
+    expect(game.calls.filter((c) => c.method === "narrate" && c.params.how === "box")).toEqual([]);
+  });
+
+  it("on bridge 7 a plain message is shown and completed at once, as before: no OK window is asked for (#313)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const game = await boot(file, ["kira"], true, { detaching: true });
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await game.server.gm.draft(story))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await game.server.gm.story({ action: "start", plan: id, player: "kira" });
+    expect(await game.server.gm.bridgeInfo()).toMatchObject({ bridge: 7 });
+    expect(game.calls.filter((c) => c.method === "ask")).toEqual([]);
+    expect(game.calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => `${c.params.title}: ${c.params.text}`)).toEqual(["Dravis calls: Pell owes me four thousand. Find him."]);
+    expect(game.calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 1"]);
   });
 });
 
@@ -4199,6 +4273,19 @@ describe("the bridge says what it is", () => {
     expect(hellos()).toBe(2);
     // bridge 1 lacks only what later bridges bring: the holiday verb of bridge 4, the weather of bridge 3
     expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [{ verb: "holiday", since: 4 }, { verb: "weather", since: 3 }, { verb: "lair", since: 5 }] });
+  });
+
+  it("says whether the game was started with the character builder on, from bridge 8's hello, and nothing of it on bridge 7 (#267)", async () => {
+    const credits = await boot(undefined, ["kira"], false, { bridge8: true, builder: 1, builderCredits: 1 });
+    expect(await credits.server.gm.bridgeView()).toMatchObject({ bridge: 8, detached: true, builder: true, builderCredits: true, lacks: [] });
+    expect(await credits.server.status()).toContain("  bridge: bridge 8, protocol 2, 37 verbs, eval off, the scripts of what it places detached, the character builder ON, handing out credits");
+    const off = await boot(undefined, ["kira"], false, { bridge8: true });
+    expect(await off.server.gm.bridgeView()).toMatchObject({ bridge: 8, builder: false, builderCredits: false });
+    const seven = await boot(undefined, ["kira"], false, { detaching: true });
+    const view = await seven.server.gm.bridgeView();
+    expect(view?.bridge).toBe(7);
+    expect(view && "builder" in view).toBe(false);
+    expect(view && "builderCredits" in view).toBe(false);
   });
 
   it("a game that does not answer hello is bridge 0, and every path that needs a later verb says so in one sentence, with nothing sent", async () => {

@@ -1,5 +1,5 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
-import { bridgeWords } from "@/lib/login";
+import { BUILDER_TONE, bridgeWords, builderWords } from "@/lib/login";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -186,6 +186,11 @@ export function NowPage() {
                 ) : null}
                 {bridgeWords(o.bridge)?.scripts ? (
                   <div className={bridgeWords(o.bridge)?.scripts?.detached ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}>{bridgeWords(o.bridge)?.scripts?.text}.</div>
+                ) : null}
+                {builderWords(o.bridge) ? (
+                  <div className={BUILDER_TONE[builderWords(o.bridge)?.level ?? "unknown"]} role={builderWords(o.bridge)?.level === "credits" || builderWords(o.bridge)?.level === "on" ? "alert" : undefined}>
+                    {builderWords(o.bridge)?.text}.
+                  </div>
                 ) : null}
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}

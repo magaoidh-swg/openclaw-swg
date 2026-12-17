@@ -112,7 +112,7 @@ import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rew
 import type { Gift } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
-import { answers, hasVerb, missingVerb } from "./hello.js";
+import { answers, asksOk, hasVerb, missingVerb } from "./hello.js";
 import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
@@ -1617,6 +1617,12 @@ export function createGm(d: GmDeps) {
     },
     // A story's choice: a list in a window. The story was approved by a person, question and answers and all.
     ask: (player, id, title, text, choices) => verbs.sendAsk(player, id, "list", title, text, choices),
+    // A story's plain message with an OK button only (bridge 8): false, and nothing sent, on an older bridge or a game not up.
+    okWindow: async (player, id, title, text) => {
+      if (!asksOk(await verbs.bridgeInfo().catch(() => undefined))) return false;
+      await verbs.sendAsk(player, id, "ok", title, text, undefined);
+      return true;
+    },
   });
 
   /** The pattern drafting under way (draftFromPatterns). */

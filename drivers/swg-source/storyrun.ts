@@ -8,8 +8,10 @@
  * speaks to one of a scene's characters.
  *
  *   step      journal task                         when it opens                    done when
- *   message   a comm call, or a task this server   a plain message: its window      the call is over, or the
- *             completes                            is opened by this server         window has been shown
+ *   message   a comm call, or a task this server   a plain message: its window      the call is over; a plain
+ *             completes                            is opened by this server         message: the player pressed
+ *                                                                                   OK (bridge 8), or the window
+ *                                                                                   was shown (bridge 7 or older)
  *   go        travel to a waypoint                 -                                the player arrives
  *   hunt      defeat N of a creature               the creatures are kept there     the game has counted N
  *   find      something to find at a waypoint      the thing is placed there        the player opens it
@@ -24,6 +26,10 @@
  * again when the player next arrives (the game reports a login on every planet change), when they
  * speak near one of the game master's characters, and by story action=restage.
  *
+ * A plain message on a game with bridge 8 is a window with an OK button only (ask kind=ok). OK completes the step.
+ * Closing it any other way completes nothing: the message stays the step, and is shown again by the same three. A player
+ * who logs out with it open sends nothing, and it is shown again at their next login.
+ *
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
 import { branchQuest, choiceOf, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
@@ -37,8 +43,9 @@ export const RELIC_MESSAGE_BOX = "relic_comm_message_box";
 /** The target of a scene's journal task: no creature has this name, so only this server completes the task. */
 export const SCENE_TARGET = "gm_scene";
 /**
- * The target of a plain message's journal task: completed by this server once it has shown the window. The game's own
- * message window (relic_comm_message_box) was seen not to complete its task when OK was pressed (issue #304).
+ * The target of a plain message's journal task: completed by this server when the player presses OK in its window
+ * (bridge 8, issue #313), or once it has shown the window (bridge 7 or older). The game's own message window
+ * (relic_comm_message_box) was seen not to complete its task when OK was pressed (issue #304).
  */
 export const MESSAGE_TARGET = "gm_message";
 /** The target of a choice's journal task: completed by this server when the player has answered. */
@@ -84,7 +91,7 @@ export interface RunState {
     boot?: string;
     world?: string;
     prop?: string;
-    /** A choice's question: its id, when its window was last opened, and how it stands. */
+    /** A choice's question, or a plain message's OK window (bridge 8): its id, when its window was last opened, and how it stands. */
     ask?: { id: string; at: string; state: "open" | "closed" | "answered" };
     scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean; fallen?: string[] };
   };
@@ -124,6 +131,13 @@ export interface StoryRunDeps {
   worldDrop: (key: string) => Promise<void>;
   /** Open a window with a list of answers for a player. The answer comes later, as an "answer" event with this id. Throws when the game cannot ask. */
   ask?: (player: string, id: string, title: string, text: string, choices: string[]) => Promise<void>;
+  /**
+   * Open a window with the message and an OK button only (ask kind=ok, bridge 8); its answer comes later, as an "answer"
+   * event with this id: "yes" for OK, "closed" otherwise. False, and nothing sent, when the game's bridge has no such
+   * window (bridge 7 or older): the message is then shown with narrate and completed at once. Throws when the game
+   * cannot show it. Unset: as on an older bridge.
+   */
+  okWindow?: (player: string, id: string, title: string, text: string) => Promise<boolean>;
   /**
    * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
    * server has no model to ask, and the in-game agent is woken to answer as before.
@@ -391,19 +405,29 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   /**
-   * A plain message step: its window, then the task completed for the player. In a run whose journal holds the game's
-   * own window (started before #304), nothing is shown when the task opens (the game shows its window), and a restage
-   * completes the task, since the game opens its window only once.
+   * A plain message step. On a game with bridge 8: a window with an OK button only, and the task is completed when the
+   * player presses OK (the "answer" event). On an older one: its window, then the task completed for the player at once.
+   * In a run whose journal holds the game's own window (started before #304), nothing is shown when the task opens (the
+   * game shows its window), and a restage completes the task, since the game opens its window only once.
    */
   async function message(run: RunState, task: number, step: Extract<PlanStep, { kind: "message" }>, restage: boolean): Promise<void> {
     if (run.messages !== "service") {
       if (restage) await advance(run, task);
       return;
     }
+    const id = askId(run, task);
+    let ok = false;
     try {
-      await d.narrate(run.player, "box", step.message, step.title);
+      ok = (await d.okWindow?.(run.player, id, step.title, step.message)) === true;
+      if (!ok) await d.narrate(run.player, "box", step.message, step.title);
     } catch (e) {
       await d.note(run.story, "run", `the message "${step.title}" could not be shown: ${says(e)}. It is shown when the player next logs in, and by story action=restage story=${run.story}.`);
+      return;
+    }
+    if (ok) {
+      // completed when the player presses OK
+      run.staged = { task, boot: await d.boot(), ask: { id, at: d.iso(), state: "open" } };
+      await save(run);
       return;
     }
     await advance(run, task);
@@ -522,8 +546,11 @@ export function createStoryRunner(d: StoryRunDeps) {
       const scene = at.step.kind === "scene" && only.player !== undefined && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length));
       // A choice's window is opened again for the player who is back: it is gone with the game's restart, was closed, or was never opened. One that may still be open is left alone.
       const unasked = at.step.kind === "choice" && only.player !== undefined && (gone || !staged?.ask || staged.ask.state === "closed");
-      // A plain message this server shows: still the open task, so its window was not shown (the player was away).
-      const unshown = at.step.kind === "message" && !at.step.speaker && run.messages === "service" && only.player !== undefined;
+      // A plain message this server shows: still the open task, so its window was not shown (the player was away), or,
+      // with an OK window, not yet answered with OK (closed, or open when they logged out: the game sends nothing then).
+      // One opened less than a minute ago is left alone: the same login can have just opened it (a story started at login).
+      const fresh = staged?.ask?.state === "open" && Date.parse(d.iso()) - Date.parse(staged.ask.at) < CHOICE_ASK_GAP_MS;
+      const unshown = at.step.kind === "message" && !at.step.speaker && run.messages === "service" && only.player !== undefined && !fresh;
       const needs = waiting !== undefined || unasked || unshown || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
       if (!needs) return;
       // what a step places is placed for a player who is there to see it
@@ -673,7 +700,11 @@ export function createStoryRunner(d: StoryRunDeps) {
       const own = run.plan.quests[run.quest];
       if (run.state === "running" && run.branch !== undefined && own) out.push(`on the branch the player chose at "${own.title}": "${choiceOf(own)?.options[run.branch]?.label ?? "?"}"`);
       const ask = run.staged?.ask;
-      if (run.state === "running" && ask && ask.state !== "answered") out.push(ask.state === "open" ? "the question is open in a window" : "the player closed the window without an answer: it is asked again when they next arrive or speak, and by story action=restage");
+      const okWindow = at?.step.kind === "message";
+      if (run.state === "running" && ask && ask.state !== "answered") {
+        if (okWindow) out.push(ask.state === "open" ? "the message is open in a window: the step is done when the player presses OK" : "the player closed the message without pressing OK: it stays the step, and is shown again when they next arrive or speak, and by story action=restage");
+        else out.push(ask.state === "open" ? "the question is open in a window" : "the player closed the window without an answer: it is asked again when they next arrive or speak, and by story action=restage");
+      }
       if (run.state === "running" && quest) {
         out.push(`quest ${run.quest + 1} of ${run.plan.quests.length} "${quest.title}", journal task ${run.task} of ${questTasks(quest).length}${at ? `: [${at.step.kind}] ${at.step.title}${at.journey ? " (on the way there)" : ""}` : ""}`);
         if (run.waiting) out.push(`WAITING since ${run.waiting.since}: ${waitSentence(run.waiting.zone, run.waiting.why)}. The step is set up when ${run.waiting.zone} is up; nothing is tried until then.`);
@@ -754,13 +785,27 @@ export function createStoryRunner(d: StoryRunDeps) {
               break;
             }
           } else if (ev.type === "answer" && ev.id) {
-            // The window of a choice was answered or closed.
+            // The window of a choice, or of a plain message (bridge 8), was answered or closed.
             for (const id of await active()) {
               await inTurn(id, async () => {
                 const run = await load(id);
                 const ask = run?.staged?.ask;
                 if (!run || run.state !== "running" || !ask || ask.id !== ev.id || ask.state === "answered") return;
                 const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+                if (at?.step.kind === "message" && !at.step.speaker) {
+                  // OK completes the step; closing it completes nothing: the message stays the step
+                  if (ev.answer !== "yes") {
+                    ask.state = "closed";
+                    await save(run);
+                    await d.note(run.story, "run", `"${at.step.title}": the player closed the message without pressing OK. It stays the step, and is shown again when they next arrive or speak, and by story action=restage`);
+                    return;
+                  }
+                  ask.state = "answered";
+                  await save(run);
+                  await d.note(run.story, "run", `"${at.step.title}": the player pressed OK`);
+                  await advance(run, run.task);
+                  return;
+                }
                 if (at?.step.kind !== "choice") return;
                 const option = ev.answer === "choice" && ev.index !== undefined ? at.step.options[ev.index] : undefined;
                 if (!option) {
@@ -777,7 +822,7 @@ export function createStoryRunner(d: StoryRunDeps) {
               });
             }
           } else if (ev.type === "scene" && ev.kind === "heard" && ev.who) {
-            // The player spoke near one of the game master's characters: a question they closed is asked again.
+            // The player spoke near one of the game master's characters: a question or a message they closed is shown again.
             const who = ev.who.toLowerCase();
             for (const id of await active()) {
               await inTurn(id, async () => {
@@ -786,6 +831,7 @@ export function createStoryRunner(d: StoryRunDeps) {
                 if (!run || run.state !== "running" || run.player !== who || ask?.state !== "closed" || Date.parse(d.iso()) - Date.parse(ask.at) < CHOICE_ASK_GAP_MS) return;
                 const at = stepOfTask(questOf(run) as PlanQuest, run.task);
                 if (at?.step.kind === "choice") await askChoice(run, run.task, at.step).catch(() => undefined);
+                else if (at?.step.kind === "message" && !at.step.speaker) await message(run, run.task, at.step, false);
               });
             }
           } else if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) {

@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Bridge 8 on the service's side: a story's message done on OK, and the character builder warned of (#313, #267)
+
+**Read this before you update a running server.** The newest bridge this service knows is **8**, so
+`--bridge-check` asks for `gm-bridge-8` and says "not complete" on a game with bridge 7 until its
+scripts are updated (nothing stops working on bridge 7). Needs the GM bridge at swgsource-dsrc
+`447020a` (tag `gm-bridge-8`) or later for what follows; on an older bridge everything is as before.
+
+- **A playable story's plain message is done when the player presses OK** (bridge 8): a window with
+  the message and an OK button only (`ask kind=ok`), and the service completes the step on the
+  `answer` event `yes`. Closing the window any other way completes nothing: the message stays the
+  step, and is shown again when the player next arrives, speaks near one of the game master's
+  characters, or a person restages the story. A player who logs out with it open sees it again at
+  the next login. On bridge 7 or older the message is shown and completed at once, as in 0.41.0.
+- **The character builder**: `hello` on bridge 8 says whether the game was started with
+  `[CharacterBuilder] builderEnabled` on, and whether it hands out credits. The Now page's Server
+  card and the Settings page warn when it is on (red when it gives credits), and say "not known" on
+  an older bridge; `status` and `--bridge-check` say it too.
+- The protocol has the `ok` kind of `ask`, the two `hello` fields and bridge 8's row.
+
 ### No plugin or agent host in what agents read (#315)
 
 Core3's `sql` tool says the database's password is one "this service never sees", not "the plugin".

@@ -49,10 +49,11 @@ The **GM bridge** is the game's side of the product: eight Java scripts in the g
 folder, edits to five of the game's files, and (only for players' `/tell`s to an agent) a change
 to the C++ chat server. It is not in upstream SWG Source. It comes as a **release**,
 `gm-bridge-<version>`, with an install step: what it holds and how it is made are in
-[bridge/README.md](../bridge/README.md). This service needs **GM bridge 6**, and knows **bridge 7**,
-which also takes a template's scripts off what the game master places
-([the protocol](design/gm-bridge-protocol.md#what-a-placed-object-keeps-bridge-7)). The steps name
-`gm-bridge-6`, the release published; with `gm-bridge-7` published, use it the same way.
+[bridge/README.md](../bridge/README.md). This service needs **GM bridge 6**, and knows **bridge 8**:
+bridge 7 also takes a template's scripts off what the game master places
+([the protocol](design/gm-bridge-protocol.md#what-a-placed-object-keeps-bridge-7)), and bridge 8
+shows a story's plain message with an OK button and says whether the game hands out the character
+builder. The steps name `gm-bridge-6`; use the newest release published (`gm-bridge-8`) the same way.
 
 1. **Get the release.** Download `gm-bridge-6.tar.gz` and `gm-bridge-6.tar.gz.sha256` from the
    [releases of magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc/releases).

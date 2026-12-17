@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bridgeWords, DETACHING_BRIDGE, loginKept, loginNow, scriptsWords } from "../../apps/web/src/lib/login.ts";
+import { BUILDER_BRIDGE, BUILDER_TONE, bridgeWords, builderWords, DETACHING_BRIDGE, loginKept, loginNow, scriptsWords } from "../../apps/web/src/lib/login.ts";
 
 describe("the login message card of the News page", () => {
   it("says what players read at login, or why that cannot be said", () => {
@@ -37,5 +37,26 @@ describe("the bridge line of the Now page", () => {
     expect(scriptsWords({ hello: false, bridge: 0, detached: false })?.text).toMatch(/^This game runs bridge 0,/);
     // an older service says nothing of it: nothing is shown
     expect(bridgeWords({ text: "bridge 6", lacks: [] })?.scripts).toBeUndefined();
+  });
+});
+
+describe("the character builder's line of the Now page and the Settings page", () => {
+  it("warns when the game was started with the character builder on, the most when it hands out credits, and says not known on an older bridge (issue #267)", () => {
+    const credits = builderWords({ bridge: 8, hello: true, builder: true, builderCredits: true });
+    expect(credits?.level).toBe("credits");
+    expect(credits?.text).toMatch(/^This game was started with the character builder switched on, and it hands out credits: any player who reaches a builder terminal, or holds a blue frog, can take credits, items and skills/);
+    expect(credits?.text).toContain("Switch [CharacterBuilder] builderEnabled off");
+    const on = builderWords({ bridge: 8, hello: true, builder: true, builderCredits: false });
+    expect(on?.level).toBe("on");
+    expect(on?.text).toContain("It hands out no credits");
+    expect(builderWords({ bridge: 8, hello: true, builder: false, builderCredits: false })?.level).toBe("off");
+    const seven = builderWords({ bridge: 7, hello: true });
+    expect(seven).toEqual({ level: "unknown", text: `Whether this game was started with the character builder switched on is not known: bridge ${BUILDER_BRIDGE} reports it, and this game runs bridge 7. Look at [CharacterBuilder] builderEnabled in the game's configuration` });
+    expect(builderWords({ bridge: 0, hello: false })?.text).toContain("this game runs bridge 0");
+    // the game is down, or an older service: nothing is shown
+    expect(builderWords(undefined)).toBeUndefined();
+    // the strongest tone is for credits
+    expect(BUILDER_TONE.credits).toContain("red");
+    expect(BUILDER_TONE.on).toContain("amber");
   });
 });

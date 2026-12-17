@@ -38,7 +38,7 @@ import {
   type JournalEntry,
   forGameChat,
 } from "./bridge.js";
-import { bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
+import { asksOk, BRIDGE_ANSWERS_SINCE, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
@@ -230,8 +230,13 @@ export function createVerbs(d: VerbDeps) {
   };
 
   /** Send the window to the game and wait for the game's word that it is open. Throws when it is not. */
-  async function sendAsk(player: string, id: string, kind: AskKind, title: string, text: string, choices: readonly string[] | undefined, signal?: AbortSignal): Promise<void> {
+  async function sendAsk(player: string, id: string, kind: AskKind | "ok", title: string, text: string, choices: readonly string[] | undefined, signal?: AbortSignal): Promise<void> {
     await need("ask", signal);
+    if (kind === "ok") {
+      // an older bridge refuses the kind: never sent to find out
+      const info = await bridgeInfo(signal);
+      if (info && !asksOk(info)) throw new Refusal(`a message with an OK button needs bridge ${BRIDGE_ANSWERS_SINCE.askOk}; the game runs ${bridgeName(info)}: update the game's scripts`, 4);
+    }
     const reply = await d.bridge("ask", { player, ask: id, kind, title: forGameChat(title), text: forGameChat(text), choices: choices?.map(forGameChat).join("|") }, signal);
     if (!reply.ok) throw new Refusal(`the bridge refused ask: ${reply.text || "no reason given"}`, 4);
     const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
@@ -639,9 +644,25 @@ export function createVerbs(d: VerbDeps) {
       return info ? bridgeSummary(info) : "unknown (the game does not answer)";
     },
     /** The bridge for the Now page: what it is, and what this service uses that it lacks. Undefined while the game is not up. */
-    async bridgeView(signal?: AbortSignal): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; detached: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
+    async bridgeView(
+      signal?: AbortSignal,
+    ): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; detached: boolean; builder?: boolean; builderCredits?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
       const info = await bridgeInfo(signal).catch(() => undefined);
-      return info ? { text: bridgeSummary(info), bridge: info.bridge, hello: info.hello, protocol: info.protocol, ...(info.eval !== undefined ? { eval: info.eval } : {}), detached: detachesScripts(info), verbs: info.verbs, lacks: lacking(info) } : undefined;
+      return info
+        ? {
+            text: bridgeSummary(info),
+            bridge: info.bridge,
+            hello: info.hello,
+            protocol: info.protocol,
+            ...(info.eval !== undefined ? { eval: info.eval } : {}),
+            detached: detachesScripts(info),
+            // left out when the game did not say (bridge 7 or older): the pages say "not known"
+            ...(info.builder !== undefined ? { builder: info.builder } : {}),
+            ...(info.builderCredits !== undefined ? { builderCredits: info.builderCredits } : {}),
+            verbs: info.verbs,
+            lacks: lacking(info),
+          }
+        : undefined;
     },
     need,
     has,

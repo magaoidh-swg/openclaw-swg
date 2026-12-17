@@ -405,6 +405,10 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "GM bridge, bridge version",
         means: "The scripts inside the game that this application talks to. They carry a version, and the game says which one it runs and what it can do. Bridge 0 is a game from before the scripts said so. A page or a tool that needs a newer bridge than the game runs says which, and that the game's scripts need updating. For example: This needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts.",
       },
+      {
+        word: "Character builder",
+        means: "The game's tool for testers: a builder terminal, or a blue frog in an inventory, gives whoever uses it items and skills, and credits when that part is on. It works only on a game started with it switched on ([CharacterBuilder] builderEnabled, and creditsEnabled for credits), and what it gives is not counted against any budget here. A game with bridge 8 says whether it is on: the Now page and Settings warn when it is. For example: This game was started with the character builder switched on, and it hands out credits.",
+      },
     ],
   },
   {

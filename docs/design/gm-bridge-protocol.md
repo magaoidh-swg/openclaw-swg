@@ -91,8 +91,8 @@ voice chat details are never written. The service opens a ticket for it
 | `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
 | `wake` | `player`, `story` (a story id), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 | `news` | `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
-| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, and from bridge 7 `detached=` |
-| `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
+| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, from bridge 7 `detached=`, from bridge 8 `builder= builderCredits=` |
+| `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
 | `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
@@ -277,7 +277,14 @@ the game that this game has no news terminals, and sends nothing.
 version of the bridge's scripts (section 6), every verb the console can call (read from the script
 class itself, so the list cannot fall behind), whether eval is switched on, and the planet of the
 game server that answered. From bridge 7 it ends with `detached=1`: what `world` and `prop` place
-loses its template's scripts ([above](#what-a-placed-object-keeps-bridge-7)). It changes nothing.
+loses its template's scripts ([above](#what-a-placed-object-keeps-bridge-7)). From bridge 8 it
+ends with `builder=<0|1> builderCredits=<0|1>`: whether the game was started with the character
+builder switched on (`[CharacterBuilder] builderEnabled`), and whether it hands out credits
+(`creditsEnabled`), each `1` when the setting is `true` or `1`, read as the builder terminal reads
+them (`terminal/terminal_character_builder.java`, `checkConfigSetting`); a missing section or key
+is `0`. An account with god level is let through by the terminal whatever they say. A `hello`
+without the two fields (bridge 7 or older) says nothing of the builder: the service shows "not
+known". It changes nothing.
 
 A game whose scripts are from before the version has no such console handler and answers the call
 with no `OK`/`ERROR` line. The caller takes that, after a `ping` that was answered, as **bridge 0**.
@@ -324,6 +331,7 @@ answers of 1 to 80 characters each, separated by `|`.
 | `yesno` | Two buttons | `yes` or `no` |
 | `list` | A list and OK | `choice`, with `index` (from 0) and `text` (the line picked) |
 | `text` | A line to type and OK | `text`, with `text` (what was typed, up to 127 characters) |
+| `ok` (bridge 8) | The message and an OK button only | `yes` for OK; `closed` for any other way the window is closed |
 
 The reply is `OK <id> accepted`, then a `result` event (`asked <ask> (<kind>); the answer is an
 "answer" event`). The answer is one more event, written when the window closes:
@@ -336,6 +344,12 @@ A window closed without a button, with Cancel, or with OK and no row selected, i
 `closed`. **A player who logs out with the window open sends nothing**: the caller keeps its own
 time limit. Text, title and choices go through the game's text filter. Nothing is saved: an open
 question is kept in script variables on the player and is gone with a restart.
+
+`kind=ok` (bridge 8) takes no `choices`; an empty `title` shows a blank one. A bridge before 8
+refuses the kind (`ERROR <id> kind: yesno, list or text`): the service never sends it to such a
+game (`asksOk` in `drivers/swg-source/hello.ts`). The service shows a playable story's plain
+message with it and completes the step only on `yes`: closing it completes nothing, and the
+message is shown again ([the design](game-master.md#a-plain-message-in-a-playable-story)).
 
 ### `map` (a place on the planetary map)
 
@@ -542,6 +556,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 5 | `lair` (issue #226) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 23 |
 | 6 | No new verb. `place` answers `v=@` and `v=~` (issue #238): the service reads them from this bridge on (`BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 24 |
 | 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
+| 8 | No new verb. `ask` takes `kind=ok`, a message with an OK button only (issue #313); `hello` answers `builder=` and `builderCredits=` (issue #267); a line of the game's own message window (`ChroniclesMessageBoxCompleted`) in the game server's log, channel `gm_bridge` (`BRIDGE_ANSWERS_SINCE`: `askOk`, `builder`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 26 |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

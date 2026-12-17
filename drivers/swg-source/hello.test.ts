@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_METHODS } from "./bridge.ts";
-import { answers, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, builderSummary, detachesScripts, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
@@ -21,7 +21,40 @@ describe("what the bridge says it is", () => {
     expect(BRIDGE_ANSWERS_SINCE.placeSight).toBe(6);
     // what world (kind object) and prop create loses its template's scripts from bridge 7 (issue #267): an answer, not a verb
     expect(BRIDGE_ANSWERS_SINCE.detached).toBe(7);
-    expect(BRIDGE_NEWEST).toBe(7);
+    // a message with an OK button only, and the character builder in hello, from bridge 8 (issues #313, #267): answers, not verbs
+    expect(BRIDGE_ANSWERS_SINCE.askOk).toBe(8);
+    expect(BRIDGE_ANSWERS_SINCE.builder).toBe(8);
+    expect(BRIDGE_NEWEST).toBe(8);
+  });
+
+  it("reads builder= and builderCredits= from bridge 8's hello, and knows nothing of them from an older one (issue #267)", () => {
+    const tail = "protocol=2 bridge=8 verbs=hello,place,prop,world eval=0 scene=naboo detached=1";
+    const on = parseHello(`${tail} builder=1 builderCredits=1`, BOOT);
+    expect(on).toMatchObject({ bridge: 8, detached: true, builder: true, builderCredits: true });
+    expect(on && builderSummary(on)).toBe("the character builder ON, handing out credits");
+    expect(on && bridgeSummary(on)).toMatch(/^bridge 8, protocol 2, 4 verbs, eval off, the scripts of what it places detached, the character builder ON, handing out credits; not in this game: /);
+    const noCredits = parseHello(`${tail} builder=1 builderCredits=0`, BOOT);
+    expect(noCredits && builderSummary(noCredits)).toBe("the character builder ON (no credits)");
+    const off = parseHello(`${tail} builder=0 builderCredits=0`, BOOT);
+    expect(off).toMatchObject({ builder: false, builderCredits: false });
+    expect(off && builderSummary(off)).toBe("the character builder off");
+    // bridge 7 does not say: not known, and nothing is said of it
+    const seven = parseHello("protocol=2 bridge=7 verbs=hello,world eval=0 detached=1", BOOT);
+    expect(seven?.builder).toBeUndefined();
+    expect(seven?.builderCredits).toBeUndefined();
+    expect(seven && builderSummary(seven)).toBeUndefined();
+    expect(seven && bridgeSummary(seven)).not.toContain("builder");
+    // a value that is neither 0 nor 1 is not read
+    expect(parseHello(`${tail} builder=yes`, BOOT)?.builder).toBeUndefined();
+  });
+
+  it("shows a story's message with an OK button only on bridge 8 or later (issue #313)", () => {
+    const at = (bridge: number) => parseHello(`protocol=2 bridge=${bridge} verbs=ask,hello eval=0`, BOOT);
+    expect(asksOk(at(8))).toBe(true);
+    expect(asksOk(at(9))).toBe(true);
+    expect(asksOk(at(7))).toBe(false);
+    expect(asksOk(bridgeZero(BOOT))).toBe(false);
+    expect(asksOk(undefined)).toBe(false);
   });
 
   it("reads detached= from hello, and takes a bridge 7 that does not say it as one that detaches (issue #267)", () => {
@@ -99,6 +132,17 @@ describe("the bridge check (--bridge-check)", () => {
     expect(r.lines[0]).toBe(`installed: GM bridge ${BRIDGE_NEWEST}, protocol 2`);
     expect(r.lines).toContain("eval: off");
     expect(r.lines.at(-1)).toBe("ok: the game has everything this service uses");
+    // a hello that does not say whether the character builder is on (bridge 7 or older): no line
+    expect(r.lines.some((l) => l.startsWith("character builder"))).toBe(false);
+  });
+
+  it("says whether the game was started with the character builder on, from bridge 8 (issue #267)", () => {
+    const at = (fields: string) => bridgeCheck(parseHello(`protocol=2 bridge=8 verbs=${all} eval=0 scene=naboo detached=1 ${fields}`, BOOT));
+    expect(at("builder=1 builderCredits=1").lines).toContain("character builder: ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills, and credits (creditsEnabled)");
+    expect(at("builder=1 builderCredits=0").lines).toContain("character builder: ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills");
+    expect(at("builder=0 builderCredits=0").lines).toContain("character builder: off");
+    // it is a warning, not a missing part: the check is still ok
+    expect(at("builder=1 builderCredits=1").ok).toBe(true);
   });
 
   it("is not ok for an older bridge, naming each missing verb with its version, and says what to install", () => {
