@@ -4,8 +4,10 @@
  *
  *   the store → what was given, by whom (agents and people); calls that changed the game; changes to the test list
  *   the game's database, read only (teamScript) → the team's characters by account, and their bazaar listings now
- *   the game's logging configuration, read from the game's container (parseLogging) → what the game itself records,
- *     and the "Not covered" list: each of the game's logs that is off, and the admin commands that log nothing
+ *   the game's logging configuration, read from the game's container (parseLogging) → whether the game writes its
+ *     customer service and god mode logs, and to which file; game-log.ts reads the team's lines of each that is on
+ *   → the "Not covered" list (notCovered): each log that is off or not read, where a log's files start, and what the
+ *     game never records
  *
  * The team is the test list and the staff characters this service is configured with, and every character of their
  * accounts. An account is shown as a short label made from its keyed hash (attendance.ts `accountKey`), never its id.
@@ -16,6 +18,7 @@
  */
 
 import { STATION_ID } from "./attendance.ts";
+import { fileFor, LOG_READ_BYTES, logTargets, type GameLogChannel, type GameLogRead } from "./game-log.ts";
 
 /** Most characters and listings one report reads. */
 export const AUDIT_ROWS_MAX = 200;
@@ -80,16 +83,29 @@ export function parseTeam(out: string): TeamRead {
 
 // ---------------------------------------------------------------- the game's logs
 
+/**
+ * What turns both logs on: these lines in the game's `exe/linux/localOptions.cfg` (on a deployment that splices a
+ * custom folder into it, a `.cfg` file of that folder), and a restart of the game. Every process then writes the two
+ * channels itself (no LogServer, no new image); the `logs` folder must exist and be writable, or no process starts
+ * (FileLogObserver.cpp:69). The Audit page shows the same lines (apps/web/src/lib/audit.ts, held equal by a test).
+ */
+export const LOG_LINES_TO_ADD: readonly string[] = ["[SharedLog]", "logTarget=file:logs/customerService.log{c-!CustomerService}", "logTarget=file:logs/godMode.log{c-!GodMode}"];
+
 /** on: the game writes it to a file; off: it does not; unknown: the configuration could not be read. */
 export type LogState = "on" | "off" | "unknown";
 
 export interface LoggingFacts {
   /** The game's processes send their log to the LogServer (`[SharedLog] logTarget=net:…` in localOptions.cfg). */
   toLogServer: LogState;
-  /** The LogServer writes the customer service channel to a file (logServerTargets.cfg). */
+  /**
+   * The customer service channel is written to a file: by every process itself (a `file:` target in localOptions.cfg),
+   * or by the LogServer (one in logServerTargets.cfg, with the net target above).
+   */
   customerService: LogState;
-  /** The LogServer writes the god mode channel to a file. */
+  /** The god mode channel is written to a file, the same two ways. */
   godMode: LogState;
+  /** The file each log that is on is written to, as its target names it: relative to the game's `exe/linux` folder. */
+  files?: { customerService?: string; godMode?: string };
   /** Why a state is unknown. */
   why?: string;
 }
@@ -120,19 +136,32 @@ function section(text: string, name: string): string[] {
  * What the game's own configuration says it records. `localOptions` is the game's `exe/linux/localOptions.cfg` (the
  * deployment splices its custom files into it at each start), `targets` its `exe/linux/logServerTargets.cfg`; either
  * undefined when it could not be read.
+ *
+ * Every process of the game reads localOptions.cfg (`servercommon.cfg` includes it), the LogServer too; only the
+ * LogServer reads logServerTargets.cfg (`taskmanager.rc`). So a channel lands in a file in one of two ways: a `file:`
+ * target in localOptions.cfg, which each process writes itself; or a `file:` target in logServerTargets.cfg, written by
+ * the LogServer from what the processes send it through a `net:` target in localOptions.cfg (the LogServer never sends
+ * to itself: SetupSharedLog.cpp:70-72). game-log.ts reads the targets' filters as the game does.
  */
 export function parseLogging(localOptions: string | undefined, targets: string | undefined, why?: string): LoggingFacts {
-  const toLogServer: LogState = localOptions === undefined ? "unknown" : section(localOptions, "SharedLog").some((l) => /^logTarget\s*=\s*net:/i.test(l)) ? "on" : "off";
-  const fileFor = (channel: string): LogState => {
-    if (targets === undefined) return "unknown";
-    const lines = liveLines(targets);
-    return lines.some((l) => /file:/i.test(l) && new RegExp(`!${channel}\\b`).test(l)) ? "on" : "off";
+  const direct = localOptions === undefined ? [] : logTargets(section(localOptions, "SharedLog"));
+  const served = targets === undefined ? [] : logTargets(section(targets, "SharedLog"));
+  const toLogServer: LogState = localOptions === undefined ? "unknown" : direct.some((t) => /^net:/i.test(t)) ? "on" : "off";
+  const files: { customerService?: string; godMode?: string } = {};
+  const state = (channel: GameLogChannel, key: "customerService" | "godMode"): LogState => {
+    const own = fileFor(direct, channel);
+    const byServer = toLogServer === "on" ? fileFor(served, channel) : undefined;
+    const file = own ?? byServer;
+    if (file) {
+      files[key] = file;
+      return "on";
+    }
+    // a file target in logServerTargets.cfg reaches nothing while the processes do not send to the LogServer
+    return localOptions === undefined || (targets === undefined && toLogServer === "on") ? "unknown" : "off";
   };
-  const customerService = fileFor("CustomerService");
-  const godMode = fileFor("GodMode");
-  // a channel written to a file reaches it only when the game's processes send to the LogServer
-  const reach = (s: LogState): LogState => (s === "on" && toLogServer !== "on" ? toLogServer : s);
-  return { toLogServer, customerService: reach(customerService), godMode: reach(godMode), ...(why ? { why } : {}) };
+  const customerService = state("CustomerService", "customerService");
+  const godMode = state("GodMode", "godMode");
+  return { toLogServer, customerService, godMode, ...(Object.keys(files).length ? { files } : {}), ...(why ? { why } : {}) };
 }
 
 /** What a "Not covered" line says. */
@@ -143,34 +172,60 @@ export interface NotCovered {
 }
 
 /**
- * The script admin commands that write no customer service line even when that log is on (dsrc
- * `script/gm/cmd.java`, issue #333's research). Each one's use is seen only as a console line of a god-mode client, if
- * at all.
+ * The admin commands whose script writes no line of its own about what it did (dsrc `script/gm/cmd.java`). The engine
+ * still writes each one's use, with its target and arguments, to the customer service log: every command of god level
+ * above 0 (CommandQueue.cpp:1376-1392), and these are level 40 (`command_table.tab`, column godLevel). So with that log
+ * on, their use is recorded and what they gave is not.
  */
-export const UNLOGGED_COMMANDS: ReadonlyArray<{ command: string; does: string }> = [
+export const COMMANDS_WITHOUT_RESULT: ReadonlyArray<{ command: string; does: string }> = [
   { command: "/grantSkill", does: "gives a skill" },
   { command: "/setExperience", does: "sets experience" },
   { command: "/grantBadge", does: "gives a badge" },
-  { command: "/credits", does: "gives credits (the engine command it queues: whether that logs is unverified)" },
+  { command: "/credits", does: "gives credits" },
   { command: "the resource creators", does: "make resources" },
   { command: "/setFaction", does: "changes a faction" },
   { command: "/setName", does: "renames a character" },
 ];
 
-/** The "Not covered" list: each of the game's records that is off or not known, and what the game never records. */
-export function notCovered(log: LoggingFacts): NotCovered[] {
-  const words = (s: LogState, on: string, off: string, what: string): NotCovered => ({
-    source: what,
-    state: s,
-    what: s === "on" ? on : s === "off" ? off : `not known: ${log.why ?? "the game's logging configuration could not be read"}`,
+/** What the report read of one of the game's logs that is on: what it found, or why it could not read it. */
+export interface LogReadOutcome {
+  read?: GameLogRead;
+  why?: string;
+}
+
+const MB = (n: number) => `${Math.round((n / 1024 / 1024) * 10) / 10} MB`;
+const minute = (ts: string) => `${ts.slice(0, 16).replace("T", " ")}Z`;
+
+/**
+ * The "Not covered" list: each of the game's records that is off, not known or not read; for a log that is on and read,
+ * only what it does not reach (before its files start, beyond what was read); and what the game never records.
+ */
+export function notCovered(log: LoggingFacts, reads: { customerService?: LogReadOutcome; godMode?: LogReadOutcome } = {}): NotCovered[] {
+  const unknown = `not known: ${log.why ?? "the game's logging configuration could not be read"}`;
+  const out: NotCovered[] = [];
+  const logRows = (state: LogState, source: string, off: string, outcome: LogReadOutcome | undefined) => {
+    if (state === "off") return void out.push({ source, state, what: off });
+    if (state === "unknown") return void out.push({ source, state, what: unknown });
+    if (!outcome?.read) return void out.push({ source, state: "unknown", what: `on, but not read: ${outcome?.why ?? "this report could not read it"}` });
+    const r = outcome.read;
+    if (r.reached) out.push({ source: `${source}, before ${minute(r.reached)}`, state: "unknown", what: `only the newest ${MB(LOG_READ_BYTES)} of it is read: older lines of the period are not shown` });
+    if (r.starts) out.push({ source: `${source}, before ${minute(r.starts)}`, state: "never", what: "its files start there: the log was turned on then, or older lines were rotated away or lost when the game's container was made again (its logs folder is not on a volume)" });
+  };
+  logRows(log.customerService, "The game's customer service log", "off: admin commands and their targets, trades, credits from the game's named accounts, bank and bazaar moves are not recorded anywhere", reads.customerService);
+  logRows(log.godMode, "The game's god mode log", "off: turning god mode on and off is not recorded", reads.godMode);
+  const csRead = log.customerService === "on" && reads.customerService?.read !== undefined;
+  const anyRead = csRead || (log.godMode === "on" && reads.godMode?.read !== undefined);
+  out.push({
+    source: "What an admin command did, beyond its name, target and arguments",
+    state: "never",
+    what: `the customer service log has every admin command a character runs, with its target and arguments; what it then gave is written only by some (/createStaticItem, /editBankAccount, /revokeSkill, /gmWeapon, the quest tools), not by ${COMMANDS_WITHOUT_RESULT.map((c) => `${c.command} (${c.does})`).join("; ")}`,
   });
-  const out: NotCovered[] = [
-    words(log.customerService, "the game writes it to a file; this report does not read that file yet", "off: admin commands that create or give something, trades, credits from the game's named accounts, bank and bazaar moves are not recorded anywhere", "The game's customer service log"),
-    words(log.godMode, "the game writes it to a file; this report does not read that file yet", "off: turning god mode on and off is not recorded", "The game's god mode log"),
-  ];
-  out.push({ source: "Admin commands that log nothing even when the customer service log is on", state: "never", what: UNLOGGED_COMMANDS.map((c) => `${c.command} (${c.does})`).join("; ") });
-  out.push({ source: "Admin accounts with no character on the test list or the staff list", state: "never", what: "the game's admin table names accounts by their login name, which the game's database does not hold: their characters are not found" });
-  out.push({ source: "Changes made straight in the game's database, or by code in the game", state: "never", what: "the game records neither; this service records its own sql and eval calls in the activity log" });
-  out.push({ source: "Bazaar sales and bids before now", state: "never", what: "the game's database keeps the listings as they are now, not their history" });
+  out.push(
+    anyRead
+      ? { source: "Admin accounts with no character on the test list or the staff list that used no admin power in the period", state: "never", what: "the game's admin table names accounts by their login name, which the game's database does not hold: such an account is found only when the game's log shows it using an admin power" }
+      : { source: "Admin accounts with no character on the test list or the staff list", state: "never", what: "the game's admin table names accounts by their login name, which the game's database does not hold: their characters are not found" },
+  );
+  out.push({ source: "Changes made straight in the game's database, by code in the game, or through the game's server console", state: "never", what: "the game records none of them; this service records its own sql, eval and bridge calls in the activity log" });
+  if (!csRead) out.push({ source: "Bazaar sales and bids before now", state: "never", what: "the game's database keeps the listings as they are now, not their history" });
   return out;
 }

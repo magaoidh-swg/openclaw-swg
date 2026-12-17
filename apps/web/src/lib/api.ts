@@ -1154,7 +1154,17 @@ export interface AuditReport {
   changes: Array<{ ts: string; who: string; tool: string; player?: string; result: string }>;
   testList: Array<{ ts: string; who: string; result: string }>;
   team: { from: string[]; accounts: Array<{ account: string; characters: string[] }>; listings: Array<{ seller: string; account: string; item: string; buyNow: number; minBid: number }>; why?: string };
-  logging: { toLogServer: string; customerService: string; godMode: string; why?: string };
+  logging: { toLogServer: string; customerService: string; godMode: string; files?: { customerService?: string; godMode?: string }; why?: string };
+  /** What the game's own customer service and god mode logs say the team did (packages/core/game-log.ts). */
+  gameLog: {
+    files: Array<{ log: string; path: string; bytes: number; read: number }>;
+    actions: Array<{ ts: string; who: string; kind: string; what: string; on?: string; outside?: boolean }>;
+    lines: number;
+    team: number;
+    matched: "account" | "name";
+    why?: string;
+    problems: string[];
+  };
   notCovered: Array<{ source: string; state: string; what: string }>;
 }
 

@@ -12,6 +12,7 @@
  */
 import type { ExecReply, FakeContainer } from "../../../packages/docker-engine/fake-docker.js";
 import { answerQuestRead, fakeQuestFiles } from "../quest-items.fixture.js";
+import { LOG_FILES_SH } from "../../../packages/core/game-log.js";
 
 /** One character of the made-up game, as a scenario sets it. */
 export interface Character {
@@ -32,6 +33,11 @@ export interface GameState {
   unknown?: string[];
   /** Items a ground quest of the game (legacy_head_start) puts into the inventory: what makes an item a quest item for support. */
   questItems?: string[];
+  /**
+   * What the audit report reads of the game's own files (drivers/swg-source/audit.ts): its two logging cfg files, and
+   * its log files by their path under `exe/linux` (game-log.fixture.ts has lines in the game's format). Unset: none.
+   */
+  logs?: { options?: string; targets?: string; files?: Record<string, { text: string; modified: number }> };
 }
 
 /** One call the game's bridge received. */
@@ -175,6 +181,8 @@ export function madeUpGame(state: GameState): MadeUpGame {
       // the ground quests' tables: which items a quest gives
       const questRead = answerQuestRead(cmd, (relative) => `/swg-main/${relative}`, questFiles);
       if (questRead) return questRead;
+      const logs = answerGameLogs(cmd, state.logs);
+      if (logs) return logs;
       if (cmd[0] === "grep") return grep(cmd, events);
       // who is online is read from the chat server's log and database: the made-up game has none, so it is not known
       if (cmd[0] === "sqlite3") return { code: 2, stdout: "", stderr: "the made-up game has no chat database" };
@@ -198,6 +206,53 @@ export function madeUpGame(state: GameState): MadeUpGame {
     inboxReads: () => reads,
     tell(from, to, text) {
       inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to, text })}\n`)]);
+    },
+  };
+}
+
+/**
+ * The game's logging cfg files and log files, as the audit report reads them: `cat` of a cfg file, the listing of a
+ * log and its rolled-over files (LOG_FILES_SH), and `tail -c` of one. Undefined for any other exec.
+ */
+export function answerGameLogs(cmd: readonly string[], logs: GameState["logs"]): ExecReply | undefined {
+  if (cmd[0] === "cat" && /exe\/linux\/(localOptions|logServerTargets)\.cfg$/.test(cmd[2] ?? "")) {
+    const text = cmd[2]?.endsWith("localOptions.cfg") ? logs?.options : logs?.targets;
+    return text === undefined ? { code: 1, stdout: "", stderr: "cat: No such file or directory" } : { code: 0, stdout: text };
+  }
+  const files = Object.entries(logs?.files ?? {});
+  if (cmd[0] === "sh" && cmd[2] === LOG_FILES_SH) {
+    const base = cmd[4] ?? "";
+    const root = base.slice(0, base.lastIndexOf("/exe/linux/"));
+    const rows = files
+      .map(([k, f]) => ({ path: `${root}/exe/linux/${k}`, f }))
+      .filter((r) => r.path === base || r.path.startsWith(`${base}-`) || r.path.startsWith(`${base}.`))
+      .map((r) => `F ${Buffer.byteLength(r.f.text)} ${r.f.modified} ${r.path}\n`);
+    return { code: 0, stdout: `${rows.join("")}END\n` };
+  }
+  if (cmd[0] === "tail" && cmd[1] === "-c") {
+    const f = files.find(([k]) => cmd[4]?.endsWith(`/exe/linux/${k}`))?.[1];
+    if (!f) return { code: 1, stdout: "", stderr: "tail: cannot open" };
+    const bytes = Buffer.from(f.text);
+    return { code: 0, stdout: bytes.subarray(Math.max(0, bytes.length - Number(cmd[2]))).toString("utf8") };
+  }
+  return undefined;
+}
+
+/**
+ * The game's database, as far as the audit report reads it (audit.ts teamScript): the team's characters and their
+ * bazaar listings, as rows `T|<oid>|<station id>|<name>` and `L|<seller oid>|<item>|<buy now>|<minimum bid>|<active>`.
+ */
+export function madeUpDatabase(rows: readonly string[]): FakeContainer {
+  return {
+    status: "running",
+    startedAt: "2026-12-17T06:00:00.000000000Z",
+    restarts: 0,
+    image: "oracle-free:scenarios",
+    onExec(cmd, input): ExecReply | undefined {
+      if (cmd[0] !== "sqlplus") return undefined;
+      const script = input?.toString("utf8") ?? "";
+      if (/from players p where p\.station_id in/.test(script)) return { code: 0, stdout: `\n${rows.join("\n")}\nE|\n` };
+      return { code: 0, stdout: "\nE|\n" };
     },
   };
 }

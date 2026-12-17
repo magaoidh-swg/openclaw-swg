@@ -2854,13 +2854,14 @@ flowchart TD
 ### The audit report
 
 For the owner alone (issue #333; [the decision](../proposals/rulesets-and-agents.md#8-the-audit-report-333)):
-what the service itself knows about what was given and changed and by whom, and a plain list of what it
-cannot see. It reads and never writes.
+what the service itself knows about what was given and changed and by whom, what the game's own logs say the
+team did as administrators, and a plain list of what none of it records. It reads and never writes.
 
 | Layer | Where | What it does |
 |---|---|---|
-| The rules | `packages/core/audit.ts`, no I/O | The read-only query of the team (`teamScript`: every character of the accounts of the test list and the staff characters, from `players`, and their rows of `market_auctions`); the game's logging configuration read (`parseLogging`); the "Not covered" list, with the admin commands that log nothing (`UNLOGGED_COMMANDS`) |
-| The work | `drivers/swg-source/audit.ts`, made in `gm.ts` | The store's gifts, calls that changed the game (`changesSomething`) and `test_list` rows; the game's database; `exe/linux/localOptions.cfg` and `logServerTargets.cfg` read from the game's container |
+| The rules | `packages/core/audit.ts`, no I/O | The read-only query of the team (`teamScript`: every character of the accounts of the test list and the staff characters, from `players`, and their rows of `market_auctions`); the game's logging configuration read (`parseLogging`: whether each log is on, by which of the two routes, and its file); the "Not covered" list (`notCovered`), with the admin commands whose script says nothing of what they gave (`COMMANDS_WITHOUT_RESULT`) and the lines that turn the logs on (`LOG_LINES_TO_ADD`) |
+| The game's logs | `packages/core/game-log.ts`, no I/O | A target's filters read as the game reads them (`fileFor`, `passesChannel`); a log's files listed (`LOG_FILES_SH`, `parseLogFiles`); its lines read in the game's format (`parseLogChunk`); the team matched by character and account (`teamIndex`, `teamAction`), and the characters the same lines show using an admin power (`godsOf`); every account name, station id and address taken out before a line is shown (`cleanText`) |
+| The work | `drivers/swg-source/audit.ts`, made in `gm.ts` | The store's gifts, calls that changed the game (`changesSomething`) and `test_list` rows; the game's database; `exe/linux/localOptions.cfg` and `logServerTargets.cfg` read from the game's container; each log that is on listed and read from its newest end with `tail -c`, in the game's container, at most `LOG_READ_BYTES` (4 MB) of each |
 | Who | The tool `audit`, held by the developer alone (and in `OPERATOR_BLOCKED`, so the Tools page never runs it); the Audit page (Records), `POST /api/audit`, which asks for the password again every time (`asked`), and which an open deployment refuses with what to use instead (the Developer key) | |
 
 ```mermaid
@@ -2868,23 +2869,48 @@ flowchart TD
     ask["The tool audit, or the Audit page with the password given again"] --> store["The store: gifts by who gave them, calls that changed the game, the test list's changes"]
     ask --> db{"Is the game's database set?"}
     db -- yes --> team["players and market_auctions, read only: the team by account, its listings now"]
-    db -- no --> notread["The team: not read, and why"]
+    db -- no --> notread["The team: not read, and why. The logs are matched by first name"]
     ask --> cfg{"Can the game's logging configuration be read?"}
-    cfg -- yes --> logs["Each of the game's logs: on or off"]
-    cfg -- no --> unknown["Each: not known, and why"]
+    cfg -- yes --> state{"Is a log on: a file target that lets its channel through?"}
+    cfg -- no --> unknown["Each log: not known, and why"]
+    state -- no --> off["Each log: off, with the lines that turn it on"]
+    state -- yes --> list["Its file and rolled-over files, listed in the game's container"]
+    list -- none --> unwritten["On, but not written yet: the game writes it from its next start"]
+    list -- files --> tail["Read newest first with tail -c, at most 4 MB, until a file starts before the period"]
+    tail --> lines["Lines of the period, the team's and those of characters seen using an admin power, without accounts or addresses"]
     store --> report["The report, with Not covered at its end"]
     team --> report
     notread --> report
-    logs --> report
     unknown --> report
+    off --> report
+    unwritten --> report
+    lines --> report
 ```
+
+**Where the game writes its logs.** Every process of the game reads `localOptions.cfg` (`servercommon.cfg`
+includes it); the LogServer also reads `logServerTargets.cfg`. A channel lands in a file in one of two ways,
+and the report reads either:
+
+- a `[SharedLog] logTarget=file:<path>{<filters>}` in `localOptions.cfg`: each process writes the lines
+  itself, appending to the same file. The lines of `LOG_LINES_TO_ADD` do this for both logs. No LogServer and
+  no new image: on a deployment that adds a custom folder's `.cfg` files to `localOptions.cfg` at each start,
+  one more file there, and a restart.
+- a `file:` target in `logServerTargets.cfg` (inside the game's image), written by the LogServer from what the
+  processes send it through `logTarget=net:<address>:44467` in `localOptions.cfg`.
+
+The path is relative to `exe/linux`. The game rolls a file over to `<path>-2`, `-3` … at 2,000,000,000 bytes
+and rotates nothing else; a `<path>.1` is someone else's rotation (with several processes appending, only a
+rotation that copies and truncates works). The facts, with file and line, are in
+[the note](../knowledge/the-game-keeps-no-customer-service-log.md).
 
 | Question | Answer |
 |---|---|
-| Who is the team? | The test list and the staff characters this service is configured with, and every other character of their accounts. The game's admin table names accounts by their login name, which the game's database does not hold: an admin account with no character on either list is not found, and "Not covered" says so |
-| How is an account shown? | As a short label of its keyed hash (the key of the attendance's hashes), the same every time; never its id |
-| What is not covered? | The game's customer service and god mode logs, off as the game ships (its file targets are commented out); the admin commands that log nothing even when they are on; changes made in the database or by code in the game; the bazaar's history |
-| What survives a restart? | Nothing is kept: the report is read again each time |
+| Who is the team? | The test list and the staff characters this service is configured with, and every other character of their accounts. In the game's logs, also every character the same lines show using an admin power (an admin command run, a console command, god mode turned on), marked "on neither list". The game's admin table names accounts by their login name, which the game's database does not hold: an admin account with no character on either list that used no admin power in the period is not found, and "Not covered" says so |
+| How is a line of the game's log matched? | By the character's object id and its account's station id (the game prints a station id unsigned, so a negative id of the database is matched plus 2^32), read from the database; with no database, by first name, and the report says so |
+| How is an account shown? | As a short label of its keyed hash (the key of the attendance's hashes), the same every time; never its id. A line of the game's log shows its character's name only: the account name and address of a god mode line, and every station id, are taken out |
+| How much is read? | Each log's newest 4 MB at most (`LOG_READ_BYTES`), newest file first; at most 200 of the team's lines are shown, the newest. A last line still being written is left out. When the read stops before the period's start, "Not covered" says how far back it reached |
+| What is not covered? | Each log that is off, not known, or on and not read (with why); for a log that is read, the time before its files start (it was turned on then, or older lines were rotated away or lost with the container); what an admin command did beyond its name, target and arguments (the script of `/grantSkill` and others writes nothing of its own); admin accounts not found; changes made in the database, by code in the game or through the server console; the bazaar's history while the customer service log is off |
+| What survives a restart? | Nothing is kept by the service: the report is read again each time, from the game's files as they are. The files survive a restart of the game; they are lost when the game's container is made again unless its `exe/linux/logs` folder is on a volume |
 | Is it recorded? | A call of the tool is in the activity log like any other. The page's reads are not tool calls |
 
 ### The first-run setup

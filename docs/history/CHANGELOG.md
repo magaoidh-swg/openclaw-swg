@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The audit report reads the game's own logs** (#333). When the game writes its customer service and god
+  mode logs, the tool `audit` and the Audit page show what the team did in the period: every admin command a
+  character ran with its target and arguments, god mode on and off, trades and credits, newest first, by
+  character name only (an account's login name, a station id and an address are taken out before anything is
+  shown). A character on neither the test list nor the staff list is shown, marked, when the log shows it
+  using an admin power. The files are read from their newest end in the game's container (`tail -c`, at most
+  4 MB of each log, 200 lines shown; the game's own rollover `-2`, `-3` and a rotated `.1` too), every time the
+  report is asked: nothing is stored, no store migration. "Not covered" shrinks to what is still not recorded:
+  where a log's files start, what an admin command did beyond its arguments, admin accounts not found,
+  changes made in the database, by code or through the server console.
+
+  What an upgrading server sees: nothing new until the game writes its logs; the Audit section "What the team
+  did, from the game's own logs" then says they are off and shows the three lines that turn them on (in the
+  game's `exe/linux/localOptions.cfg`, or a `.cfg` file of a deployment's custom folder, then a restart of the
+  game with nobody online). A deployment needs nothing else: the service reads the files through the game's
+  container as it reads its configuration. A volume for the game's `exe/linux/logs` keeps them when the
+  container is made again. Corrected: "Not covered" said `/grantSkill`, `/setExperience`, `/grantBadge` and the
+  other admin commands of the game's scripts log nothing even with the log on. The engine writes each of them,
+  with its target and arguments (`CommandQueue.cpp`); only what they then gave is not written. The list is
+  `COMMANDS_WITHOUT_RESULT` (was `UNLOGGED_COMMANDS`).
+
 ## Server 0.45.0
 
 A whole rehearsal no longer lets the game complete its quest, so it pays no quest experience (#362).
