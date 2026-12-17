@@ -26,7 +26,7 @@ import { useLoad } from "@/lib/live";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { payoutPreview, type TableRow } from "@/lib/payout";
 import { ActionsOff, act, useTools } from "@/pages/operate";
-import { planSteps, rehearsalLine, rehearsalsOn, type Rehearsal } from "@/lib/rehearsal";
+import { endedLine, endedOf, planSteps, rehearsalLine, rehearsalsOn, type Rehearsal } from "@/lib/rehearsal";
 import { ATTENDANCE_MINUTES, attendanceState, attendeeWords, resultWords, EVENT_TOKEN_OPTIONS, HERALD_REACH, newAttendance, tokensFor, type AttendanceFields, type AttendanceView } from "@/lib/attendance";
 
 /** What a person can do with a piece of content in each state. */
@@ -1133,7 +1133,7 @@ function StartStory({ id }: { id: string }) {
 function RehearseStory({ content }: { content: Content }) {
   const tools = useTools();
   const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
-  const running = useLoad(() => api.get<{ rehearsals: Rehearsal[] }>("rehearsals").catch(() => ({ rehearsals: [] as Rehearsal[] })), []);
+  const running = useLoad(() => api.get<{ rehearsals: Rehearsal[]; ended?: Rehearsal[] }>("rehearsals").catch(() => ({ rehearsals: [] as Rehearsal[], ended: [] as Rehearsal[] })), []);
   const steps = planSteps(content.data);
   const [player, setPlayer] = useState("");
   const [pick, setPick] = useState(0);
@@ -1142,6 +1142,7 @@ function RehearseStory({ content }: { content: Content }) {
   if (!tools) return null;
   const allowed = rehearsalsOn(rules.data);
   const mine = (running.data?.rehearsals ?? []).filter((r) => r.content === content.id);
+  const past = endedOf(running.data?.ended, content.id);
   const run = async (args: Record<string, unknown>) => {
     setBusy(true);
     const r = await act("story", args);
@@ -1219,6 +1220,23 @@ function RehearseStory({ content }: { content: Content }) {
           </div>
         ))}
         {said ? <p className="text-muted-foreground">{said}</p> : null}
+        {past.length ? (
+          <div className="flex flex-col gap-2">
+            <p className="font-medium">Ended rehearsals of this draft</p>
+            {past.map((r) => (
+              <details key={r.id} className="rounded-md border p-3" open={r === past[0]}>
+                <summary className="cursor-pointer">{endedLine(r, (iso) => when(iso))}</summary>
+                {r.log.length ? (
+                  <ul className="mt-2 list-disc pl-5 text-xs text-muted-foreground">
+                    {r.log.slice(-8).map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </details>
+            ))}
+          </div>
+        ) : null}
         <p className="text-xs text-muted-foreground">In game, the character steers it by a tell to a Sandbox name: again, next, back or end.</p>
       </CardContent>
     </Card>

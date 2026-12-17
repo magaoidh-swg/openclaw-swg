@@ -191,6 +191,10 @@ const REHEARSAL_LOG = (story: string) => `rhlog:${story}`;
 export const REHEARSED = (oid: string) => `rehearsed:${oid}`;
 /** Lines a rehearsal's own log keeps, newest last. */
 export const REHEARSAL_LOG_MAX = 40;
+/** The rehearsals that ended, newest last, so that a draft's page shows how its last ones ended, with their logs (#379). */
+const REHEARSALS_ENDED = "rh:ended";
+/** How many ended rehearsals that list keeps, across every draft. Their runs and logs stay in the store as before. */
+export const REHEARSALS_ENDED_MAX = 20;
 /** How long a rehearsal lasts before the service ends it, unless a person ends it first. */
 export const REHEARSAL_MINUTES = 120;
 /** How a rehearsal is steered: the step again where the character stands, the next or the step before, or the end. */
@@ -282,6 +286,14 @@ export function createStoryRunner(d: StoryRunDeps) {
     try {
       const list = JSON.parse((await (await d.store()).kvGet(REHEARSAL_LOG(story))) ?? "[]") as unknown;
       return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const endedIds = async (): Promise<string[]> => {
+    try {
+      const list = JSON.parse((await (await d.store()).kvGet(REHEARSALS_ENDED)) ?? "[]") as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && isRehearsal(x)) : [];
     } catch {
       return [];
     }
@@ -631,6 +643,12 @@ export function createStoryRunner(d: StoryRunDeps) {
         }
       }
       await note(run.story, "closed", text);
+      try {
+        const ended = (await endedIds()).filter((id) => id !== run.story);
+        await (await d.store()).kvSet(REHEARSALS_ENDED, JSON.stringify([...ended, run.story].slice(-REHEARSALS_ENDED_MAX)));
+      } catch (e) {
+        console.error(`[swg-gamemaster] rehearsal ${run.story} ended and is not listed among the ended ones: ${says(e)}`);
+      }
       return;
     }
     try {
@@ -880,6 +898,16 @@ export function createStoryRunner(d: StoryRunDeps) {
       for (const id of (await active()).filter(isRehearsal)) {
         const run = await load(id);
         if (run?.state === "running") out.push({ ...run, log: await rehearsalLog(id) });
+      }
+      return out;
+    },
+
+    /** The rehearsals that ended (#379), newest first, at most REHEARSALS_ENDED_MAX, each with its own log, whose last line says how it ended. */
+    async endedRehearsals(): Promise<Array<RunState & { log: string[] }>> {
+      const out: Array<RunState & { log: string[] }> = [];
+      for (const id of (await endedIds()).reverse()) {
+        const run = await load(id);
+        if (run && run.state !== "running") out.push({ ...run, log: await rehearsalLog(id) });
       }
       return out;
     },

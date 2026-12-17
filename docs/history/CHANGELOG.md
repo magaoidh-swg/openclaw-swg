@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A rehearsal that ended stays on its draft's page** (#379). The Lore page's "Rehearse it in game" card showed
+  a rehearsal's log only while it ran, so the last lines of a whole rehearsal (its quest taken out of the journal
+  and no quest experience paid, then how it ended) were never on the page. The card now lists the draft's last
+  three ended rehearsals, newest first, each with how it ended and its log, from the store (`GET /api/rehearsals`
+  answers `ended` beside `rehearsals`). The service keeps the ids of the last 20 ended rehearsals; a rehearsal
+  that ended before this release is not listed. No store migration.
+
 - **The audit report reads the game's own logs** (#333). When the game writes its customer service and god
   mode logs, the tool `audit` and the Audit page show what the team did in the period: every admin command a
   character ran with its target and arguments, god mode on and off, trades and credits, newest first, by
