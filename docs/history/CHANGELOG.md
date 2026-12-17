@@ -6,6 +6,42 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.41.0
+
+The external agent host is gone (issue #229): every name is answered by this application, and the
+two tells-channel plugins are removed. Also: a playable story's plain message shown and completed by
+the service (#304), archiving next year's draft of a yearly arc as a "no" (#305), the World page's
+last look at the planetary map (#298), the Model use page's sentence about prices (#303), Core3's
+Studio starting quietly with only its jobs on the Settings page (#297), a drafted lesson or prompt
+version read against the built-in rules (#144), and the documents the gap analyses found wrong
+(#295). No new game image: bridge 7 (0.40.0) is what this release uses.
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **A name that was answered outside is kept, answers nothing, and waits for a person (#229).** A
+  name of the Names page that had "Answered here" off (its tells left to an agent host) is not
+  switched to be answered by this application: its tells are recorded and refused (`waiting`)
+  without a word to the player, the game's events start nothing for it, and the Names page and the
+  Now page say that a person must choose a mode for it and save it. Saving it is what makes this
+  application answer it. **Switch the agent host's channel for that game off first**, so that
+  nothing answers twice; then remove the plugin from the host (the service changes nothing there).
+  A name already answered here is unchanged.
+- **`tellIntake` is `on` or `off` (#229).** `record` and `answer-refusals` are still read, as
+  `on`. With it on, a sender a name refuses is told why, at most once in ten minutes. SWG Source's
+  default is `on`; Core3's stays `off` (switched on for each server; the game's agent inbox is one
+  queue, so nothing else may poll it).
+- **A name is bound only to a mode this application can answer (#229)**: on SWG Source the game
+  master, Support, Staff, the author and the Narrator; on Core3 Staff. One kept in another mode
+  (developer, QA) says so on the Names page and cannot be saved as it is.
+- **The OpenClaw plugins `swg-source-nge` and `swg-emu-precu` get no new version (#229)**; the
+  tag families end at 0.13.0 and 0.8.0, and the release workflow packs no plugin.
+- **A playable story's plain message is a task the service completes (#304)**: it shows the message
+  in a window and completes the task at once. A story started on 0.40.0 keeps the game's window in
+  its journal; `story action=restage` completes its open message.
+- **No store migration**, no new setting. The Studio asks the service `GET /runner/jobs` at start;
+  a Studio and a service of different releases show every job, as before (#297).
+
+
 ### A drafted lesson or prompt version shows the built-in rules it may go against (#144)
 
 On the deployed 0.40.0 the review job drafted a lesson for Support ("when giving a compass direction,
