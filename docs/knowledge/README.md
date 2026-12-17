@@ -40,6 +40,7 @@ in `swgsource-src`.
 | [Script variables are memory, objvars are saved](script-variables-and-objvars.md) | Which of the two a value belongs in, and what a restart does to each |
 | [Bad input can stop a game server](bad-input-stops-the-process.md) | A native on bad input ends the process; a Java `try` does not help |
 | [A character's account is in the game's table `players`](a-characters-account-is-in-players.md) | `players.station_id` maps each character to its account, read only with no game change; a listening world character writes `near`, `left` and `heard` with the player's object id |
+| [The game keeps no customer service log as it ships](the-game-keeps-no-customer-service-log.md) | Its customer service and god mode channels reach no file until two cfg lines are uncommented; some admin commands log nothing even then |
 | [A shipped holiday has two switches, and one of them is not saved](holidays-two-switches.md) | A key of the configuration at start gates its gifts and quests; a universe-wide event, not saved, brings its decorations |
 | [A timed spawn region spawns once; a lair respawns](timed-spawn-regions-spawn-once.md) | `createCircleRegionWithSpawn` creates its table once and ends; a lair is the game's hunting ground |
 | [A lair is not saved, takes its creatures with it, and can end by itself](a-lair-is-not-saved-and-takes-its-creatures.md) | Placed again after a restart, never twice in one run; gone at once in a mission city; its creatures count for kill tasks |

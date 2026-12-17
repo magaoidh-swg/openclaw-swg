@@ -440,13 +440,14 @@ What the design fixes: the report is read only, for the owner only, and says wha
 |---|---|---|
 | Every gift the game master made, by route | The store's `gift` table (the Given page) | Yes, in code |
 | Every call an agent or a person made | The activity log (`tool_call`) | Yes, in code |
-| Admin commands that created or gave something, with who ran them | The game's customer service log: `script/gm/cmd.java` writes to `CustomerServiceLog` ([game-systems.md](game-systems.md)) | Where the log lands on disk and whether the driver can read it: *unverified*, #333's first step |
-| Trades, mail attachments, bank and bazaar transfers from a team or test character to another | The game's logs or database | *Unverified*: nothing found yet |
+| Admin commands that created or gave something, with who ran them | The game's customer service log: `script/gm/cmd.java` writes to `CustomerServiceLog` ([game-systems.md](game-systems.md)) | It lands nowhere as the game ships: both log targets are commented out ([note](../knowledge/the-game-keeps-no-customer-service-log.md)). Turning it on, and its reader, wait for the owner (#333) |
+| Trades, bank and bazaar transfers from a team or test character to another | The same log (`Trade:`, `Money:`, `Bank:`, `Auction:`); the bazaar's listings now in `market_auctions` | The listings now: read by the report. The rest: in that log, once it is on. Mail that carries an item: none found |
+| The team by account | `players.station_id` for the test list and the staff characters | Read by the report; an admin account with no character on either list is not found |
 | The same on Core3 | Core3's logs | Not found |
 | What is not covered | A row of its own, listing each source the game did not give | |
 
-- **Owner only.** A tab of Records that asks for the password again, and a tool `audit` held by the
-  developer role alone. It names accounts and characters: nothing of it goes into a public issue.
+- **Owner only.** A tab of Records (Audit) that asks for the password again every time, refused on an
+  open deployment, and a tool `audit` held by the developer role alone (and never run by the Tools page). It names accounts and characters: nothing of it goes into a public issue.
 - **Under Official it is the answer to decision 5 of #321**: what goes round the game master is
   found, not prevented. Under Official it also lists every change to the test list (4.2).
 
@@ -825,7 +826,7 @@ flowchart LR
 **Not confirmed**, and left to the issue named:
 
 - Where the game writes its customer service log, and any record of trades, mail, bank and bazaar
-  transfers (#333). Core3's equivalent.
+  transfers (#333): nowhere as it ships, see section 8. Core3's equivalent: not looked at.
 - Which of the game's items are tokens (#325): answered, see section 9.
 - Whether a placed world-change character writes `near` and `left` as a scene's actor does (#325):
   yes, see section 9.

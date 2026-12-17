@@ -153,7 +153,7 @@ describe("tools", () => {
     const names = createTools(resolveSettings(CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })).map((t) => t.name);
     expect(names).toEqual([
       "status", "online", "logs", "console", "sql", "find", "read", "catalog", "grant", "inspect", "quest",
-      "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "player", "spawn", "undo", "journal", "tell", "events", "lore", "draft", "activity", "story", "arc", "stop", "world", "news", "history", "situation", "resources", "scene", "actor", "scene_events", "ask", "narrate", "chronicle", "prop", "qatool", "eval", "backup", "restart", "approval", "ticket", "notes", "feedback", "proposal", "guide",
+      "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "player", "spawn", "undo", "journal", "tell", "events", "lore", "draft", "activity", "audit", "story", "arc", "stop", "world", "news", "history", "situation", "resources", "scene", "actor", "scene_events", "ask", "narrate", "chronicle", "prop", "qatool", "eval", "backup", "restart", "approval", "ticket", "notes", "feedback", "proposal", "guide",
     ]);
   });
 });

@@ -10,7 +10,7 @@
  */
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { againCheck, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -377,6 +377,12 @@ export interface WebOptions {
    * its end, and pays: unset, the page only shows it (the operator's actions are off). Unset: this server counts none.
    */
   attendance?: { view: (event: string) => Promise<unknown>; close?: (event: string) => Promise<string> };
+  /**
+   * The owner's audit report (#333): what was given and changed and by whom, the team by account and its listings, and
+   * what the game does not record. Shown only with the password given again; an open deployment never shows it. Unset:
+   * this server has none.
+   */
+  audit?: (days?: number) => Promise<unknown>;
   /** The rehearsals of drafts that are not over (#334), with their own logs. Unset: this server has none. */
   rehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
@@ -1137,6 +1143,18 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, await scheduleView(store));
     }
     const closeOf = /^\/api\/events\/([a-z0-9-]{1,80})\/close$/.exec(path);
+    // The owner's audit report (#333): read only, and asked for with the password every time, whatever the session.
+    if (path === "/api/audit" && req.method === "POST") {
+      if (!o.audit) return json(res, 404, { error: "this server has no audit report" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (!(await asked(res, body.password, "see the audit report", OPEN_AUDIT_REFUSAL))) return true;
+      const days = body.days === undefined || body.days === null || body.days === "" ? undefined : Number(body.days);
+      try {
+        return json(res, 200, await o.audit(days));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
     if (closeOf && req.method === "POST") {
       if (!o.attendance?.close) return json(res, 403, { error: "this server does not let the web application close an event (SWG_MCP_WEB_ACTIONS)" });
       const event = await store.getContent(closeOf[1] ?? "");

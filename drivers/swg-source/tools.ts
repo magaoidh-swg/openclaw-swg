@@ -1219,6 +1219,26 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
     tool(
       server,
       {
+        name: "audit",
+        label: "Audit report",
+        description: [
+          "Read-only, for the owner alone. What this service knows about what was given and changed on the server over the last days: every gift by who gave it (agents, people, the service's own payouts), every call that changed the game, the changes to the test list, the team's characters by account (the test list and the staff characters, and every character of their accounts, from the game's database) and the team's bazaar listings now.",
+          "It ends with NOT COVERED: which of the game's own logs are off (read from the game's logging configuration, or not known), the admin commands that log nothing even when they are on, and what the game never records. An account is shown as a short label, never its id.",
+          "It names characters and accounts: never paste it into a public place.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            days: { type: "integer", minimum: 1, maximum: 90, description: "How far back, in days. Default 30." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.audit(p, signal),
+    ),
+    tool(
+      server,
+      {
         name: "story",
         label: "Story memory",
         description: [

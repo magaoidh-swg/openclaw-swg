@@ -180,6 +180,7 @@ import { parseStaffFlags } from "../../packages/core/tells.js";
 import { RULESET_WORDS } from "../../packages/core/ruleset.js";
 import { checkAttendance, rewardVerdict, rewardWords } from "../../packages/core/attendance.js";
 import { createEvents } from "./events.js";
+import { auditLines, createAudit } from "./audit.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -1547,6 +1548,21 @@ export function createGm(d: GmDeps) {
     return problems.length ? { problems, note: "" } : { problems, note };
   }
 
+  /** The audit report (audit.ts): read only, the owner's. */
+  const audit = createAudit({
+    store: () => stories(),
+    iso: d.iso,
+    dbUnset: () => (d.dbUnset ? d.dbUnset() : "this server does not read the game's database"),
+    ...(d.sqlplus ? { sqlplus: d.sqlplus } : {}),
+    readFile: async (relative, signal) => {
+      if (!d.mainPath) return undefined;
+      const r = await d.exec(["cat", "--", d.mainPath(relative)], { allowFail: true }, signal);
+      return r.code === 0 ? r.stdout : undefined;
+    },
+    testCharacters: () => testCharactersNow(s),
+    staffCharacters: s.staffCharacters,
+  });
+
   /** Events that count attendance (events.ts): the herald, the presences, the accounts and the one payout per account. */
   const eventsOf = createEvents({
     store: () => stories(),
@@ -2794,6 +2810,13 @@ export function createGm(d: GmDeps) {
     syncHolidays: (signal?: AbortSignal) => holidays.sync(signal),
     /** The clock's part for the events that count attendance (main.ts, every minute): open, keep, read accounts, close (events.ts). */
     syncEvents: (signal?: AbortSignal) => eventsOf.sync(signal),
+    /** The tool audit: the report as lines. Read only. */
+    async audit(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const days = p.days === undefined || p.days === null || p.days === "" ? undefined : Number(p.days);
+      return auditLines(await audit.report(days, signal));
+    },
+    /** The Audit page's report (behind the password, asked again). */
+    auditReport: (days?: number, signal?: AbortSignal) => audit.report(days, signal),
     /** A person closes an event that counts attendance before its end; a second close pays nothing. */
     closeEvent: (id: string, signal?: AbortSignal) => eventsOf.close(id, signal),
     /** What the Lore page shows of an event's attendance: by character, never by account. */

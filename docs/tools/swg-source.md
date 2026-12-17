@@ -32,6 +32,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`lore`](#lore) | Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from. |
 | [`draft`](#draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
 | [`activity`](#activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (journal), and not for what the game reported (events). |
+| [`audit`](#audit) | When the owner asks what was given or changed and by whom, what the team sells on the bazaar, or what the game itself does not record. Read only; the developer's alone. |
 | [`story`](#story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`arc`](#arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself. |
 | [`stop`](#stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use undo; for one arc, arc action=suspend. |
@@ -666,6 +667,24 @@ Examples:
 | `since` | string |  | How far back: 30m, 6h, 2d. |
 | `limit` | integer |  | Most calls to return. Default 20. |
 | `full` | boolean |  | Arguments and results in full. |
+
+## audit
+
+**Audit report**
+
+```text
+Read-only, for the owner alone. What this service knows about what was given and changed on the server over the last days: every gift by who gave it (agents, people, the service's own payouts), every call that changed the game, the changes to the test list, the team's characters by account (the test list and the staff characters, and every character of their accounts, from the game's database) and the team's bazaar listings now.
+It ends with NOT COVERED: which of the game's own logs are off (read from the game's logging configuration, or not known), the admin commands that log nothing even when they are on, and what the game never records. An account is shown as a short label, never its id.
+It names characters and accounts: never paste it into a public place.
+Use when: When the owner asks what was given or changed and by whom, what the team sells on the bazaar, or what the game itself does not record. Read only; the developer's alone.
+Examples:
+- "What did the agents and the team give out this month?" → {}
+- "Anything given or changed in the last week?" → {"days":7}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `days` | integer |  | How far back, in days. Default 30. |
 
 ## story
 

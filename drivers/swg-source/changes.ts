@@ -8,6 +8,8 @@
 const READ_TOOLS: ReadonlySet<string> = new Set([
   "status", "online", "logs", "console", "sql", "find", "read", "catalog", "inspect", "inventory",
   "journal", "events", "lore", "activity", "history", "situation", "scene_events", "guide", "approval",
+  // The audit report reads the store, the game's database and its configuration (#333): nothing changes.
+  "audit",
   // The resource report reads the game's database and writes the service's own readings: nothing in the game changes.
   "resources",
   // A draft changes nothing until a person approves it on the Lore page: that is its approval.

@@ -344,6 +344,8 @@ async function main(): Promise<void> {
             ? (await game.gm.rehearsals()).map((r) => ({ id: r.story, content: r.content, version: r.version, player: r.player, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log }))
             : [],
         holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),
+        // The owner's audit report (#333): behind the password, asked again; an open deployment never shows it.
+        audit: game ? async (days) => (game ? game.gm.auditReport(days) : undefined) : undefined,
         // An event's attendance (#325): who came, by character, and what was paid. Closing one early is one of the operator's actions.
         attendance: game ? { view: async (id) => game?.gm.eventView(id), ...(webActions ? { close: async (id) => (game ? game.gm.closeEvent(id) : "this server has no game") } : {}) } : undefined,
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
