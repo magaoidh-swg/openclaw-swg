@@ -1,5 +1,5 @@
 /**
- * Where a canon entry applies (issue #197): everywhere, or a list of the game's ground planets.
+ * Where a lore entry applies (issue #197): everywhere, or a list of the game's ground planets.
  * Pure: no store and no game. The list of ground planets is the driver's, passed in.
  *
  * Seven kinds take a scope of their own. A place has its one planet in its data, and a story the
@@ -130,7 +130,7 @@ export function groundOf(zone: string | undefined, ground: readonly string[]): s
   return space && ground.includes(space) ? space : undefined;
 }
 
-/** A filter of the Canon page and the data API: every entry, those for everywhere only, or those that apply on a planet. */
+/** A filter of the Lore page and the data API: every entry, those for everywhere only, or those that apply on a planet. */
 export type ScopeFilter = "all" | "everywhere" | string;
 
 export function matchesScope(c: Placed, filter: ScopeFilter | undefined): boolean {

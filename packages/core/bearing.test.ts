@@ -44,7 +44,7 @@ describe("how far and which way a place is from a player (issue #249)", () => {
   it("finds the place in every kind of line the place lookup gives", () => {
     expect(spotInLine('  Starport "Theed Starport"  | planet naboo, x -4852, z 4171')).toEqual({ planet: "naboo", x: -4852, z: 4171 });
     expect(spotInLine("  theed  | planet naboo, x -5000, z 4100, radius 400 m")).toEqual({ planet: "naboo", x: -5000, z: 4100 });
-    expect(spotInLine("[canon place] The fountain: naboo -4870 4120 (a good spot: seen in game, kept 2026-12-01)  (c-1)")).toEqual({ planet: "naboo", x: -4870, z: 4120 });
+    expect(spotInLine("[lore place] The fountain: naboo -4870 4120 (a good spot: seen in game, kept 2026-12-01)  (c-1)")).toEqual({ planet: "naboo", x: -4870, z: 4120 });
     expect(spotInLine("[place] naboo -4852, 4171: a player can stand here")).toEqual({ planet: "naboo", x: -4852, z: 4171 });
     expect(spotInLine("[map] 2 place(s) on the planets' own maps")).toBeUndefined();
   });

@@ -457,7 +457,7 @@ async function promptsView(store: Store, slot: string) {
 
 /**
  * The roadmap of a year (issue #191, slice 5): every arc as a bar (packages/core/roadmap.ts), the
- * events of the canon on their own lane, the conflicts the service can see, the chains a person may
+ * events of the lore on their own lane, the conflicts the service can see, the chains a person may
  * arm at once, and the arcs the year can archive. Patterns are never started, so they are not on it.
  */
 async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean) {
@@ -617,7 +617,7 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
-    // A good spot: a world change a person saw working in game, kept as an approved canon place (issue #138).
+    // A good spot: a world change a person saw working in game, kept as an approved lore place (issue #138).
     const spotOf = /^\/api\/world\/([a-z0-9_:-]{3,80})\/spot$/.exec(path);
     if (spotOf && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
@@ -694,7 +694,7 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(held)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
       }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
-      // An arc sent back to draft or archived leaves the roadmap with the canon: it no longer starts by itself.
+      // An arc sent back to draft or archived leaves the roadmap with the lore: it no longer starts by itself.
       if (held.kind === "arc" && body.state !== "approved" && body.state !== "active" && (await store.getArcSchedule(held.id))?.state === "armed") {
         await disarmArc(store, held, `operator (it is ${body.state} now)`, new Date(now()).toISOString());
       }
@@ -1542,7 +1542,7 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
     if (path === "/api/holidays") {
-      // The game's shipped holidays: the keys it was started with, what runs, and the events of the canon that name each.
+      // The game's shipped holidays: the keys it was started with, what runs, and the events of the lore that name each.
       if (!o.holidays) return json(res, 200, { missing: "this server has no game whose holidays it can start", holidays: [], events: [] });
       return json(res, 200, await o.holidays());
     }

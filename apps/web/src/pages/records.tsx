@@ -224,7 +224,7 @@ export function StoriesPage() {
   return (
     <Page
       title="Stories in play"
-      hint="One character's story as it is being played: the game master's plan for them, and what has happened so far. A playable story from the canon shows here once it is started for a character; so does a story an agent begins for a player."
+      hint="One character's story as it is being played: the game master's plan for them, and what has happened so far. A playable story from the lore shows here once it is started for a character; so does a story an agent begins for a player."
       actions={
         <Select value={status} onValueChange={(v) => setParams({ status: v })}>
           <SelectTrigger className="w-32">
@@ -306,7 +306,7 @@ export function StoryPage() {
                           : "Abandoned by the player"}
                     </CardTitle>
                     <CardDescription>
-                      From <Link to={`/canon/${d.run.content}`}>{d.run.content}</Link>, version {d.run.version}. The server places what each step needs and completes it by rule; the in-game agent only answers when the player speaks to a character.
+                      From <Link to={`/lore/${d.run.content}`}>{d.run.content}</Link>, version {d.run.version}. The server places what each step needs and completes it by rule; the in-game agent only answers when the player speaks to a character.
                     </CardDescription>
                   </CardHeader>
                   {d.run.state === "running" ? (
@@ -572,7 +572,7 @@ export function EventsPage() {
   query.set("limit", "300");
   const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [params.toString()]);
   return (
-    <Page title="Game log" hint="What the game server reported: logins, finished quests, results of calls, what a scene's characters heard and said. Not the server events you plan: those are written in the canon.">
+    <Page title="Game log" hint="What the game server reported: logins, finished quests, results of calls, what a scene's characters heard and said. Not the server events you plan: those are written in the lore.">
       <div className="flex flex-wrap items-center gap-2">
         <Filter name="type" placeholder="type: login, scene, result" params={params} setParams={setParams} />
         <Filter name="player" placeholder="character" params={params} setParams={setParams} />

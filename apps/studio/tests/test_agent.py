@@ -59,16 +59,16 @@ def test_a_different_reason_or_a_success_starts_the_count_again() -> None:
     assert not refusals.stuck("catalog", "12 rows", failed=False)
     assert not refusals.stuck("draft", "error: no such planet", failed=True)
     # the same words from another tool are another refusal
-    assert not refusals.stuck("canon", "error: no such planet", failed=True)
+    assert not refusals.stuck("lore", "error: no such planet", failed=True)
 
 
 # An arc for May next year (issue #318): the service's two answers, played. The roadmap read for May holds the
 # arc armed there; a draft inside it is saved with a warning; one after it is saved clean.
 MAY = "planned 2027-05-01 to 2027-05-21: The May Watch: A signal from the dunes.  (the-may-watch-0000)"
 WARNING = (
-    "draft the-may-signal-0000 saved (arc, version 1). It is not canon.\n"
+    "draft the-may-signal-0000 saved (arc, version 1). It is not approved lore yet.\n"
     "WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the"
-    " Canon and Roadmap pages before approving it:\n"
+    " Lore and Roadmap pages before approving it:\n"
     "- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21)."
 )
 

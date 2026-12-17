@@ -31,7 +31,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 |---|---|---|
 | 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Write, In the game, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and on the words page), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has |
 | 1a | `packages/web/features.ts` and `apps/web/src/lib/features.ts` | Only for a new feature: add it to `FEATURES` in both (a test holds them equal), derive it in `featuresOf` from the tools or the parts the service has, never from the driver's name, and give it its words in `FEATURE_WORDS`. A section of a page that needs a feature asks `useHas()` (`apps/web/src/lib/server.tsx`) |
-| 2 | `apps/web/src/lib/words.ts`, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of canon entry |
+| 2 | `apps/web/src/lib/words.ts`, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of lore entry |
 | 3 | `apps/web/src/pages/<name>.tsx` | The page. Load with `useLoad` from `apps/web/src/lib/live.tsx`, so that it reads again when the live tick moves |
 | 4 | `apps/web/src/App.tsx` | The `<Route>` |
 | 5 | `apps/web/src/lib/api.ts` | The types of what the API returns, and a method on `api` |

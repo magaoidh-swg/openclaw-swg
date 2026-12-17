@@ -4,7 +4,7 @@ import { arcOutside, castOutside, castsPlaced, checkScope, entryPlanets, groundO
 
 const GROUND = ["tatooine", "naboo", "corellia", "rori", "yavin4", "kashyyyk_main"];
 
-describe("where a canon entry applies", () => {
+describe("where a lore entry applies", () => {
   it("is everywhere when nothing is given", () => {
     for (const none of [undefined, null, "", [], { planets: [] }, {}, "null"]) expect(checkScope("theme", none, GROUND)).toBeUndefined();
   });
@@ -71,7 +71,7 @@ describe("where a canon entry applies", () => {
     expect(inScope(theme, "naboo")).toBe(false);
     expect(inScope(old, "naboo")).toBe(true);
     expect(inScope(place, "rori")).toBe(false);
-    // the Canon page's filter: all, everywhere only, or a planet (its own and everywhere)
+    // the Lore page's filter: all, everywhere only, or a planet (its own and everywhere)
     expect([theme, old, place, story].map((c) => matchesScope(c, "all"))).toEqual([true, true, true, true]);
     expect([theme, old, place, story].map((c) => matchesScope(c, "everywhere"))).toEqual([false, true, false, false]);
     expect([theme, old, place, story].map((c) => matchesScope(c, "rori"))).toEqual([true, true, false, false]);

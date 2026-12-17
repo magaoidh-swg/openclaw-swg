@@ -1,11 +1,11 @@
 /**
- * The game's shipped holidays, as events of the canon (issue #154).
+ * The game's shipped holidays, as events of the lore (issue #154).
  *
  * A holiday has two switches in the game (docs/knowledge/holidays-two-switches.md): the key
  * `[GameServer] <name>` that the game was started with, which gates its quests, gifts and guards,
  * and the universe-wide event that brings its decorations and vendors, which a script starts and
  * stops at run time. The service starts and stops the second, and only for a holiday whose key is
- * on: an event of the canon names the holiday (`data.holiday`), and while an approved event that
+ * on: an event of the lore names the holiday (`data.holiday`), and while an approved event that
  * names it is in force the holiday runs; when none is, it is stopped. A holiday no event names is
  * left to the game.
  *
@@ -75,7 +75,7 @@ export function cannotStart(h: Holiday, facts: HolidayFacts): string | undefined
   return facts.keys[h] ? undefined : `this game was not started with [GameServer] ${h}=true, so ${HOLIDAYS[h]} cannot run here: its quests and gifts need the key, and the game's own controller stops the holiday at its next start. Set the key in the game's configuration and restart the game, or name no holiday`;
 }
 
-/** The events of the canon that put a holiday on, and whether each is in force now (`appliesNow` of content.ts says "running"). Only approved or active events count. */
+/** The events of the lore that put a holiday on, and whether each is in force now (`appliesNow` of content.ts says "running"). Only approved or active events count. */
 export function holidayEvents(contents: readonly Content[], inForce: (c: Content) => boolean): Array<{ id: string; title: string; holiday: Holiday; inForce: boolean; starts?: string; ends?: string }> {
   return contents
     .filter((c) => c.kind === "event" && (c.state === "approved" || c.state === "active"))

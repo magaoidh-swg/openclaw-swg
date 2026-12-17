@@ -294,7 +294,7 @@ function Archive({ d, onDone }: { d: RoadmapView; onDone: () => void }) {
   return asking ? (
     <Card>
       <CardContent className="flex flex-col gap-2 pt-4 text-sm">
-        <p>These arcs of {d.year} ended, were cancelled or were missed. Archived, they leave the roadmap and the canon&apos;s lists; their runs and logs are kept.</p>
+        <p>These arcs of {d.year} ended, were cancelled or were missed. Archived, they leave the roadmap and the lore&apos;s lists; their runs and logs are kept.</p>
         <ul className="list-disc pl-5">
           {titles.map((t) => (
             <li key={t}>{t}</li>
@@ -371,7 +371,7 @@ export function RoadmapPage() {
                   ))}
                 </ul>
               ) : (
-                <Empty>No arc in {d.year}. Write one on the Canon page, with a not before date in this year.</Empty>
+                <Empty>No arc in {d.year}. Write one on the Lore page, with a not before date in this year.</Empty>
               )}
             </Section>
             <Archive d={d} onDone={() => view.reload()} />

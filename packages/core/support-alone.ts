@@ -9,7 +9,7 @@
  * - It was written in a turn of this application's runner, for the player who started that turn
  *   (the sender, said by the service from the turn's token), and the ticket is theirs.
  * - Every call is on the short list the owner approved: a warp to a place the catalog knows (a
- *   place on the planet's own map or a place of the canon, never bare coordinates), heal, revive,
+ *   place on the planet's own map or a place of the lore, never bare coordinates), heal, revive,
  *   unfreeze, a waypoint, a quest granted again or cleared, a step of a game master's quest
  *   advanced, and one quest item. Completing a quest pays its rewards, which no budget sees: it
  *   waits.
@@ -37,7 +37,7 @@ export const SUPPORT_ALONE = {
 
 /** What the support mode may do alone, for people (the Modes page) and for the check of each call that runs. */
 export const SUPPORT_MAY: readonly AutonomyItem[] = [
-  { tool: "player", action: "warp", words: "Move the player who asked to a place the catalog knows: a place on the planet's own map or a place of the canon, never bare coordinates." },
+  { tool: "player", action: "warp", words: "Move the player who asked to a place the catalog knows: a place on the planet's own map or a place of the lore, never bare coordinates." },
   { tool: "player", action: "heal", words: "Heal the player who asked." },
   { tool: "player", action: "revive", words: "Revive the player who asked." },
   { tool: "player", action: "unfreeze", words: "Unfreeze the player who asked." },
@@ -106,7 +106,7 @@ function callProblem(call: PlannedCallLike, f: PlanFacts): string | undefined {
   if (call.tool === "player" && action === "warp") {
     const known = f.placeKnown(call);
     if (known === undefined) return "whether the warp goes to a place the catalog knows could not be read";
-    if (!known) return "the warp goes to coordinates that are not a place the catalog knows (a place on the planet's map or of the canon)";
+    if (!known) return "the warp goes to coordinates that are not a place the catalog knows (a place on the planet's map or of the lore)";
   }
   return undefined;
 }

@@ -1,4 +1,4 @@
-// The studio: a chat with the authoring agent, which drafts content for the canon. The model, its effort and
+// The studio: a chat with the authoring agent, which drafts content for the lore. The model, its effort and
 // thinking are chosen in the chat, for each conversation; Settings holds the keys and what a new one starts with.
 import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
@@ -343,9 +343,9 @@ export function StudioPage() {
           </ul>
         </ScrollArea>
         <p className="text-xs text-muted-foreground">
-          The agent reads the game and the canon and writes drafts. It cannot change the game or approve anything: drafts wait for you on the{" "}
-          <Link className="underline" to="/canon?state=draft">
-            Canon page
+          The agent reads the game and the lore and writes drafts. It cannot change the game or approve anything: drafts wait for you on the{" "}
+          <Link className="underline" to="/lore?state=draft">
+            Lore page
           </Link>
           .
         </p>

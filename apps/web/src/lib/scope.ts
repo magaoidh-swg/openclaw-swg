@@ -1,9 +1,9 @@
-// Where a canon entry applies, for the pages: which kinds take a planet of their own, the planets
+// Where a lore entry applies, for the pages: which kinds take a planet of their own, the planets
 // this game offers with a word on each, and the badge a card shows. The service checks the same
 // (packages/core/scope.ts); this is so the page shows it before the person presses Save. No React
 // and no imports, so it is tested as it is (packages/web/scope.test.ts).
 
-/** A kind of canon entry (ContentKind in api.ts). */
+/** A kind of lore entry (ContentKind in api.ts). */
 type Kind = string;
 
 /** What this needs of a zone of GET /api/zones (ZoneLine in zones.ts). */
@@ -62,7 +62,7 @@ export function namesHoliday(data: string): boolean {
   }
 }
 
-/** The Canon page's choices of where: every entry, those for everywhere only, or a planet's (its own and everywhere). */
+/** The Lore page's choices of where: every entry, those for everywhere only, or a planet's (its own and everywhere). */
 export function whereOptions(planets: readonly PlanetChoice[]): Array<{ value: string; label: string }> {
   return [{ value: "all", label: "All planets" }, { value: "everywhere", label: "Everywhere only" }, ...planets.map((p) => ({ value: p.planet, label: p.label }))];
 }

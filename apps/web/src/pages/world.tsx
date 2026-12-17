@@ -183,7 +183,7 @@ export function WorldTable({ rows, onRemove, onKeep, busy }: { rows: WorldChange
               <TableCell>
                 <div className="flex flex-wrap gap-2">
                   {onKeep && c.state === "applied" && c.kind !== "gcw" && c.kind !== "weather" ? (
-                    <Button size="sm" variant="outline" disabled={busy} title="You saw it where it should be in game: keep its point in the canon for agents to use" onClick={() => onKeep(c)}>
+                    <Button size="sm" variant="outline" disabled={busy} title="You saw it where it should be in game: keep its point in the lore for agents to use" onClick={() => onKeep(c)}>
                       Keep as a good spot
                     </Button>
                   ) : null}
@@ -216,12 +216,12 @@ export function WorldPage() {
       past.reload();
     }
   };
-  /** A good spot: a person saw it working in game, and its point is kept in the canon. */
+  /** A good spot: a person saw it working in game, and its point is kept in the lore. */
   const keep = async (c: WorldChange) => {
     setBusy(true);
     try {
       await api.keepSpot(c.id);
-      toast.success("Kept as a good spot: it is a place in the canon, and agents are offered it first");
+      toast.success("Kept as a good spot: it is a place in the lore, and agents are offered it first");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }

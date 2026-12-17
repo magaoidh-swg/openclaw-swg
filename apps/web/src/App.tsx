@@ -25,7 +25,7 @@ import { FeedbackPage } from "@/pages/feedback";
 import { MemoryPage } from "@/pages/memory";
 import { ModesPage } from "@/pages/modes";
 import { RulesPage } from "@/pages/rules";
-import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
+import { LoreItemPage, LoreNewPage, LorePage } from "@/pages/lore";
 import { TicketPage, TicketsPage } from "@/pages/tickets";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
@@ -71,6 +71,12 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       </Card>
     </div>
   );
+}
+
+/** An entry of the lore at its old address, /canon/<id>. */
+function OldLoreItem() {
+  const id = useLocation().pathname.split("/").pop() ?? "";
+  return <Navigate to={`/lore/${id}`} replace />;
 }
 
 /** The page at this address, or why this server does not have it. Nothing until the service has said what the server has. */
@@ -149,9 +155,13 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/" element={<NowPage />} />
           <Route path="/author" element={<StudioPage />} />
           <Route path="/author/:conversation" element={<StudioPage />} />
-          <Route path="/canon" element={<CanonPage />} />
-          <Route path="/canon/new" element={<CanonNewPage />} />
-          <Route path="/canon/:id" element={<CanonItemPage />} />
+          <Route path="/lore" element={<LorePage />} />
+          <Route path="/lore/new" element={<LoreNewPage />} />
+          <Route path="/lore/:id" element={<LoreItemPage />} />
+          {/* the page's old address (#331) */}
+          <Route path="/canon" element={<Navigate to="/lore" replace />} />
+          <Route path="/canon/new" element={<Navigate to="/lore/new" replace />} />
+          <Route path="/canon/:id" element={<OldLoreItem />} />
           <Route path="/arcs" element={<ArcsPage />} />
           <Route path="/roadmap" element={<RoadmapPage />} />
           <Route path="/arcs/:id" element={<ArcPage />} />

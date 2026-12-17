@@ -137,7 +137,7 @@ describe("web application", () => {
     expect(await (await fetch(`http://127.0.0.1:${(other.address() as AddressInfo).port}/api/places/check?planet=naboo&x=1&z=2`)).json()).toMatchObject({ state: "unchecked", text: "not checked: this server cannot ask the game" });
   });
 
-  it("keeps where a canon entry applies (#197): checked on save and on approval, filtered by planet, and the planets of each row", async () => {
+  it("keeps where a lore entry applies (#197): checked on save and on approval, filtered by planet, and the planets of each row", async () => {
     const store = await openStore({});
     let ground = ["tatooine", "naboo", "rori"];
     const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }), get groundPlanets() { return ground; } });
@@ -355,7 +355,7 @@ describe("the operator's actions", () => {
       driver: "test-driver",
       store: async () => store,
       info: async () => ({}),
-      tools: () => ["status", "canon", "draft", "story", "undo"].map(tool),
+      tools: () => ["status", "lore", "draft", "story", "undo"].map(tool),
       changes: () => [],
       modes: { list: async () => [] },
     });
@@ -364,7 +364,7 @@ describe("the operator's actions", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const said: any = await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/tools`)).json();
     expect(said.driver).toBe("test-driver");
-    expect(said.features).toEqual(["studio", "canon", "stories", "characters", "changes", "modes"]);
+    expect(said.features).toEqual(["studio", "lore", "stories", "characters", "changes", "modes"]);
     expect(said.actions).toBe(false);
   });
 
@@ -466,7 +466,7 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${base}/api/roadmap?year=2096`)).json()) as { bars: unknown[] }).bars).toEqual([]);
   });
 
-  it("shows a draft arc whose dates overlap an armed one with a warning on the Canon and Roadmap pages, never a refusal (#318)", async () => {
+  it("shows a draft arc whose dates overlap an armed one with a warning on the Lore and Roadmap pages, never a refusal (#318)", async () => {
     const { base, store } = await startWith(true);
     const put = async (id: string, title: string, starts: string, state: "approved" | "draft") => {
       const input = checkContent({ kind: "arc", title, summary: "S", text: "X", starts, data: { phases: [{ title: "One", text: "x", days: 20 }] } }, id);
@@ -488,7 +488,7 @@ describe("the operator's actions", () => {
     expect(bar("may-signal-0000").warnings).toEqual([overlap, "This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should."]);
     expect(bar("may-watch-0000").warnings).toBeUndefined();
     expect(bar("june-fair-0000").warnings).toBeUndefined();
-    // the Canon page: in the list and on the draft's page
+    // the Lore page: in the list and on the draft's page
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const list = (await (await fetch(`${base}/api/content?kind=arc`)).json()) as any[];
     expect(list.find((c) => c.id === "may-signal-0000").warnings).toContain(overlap);
@@ -527,7 +527,7 @@ describe("the operator's actions", () => {
     expect(scheduleSettings(await store.settings())).toMatchObject({ on: false, atOnce: 3 });
     const off = await startWith(false);
     expect((await save({ on: true }, off.base)).status).toBe(403);
-    // sent back to draft: it leaves the roadmap with the canon, and its log says who
+    // sent back to draft: it leaves the roadmap with the lore, and its log says who
     expect((await fetch(`${base}/api/content/spring-market-0000/state`, { method: "POST", body: JSON.stringify({ state: "draft" }) })).status).toBe(200);
     expect(await one()).toMatchObject({ armed: { state: "disarmed", status: "taken off the roadmap by operator (it is draft now)" } });
     expect((await one()).place).toBeUndefined();
@@ -797,9 +797,9 @@ describe("arcs in the web API", () => {
     expect((await arc("the-port-0000", "The Port", { schedule: { follows: [{ arc: "not-written-yet-0000" }] } })).status).toBe(200);
     const approve = await post("content/the-port-0000/state", { state: "approved" });
     expect(approve.status).toBe(400);
-    expect(approve.body.error).toBe('It was not approved: the schedule of "The Port" cannot be kept: 1. it follows not-written-yet-0000, and the canon has no arc not-written-yet-0000');
+    expect(approve.body.error).toBe('It was not approved: the schedule of "The Port" cannot be kept: 1. it follows not-written-yet-0000, and the lore has no arc not-written-yet-0000');
     // the reprisal names the long dark as an arc not to run with: also refused until it exists
-    expect((await post("content/the-reprisal-0000/state", { state: "approved" })).body.error).toContain("notWith names the-long-dark-0000, and the canon has no arc the-long-dark-0000");
+    expect((await post("content/the-reprisal-0000/state", { state: "approved" })).body.error).toContain("notWith names the-long-dark-0000, and the lore has no arc the-long-dark-0000");
     expect((await arc("the-long-dark-0000", "The Long Dark", {})).status).toBe(200);
     expect((await post("content/the-reprisal-0000/state", { state: "approved" })).status).toBe(200);
   });
@@ -1668,7 +1668,7 @@ describe("a model that writes the news, in the web API", () => {
 });
 
 describe("a good spot from the World page (issue #138)", () => {
-  it("keeps a world change that is in the game as an approved canon place, and refuses one that is not", async () => {
+  it("keeps a world change that is in the game as an approved lore place, and refuses one that is not", async () => {
     const store = await openStore({});
     const web = createWeb({ store: async () => store, info: async () => ({}), now: () => Date.parse("2026-12-16T13:00:00.000Z") });
     const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });

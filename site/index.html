@@ -45,7 +45,7 @@
       <div class="panel">
         <h3>Goals</h3>
         <ul class="checks">
-          <li><strong>Stories that fit.</strong> No event is staged blind: the AI reads the place, the war, the character and the canon first.</li>
+          <li><strong>Stories that fit.</strong> No event is staged blind: the AI reads the place, the war, the character and the lore first.</li>
           <li><strong>Use the game, do not replace it.</strong> Quests, combat, waypoints and rewards are the game's own.</li>
           <li><strong>An add-on.</strong> No client patch, no engine change, no table in the game's database.</li>
           <li><strong>People write the world.</strong> Alone, or in a chat with an authoring AI. Nothing an AI drafts is used until a person approves it.</li>
@@ -60,7 +60,7 @@
     <h2>What a story looks like</h2>
     <p class="chat">/tell Holocron a bounty hunter is after me, make it a story</p>
     <ol class="steps">
-      <li><span>1</span><div><h3>Read the canon</h3><p>What the server's owner has written and approved: the setting, the themes in force, server events that are running, recurring characters.</p></div></li>
+      <li><span>1</span><div><h3>Read the lore</h3><p>What the server's owner has written and approved: the setting, the themes in force, server events that are running, recurring characters.</p></div></li>
       <li><span>2</span><div><h3>Look at the situation</h3><p>Where the player is, who holds the city in the Galactic Civil War, their profession, faction and level, who is nearby.</p></div></li>
       <li><span>3</span><div><h3>Write a brief</h3><p>Premise, hook, journey, turn, two endings. Saved, so any agent can pick the story up another day.</p></div></li>
       <li><span>4</span><div><h3>Give a quest</h3><p>A quest in the player's journal, written by the AI and run by the game: a comm call, a place to travel to, something to hunt. A waypoint on every step.</p></div></li>
@@ -83,11 +83,11 @@
       </article>
       <article class="seen">
         <h3>A story written once, run by the server</h3>
-        <p>A playable story is a quest made of steps: a call, a journey, a scene with its lines, a thing to find. It is approved in the canon and started for a character. The server then runs it from the game's own events: the comm call arrives with the speaker's face, the scene's character is placed and says his lines, the journal moves on. No model runs while it plays.</p>
+        <p>A playable story is a quest made of steps: a call, a journey, a scene with its lines, a thing to find. It is approved in the lore and started for a character. The server then runs it from the game's own events: the comm call arrives with the speaker's face, the scene's character is placed and says his lines, the journal moves on. No model runs while it plays.</p>
         <div class="shots">
           <figure><a href="showcase/story-game-call.jpg"><img src="showcase/story-game-call.jpg" alt="In the game: a comm call from a Trandoshan smuggler opens the story, and the quest is in the journal." loading="lazy" width="1280"></a><figcaption>In the game: the call that opens it</figcaption></figure>
           <figure><a href="showcase/story-game-scene.jpg"><img src="showcase/story-game-scene.jpg" alt="In the game: the scene's character says his first line in a speech bubble as the journal moves to the scene." loading="lazy" width="1280"></a><figcaption>In the game: the scene</figcaption></figure>
-          <figure><a href="showcase/story-web-canon.jpg"><img src="showcase/story-web-canon.jpg" alt="The Canon page for the story: its text, and what happens step by step." loading="lazy" width="1280"></a><figcaption>Web application: Canon, the story as written</figcaption></figure>
+          <figure><a href="showcase/story-web-canon.jpg"><img src="showcase/story-web-canon.jpg" alt="The Lore page for the story: its text, and what happens step by step." loading="lazy" width="1280"></a><figcaption>Web application: Lore, the story as written</figcaption></figure>
           <figure><a href="showcase/story-web-play.jpg"><img src="showcase/story-web-play.jpg" alt="The Stories in play page: the story for this character, played to the end, with its brief and timeline." loading="lazy" width="1280"></a><figcaption>Web application: Stories in play</figcaption></figure>
         </div>
       </article>
@@ -103,7 +103,7 @@
         <h3>Places from the game's own map</h3>
         <p>Wherever a planet and coordinates are asked for, the place can be picked from the map a player sees in game: the planet, the kind of place, the place. The list is read from the running game.</p>
         <div class="shots">
-          <figure><a href="showcase/map-web.jpg"><img src="showcase/map-web.jpg" alt="The place picker: Naboo, cantinas, and the four cantinas with their coordinates." loading="lazy" width="1280"></a><figcaption>Web application: writing a place for the canon</figcaption></figure>
+          <figure><a href="showcase/map-web.jpg"><img src="showcase/map-web.jpg" alt="The place picker: Naboo, cantinas, and the four cantinas with their coordinates." loading="lazy" width="1280"></a><figcaption>Web application: writing a place for the lore</figcaption></figure>
         </div>
       </article>
     </div>
@@ -120,11 +120,11 @@
       <div class="group">
         <p class="group-title">swg-gamemaster</p>
         <div class="row">
-          <div class="box"><h3>Web application</h3><p>What the AI is doing. The canon editor. A chat with an authoring AI.</p><p class="tech">React · shadcn/ui · assistant-ui · Bun</p></div>
+          <div class="box"><h3>Web application</h3><p>What the AI is doing. The lore editor. A chat with an authoring AI.</p><p class="tech">React · shadcn/ui · assistant-ui · Bun</p></div>
           <div class="box"><h3>Studio service</h3><p>Every AI agent: the game master and support that answer players, and the authoring agent behind the chat.</p><p class="tech">Python 3.15 · FastAPI · Strands Agents</p></div>
           <div class="box strong"><h3>Game master service</h3><p>The MCP endpoint. Typed tools with guards, roles, the activity log.</p><p class="tech">TypeScript · Node · MCP SDK</p></div>
         </div>
-        <div class="box store"><h3>PostgreSQL</h3><p>Stories, the activity log, the game's events as reported, the canon, conversations. Never the game's database.</p></div>
+        <div class="box store"><h3>PostgreSQL</h3><p>Stories, the activity log, the game's events as reported, the lore, conversations. Never the game's database.</p></div>
       </div>
       <div class="arrow">one console line per call · events read back</div>
       <div class="group game">
@@ -178,7 +178,7 @@
       </div>
       <div class="panel">
         <h3>Core3 (SWGEmu, Pre-CU) <span class="tag">support tools</span></h3>
-        <p>23 tools that read the server and run Lua on it, each change with its undo, and a staff mode with typed tools only for the team's own requests; risky calls wait for a person. Core3 is an emulator of an earlier version of the game, and several systems the storytelling side builds on are not in it: the Chronicles quest builder, collections, regional war scores. So Core3 gets game-master support and Lua-run events, not journal quests, the canon or the studio.</p>
+        <p>23 tools that read the server and run Lua on it, each change with its undo, and a staff mode with typed tools only for the team's own requests; risky calls wait for a person. Core3 is an emulator of an earlier version of the game, and several systems the storytelling side builds on are not in it: the Chronicles quest builder, collections, regional war scores. So Core3 gets game-master support and Lua-run events, not journal quests, the lore or the studio.</p>
       </div>
     </div>
   </section>
@@ -195,7 +195,7 @@
       <div class="card"><h3>Arcs</h3><p>A story for the whole server in phases over days or weeks. The service is the clock; every agent reads the phase in force.</p></div>
       <div class="card"><h3>A world that changes</h3><p>A phase puts a named character at the fountain, raiders on the road, a camp beside them. They are put back after a restart and gone when the phase ends.</p></div>
       <div class="card"><h3>Who took part</h3><p>A ledger per phase, and rewards for everyone in it: paid at once, or at a player's next login.</p></div>
-      <div class="card"><h3>The canon</h3><p>Setting, themes, server-wide events, recurring characters, places, templates. Versioned, approved by a person.</p></div>
+      <div class="card"><h3>The lore</h3><p>Setting, themes, server-wide events, recurring characters, places, templates. Versioned, approved by a person.</p></div>
       <div class="card"><h3>The Studio</h3><p>Tell it a story. It writes a complete, playable one: real places, real creatures, every line of every scene, checked against the game before it is saved.</p></div>
       <div class="card"><h3>Stories that run themselves</h3><p>Approve a story and start it for a character. The server places each step, plays each scene's lines in order, and ends a fight scene when it is won. No model at run time.</p></div>
       <div class="card"><h3>Roles</h3><p>A token per role. A storyteller or a stage manager cannot grant credits, whatever its prompt is talked into.</p></div>
@@ -219,7 +219,7 @@
           <tr><td>Game-master support tools, both server kinds</td><td><span class="tag good">in use</span></td></tr>
           <tr><td>Scenes, the situation report, journal quests</td><td><span class="tag good">built</span> played in game</td></tr>
           <tr><td>Story memory, activity log, event intake, roles</td><td><span class="tag good">built</span> tested</td></tr>
-          <tr><td>The canon, the web application, the Studio</td><td><span class="tag warn">first version</span> not yet used by anyone but its author</td></tr>
+          <tr><td>The lore, the web application, the Studio</td><td><span class="tag warn">first version</span> not yet used by anyone but its author</td></tr>
           <tr><td>Acting from the web application; arcs with phases, a clock, a ledger of who took part and what each phase pays them</td><td><span class="tag warn">first version</span> tested, not yet run over days with players</td></tr>
           <tr><td>An agent running a whole story by itself from a plain request</td><td><span class="tag good">done</span> played in game</td></tr>
           <tr><td>Quest events, rewards, chains, things to find; a scene that wakes the agent</td><td><span class="tag good">built</span> played in game</td></tr>

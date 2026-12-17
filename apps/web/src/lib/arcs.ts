@@ -13,7 +13,7 @@ export const END_CAUSE_WORDS: Record<string, string> = {
   expired: "when its time ran out",
   event: "when its event ended",
   cancelled: "cancelled",
-  out_of_canon: "when it was taken out of the canon",
+  out_of_canon: "when it was taken out of the lore",
 };
 
 /** "Ended after its last phase: Anchorhead held", or undefined while it has not ended. */
@@ -61,7 +61,7 @@ export function byRuleWords(phase: { onCount?: string; onTime?: string } | undef
   return parts.length ? parts.join("; ") : undefined;
 }
 
-/** An outcome's id from its words, as the canon editor suggests it: "Anchorhead held" -> "anchorhead-held". */
+/** An outcome's id from its words, as the lore editor suggests it: "Anchorhead held" -> "anchorhead-held". */
 export function outcomeId(label: string): string {
   return label
     .toLowerCase()
@@ -98,7 +98,7 @@ export function factWords(phase: { onFact?: string } | undefined, outcomes: read
   return `when its fact is true: ${outcomes.find((o) => o.id === phase.onFact)?.label ?? phase.onFact}`;
 }
 
-/** An arc pattern's fields as the canon editor holds them. */
+/** An arc pattern's fields as the lore editor holds them. */
 export interface Pattern {
   classes: string[];
   planet?: string;

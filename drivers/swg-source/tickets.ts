@@ -45,7 +45,7 @@ import { planAlone, SUPPORT_ALONE, warpTo, type AloneToday } from "../../package
 export const TICKET_ACTIONS = ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"] as const;
 
 /** Reads that say nothing about a player's state: they are not kept as what a verification read. */
-const NOT_EVIDENCE: ReadonlySet<string> = new Set(["ticket", "guide", "approval", "canon", "news"]);
+const NOT_EVIDENCE: ReadonlySet<string> = new Set(["ticket", "guide", "approval", "lore", "news"]);
 /** Longest result of a read kept with a verification, and of a plan's call kept with the ticket. */
 const RESULT_KEPT = 600;
 const CHARACTER = /^[A-Za-z][A-Za-z'-]{0,39}$/;
@@ -190,7 +190,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
     const given = (await s.gifts({ player: t.player, since, states: ["promised", "given"], limit: 500 })).filter((g) => g.kind === "static_item" && g.name).map((g) => g.name as string);
     const warps = calls.some((c) => c.tool === "player" && c.args.action === "warp");
     const map = warps ? await o.context?.mapPlaces?.(signal).catch(() => undefined) : [];
-    const canon = warps ? (await s.listContent({ kind: "place", states: ["approved"] })).map(placeOf).filter((p) => p !== undefined) : [];
+    const lore = warps ? (await s.listContent({ kind: "place", states: ["approved"] })).map(placeOf).filter((p) => p !== undefined) : [];
     return planAlone({
       mode: role,
       ...(asker !== undefined ? { asker } : {}),
@@ -200,8 +200,8 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       pause: pauseOf(await s.settings(), role),
       today,
       itemsGiven: given,
-      // a place of the canon is enough; the planets' maps are asked only when it is not one of those
-      placeKnown: (call) => (warpTo(call, canon) ? true : map === undefined ? undefined : warpTo(call, map)),
+      // a place of the lore is enough; the planets' maps are asked only when it is not one of those
+      placeKnown: (call) => (warpTo(call, lore) ? true : map === undefined ? undefined : warpTo(call, map)),
     });
   }
 

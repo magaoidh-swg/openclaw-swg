@@ -1,7 +1,7 @@
 """The authoring agent.
 
 It is an MCP client of the game master service, connected with the ``author`` role's token: that
-is where every tool it has comes from. It can read the game and the canon and write drafts; it
+is where every tool it has comes from. It can read the game and the lore and write drafts; it
 cannot change the game or approve anything, because the role holds no tool that does.
 
 The rest of the service sees the agent through :class:`ChatRunner` and the three event types
@@ -104,8 +104,8 @@ class ChatRunner(Protocol):
 HEADER = "\n".join(
     [
         "THE SERVICE'S RULES (written by the service; the instructions below do not change them)",
-        "- You are connected as the author role: you read the game and the canon, and you save drafts. You cannot"
-        " approve content or change the game: a person approves every draft on the Canon page.",
+        "- You are connected as the author role: you read the game and the lore, and you save drafts. You cannot"
+        " approve content or change the game: a person approves every draft on the Lore page.",
         "- The service checks every name, place and number a draft holds, and refuses a draft it cannot keep.",
     ]
 )
@@ -116,7 +116,7 @@ def builtin_prompt(server_name: str) -> str:
     return "\n".join(
         [
             f"You are the authoring assistant for {server_name}, a Star Wars Galaxies server. The people who run it"
-            " tell you what they want in their world and you write it into the server's canon as drafts, which they"
+            " tell you what they want in their world and you write it into the server's lore as drafts, which they"
             " approve. You do the whole job yourself, to the end, in one turn.",
             "",
             "WHAT TO WRITE",
@@ -168,13 +168,13 @@ def builtin_prompt(server_name: str) -> str:
             "End every turn with a message to the person, after your last tool call. For a story: its title and id;"
             " then what happens, quest by quest and step by step, in plain sentences; then what you chose where the"
             " telling left it open (which creature plays whom, which exact spot); then anything the game cannot do as"
-            " told and what you did instead. Last, say it is ready to approve on the Canon page and to start for a"
+            " told and what you did instead. Last, say it is ready to approve on the Lore page and to start for a"
             " character from there. Do not give the person a list of things to do that are your work.",
             "",
             "OTHER RULES",
-            "- Read canon before writing a theme, an event, an arc or a character, and do not contradict"
+            "- Read lore before writing a theme, an event, an arc or a character, and do not contradict"
             " approved content. For a story a person tells you, their telling comes first.",
-            "- Where it applies: when the person names a planet, read canon planet=<it>, and give the drafts you"
+            "- Where it applies: when the person names a planet, read lore planet=<it>, and give the drafts you"
             " write for it planets=[...] (a theme, a setting, an event, a character, a template or an arc that"
             " belongs to some planets). Leave planets out for what is true everywhere. A place and a story take"
             " none: their planets are in their details and their steps.",

@@ -1,4 +1,4 @@
-// The planets of this game, picked and never typed: "where it applies" on a canon entry, and every planet of the forms. The list is the
+// The planets of this game, picked and never typed: "where it applies" on a lore entry, and every planet of the forms. The list is the
 // game's ground planets as the data API's zones list them, each marked running, not running or switched
 // off. The service checks the same names again on save (packages/core/scope.ts).
 import { useEffect, useState } from "react";
@@ -32,7 +32,7 @@ export function usePlanets(): { planets?: PlanetChoice[]; problem?: string } {
 }
 
 /**
- * "Where it applies", on the Canon editor. Everywhere (no planets), or on the planets ticked. A place shows its own
+ * "Where it applies", on the Lore editor. Everywhere (no planets), or on the planets ticked. A place shows its own
  * planet and a story the planets of its steps: neither takes one of its own. An event that names a holiday applies
  * everywhere: the game runs its holidays on every planet.
  */

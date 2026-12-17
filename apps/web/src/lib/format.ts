@@ -58,5 +58,5 @@ export function eventText(raw: string, hasScene: boolean): string {
   }
 }
 
-/** What a kind of canon entry is called on a page: "cast" is a character, "event" a server event. */
+/** What a kind of lore entry is called on a page: "cast" is a character, "event" a server event. */
 export const kindLabel = (kind: string) => (kind in KINDS ? KINDS[kind as ContentKind].label : kind.replace(/_/g, " "));

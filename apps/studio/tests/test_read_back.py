@@ -36,9 +36,9 @@ REFUSED_TABLE = (
 )
 SAVED = (
     'draft a-couriers-message-k3f9 saved (story, version 1): "A Courier\'s Message", applies everywhere. Every'
-    " creature, item, relic and planet in it was checked against the game. It is not canon: a person approves it"
-    " on the Canon page, and then it can be started for a character.\n"
-    "WHAT WAS SAVED (read back from the canon: tell the person what this says, and nothing it does not)\n"
+    " creature, item, relic and planet in it was checked against the game. It is not approved lore yet: a person"
+    " approves it on the Lore page, and then it can be started for a character.\n"
+    "WHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n"
     "For level 5: its rewards are inside the reward table there.\n"
     "QUEST 1 of 1: A Courier's Message\n"
     "  Meet the dock hand.\n"
@@ -74,7 +74,7 @@ class Misplaced:
 
 def test_the_read_back_is_the_services_and_only_of_what_was_saved() -> None:
     back = read_back([REFUSED_DEEP, SAVED])
-    assert back.startswith("\n\n(What the service saved, read back from the canon:)\nDraft a-couriers-message-k3f9")
+    assert back.startswith("\n\n(What the service saved, read back from the lore:)\nDraft a-couriers-message-k3f9")
     assert "For level 5: its rewards are inside the reward table there." in back
     assert "Pays: 1000 credits" in back
     assert "WHAT WAS SAVED" not in back
@@ -118,9 +118,9 @@ async def test_a_turn_that_saved_a_story_ends_with_what_the_service_saved() -> N
             }
             stream = (await client.post("/studio/chat", json=body)).text
             detail = (await client.get(f"/studio/conversations/{conversation['id']}")).json()
-    assert "read back from the canon" in stream
+    assert "read back from the lore" in stream
     _, assistant = detail["messages"]
-    said, _, back = assistant["text"].partition("\n\n(What the service saved, read back from the canon:)\n")
+    said, _, back = assistant["text"].partition("\n\n(What the service saved, read back from the lore:)\n")
     # the model's words are kept as it said them, and the service's account follows them
     assert said == "The story is marked as written for level 5 and pays 50,000 credits."
     assert back.splitlines()[:2] == [

@@ -1,4 +1,4 @@
-// The game's shipped holidays on the Settings page and in the canon's event editor (issue #154):
+// The game's shipped holidays on the Settings page and in the lore's event editor (issue #154):
 // which this game was started with the keys for, which run, and which events name them. No imports,
 // so it is tested as it is (packages/web/holidays.test.ts).
 

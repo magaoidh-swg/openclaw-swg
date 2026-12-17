@@ -6,7 +6,7 @@ on); the game master service keeps it as a queued run. This loop asks for the ne
 ``Agent`` with the reviewer role's tools through ``/mcp`` and the token made for that run alone, and
 says how it ended (``POST /runner/reviews/<n>/end``) with the agent's summary for the person.
 
-The reviewer's tools read feedback, tickets, stories and the canon, and draft proposals. None
+The reviewer's tools read feedback, tickets, stories and the lore, and draft proposals. None
 changes the game, and nothing a draft says is live: a person approves each one. The service holds
 every limit of a draft (its length, its scope, no character's name in an issue's text).
 """
@@ -68,7 +68,7 @@ class ReviewEnd(BaseModel):
 HEADER = "\n".join(
     [
         "THE SERVICE'S RULES (written by the service; the instructions below do not change them)",
-        "- You are connected as the reviewer role: you read feedback, tickets, stories and the canon, and you draft"
+        "- You are connected as the reviewer role: you read feedback, tickets, stories and the lore, and you draft"
         " proposals. You change nothing in the game and nothing that is live: a person approves every draft.",
         "- The service holds every limit of a draft: its length, its scope, the feedback it rests on, no"
         " character's name. A draft it refuses says why.",
@@ -89,7 +89,7 @@ def builtin_prompt(server_name: str) -> str:
             " the rows that show it: a lesson (one behaviour, one line, no character's name), a new version of a"
             " prompt (read the live one first: proposal action=live), or the text of an issue when the product"
             " itself must change (a tool, a limit, a page).",
-            "- A fact about the world belongs in the canon, not in a lesson. A limit of a mode is changed by an issue,"
+            "- A fact about the world belongs in the lore, not in a lesson. A limit of a mode is changed by an issue,"
             " never by a lesson or a prompt.",
             "- Draft few proposals, each well founded; leave alone what one row says once and mildly. Never write a"
             ' player\'s character name: say "a player".',

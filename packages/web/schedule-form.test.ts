@@ -1,9 +1,9 @@
-// The "When it runs" fields of the Canon page (apps/web/src/lib/schedule.ts): what is read, what is written back.
+// The "When it runs" fields of the Lore page (apps/web/src/lib/schedule.ts): what is read, what is written back.
 import { describe, expect, it } from "vitest";
 import { followChoices, readSchedule, tidySchedule, writeSchedule } from "../../apps/web/src/lib/schedule.ts";
 import { checkSchedule } from "../core/schedule.ts";
 
-describe("the schedule on the Canon page", () => {
+describe("the schedule on the Lore page", () => {
   it("reads a schedule, with a follow of one arc read as a list", () => {
     const data = JSON.stringify({ phases: [], schedule: { follows: [{ arc: "smugglers-winter", outcomes: ["driven-out"] }], maxDays: 30 } });
     expect(readSchedule(data)).toEqual({ follows: [{ arc: ["smugglers-winter"], outcomes: ["driven-out"] }], maxDays: 30 });

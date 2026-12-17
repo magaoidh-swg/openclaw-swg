@@ -57,10 +57,10 @@ export function seasonMessage(s: Season): string {
   return [
     `Write a season: ${s.theme.trim()}. It runs ${span}, as ${s.arcs} linked arcs, one after the other.`,
     "",
-    `- Read the roadmap for the season's months first (arc action=roadmap from=${s.from}-01 to=${lastDay(s.to)}) and the canon, and do not overlap what is planned. A draft whose dates overlap is saved with a warning: move its dates and save it again.`,
+    `- Read the roadmap for the season's months first (arc action=roadmap from=${s.from}-01 to=${lastDay(s.to)}) and the lore, and do not overlap what is planned. A draft whose dates overlap is saved with a warning: move its dates and save it again.`,
     "- Save each arc as its own draft of kind arc, complete: its phases, its outcomes, every place and creature looked up, and when it runs.",
     `- The first arc has its dates inside the season (not before, start by). Each later one follows the one before (schedule.follows with the arc's id from the draft you saved), with the outcome it needs when the story depends on it, and none starts after ${monthWords(s.to)}.`,
-    "- Approve and arm nothing: a person reads each draft on the Canon page, approves it, and arms the first with its chain on the Roadmap page.",
+    "- Approve and arm nothing: a person reads each draft on the Lore page, approves it, and arms the first with its chain on the Roadmap page.",
     "- End with the arcs in order: their titles, their ids and when each would run.",
   ].join("\n");
 }

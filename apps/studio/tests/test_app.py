@@ -51,7 +51,7 @@ class ScriptedRunner:
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
-        return RunnerInfo(provider=choice.provider, model=choice.model, tools=["canon", "draft"], ready=True)
+        return RunnerInfo(provider=choice.provider, model=choice.model, tools=["lore", "draft"], ready=True)
 
     async def run(
         self,
@@ -66,9 +66,9 @@ class ScriptedRunner:
         self.lessons.append(list(lessons))
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
         self.thinking.append(choice.thinking)
-        yield Thought("The canon first, then a draft.")
-        yield TextDelta("Looking at the canon. ")
-        yield ToolStarted("call-1", "canon", {})
+        yield Thought("The lore first, then a draft.")
+        yield TextDelta("Looking at the lore. ")
+        yield ToolStarted("call-1", "lore", {})
         yield ToolFinished("call-1", "SETTING\n(nothing written yet)", False)
         if self.fail:
             raise RuntimeError("the model went away")
@@ -152,7 +152,7 @@ async def test_everything_else_needs_a_session(stack: tuple[httpx.AsyncClient, S
 async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx.AsyncClient, ScriptedRunner]) -> None:
     client, runner = stack
     signed_in(client)
-    assert (await client.get("/studio/info")).json()["tools"] == ["canon", "draft"]
+    assert (await client.get("/studio/info")).json()["tools"] == ["lore", "draft"]
     conversation = (await client.post("/studio/conversations", json={})).json()
     assert conversation["title"] == "New conversation"
 
@@ -166,9 +166,9 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     assert response.status_code == 200
     stream = response.text
     # assistant-ui's data stream: text deltas, tool calls with their arguments, tool results
-    assert '0:"Looking at the canon. "' in stream
+    assert '0:"Looking at the lore. "' in stream
     # the model's thinking is shown as it happens, and not kept with the turn
-    assert "The canon first, then a draft." in stream
+    assert "The lore first, then a draft." in stream
     assert '"toolName":"draft"' in stream.replace(" ", "")
     assert "draft the-spice-shortage-k3f9 saved" in stream
     assert "Saved a draft theme" in stream
@@ -177,8 +177,8 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     assert detail["conversation"]["title"] == "Draft a theme about a spice shortage."
     user, assistant = detail["messages"]
     assert (user["role"], user["text"]) == ("user", "Draft a theme about a spice shortage.")
-    assert assistant["text"] == "Looking at the canon. Saved a draft theme: The Spice Shortage."
-    assert "The canon first" not in json.dumps(assistant)
+    assert assistant["text"] == "Looking at the lore. Saved a draft theme: The Spice Shortage."
+    assert "The lore first" not in json.dumps(assistant)
     assert detail["conversation"]["choice"] is None
     assert [part["type"] for part in assistant["parts"]] == ["tool-call", "tool-result", "tool-call", "tool-result"]
     assert assistant["parts"][2]["args"] == {"kind": "theme", "title": "The Spice Shortage"}
@@ -190,7 +190,7 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     assert prompt == "Make it darker."
     assert [(turn.role, turn.text[:20]) for turn in history] == [
         ("user", "Draft a theme about "),
-        ("assistant", "Looking at the canon"),
+        ("assistant", "Looking at the lore."),
     ]
 
     listed = (await client.get("/studio/conversations")).json()

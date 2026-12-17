@@ -66,7 +66,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
-| Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps |
+| Lore | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps |
 | Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log; when it runs, and where it stands on the roadmap (scheduled, waiting and why, started, missed and why) | Start, put on the roadmap or take off it, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.
@@ -76,7 +76,7 @@ application uses, with an example for each.
 | Now | Stories in play, who is online, how many tells players sent in the last day, the latest agent activity and game log lines, live. On top, when there is one, a warning: a job whose model failed three times in a row, a character that answers by itself and has said all it may this hour, the arcs' schedule held by Stop everything (with Release). In the Server card: which GM bridge the game runs, as the game says itself, what this application uses that the game's bridge lacks, and whether the game was started with the character builder switched on (a warning, red when it hands out credits; "not known" before bridge 8) | |
 | Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. The plan of a support ticket is one approval: it shows the player's words, what was verified and each proposed call, and approving it runs nothing by itself. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | Tickets, and one ticket | Players' problems, by state, what waits for a person first. For one ticket: the player's words, what the support agent verified with the calls it read with, the plan with each call as lines to read and where each stands, who approved it, what was done and what each call answered, the player's answer, the closing summary, a timeline, and every call of the agent activity that belongs to it | Approve or refuse the plan (the same action as on the Approvals page), add a note, close the ticket with how it ended and a summary |
-| World | Which zones of the game are up, since when, and what waits for each. What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Switch a zone to "do not use" or back; look now; take a hand-placed change out; keep something you saw working in game as a good spot (a place in the canon that agents are offered first) |
+| World | Which zones of the game are up, since when, and what waits for each. What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Switch a zone to "do not use" or back; look now; take a hand-placed change out; keep something you saw working in game as a good spot (a place in the lore that agents are offered first) |
 | Resources | What the ground and the market hold, by planet: each live resource type with its class, about how many days it has left, its attributes (the ones in the top tenth of their class marked), whether it is rare, how many harvesters draw on it there, the listings with the lowest, median and highest asking price a unit, and a small trend of the lowest price from the readings kept. When it was read, and what changed in the last week. Nobody is named; a count that fewer than three owners stand behind is "a few". The page is there only on a server whose game database is set and has been read | Read again (at most once a minute); show one planet |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named. The game's login message: what players read at login now, read from the game, and what was last set here and when | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off. Switch on "A model writes the news" (when the Studio runs): each new rule-made headline is written again by the model of the job "Writing the news" and waits under "Waiting for you" until you publish, edit or remove it; publishing it takes the place of the rule-made one. The page says whether this game's NewsNet terminals show the editions (bridge 1 and later). Set or clear the login message, and switch on "show the running arc's phase as the login message". The game saves that message itself: it stays until it is cleared |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
@@ -87,7 +87,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Agent activity | Every tool call an agent or an operator made, with who made it (the agent by name), arguments and result | Filter by agent, tool, role, character, story, failed |
-| Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Canon, and its key is set in the game's configuration |
+| Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Lore, and its key is set in the game's configuration |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it went to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
 | Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens | Filter by name and by how it stands; stop a turn that waits or runs |
@@ -110,10 +110,10 @@ application uses, with an example for each.
 | Memory | The server's lessons, by scope (every Studio job or one, every name answered here, one name or one name's use of a tool), active and retired, with who wrote each and how many runs it was given to | Write a lesson, retire one, restore one |
 | Prompts | The text each name answered here and each of the Studio's jobs (chat, a story, an arc) works from: the built-in one (a name's is its mode's), every version with who wrote it and why, which is live, and what the latest runs or turns used | Save an edit as a version, compare one with the live or the built-in one, make one live, go back to the built-in one |
 | Settings | Where models come from, which model does which job, and whether arcs start by their schedules; first, a warning when the game was started with the character builder switched on (bridge 8), or that it is not known | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio's jobs, what a new conversation starts with); try it. Switch the arcs' schedule off or on, set how many arcs it runs at once, release it after Stop everything |
-| What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
+| What the words mean | Every term, and the ten kinds of lore entry, each with an example | |
 
 No page asks a person to type JSON. Wherever a planet, an x and a z are asked for (a place in the
-canon, a step of a story, a world change, a tool's arguments), "Pick from the game's map" offers
+lore, a step of a story, a world change, a tool's arguments), "Pick from the game's map" offers
 the planet's own map: the planet, the kind of place (bank, cantina, starport, trainer, point of
 interest, player city …) and the place. The map is read from each planet's game server the first
 time, remembered, and read again after a day or when asked.
@@ -244,20 +244,20 @@ models fail. Tried on one server with a 24 GB graphics card, one request each:
 
 | Model (Ollama) | A theme, a character | An arc with four phases |
 |---|---|---|
-| `qwen3:14b` | Looked at the canon, saved the draft | Saved in one call; left out the count it was asked for |
+| `qwen3:14b` | Looked at the lore, saved the draft | Saved in one call; left out the count it was asked for |
 | `gpt-oss:20b` | Looked things up in the game, saved the draft | Failed: its tool call was not valid JSON |
 
 A whole story told in a paragraph was too much for `qwen3:14b`: it needed 28 attempts and nine
 minutes to save a draft, and the draft left out parts of what it was told. Choose a hosted model
 for the job "Writing a story".
 
-A hosted model writes better content and follows the canon more closely. Whatever the model, what
+A hosted model writes better content and follows the lore more closely. Whatever the model, what
 it saves is a draft, and a person reads it before approving.
 
 ## Sign-in
 
 The compose file runs the data API open (`GM_WEB=open`): anyone who can reach the port can read
-the activity and write the canon. That is for a home network. To require a password, set
+the activity and write the lore. That is for a home network. To require a password, set
 `SWG_MCP_WEB_PASSWORD` on `core` in place of `SWG_MCP_WEB`; the web application then asks for it,
 and the studio accepts whoever `core` accepts. Agents always need a token for `/mcp`.
 
@@ -296,7 +296,7 @@ operator's actions: with the actions off, the Modes page only shows.
 
 | `GM_WEB_ACTIONS` | |
 |---|---|
-| `off` (the default in the compose file) | The pages only read, and write the canon |
+| `off` (the default in the compose file) | The pages only read, and write the lore |
 | `on` | People can act. With no sign-in, that is everyone who can reach the port |
 
 Three tools are never run from the web application, whatever the setting: running code in the game
@@ -353,7 +353,7 @@ a player's answer in a window a turn opened, start a turn in that turn's lane, f
 
 **Names for the team.** Bind a name to the **Sandbox** (the `staff` mode) for "The server's team" (GM, for the
 team's own requests: move me, give me this, spawn these around me, on the one who asked only), and
-one to the **Author** mode (Writer, drafts for the canon). The game writes tells for one name until
+one to the **Author** mode (Writer, drafts for the lore). The game writes tells for one name until
 its chat server takes a list (issue #200); until then choose which one name the game's
 `agentChatName` is, and list the names in the service's setting `chatNames` when the game has
 more.
@@ -427,5 +427,5 @@ as the game master's and the narrator's; the log says so at start.
 ## Backup
 
 `docker compose exec db pg_dump -U gamemaster gamemaster` is everything the game master knows:
-stories, the activity log, the game's events as reported, the canon and its versions, and the
+stories, the activity log, the game's events as reported, the lore and its versions, and the
 studio's conversations. The `gm-state` volume holds the change journal used for undo.

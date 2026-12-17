@@ -1,4 +1,4 @@
-// What the words in this application mean, in one place: the navigation, the kinds of canon entry, and the
+// What the words in this application mean, in one place: the navigation, the kinds of lore entry, and the
 // page that explains them all use it.
 import type { ContentKind } from "@/lib/api";
 import { planetName } from "@/lib/scope";
@@ -12,7 +12,7 @@ export const NEWS_PLANETS = ["tatooine", "naboo", "corellia", "rori", "talus", "
 /** A planet's name for people: "Yavin 4", "Kashyyyk"; "Everywhere" for none. */
 export const planetLabel = (planet: string): string => (planet ? planetName(planet) : "Everywhere");
 
-/** Each kind of canon entry: what to call it, what it is, an example, and what is done with it. */
+/** Each kind of lore entry: what to call it, what it is, an example, and what is done with it. */
 export const KINDS: Record<ContentKind, { label: string; what: string; example: string; use: string }> = {
   setting: {
     label: "setting",
@@ -231,12 +231,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Coming (an arc announced)",
         means:
-          "An arc on the roadmap that starts within seven days, as agents are told it in situation and canon: its title, its date and its summary, never its phases, so an agent foreshadows it and does not spoil it. Example: \"coming: The Raids, from 2027-03-01: Raiders gather in the dunes.\"",
+          "An arc on the roadmap that starts within seven days, as agents are told it in situation and lore: its title, its date and its summary, never its phases, so an agent foreshadows it and does not spoil it. Example: \"coming: The Raids, from 2027-03-01: Raiders gather in the dunes.\"",
       },
       {
         word: "Dates overlap what is planned",
         means:
-          "A warning on a draft arc, on the Canon page and on its row of the Roadmap page: while it would run, another arc runs or is on the roadmap. It says which, and whether this server's arcs at once (Settings) let both run or the draft would wait. It is never a refusal: approve it as it is if both should run, or change its dates. The agent that wrote it was told the same when it saved it. Example: \"Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).\"",
+          "A warning on a draft arc, on the Lore page and on its row of the Roadmap page: while it would run, another arc runs or is on the roadmap. It says which, and whether this server's arcs at once (Settings) let both run or the draft would wait. It is never a refusal: approve it as it is if both should run, or change its dates. The agent that wrote it was told the same when it saved it. Example: \"Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).\"",
       },
       {
         word: "Estimate (on the roadmap)",
@@ -251,7 +251,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Lesson (the server's memory)",
         means:
-          "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them, for every name answered here, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
+          "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them, for every name answered here, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the lore. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
       },
       {
         word: "Scenario",
@@ -369,14 +369,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
   {
     group: "What is written",
     words: [
-      { word: "Canon", means: "Everything written about this server's world and approved by a person: what is true, who lives there, and the stories and arcs to play. It is the script, not the record of what happened: that is under Records." },
-      { word: "Kind", means: "What sort of thing a canon entry is. There are ten, listed below." },
+      { word: "Lore", means: "Everything written about this server's world and approved by a person: what is true, who lives there, and the stories and arcs to play. It is the script, not the record of what happened: that is under Records." },
+      { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below." },
       {
         word: "Where it applies",
         means:
-          "The planets a canon entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. Agents on those planets are told about it and agents elsewhere are not (in-game, a character in orbit counts as on the planet below); an arc still runs, counts and pays wherever a character takes part. The Canon page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the game master on Naboo is not told about it, and the Canon page lists it under Tatooine and Rori and not under Naboo.",
+          "The planets a lore entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. Agents on those planets are told about it and agents elsewhere are not (in-game, a character in orbit counts as on the planet below); an arc still runs, counts and pays wherever a character takes part. The Lore page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the game master on Naboo is not told about it, and the Lore page lists it under Tatooine and Rori and not under Naboo.",
       },
-      { word: "Draft, approved, active, ended, archived", means: "The state of a canon entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
+      { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
       { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },
@@ -411,10 +411,10 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "One part of the game server that runs as a process of its own: a planet's ground, a space zone, a dungeon. Some start with the game, the others when a player first travels there, and one can stop and start again alone. Up: it runs. Not running now: nothing is tried there, and what is for it (a world change, a step of a story, the planet's news) waits and is placed when it is up. Do not use: you switched it off on the World page, nothing is placed there, and a story or an arc that needs it is refused. Example: Dantooine has not started, so the camp an arc puts there shows \"waiting for dantooine\" until a player travels to it.",
       },
       { word: "A character that listens, or answers", means: "A character put into the world can be voiced. One that listens wakes the game master, who answers through it. One that answers speaks for itself: a fast model says one line back." },
-      { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the canon, or the lines after the first of a world change's description. Of what happens on this server it knows these, its planet's news and what happened there, and asked for more it says it does not know. For example: The well went dry nine days ago." },
+      { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the lore, or the lines after the first of a world change's description. Of what happens on this server it knows these, its planet's news and what happened there, and asked for more it says it does not know. For example: The well went dry nine days ago." },
       { word: "What everyone knows", means: "What a character that answers by itself knows like any ordinary person of the galaxy: the approved settings and the themes in force for the planet it stands on, setting first. It knows them in its own voice and station, and nothing later in time. Without an approved setting it is told none of it. Its entry may say it knows less (knows nothing of politics), never more. For example: a farmer asked who rules the galaxy says the Empire, and has never seen Lord Vader." },
       { word: "What happened here", means: "The arcs that ended on a character's planet lately, each by the sentence it ended on, which a character that answers by itself still remembers after the headline has gone. Three arcs within ninety days unless the News page says otherwise; an arc a person cancelled is left out. For example: The Raids ended: Anchorhead held. 12 days ago." },
-      { word: "Starting setting", means: "A draft the Canon page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
+      { word: "Starting setting", means: "A draft the Lore page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
       { word: "Eight questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts and a setting is asked eight questions: four it can answer (three from its facts, who rules the galaxy from the setting) and four it cannot (three about its own place, one from later in the films). A reply passes when it gives the fact, or says it does not know without making up a name, a number, a place or an event still to come." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
       { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
@@ -437,7 +437,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Good spot",
         means:
-          "A place in the canon that a person saw working in game: something was placed there and it stood where it should, in the open and in sight. Kept from the World page with \"Keep as a good spot\". Agents are offered good spots before any other place. For example: By the fair tent, naboo -4890 4104, kept from the tent an arc put on the plaza.",
+          "A place in the lore that a person saw working in game: something was placed there and it stood where it should, in the open and in sight. Kept from the World page with \"Keep as a good spot\". Agents are offered good spots before any other place. For example: By the fair tent, naboo -4890 4104, kept from the tent an arc put on the plaza.",
       },
       {
         word: "A model's headline",
@@ -465,8 +465,8 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Resource report", means: "What the game's own database says about resources, read by this application every few minutes and kept as readings: which types are live on each planet, how many harvesters draw on them, what they are offered for. It only reads. Example: the Resources page, and what an agent gets from the tool resources." },
       { word: "Resource class", means: "A kind of material that never changes, such as Kammris Iron. A schematic asks for a class, not for a type. The game's tables name it without spaces: iron_kammris." },
       { word: "Resource type", means: "One named deposit of a class that exists for one to three weeks. The game makes its name up and rolls its attributes when it spawns. Example: Oxaxis, a Kammris Iron on Naboo and Tatooine with a quality of 962. Players survey, harvest and trade types." },
-      { word: "Holiday (the game's)", means: "One of the four holidays the game ships complete, with decorations, vendors, quests and gifts: the Galactic Moon Festival, Life Day, Love Day, Empire Day. An event in the Canon can name one: this application starts it on the event's start and stops it on its end. It runs only on a game started with its key in the game's configuration; Settings shows which. Example: an event \"Life Day\" from 20 to 31 December that names Life Day." },
-      { word: "Arc pattern", means: "An arc approved with slots where a resource type's name, its planet and its richest point will go, because the game makes a type's name up when it spawns one. It is never started itself: each time the resource report shows a new type that fits, this application writes the arc as a draft with the slots filled in, and the draft waits for you on the Canon page. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on naboo\"." },
+      { word: "Holiday (the game's)", means: "One of the four holidays the game ships complete, with decorations, vendors, quests and gifts: the Galactic Moon Festival, Life Day, Love Day, Empire Day. An event in the Lore can name one: this application starts it on the event's start and stops it on its end. It runs only on a game started with its key in the game's configuration; Settings shows which. Example: an event \"Life Day\" from 20 to 31 December that names Life Day." },
+      { word: "Arc pattern", means: "An arc approved with slots where a resource type's name, its planet and its richest point will go, because the game makes a type's name up when it spawns one. It is never started itself: each time the resource report shows a new type that fits, this application writes the arc as a draft with the slots filled in, and the draft waits for you on the Lore page. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on naboo\"." },
       { word: "Until (a phase's)", means: "A phase that ends on a fact of the game: when a resource type is gone, or has so many days left, as the resource report reads it. Its days or its count still end it if they come first. Example: until Oxaxis is gone from Tatooine." },
       { word: "Density", means: "How rich the ground is in one resource type at one point, from 0 to 1: the number a survey tool shows, asked of the planet's own game server. The richest point is where it is highest on a planet. Example: Oxaxis is richest on Tatooine at 1200, -800, density 0.91 (91 %). A survey in the Game log shows the best point a player's survey found." },
       { word: "Attribute", means: "A number from 1 to 1000 that says how good a type is in one way: quality, decay resistance, conductivity and eight more. A class narrows the range, so a Kammris Iron's quality can be anything while its decay resistance is always high." },
@@ -517,7 +517,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "A private message in game, sent with /tell. The Tells page lists every tell a player sent to one of this server's names, with what was decided: routed (to that name and its mode) or refused, with the reason. Example: kira to Support, \"my quest item is gone\": to Support, answered here. tobin to Writer: refused, the sender may not use this name. A routed tell becomes a turn, and its answer is on the Turns page.",
       },
-      { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
+      { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the lore." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
       { word: "Given", means: "Every grant, quest reward and arc payout, with who gave it, to whom, what it is worth and where it came from. Example: \"9,000 credits to kira, by the Game master, released by approval 12\"." },
     ],

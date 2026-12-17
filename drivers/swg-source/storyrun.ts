@@ -198,7 +198,7 @@ export function runBrief(title: string, player: string, plan: Plan, voiced = fal
   ].join("\n");
   const outline = planOutline(plan);
   const room = 3900 - head.length;
-  return head + (outline.length > room ? `${outline.slice(0, room - 40)}\n… (the rest is in the canon)` : outline);
+  return head + (outline.length > room ? `${outline.slice(0, room - 40)}\n… (the rest is in the lore)` : outline);
 }
 
 export function createStoryRunner(d: StoryRunDeps) {
@@ -625,8 +625,8 @@ export function createStoryRunner(d: StoryRunDeps) {
   async function begin(contentId: string, player: string): Promise<string> {
     const store = await d.store();
     const content = await store.getContent(contentId);
-    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (canon kind=story)`);
-    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Canon page before it can be started`);
+    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
+    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
     const plan = JSON.parse(content.data) as Plan;
     const problems = await d.verify(plan);
     if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
@@ -649,8 +649,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     async start(contentId: string, wanted: string | undefined): Promise<string> {
       const store = await d.store();
       const content = await store.getContent(contentId);
-      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (canon kind=story)`);
-      if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Canon page before it can be started`);
+      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
+      if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
       const plan = JSON.parse(content.data) as Plan;
       const player = wanted ?? plan.for;
       if (!player) throw new Refusal("player: the character to start it for (the story names none)");

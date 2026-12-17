@@ -7,10 +7,10 @@
 /** Tools that only read, whatever their arguments. */
 const READ_TOOLS: ReadonlySet<string> = new Set([
   "status", "online", "logs", "console", "sql", "find", "read", "catalog", "inspect", "inventory",
-  "journal", "events", "canon", "activity", "history", "situation", "scene_events", "guide", "approval",
+  "journal", "events", "lore", "activity", "history", "situation", "scene_events", "guide", "approval",
   // The resource report reads the game's database and writes the service's own readings: nothing in the game changes.
   "resources",
-  // A draft changes nothing until a person approves it on the Canon page: that is its approval.
+  // A draft changes nothing until a person approves it on the Lore page: that is its approval.
   "draft",
   // A ticket is the service's record. Its plan waits for a person as a whole, and `act` makes each
   // planned call through runTool, where the call is guarded and recorded as itself.

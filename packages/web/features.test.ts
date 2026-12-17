@@ -16,8 +16,8 @@ describe("what an instance has", () => {
   it("is read from the tools and from the parts the service was given, never from the driver's name", () => {
     expect(featuresOf({ tools: [] })).toEqual([]);
     expect(featuresOf({ tools: ["story"] })).toEqual(["stories", "characters"]);
-    expect(featuresOf({ tools: ["canon"] })).toEqual(["canon"]);
-    expect(featuresOf({ tools: ["canon", "draft"] })).toEqual(["studio", "canon"]);
+    expect(featuresOf({ tools: ["lore"] })).toEqual(["lore"]);
+    expect(featuresOf({ tools: ["lore", "draft"] })).toEqual(["studio", "lore"]);
     expect(featuresOf({ tools: ["arc", "world", "news", "ticket", "approval", "grant", "events", "inspect"] })).toEqual(["arcs", "approvals", "tickets", "world", "news", "characters", "events", "budgets"]);
     // the journal is shown only where the service can read it for the page
     expect(featuresOf({ tools: ["undo"] })).toEqual([]);
@@ -75,19 +75,19 @@ describe("the navigation of this server", () => {
   });
 
   it("hides what the server does not have, and a group that is left empty", () => {
-    expect(pages(["canon"])).toEqual(["Canon", "Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
+    expect(pages(["lore"])).toEqual(["Lore", "Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
     expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["In the game", "Records", "Setup"]);
     expect(pages(["studio"])).toContain("Model use");
     // Settings, Tools, the activity log and the words are on every server
-    for (const features of [[], ["canon"], [...FEATURES]]) for (const page of ["Now", "Agent activity", "Tools", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
+    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Now", "Agent activity", "Tools", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
   });
 
   it("shows only what needs nothing until the service has answered", () => {
     expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
-    expect(has(undefined, "canon")).toBe(false);
+    expect(has(undefined, "lore")).toBe(false);
     expect(has(undefined, undefined)).toBe(true);
-    expect(has({ features: ["canon"] }, "canon")).toBe(true);
-    expect(has({ features: ["canon"] }, "arcs")).toBe(false);
+    expect(has({ features: ["lore"] }, "lore")).toBe(true);
+    expect(has({ features: ["lore"] }, "arcs")).toBe(false);
   });
 
   it("knows what the page at an address needs, and says so when the server does not have it", () => {
@@ -96,12 +96,12 @@ describe("the navigation of this server", () => {
     expect(needOf(NAV, "/settings")).toBeUndefined();
     expect(needOf(NAV, "/arcs")).toBe("arcs");
     expect(needOf(NAV, "/arcs/the-spice-war")).toBe("arcs");
-    expect(needOf(NAV, "/canon/new")).toBe("canon");
+    expect(needOf(NAV, "/lore/new")).toBe("lore");
     expect(needOf(NAV, "/author/c-1")).toBe("studio");
     expect(needOf(NAV, "/arcsenal")).toBeUndefined();
     expect(needOf(NAV, "/nowhere")).toBeUndefined();
     expect(missingText("arcs", { driver: "core3", features: [] })).toBe("This server does not have arcs: its driver (core3) has no tools for it.");
-    expect(missingText("canon", {})).toBe("This server does not have a canon.");
+    expect(missingText("lore", {})).toBe("This server does not have lore.");
     expect(needOf(NAV, "/resources")).toBe("resources");
     expect(missingText("resources", { driver: "swg-source", features: [] })).toBe("This server does not have a resource report: the game's database is not set in the service's settings, or it has never been readable.");
     expect(pages(["resources"])).toContain("Resources");

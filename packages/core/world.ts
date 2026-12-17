@@ -179,7 +179,7 @@ export interface WorldSpec {
   yaw?: number;
   /** The name shown over it. */
   name?: string;
-  /** npc: the creature (the game's creature table), or a cast entry of the canon that names one. */
+  /** npc: the creature (the game's creature table), or a cast entry of the lore that names one. */
   mobile?: string;
   cast?: string;
   /** npc: how many, spread over `radius` metres around the place. */
@@ -306,12 +306,12 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     return spec;
   }
   if (given("template")) throw new WorldProblem(`${what}: template is for kind object`);
-  if (given("mobile") === given("cast")) throw new WorldProblem(`${what}: give mobile (a creature name) or cast (the id of a cast entry in the canon), one of them`);
+  if (given("mobile") === given("cast")) throw new WorldProblem(`${what}: give mobile (a creature name) or cast (the id of a cast entry in the lore), one of them`);
   if (given("mobile")) {
     if (typeof r.mobile !== "string" || !MOBILE.test(r.mobile.trim())) throw new WorldProblem(`${what} mobile: a creature name of lower-case letters, digits and _`);
     spec.mobile = r.mobile.trim();
   } else {
-    if (typeof r.cast !== "string" || !CAST.test(r.cast.trim())) throw new WorldProblem(`${what} cast: the id of a cast entry in the canon`);
+    if (typeof r.cast !== "string" || !CAST.test(r.cast.trim())) throw new WorldProblem(`${what} cast: the id of a cast entry in the lore`);
     spec.cast = r.cast.trim();
   }
   if (given("count")) spec.count = whole(r.count, `${what} count`, 1, WORLD_COUNT_MAX);
@@ -336,7 +336,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (spec.answers && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that answers is one character (count 1)`);
   if (spec.answers && spec.listens) throw new WorldProblem(`${what}: answers (it speaks for itself) or listens (an agent speaks through it), not both`);
   if (spec.about && !spec.answers) throw new WorldProblem(`${what}: about is for a character that answers`);
-  if (spec.answers && !spec.cast && !spec.about) throw new WorldProblem(`${what}: a character that answers needs cast (an entry of the canon that says who it is) or about (who it is, in a few sentences)`);
+  if (spec.answers && !spec.cast && !spec.about) throw new WorldProblem(`${what}: a character that answers needs cast (an entry of the lore that says who it is) or about (who it is, in a few sentences)`);
   return spec;
 }
 

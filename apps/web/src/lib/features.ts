@@ -3,13 +3,13 @@
 // list of features). No imports, so it is tested as it is (packages/web/features.test.ts).
 
 /** Every feature a page can need: the list the service answers from (packages/web/features.ts). */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns"] as const;
+export const FEATURES = ["studio", "lore", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is called in a sentence: "This server does not have <words>." */
 export const FEATURE_WORDS: Record<Feature, string> = {
   studio: "the Studio",
-  canon: "a canon",
+  lore: "lore",
   arcs: "arcs",
   approvals: "approvals",
   tickets: "support tickets",
@@ -69,7 +69,7 @@ export function missingText(needs: Feature, server: ServerHas | undefined): stri
 /** How the Tools page groups the tools, in this order. */
 export const TOOL_GROUPS = ["Tell a story", "See the server", "Look things up", "Everything else"] as const;
 const GROUPED: Record<string, (typeof TOOL_GROUPS)[number]> = {};
-for (const name of ["story", "chronicle", "scene", "actor", "scene_events", "narrate", "situation", "canon", "draft"]) GROUPED[name] = "Tell a story";
+for (const name of ["story", "chronicle", "scene", "actor", "scene_events", "narrate", "situation", "lore", "draft"]) GROUPED[name] = "Tell a story";
 for (const name of ["status", "online", "logs", "console", "sql", "events", "activity", "journal"]) GROUPED[name] = "See the server";
 for (const name of ["catalog", "find", "read", "guide"]) GROUPED[name] = "Look things up";
 

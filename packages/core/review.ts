@@ -255,7 +255,7 @@ export function proposalTool(deps: ProposalToolDeps): ToolDefinition {
     label: "Proposals",
     description: [
       "Draft what people's feedback asks for. A draft changes nothing: a person reads it and approves or dismisses it on the Feedback page. Each draft rests on the feedback rows that show the problem (feedback, the numbers from feedback action=list) and says why.",
-      "- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every Studio job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the canon, not in a lesson.",
+      "- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every Studio job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the lore, not in a lesson.",
       "- prompt: the whole text of a new version of one prompt (slot: name:<name> or job:<job>), written from the version that is live now (action=live shows it). At most 8000 characters. A person makes it live after reading the difference.",
       "- issue: a title and a body for the product's repository, when the problem is in the product (a tool, a limit, a page) and no lesson or prompt can fix it. Every character name and the server's name are replaced with placeholders before it is kept. Nothing is sent: a person files it from their own browser.",
       "- live: the live text of a prompt slot and the active lessons of its scope, to write from.",

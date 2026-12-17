@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Canon is renamed Lore (#331)
+
+**Read this before you update a running server.**
+
+- **The tool `canon` is offered as `lore`.** An agent, a program or a call parked before the update
+  that still sends `canon` is answered by `lore`, and the activity log records `lore`
+  (`RENAMED_TOOLS` in `packages/core/mcp.ts`). `canon` answers for one more release: move a program
+  of your own to `lore` before then.
+- **Store migration 40**: a lesson for one name's use of the tool (`name:<name>:canon`) is scoped to
+  `name:<name>:lore`, so that the name's turns are still given it; applied at the first start. The
+  content's tables, columns and kinds keep their names.
+- **The page is Lore**, at `/lore`; `/canon` and an entry's old address open it.
+
+What changed:
+
+- Every page, the words, the tools' descriptions and answers, the guides, the prompts, the Studio's
+  words and the documents say lore; agents are told "approved lore". The decision records in
+  `docs/proposals/` and this history keep the word they were written with.
+- A place found in the lore is listed as `[lore place]` (the line a turn's distance and direction
+  are added to).
+
 ### Connect a coding agent: a Tester key and a Developer key, and a guide (#332)
 
 **Read this before you update a running server.**

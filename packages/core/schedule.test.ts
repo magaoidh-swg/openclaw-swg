@@ -163,10 +163,10 @@ describe("the names a schedule holds", () => {
     expect(scheduleProblems("the-port", s({ follows: [{ arc: "smugglers-winter", outcomes: ["won"] }] }), OTHERS, { existing: false })).toEqual(["it follows smugglers-winter (\"Smugglers' Winter\") with won, which is not one of its outcomes (driven-out, entrenched)"]);
     expect(scheduleProblems("the-port", s({ follows: [{ arc: "the-reprisal", outcomes: ["held"] }] }), OTHERS, { existing: false })).toEqual(['it follows the-reprisal ("The Reprisal") with held, which names no outcomes']);
     expect(scheduleProblems("the-port", s({ follows: [{ arc: "no-such-arc" }] }), OTHERS, { existing: false })).toEqual([]);
-    expect(scheduleProblems("the-port", s({ follows: [{ arc: "no-such-arc" }] }), OTHERS, { existing: true })).toEqual(["it follows no-such-arc, and the canon has no arc no-such-arc"]);
+    expect(scheduleProblems("the-port", s({ follows: [{ arc: "no-such-arc" }] }), OTHERS, { existing: true })).toEqual(["it follows no-such-arc, and the lore has no arc no-such-arc"]);
     expect(scheduleProblems("the-port", s({ follows: [{ arc: "kira-cast" }] }), OTHERS, { existing: false })).toEqual(["it follows kira-cast, which is a cast, not an arc"]);
     expect(scheduleProblems("the-port", s({ during: "kira-cast" }), OTHERS, { existing: false })).toEqual(["during names kira-cast, which is a cast, not an event"]);
-    expect(scheduleProblems("the-port", s({ notWith: ["no-such-arc"] }), OTHERS, { existing: true })).toEqual(["notWith names no-such-arc, and the canon has no arc no-such-arc"]);
+    expect(scheduleProblems("the-port", s({ notWith: ["no-such-arc"] }), OTHERS, { existing: true })).toEqual(["notWith names no-such-arc, and the lore has no arc no-such-arc"]);
     expect(scheduleProblems("the-port", s({ follows: [{ arc: "old-tale" }] }), OTHERS, { existing: true })).toEqual(['it follows old-tale ("An Old Tale"), which is archived: it would never start']);
   });
 

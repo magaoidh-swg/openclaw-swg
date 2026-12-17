@@ -74,13 +74,13 @@ const order = (a: Content, b: Content) => Number(Boolean(a.scope?.planets.length
 
 /**
  * WHAT EVERYONE KNOWS on a planet: the settings that apply there (title and text), then the themes (title and
- * summary), at most `max` characters, whole sentences. `canon`: the entries in force (approved or active). Empty when no
+ * summary), at most `max` characters, whole sentences. `lore`: the entries in force (approved or active). Empty when no
  * setting applies there: the voice then behaves as it did before.
  */
-export function everyoneKnows(canon: readonly Content[], planet: string | undefined, max: number = EVERYONE_MAX): string {
-  const settings = canon.filter((c) => c.kind === "setting" && appliesAt(c, planet)).sort(order);
+export function everyoneKnows(lore: readonly Content[], planet: string | undefined, max: number = EVERYONE_MAX): string {
+  const settings = lore.filter((c) => c.kind === "setting" && appliesAt(c, planet)).sort(order);
   if (!settings.length) return "";
-  const themes = canon.filter((c) => c.kind === "theme" && appliesAt(c, planet)).sort(order);
+  const themes = lore.filter((c) => c.kind === "theme" && appliesAt(c, planet)).sort(order);
   const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.summary}`))];
   const out: string[] = [];
   for (const block of blocks) {
@@ -102,7 +102,7 @@ export interface Ended {
 /**
  * WHAT HAPPENED HERE on a planet: the arcs that ended there (or everywhere) within `past.days`, newest first, at most
  * `past.count`, each as the sentence it ended on and how long ago. An arc a person cancelled, or one taken out of the
- * canon, is left out: the people who run the server took it back. Nothing of an arc that has not ended.
+ * lore, is left out: the people who run the server took it back. Nothing of an arc that has not ended.
  */
 export function happenedHere(ended: readonly Ended[], planet: string | undefined, nowMs: number, past: Past): string[] {
   if (!past.count) return [];

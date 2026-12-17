@@ -1,5 +1,5 @@
 /**
- * The game's shipped holidays, run from the canon (issue #154; packages/core/holidays.ts has the rules):
+ * The game's shipped holidays, run from the lore (issue #154; packages/core/holidays.ts has the rules):
  *
  *   every minute (main.ts) → sync: the approved events that name a holiday, which are in force →
  *     the bridge verb holiday (bridge 4): list, then start or stop → journaled, and in the service's log

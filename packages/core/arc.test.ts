@@ -174,7 +174,7 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect(await s.getArcRun(other)).toMatchObject({ phase: 1, phaseStarted: iso(T0 + 10 * DAY) });
     });
 
-    it("ends a run whose arc a person took out of the canon", async () => {
+    it("ends a run whose arc a person took out of the lore", async () => {
       const s = await get();
       const gone = `taken-out-${run}`;
       await approvedArc(s, gone);
@@ -294,7 +294,7 @@ function behaves(name: string, open: () => Promise<Store>) {
       await save(follower, { phases: [{ title: "Reprisal", text: "x" }], schedule: { follows: [{ arc: given, outcomes: ["held"] }] } });
       expect(await followersStarted(s, given)).toEqual([follower]);
       await expect(correctOutcome(s, arc, "fell", "operator", iso(T0 + 6000))).rejects.toThrow(OutcomeProblem);
-      // a run whose arc was taken out of the canon ended that way
+      // a run whose arc was taken out of the lore ended that way
       const gone = `gone-${run}`;
       await save(gone, { phases: [{ title: "Only", text: "x" }] });
       await s.setContentState(gone, "archived", "operator", iso(T0 + 1000));

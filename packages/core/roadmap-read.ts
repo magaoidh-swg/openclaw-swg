@@ -1,6 +1,6 @@
 /**
  * The arcs as the roadmap reads them (packages/core/roadmap.ts), from the store: the data API's
- * Roadmap page and the agents' `arc action=roadmap`, `situation` and `canon` read the same rows the
+ * Roadmap page and the agents' `arc action=roadmap`, `situation` and `lore` read the same rows the
  * same way. Patterns are left out: they are never started.
  */
 import { outcomesOf, phasesOf } from "./arc.js";
@@ -40,7 +40,7 @@ export async function roadmapArcs(store: Store): Promise<RoadmapArc[]> {
  * What a draft arc's dates run into (#318), read from the store: what runs or is on the roadmap
  * while it would run, and whether this server's arcs at once would let it run beside them. Empty for
  * anything but a draft arc with a date. The draft tool returns it to the agent that saved it; the
- * Canon and Roadmap pages show it on the draft. It is read again each time, so it says what the
+ * Lore and Roadmap pages show it on the draft. It is read again each time, so it says what the
  * roadmap holds now, not what it held when the draft was written.
  */
 export async function draftWarnings(store: Store, content: Pick<Content, "id" | "kind" | "state">, now: number): Promise<string[]> {

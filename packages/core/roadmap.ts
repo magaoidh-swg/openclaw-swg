@@ -196,7 +196,7 @@ export function conflicts(all: readonly Bar[], arcs: readonly RoadmapArc[], atOn
       if (startBy !== undefined && ends.length && Math.min(...ends) + f.afterDays * DAY > startBy) out.push(`${b.title} must start by ${day(startBy)}, but ${listWords(f.titles)} cannot end before ${day(Math.min(...ends))}: it would be missed.`);
       for (const id of f.arcs) {
         const other = byId.get(id);
-        const bad = !other ? "not in the canon" : other.state === "draft" ? "a draft" : other.state === "archived" ? "archived" : other.place?.state === "missed" ? "missed" : undefined;
+        const bad = !other ? "not in the lore" : other.state === "draft" ? "a draft" : other.state === "archived" ? "archived" : other.place?.state === "missed" ? "missed" : undefined;
         if (bad) out.push(`${b.title} follows ${other?.title ?? id}, which is ${bad}: it can never start.`);
       }
     }

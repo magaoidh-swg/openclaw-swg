@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CONTENT_KINDS } from "@/lib/api";
 import { KINDS, kindWhere, NAV, WORDS } from "@/lib/words";
 
-/** The ten kinds of canon entry, each with an example. Also shown on the Canon page. */
+/** The ten kinds of lore entry, each with an example. Also shown on the Lore page. */
 export function KindsTable() {
   return (
     <Table>
@@ -23,7 +23,7 @@ export function KindsTable() {
         {CONTENT_KINDS.map((kind) => (
           <TableRow key={kind}>
             <TableCell className="align-top font-medium whitespace-normal">
-              <Link className="underline-offset-4 hover:underline" to={`/canon/new?kind=${kind}`} title={`Write a ${KINDS[kind].label}`}>
+              <Link className="underline-offset-4 hover:underline" to={`/lore/new?kind=${kind}`} title={`Write a ${KINDS[kind].label}`}>
                 {KINDS[kind].label}
               </Link>
             </TableCell>
@@ -82,7 +82,7 @@ export function WordsPage() {
           </Card>
         </Section>
       ))}
-      <Section title="The kinds of canon entry">
+      <Section title="The kinds of lore entry">
         <Card>
           <CardContent>
             <KindsTable />

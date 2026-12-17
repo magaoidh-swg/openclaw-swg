@@ -1,4 +1,4 @@
-// Arcs: a story for the whole server in phases. The arc is written and approved in the canon;
+// Arcs: a story for the whole server in phases. The arc is written and approved in the lore;
 // here it is started, watched, counted, advanced, suspended and cancelled. Every action is the
 // arc tool, run as the operator.
 import { useState } from "react";
@@ -40,10 +40,10 @@ export function ArcsPage() {
   return (
     <Page
       title="Arcs"
-      hint="A story for many players at once, in phases, over days or weeks: for everyone on the server, or for those it names (a faction, a planet, a guild). While an arc runs, every in-game agent is told what its current phase says and who it is for. A story for one character is a playable story, in the canon."
+      hint="A story for many players at once, in phases, over days or weeks: for everyone on the server, or for those it names (a faction, a planet, a guild). While an arc runs, every in-game agent is told what its current phase says and who it is for. A story for one character is a playable story, in the lore."
       actions={
         <Button asChild>
-          <Link to="/canon/new?kind=arc">Write an arc</Link>
+          <Link to="/lore/new?kind=arc">Write an arc</Link>
         </Button>
       }
     >
@@ -64,7 +64,7 @@ export function ArcsPage() {
               ))}
             </div>
           ) : (
-            <Empty>No arcs yet. Write one, or ask the authoring AI in the Studio for one, then approve it in the Canon.</Empty>
+            <Empty>No arcs yet. Write one, or ask the authoring AI in the Studio for one, then approve it in the Lore.</Empty>
           )
         }
       </Loading>
@@ -117,7 +117,7 @@ export function ArcPage() {
     try {
       const copy = await api.copyContent(id);
       toast.success("A new draft with the same words");
-      await navigate(`/canon/${copy.id}`);
+      await navigate(`/lore/${copy.id}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -162,7 +162,7 @@ export function ArcPage() {
             }
             hint={
               <>
-                <Link to="/arcs">All arcs</Link> · <Link to={`/canon/${a.arc.id}`}>edit in the canon</Link> · <span className="font-mono text-xs">{a.arc.id}</span>
+                <Link to="/arcs">All arcs</Link> · <Link to={`/lore/${a.arc.id}`}>edit in the lore</Link> · <span className="font-mono text-xs">{a.arc.id}</span>
                 {a.run ? ` · started ${when(a.run.started)}` : ""}
               </>
             }
@@ -247,7 +247,7 @@ export function ArcPage() {
                     </div>
                   );
                 })}
-                {a.phases.length ? null : <Empty>This arc has no phases yet. Add them in the canon.</Empty>}
+                {a.phases.length ? null : <Empty>This arc has no phases yet. Add them in the lore.</Empty>}
               </div>
             </Section>
 
@@ -257,7 +257,7 @@ export function ArcPage() {
                   <CardHeader>
                     <CardTitle className="text-base">A pattern</CardTitle>
                     <CardDescription>
-                      It is never started itself: {a.pattern}, with its slots filled in from the resource report, and each draft waits for you in the Canon. Its log below says what it drafted, and what waits.
+                      It is never started itself: {a.pattern}, with its slots filled in from the resource report, and each draft waits for you in the Lore. Its log below says what it drafted, and what waits.
                     </CardDescription>
                   </CardHeader>
                 </Card>
@@ -277,7 +277,7 @@ export function ArcPage() {
                     <CardDescription>
                       {a.arc.state === "approved" || a.arc.state === "active"
                         ? "It begins with phase 1, and every in-game agent is told. An arc runs once."
-                        : `It is ${a.arc.state}: approve it in the canon first.`}
+                        : `It is ${a.arc.state}: approve it in the lore first.`}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-wrap items-center gap-3">

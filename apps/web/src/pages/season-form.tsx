@@ -41,7 +41,7 @@ export function SeasonForm({ onSend, disabled }: { onSend: (text: string) => voi
   return (
     <div className="mx-3 mt-2 flex flex-col gap-2 rounded-lg border p-3 text-sm" role="group" aria-label="Write a season">
       <p className="text-muted-foreground">
-        Linked arcs over a few months, drafted by the arc job from one theme. Each is a draft on the Canon page: you approve them, and arm the first with its chain on the Roadmap page.
+        Linked arcs over a few months, drafted by the arc job from one theme. Each is a draft on the Lore page: you approve them, and arm the first with its chain on the Roadmap page.
       </p>
       <label className="flex flex-col gap-1">
         What the season is about

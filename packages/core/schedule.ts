@@ -21,7 +21,7 @@ export const SCHEDULE_MINUTES_MAX = 24 * 60;
 export const SCHEDULE_AFTER_DAYS_MAX = 365;
 export const SCHEDULE_FOLLOWS_MAX = 6;
 export const SCHEDULE_NOT_WITH_MAX = 12;
-/** An arc's id, as the canon keeps it. */
+/** An arc's id, as the lore keeps it. */
 const ARC_ID = /^[a-z0-9-]{3,60}$/;
 
 /** One arc (or one of several) this arc follows: with one of these outcomes, after so many days. */
@@ -44,7 +44,7 @@ export interface Schedule {
   players?: { min?: number; max?: number; minutes: number };
   follows?: Follow[];
   notWith?: string[];
-  /** It starts only while this event of the canon is in force; with `endsWithEvent` it expires when the event ends. */
+  /** It starts only while this event of the lore is in force; with `endsWithEvent` it expires when the event ends. */
   during?: string;
   endsWithEvent?: boolean;
   /** While fewer than this many are online for so many minutes, it stands still (off unless written). */
@@ -81,7 +81,7 @@ function ids(v: unknown, what: string, max: number): string[] {
 /**
  * The schedule an arc's fields hold, checked on its own: types, ranges, the dates in order (not
  * before, then start by, then end by), a phase's least days not above its days. The arcs and the
- * event it names are checked against the canon by `scheduleProblems`. Throws ArcProblem.
+ * event it names are checked against the lore by `scheduleProblems`. Throws ArcProblem.
  */
 export function checkSchedule(data: unknown, starts: string | undefined, ends: string | undefined, phases: readonly ArcPhase[] = []): Schedule {
   const raw = obj(obj(data)?.schedule);
@@ -127,7 +127,7 @@ export function checkSchedule(data: unknown, starts: string | undefined, ends: s
   }
   if (r.notWith !== undefined && r.notWith !== null && !(Array.isArray(r.notWith) && !r.notWith.length)) s.notWith = ids(r.notWith, "schedule.notWith", SCHEDULE_NOT_WITH_MAX);
   if (r.during !== undefined && r.during !== null && r.during !== "") {
-    if (typeof r.during !== "string" || !ARC_ID.test(r.during.trim())) throw new ArcProblem("schedule.during: the id of an event of the canon");
+    if (typeof r.during !== "string" || !ARC_ID.test(r.during.trim())) throw new ArcProblem("schedule.during: the id of an event of the lore");
     s.during = r.during.trim();
   }
   if (r.endsWithEvent === true) {
@@ -155,7 +155,7 @@ export function checkSchedule(data: unknown, starts: string | undefined, ends: s
 /** A schedule that says nothing: the arc starts only when a person starts it. */
 export const scheduleIsEmpty = (s: Schedule) => Object.keys(s).length === 0;
 
-/** Another piece of the canon, as the schedule's names are checked against it. */
+/** Another piece of the lore, as the schedule's names are checked against it. */
 export interface Other {
   id: string;
   kind: string;
@@ -170,7 +170,7 @@ export interface Other {
 export const followedArcs = (s: Schedule): string[] => [...new Set((s.follows ?? []).flatMap((f) => f.arc))];
 
 /**
- * What is wrong with the names a schedule holds, checked against the rest of the canon: a followed
+ * What is wrong with the names a schedule holds, checked against the rest of the lore: a followed
  * arc that is not an arc (or, when `existing` is asked, that does not exist), an outcome it does not
  * name, a chain that comes back to this arc, an event that is not an event. Archived arcs are not
  * part of any chain. Each problem is a sentence; none is an empty list.
@@ -186,7 +186,7 @@ export function scheduleProblems(id: string, s: Schedule, others: readonly Other
       }
       const other = byId.get(a);
       if (!other) {
-        if (o.existing) out.push(`it follows ${a}, and the canon has no arc ${a}`);
+        if (o.existing) out.push(`it follows ${a}, and the lore has no arc ${a}`);
         continue;
       }
       if (other.kind !== "arc") {
@@ -203,12 +203,12 @@ export function scheduleProblems(id: string, s: Schedule, others: readonly Other
     const other = byId.get(a);
     if (a === id) out.push("it cannot be kept from running with itself (notWith names it)");
     else if (other && other.kind !== "arc") out.push(`notWith names ${a}, which is a ${other.kind}, not an arc`);
-    else if (!other && o.existing) out.push(`notWith names ${a}, and the canon has no arc ${a}`);
+    else if (!other && o.existing) out.push(`notWith names ${a}, and the lore has no arc ${a}`);
   }
   if (s.during) {
     const ev = byId.get(s.during);
     if (ev && ev.kind !== "event") out.push(`during names ${s.during}, which is a ${ev.kind}, not an event`);
-    else if (!ev && o.existing) out.push(`during names ${s.during}, and the canon has no event ${s.during}`);
+    else if (!ev && o.existing) out.push(`during names ${s.during}, and the lore has no event ${s.during}`);
   }
   const loop = loopThrough(id, followedArcs(s), others);
   if (loop) out.push(`the arcs it follows come back to it: ${loop.join(" → ")}. A chain that loops would wait forever`);
@@ -347,7 +347,7 @@ export function scheduleOf(arc: Pick<Content, "data" | "starts" | "ends">): Sche
   }
 }
 
-/** The pieces of the canon, as a schedule's names are checked against them. */
+/** The pieces of the lore, as a schedule's names are checked against them. */
 export function othersOf(contents: readonly Content[]): Other[] {
   return contents.map((c) => ({
     id: c.id,
@@ -364,7 +364,7 @@ export function runFacts(runs: readonly ArcRun[]): Map<string, import("./conditi
 }
 
 /**
- * The problems of an arc's schedule against the canon as the store holds it now (the only function
+ * The problems of an arc's schedule against the lore as the store holds it now (the only function
  * here that reads, through the store it is handed). `existing`: on approval a followed arc, an arc
  * it may not run with and its event must exist; on save of a draft they may be written later.
  */

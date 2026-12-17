@@ -102,7 +102,7 @@ export function MemoryPage() {
   return (
     <Page
       title="Memory"
-      hint="What this server has learned about how its agents should work, one line each. The next run of a lesson's scope is given it after its prompt, under “What this server has learned”; a lesson for one of a name's tools is given under that tool's description. A lesson is advice: what an agent may do is held by the service, whatever a lesson says. A fact about the world belongs in the canon."
+      hint="What this server has learned about how its agents should work, one line each. The next run of a lesson's scope is given it after its prompt, under “What this server has learned”; a lesson for one of a name's tools is given under that tool's description. A lesson is advice: what an agent may do is held by the service, whatever a lesson says. A fact about the world belongs in the lore."
     >
       <Loading of={list}>
         {(d: LessonList) => (
