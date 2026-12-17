@@ -41,6 +41,7 @@ in `swgsource-src`.
 | [Bad input can stop a game server](bad-input-stops-the-process.md) | A native on bad input ends the process; a Java `try` does not help |
 | [A shipped holiday has two switches, and one of them is not saved](holidays-two-switches.md) | A key of the configuration at start gates its gifts and quests; a universe-wide event, not saved, brings its decorations |
 | [A timed spawn region spawns once; a lair respawns](timed-spawn-regions-spawn-once.md) | `createCircleRegionWithSpawn` creates its table once and ends; a lair is the game's hunting ground |
+| [A lair is not saved, takes its creatures with it, and can end by itself](a-lair-is-not-saved-and-takes-its-creatures.md) | Placed again after a restart, never twice in one run; gone at once in a mission city; its creatures count for kill tasks |
 | [A native can be a stub](natives-that-are-stubs.md) | `isValidLocation` always says yes, `getCollidesWithObject` always no |
 
 ## SWG Source: the console and the bridge

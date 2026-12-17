@@ -118,7 +118,7 @@ import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, type AskVoice } from "./voice.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
-import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
+import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
@@ -156,7 +156,7 @@ import {
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
 import { canonPlaceLines } from "../../packages/core/spots.js";
-import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
+import { ANSWERS_ID, checkWorldSpec, townNear, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
@@ -378,6 +378,11 @@ async function phaseThatPlaces(store: Store, spec: WorldSpec): Promise<{ arc: st
   return undefined;
 }
 
+/** How long after placing a lair it is checked: one in a mission city or on a battlefield is gone by then. */
+export const LAIR_SETTLE_MS = 5000;
+/** How a change says its lair is gone in this run of its zone: it is not placed again before the next restart. */
+export const LAIR_GONE = "gone in this run";
+
 export function createGm(d: GmDeps) {
   const s = d.settings;
   /** Payouts are paid one run at a time: a login and the clock can ask at the same moment. */
@@ -465,6 +470,20 @@ export function createGm(d: GmDeps) {
     const problems: string[] = await names.problems(phaseRefs(phases));
     // an arc that puts nothing into the world asks the game nothing
     if (!phases.some((phase) => phase.world?.length)) return problems;
+    // a lair needs the game's verb (bridge 5); one that cannot be asked now is checked when it is placed
+    const lairs = phases.flatMap((phase, n) => (phase.world ?? []).map((spec, i) => ({ spec, n, i, title: phase.title }))).filter((w) => w.spec.kind === "lair");
+    if (lairs.length) {
+      try {
+        await verbs.need("lair");
+      } catch (e) {
+        if (!(e instanceof Refusal)) throw e;
+        problems.push(`a lair needs the game's bridge verb lair: ${e.message}`);
+      }
+    }
+    for (const w of lairs) {
+      const town = await lairTownProblem(w.spec.planet ?? "", w.spec.x ?? 0, w.spec.z ?? 0);
+      if (town) problems.push(`world change ${w.i + 1} of phase ${w.n + 1} "${w.title}" (${worldText(w.spec)}): ${town}`);
+    }
     const view = await zones.look();
     for (const [n, phase] of phases.entries()) {
       for (const [i, spec] of (phase.world ?? []).entries()) {
@@ -496,6 +515,7 @@ export function createGm(d: GmDeps) {
     let placeNote = "";
     try {
       if (spec.kind === "weather") return await weatherIn(store, c, spec, boot, signal);
+      if (spec.kind === "lair") return await lairIn(store, c, spec, boot, signal);
       let reply: BridgeReply;
       if (spec.kind === "gcw") {
         reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side, points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
@@ -607,6 +627,65 @@ export function createGm(d: GmDeps) {
     return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)} (it was ${before})`;
   }
 
+  /** A lair call, on the planet's own game server (the bridge verb `lair`, bridge 5). */
+  const lairCall = (planet: string, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> => {
+    if (!d.bridgeAt) throw new Refusal("this server cannot send a call to one planet's game server");
+    return d.bridgeAt(planet, "lair", params, signal);
+  };
+
+  /** Why a point is too near a town for a lair, by the planet's map as this service read it; "" when it is not, or the map is not known. */
+  async function lairTownProblem(planet: string, x: number, z: number): Promise<string> {
+    const map = (await storedMaps()).find((m) => m.planet === planet);
+    const town = map ? townNear(map.places, x, z) : undefined;
+    return town ? `${x}, ${z} on ${planet} is ${town.metres} m from ${town.name} (${categoryLabel(town.category)}): a lair is placed outside towns, and one in a mission city destroys itself at once` : "";
+  }
+
+  /**
+   * Place a lair for a change: the lair type checked against the game's tables, the point checked like any other and
+   * kept clear of players' structures and of towns, then the verb `lair`. A few seconds after, the lair is checked: in a
+   * mission city or on a battlefield it destroys itself while `place` still answers. The game does not save a lair, so
+   * it is placed again after a restart, and never twice in one run of its zone (`syncWorld`).
+   */
+  async function lairIn(store: Store, c: WorldChange, spec: WorldSpec, boot: string, signal?: AbortSignal): Promise<string> {
+    const planet = spec.planet ?? "";
+    const now = d.iso();
+    await verbs.need("lair", signal);
+    await names.need(worldRefs({ lair: spec.lair }), signal);
+    let at = await placeFor(planet, spec.x ?? 0, spec.z ?? 0, signal);
+    if (at.action === "refused") throw new Refusal(`not placed: ${at.text}`);
+    const free = await ground.clear(planet, "npc", at.x, at.z, signal);
+    const notes = [at.text, free.text];
+    if (!free.same) {
+      at = await placeFor(planet, free.x, free.z, signal);
+      if (at.action === "refused") throw new Refusal(`not placed: ${free.text}, and there ${at.text}`);
+      if (!ground.keepsClear(planet, "npc", at.x, at.z)) throw new Refusal(`not placed: ${free.text}, and the place check moved it back towards them (${at.text})`);
+      notes.push(at.text);
+    }
+    const town = await lairTownProblem(planet, at.x, at.z);
+    if (town) throw new Refusal(`not placed: ${town}`);
+    const reply = await lairCall(planet, { action: "place", change: c.id, scene: planet, x: at.x, z: at.z, lair: spec.lair, level: spec.level }, signal);
+    if (!reply.ok) throw new Refusal(reply.text);
+    const oid = /objects=(\d+)/.exec(reply.text)?.[1];
+    if (!oid) throw new Refusal(`the game answered "${reply.text}" and named no lair`);
+    const mapNote = spec.onMap ? await verbs.mapAdd(planet, oid, spec.onMap, signal) : "";
+    let placeNote = [...notes, mapNote].filter(Boolean).join("; ");
+    await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify([oid]), boot, result: `lair ${oid}${placeNote ? `; ${placeNote}` : ""}` }, now);
+    // In a mission city or on a battlefield a lair destroys itself at once: look again after it had time to.
+    await (d.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(LAIR_SETTLE_MS);
+    const checked = await lairCall(planet, { action: "check", oids: oid }, signal).catch(() => undefined);
+    const alive = checked?.ok ? (/alive=([0-9,]*)/.exec(checked.text)?.[1] ?? "").split(",").includes(oid) : undefined;
+    if (alive === false) {
+      const why = `${LAIR_GONE}: the lair destroyed itself a few seconds after it was placed, as the game does in a mission city or on a battlefield. Choose a place outside towns; it is not placed again before the next restart`;
+      await store.updateWorldChange(c.id, { state: "failed", objects: "[]", boot, result: why }, d.iso());
+      if (c.arc) await store.addArcLog(c.arc, "world", `NOT placed: ${worldText(spec)}: ${why}`, d.iso());
+      return `could not place ${c.id} (${worldText(spec)}): ${why}`;
+    }
+    if (alive === undefined) placeNote = [placeNote, "whether it stood a few seconds later could not be asked"].filter(Boolean).join("; ");
+    const again = c.state !== "applied" && !(c.result ?? "").startsWith(LAIR_GONE) ? "" : sameGame(c.boot, boot) ? `put back after ${planet} was started again` : "put back after the game restarted";
+    if (c.arc) await store.addArcLog(c.arc, "world", `${again || "in the game"}: ${worldText(spec)}`, d.iso());
+    return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)}${placeNote ? ` (${placeNote})` : ""}`;
+  }
+
   /** Take one change out of the game again. Left as it is when the game cannot be reached: the next look tries again. */
   async function takeOut(store: Store, c: WorldChange, spec: WorldSpec | undefined, boot: string, signal?: AbortSignal): Promise<string> {
     const now = d.iso();
@@ -636,7 +715,8 @@ export function createGm(d: GmDeps) {
         if (spec && view && view.up(spec.planet ?? "") && placedIn(c.boot, markFor(view, boot, spec.planet)) && oids.length) {
           try {
             if (spec.onMap) await verbs.mapRemove(spec.planet, oids[0], signal);
-            const reply = await worldCall(spec.planet, { action: "remove", oids: oids.join(",") }, signal);
+            // a lair is removed with its own verb, which destroys only lairs it placed (and takes their creatures with them)
+            const reply = spec.kind === "lair" ? await lairCall(spec.planet ?? "", { action: "remove", oids: oids.join(",") }, signal) : await worldCall(spec.planet, { action: "remove", oids: oids.join(",") }, signal);
             if (!reply.ok) throw new Refusal(reply.text);
           } catch (e) {
             // a planet whose game server is gone took its objects with it
@@ -2521,6 +2601,18 @@ export function createGm(d: GmDeps) {
           // Refused by the game: tried again after ten minutes. A planet whose game server is not up
           // (yet, after a restart) is asked for again at every look.
           if (c.state === "failed" && placedIn(c.boot, markOf(spec)) && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS && !/^no game server runs /.test(c.result ?? "")) continue;
+          // A lair is never placed twice in one run of its zone: one that is gone (its den destroyed by players, its
+          // creatures spent, left unvisited, or gone at once in a town) waits for the next start of its zone.
+          if (spec.kind === "lair" && placedIn(c.boot, markOf(spec))) {
+            if (c.state === "failed" && (c.result ?? "").startsWith(LAIR_GONE)) continue;
+            if (c.state === "applied") {
+              const why = `${LAIR_GONE}: the game no longer has the lair (its den destroyed by players, its creatures spent, or left unvisited); it is placed again after the next start of ${spec.planet}`;
+              await store.updateWorldChange(c.id, { state: "failed", objects: "[]", boot: c.boot ?? "", result: why }, now);
+              if (c.arc) await store.addArcLog(c.arc, "world", `${why}: ${worldText(spec)}`, now);
+              did.push(`${c.id} ${why}: ${worldText(spec)}`);
+              continue;
+            }
+          }
           did.push(await putIn(store, c, spec, markOf(spec), signal));
         }
       } catch (e) {
@@ -2792,6 +2884,13 @@ export function createGm(d: GmDeps) {
         await verbs.need("weather", signal);
         const held = (await store.worldChanges()).find((o) => o.kind === "weather" && o.state !== "removed" && specOf(o)?.planet === spec.planet);
         if (held) throw new Refusal(`${spec.planet}'s weather is already held by world change ${held.id} (${specOf(held)?.weather ?? "?"}): world action=remove change=${held.id} first`);
+      }
+      if (spec.kind === "lair") {
+        // offered only when the game's bridge has the verb, and with a lair type the game's tables have
+        await verbs.need("lair", signal);
+        await names.need(worldRefs({ lair: spec.lair }), signal);
+        const town = await lairTownProblem(spec.planet ?? "", spec.x ?? 0, spec.z ?? 0);
+        if (town) throw new Refusal(town);
       }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
       // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.

@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A lair as a phase's hunting ground (#226)
+
+Needs a game running bridge 5 (the `lair` verb); on an older game a lair is refused, by hand and in a
+draft, with both versions named. No store migration.
+
+- **A world change of kind `lair`**: `lair` (a type from the game's `datatables/npc_lair/`, checked
+  against the game's tables before it is saved), `level` (1 to 90), `planet`, `x`, `z`; by hand
+  with `world` and in a phase's world list. The game's own hunting ground: its creatures spawn at the
+  level, come back when killed, and count for kill tasks.
+- **Placed with care**: where a player can stand, clear of players' structures, and outside towns by
+  the planet's map. A few seconds after placing it is checked: one in a mission city or on a
+  battlefield destroys itself at once, and is said to.
+- **Never twice in one run**: a lair players destroyed, or that ended by itself, is placed again only
+  after the next start of the game or of its planet's zone. Removed with its own verb when its phase
+  ends and on undo; the game clears its creatures.
+- The phase editor offers the kind (type, level, place); the tool's description and the arcs guide
+  say all of the above.
+
 ### A planet's weather, held as a world change (#213)
 
 Needs a game running bridge 3 (the `weather` verb); on an older game a weather change is refused with

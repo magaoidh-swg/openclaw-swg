@@ -97,6 +97,7 @@ voice chat details are never written. The service opens a ticket for it
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
 | `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
 | `weather` | Bridge 3. `scene`, `action` (`get`, `set`), and for `set` `weather` (`clear`, `mild`, `heavy`, `severe`); see below. No player; on the planet's own game server | reply: `scene= weather= by=`, or `set scene= weather= was= by=` |
+| `lair` | Bridge 5. `action` (`place`, `check`, `remove`); `place` takes `change`, `scene`, `x`, `z`, `lair`, `level`; the others `oids`; see below. No player; on the planet's own game server | reply: `objects=`, `alive=` or `removed=` |
 | `holiday` | Bridge 4 (specified, not in a game yet). `action` (`list`, `start`, `stop`), and `name` for the last two; see below. No player | reply: `running= keys=`, with `started=` or `stopped=` |
 | `resource` | Bridge 1. Read-only, no player. `action` (`density`, `richest`), `scene`, `type`, and `x`, `z`, `range`; see below | reply: `type= scene= x= z= density=`, with `step=` for `richest` |
 
@@ -395,6 +396,31 @@ severe`, `the game could not set the weather`. The service holds it as a world c
 `weather` ([a world change](game-master.md#a-world-change)); the natives:
 [the weather is not saved](../knowledge/weather-is-not-saved-or-read.md).
 
+### `lair` (the game's own hunting ground, bridge 5)
+
+No player; sent to the planet's own game server, like `world`. The answer is the reply line, with
+no event.
+
+```text
+game <pid> runScript gm.gm_bridge lair id=<id>&action=place&change=<change>&scene=<planet>&x=<x>&z=<z>&lair=<lair type>&level=<1..90>
+  OK <id> objects=<lair oid>
+game <pid> runScript gm.gm_bridge lair id=<id>&action=check&oids=<oid,...>
+  OK <id> alive=<oid,...>
+game <pid> runScript gm.gm_bridge lair id=<id>&action=remove&oids=<oid,...>
+  OK <id> removed=<oid,...>
+```
+
+`place` makes the game's own spawner's calls: the lair object, its level, its difficulty and its
+type, then the message that sets it up; its creatures appear about four seconds later. The type
+must be a table of `datatables/npc_lair/` (checked by the game before any native, and by the
+service before it sends). The lair is tagged `gm_world=<change>`, as everything `world` places, so
+`map add` can list it; `check` and `remove` take only lairs with that tag. `remove` destroys the
+lair and takes it off the planetary map; the game clears its creatures. Refusals: `action: place,
+check or remove`, `this game server runs <x>, not <scene>`, `change: …`, `x and z: …`, `level: 1 to
+90`, `lair: a table of datatables/npc_lair/ …`, `the lair could not be created`, `bad oid <oid>`.
+What a lair does after (not saved, gone at once in a mission city, ends by itself):
+[a lair](../knowledge/a-lair-is-not-saved-and-takes-its-creatures.md).
+
 ### `holiday` (a shipped holiday; specified, not in a game yet)
 
 No player; any game server. Specified on issue #154 for the game's side.
@@ -466,6 +492,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 2 | No new verb. `inspect` adds `adminLevel=` (issue #200); the `survey` event (issue #173); the names `support`, `writer` and `gm` are reserved, so no player can take one | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 20 |
 | 3 | `place` (issue #138) and `weather`; a `report` event | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 21 |
 | 4 | `holiday`: the number the service gives it (`BRIDGE_SINCE`); specified on issue #154, not in the game's scripts yet | |
+| 5 | `lair` (issue #226) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 23 |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

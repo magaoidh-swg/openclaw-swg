@@ -9,10 +9,17 @@
 
 import { categoryLabel, MAP_CATEGORIES } from "./places.js";
 
-export const WORLD_KINDS = ["npc", "object", "gcw", "weather"] as const;
+export const WORLD_KINDS = ["npc", "object", "gcw", "weather", "lair"] as const;
 /** The game's weather indexes 0 to 3, by name (setWeatherData; the bridge verb weather, bridge 3). */
 export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
 export type Weather = (typeof WORLD_WEATHERS)[number];
+/** A lair type: a table of the game's datatables/npc_lair/ (bantha_herd, bandit_camp …). */
+export const LAIR_TYPE = /^[a-z0-9_]{1,64}$/;
+/**
+ * How far a lair keeps from a town, by what the planet's map lists there: a city's centre, and the buildings a town has.
+ * A lair placed in a mission city destroys itself at once (poi_object.java:41-54); outside one it is a hunting ground.
+ */
+export const LAIR_TOWN_CLEAR: Readonly<Record<string, number>> = { city: 500, starport: 300, shuttleport: 250, cantina: 250, bank: 250, cloningfacility: 250, hotel: 250, medicalcenter: 250, capitol: 300 };
 export const WORLD_SIDES = ["imperial", "rebel"] as const;
 /** Most war points one change adds. 5,000 moved a quiet region to 100% for a side in a test. */
 export const WORLD_POINTS_MAX = 20000;
@@ -50,6 +57,12 @@ export interface WorldSpec {
    * native reads it, so the service sets it again after a restart, and takes it out by setting what the verb said was there.
    */
   weather?: Weather;
+  /**
+   * lair: the game's own hunting ground, a lair of this type (a table of datatables/npc_lair/) whose creatures spawn at
+   * `level`, come back when killed, and can be destroyed by players. The game does not save it: placed again after a
+   * restart, and never twice in one run of its zone.
+   */
+  lair?: string;
   /** gcw: who gains, and how many points. Taken back by the same points for the other side. */
   side?: (typeof WORLD_SIDES)[number];
   points?: number;
@@ -143,6 +156,23 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     return { kind, planet: r.planet.trim().toLowerCase(), weather: r.weather.trim().toLowerCase() as Weather };
   }
   if (given("weather")) throw new WorldProblem(`${what}: weather is for kind weather`);
+  if (kind === "lair") {
+    if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
+    if (typeof r.lair !== "string" || !LAIR_TYPE.test(r.lair.trim())) throw new WorldProblem(`${what} lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd (find lair)`);
+    const lair: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`), lair: r.lair.trim(), level: whole(r.level, `${what} level`, 1, 90) };
+    for (const key of ["template", "mobile", "cast", "count", "radius", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw"]) {
+      if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind lair (the lair's table says what spawns)`);
+    }
+    if (given("onMap")) {
+      const m = r.onMap;
+      const { name, category } = (typeof m === "object" && m !== null && !Array.isArray(m) ? m : {}) as Record<string, unknown>;
+      if (typeof name !== "string" || !name.trim() || name.trim().length > WORLD_NAME_MAX || /[\r\n]/.test(name)) throw new WorldProblem(`${what} onMap name: one line of 1 to ${WORLD_NAME_MAX} characters, as players read it on the map`);
+      if (typeof category !== "string" || !MAP_CATEGORIES.includes(category.trim())) throw new WorldProblem(`${what} onMap category: one of the game's map categories (${MAP_CATEGORIES.join(", ")})`);
+      lair.onMap = { name: name.trim(), category: category.trim() };
+    }
+    return lair;
+  }
+  if (given("lair")) throw new WorldProblem(`${what}: lair is for kind lair`);
   if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
   const spec: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`) };
   if (given("yaw")) spec.yaw = whole(r.yaw, `${what} yaw`, -180, 360);
@@ -211,6 +241,7 @@ export function checkWorld(value: unknown, what: string, max = WORLD_CHANGES_MAX
 export function worldText(spec: WorldSpec): string {
   const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
   if (spec.kind === "weather") return `${spec.weather} weather on ${spec.planet}`;
+  if (spec.kind === "lair") return `lair ${spec.lair} at level ${spec.level} on ${spec.planet} at ${spec.x} ${spec.z}${spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : ""}`;
   if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ?? `the war region ${where}`}`;
   const onMap = spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : "";
   if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}${onMap}`;
@@ -222,6 +253,18 @@ export function worldText(spec: WorldSpec): string {
     spec.level ? `level ${spec.level}` : "",
   ].filter(Boolean);
   return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})${onMap}`;
+}
+
+/** The town a point is too near for a lair, by the planet's map: its name and how far; undefined when none is. */
+export function townNear(places: ReadonlyArray<{ name: string; category: string; x: number; z: number }>, x: number, z: number): { name: string; category: string; metres: number } | undefined {
+  let near: { name: string; category: string; metres: number } | undefined;
+  for (const p of places) {
+    const clear = LAIR_TOWN_CLEAR[p.category];
+    if (clear === undefined) continue;
+    const metres = Math.round(Math.hypot(p.x - x, p.z - z));
+    if (metres < clear && (!near || metres < near.metres)) near = { name: p.name, category: p.category, metres };
+  }
+  return near;
 }
 
 /** The id of a change whose character answers by itself. The prefix tells an agent's channel that those events are not for it. */

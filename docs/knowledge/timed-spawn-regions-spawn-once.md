@@ -43,8 +43,8 @@ lines of `magaoidh` at `c3d0b16b`):
   [chronicle limits](chronicle-limits.md)).
 
 *Unverified in a running game*: that a region's or a lair's creatures count for a kill task (by
-reading they do: neither is a Storyteller creature); whether a lair is saved across a restart;
-whether destroying a lair takes its creatures with it.
+reading they do: neither is a Storyteller creature). Whether a lair is saved and whether its
+creatures go with it were settled by reading: [a lair](a-lair-is-not-saved-and-takes-its-creatures.md).
 
 **What it means for us.**
 
@@ -54,5 +54,5 @@ whether destroying a lair takes its creatures with it.
 - A theater is a camp's objects placed together; `world` places objects one by one and can check
   each. Not used.
 - A lair is the game's own hunting ground: a shipped creature mix, respawning, at a level. It is
-  the candidate for a phase's hunting ground, as a bridge verb that places and removes one
-  ([game systems](../proposals/game-systems.md#9-what-a-design-must-not-assume) and issue #155).
+  a phase's hunting ground: a world change of kind `lair`, through the bridge verb `lair` (bridge 5,
+  issue #226).

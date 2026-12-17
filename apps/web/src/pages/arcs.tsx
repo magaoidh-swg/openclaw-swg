@@ -76,6 +76,8 @@ export function ArcsPage() {
 const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number]) =>
   w.kind === "weather"
     ? `${w.weather ?? "?"} weather on ${w.planet}`
+    : w.kind === "lair"
+    ? `lair ${w.lair ?? "?"} at level ${w.level ?? "?"} on ${w.planet} at ${w.x} ${w.z}`
     : w.kind === "gcw"
     ? `${w.points} war points for the ${w.side === "imperial" ? "Empire" : "Rebellion"} in ${w.region ?? `the war region on ${w.planet} at ${w.x} ${w.z}`}`
     : `${w.kind === "object" ? w.template : `${(w.count ?? 1) > 1 ? `${w.count} x ` : ""}${w.mobile ?? `cast ${w.cast}`}`}${w.name ? ` "${w.name}"` : ""} on ${w.planet} at ${w.x} ${w.z}`;

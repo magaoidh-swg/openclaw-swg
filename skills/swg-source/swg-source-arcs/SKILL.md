@@ -107,6 +107,7 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 | `npc` | A named character who stands somewhere, or a group that walks an area and can be fought | `mobile` (a creature name from `catalog kind=creature`) or `cast` (an approved cast entry whose fields name a creature), `planet`, `x`, `z`; and `name`, `count` (up to 8), `radius`, `wander`, `attackable`, `respawn`, `listens`, `answers` with `about` |
 | `object` | A tent, a crate, a barricade | `template` under `object/static/` or `object/tangible/`, `planet`, `x`, `z`, `yaw` |
 | `gcw` | The war in that region leaning to one side | `side`, `points`, and `region` (`gcw_region_<planet>_<n>`) or `planet`, `x`, `z` |
+| `lair` | A hunting ground: the game's own lair, whose creatures come back when killed and count for kill tasks | `lair` (a type from `datatables/npc_lair/`, such as `bantha_herd`), `level` (1 to 90), `planet`, `x`, `z`, outside towns. Players can destroy its den; then it is back only after the planet starts again |
 | `weather` | The whole planet's weather while the phase runs: a storm over the raid | `planet`, `weather` (`clear`, `mild`, `heavy`, `severe`). One a planet; players see it within about 30 seconds, and how each looks depends on the planet |
 
 - **Use real places.** Take coordinates from `situation` of a character who stood there.
