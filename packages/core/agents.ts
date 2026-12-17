@@ -76,6 +76,7 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   { mode: "staff", name: "Staff", about: "The server's team asking in game for themselves: move me, heal me, give me this, spawn these around me. For the one who asked and nobody else. It runs in this application, for a name the Names page binds to the staff mode.", runs: "here" },
   { mode: "narrator", name: "Narrator", about: "Words only: news, narration, a character's lines. It changes nothing in the game. It runs on your agent host.", runs: "outside" },
   { mode: "author", name: "Studio author", about: "The authoring agent behind the Studio chat, and behind a name for the team the Names page binds to the author mode (Writer): reads the game and the canon and writes drafts. It runs in this application.", runs: "here" },
+  { mode: "reviewer", name: "Reviewer", about: "The review job of the Studio: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. It changes nothing in the game. It runs in this application when a person clicks Review on the Feedback page.", runs: "here" },
   { mode: "qa", name: "QA", about: "Tries changes on the test characters listed on the Modes page: a test runner or a coding tool you run.", runs: "outside" },
   { mode: "developer", name: "Developer", about: "The owner's own coding agent, such as Claude Code. It holds every tool: give its key to nothing a player's message can reach.", runs: "outside" },
 ];

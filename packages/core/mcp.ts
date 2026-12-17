@@ -22,6 +22,7 @@ import {
 import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 import { TURN_TOKEN_PREFIX } from "./turns.js";
+import { REVIEW_TOKEN_PREFIX, REVIEWER } from "./review.js";
 
 export interface McpOptions {
   name: string;
@@ -98,6 +99,11 @@ export interface HttpOptions {
    * Undefined: no running turn has it (it ended, was stopped, or never was), and the request gets 401.
    */
   turn?: (token: string) => Promise<{ agent?: AgentRef; options: McpOptions; asker: string; turn: number } | Refused | undefined>;
+  /**
+   * The reviewer's view for a review run's token (packages/core/review.ts): asked only for a token
+   * with the review prefix. Undefined: no running review has it, and the request gets 401.
+   */
+  review?: (token: string) => Promise<{ options: McpOptions } | undefined>;
 }
 
 /** A token that is known and may not be used now: the request is refused with this sentence (403). */
@@ -310,6 +316,14 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
       const found = http.turn ? await http.turn(bearer) : undefined;
       if (!found || "refused" in found) return found;
       return { options: found.options, ...(found.agent ? { agent: found.agent } : {}), turn: { asker: found.asker, turn: found.turn } };
+    }
+    // A review run's token opens the reviewer's tools while the run lasts (#144, slice 7), as the reviewer's agent.
+    if (bearer?.startsWith(REVIEW_TOKEN_PREFIX)) {
+      const found = http.review ? await http.review(bearer) : undefined;
+      if (!found) return undefined;
+      const own = http.roleAgent ? await http.roleAgent(REVIEWER).catch(() => undefined) : undefined;
+      if (own && "refused" in own) return own;
+      return { options: found.options, ...(own ? { agent: own.agent } : {}) };
     }
     return bearer && http.agent ? http.agent(bearer) : undefined;
   };

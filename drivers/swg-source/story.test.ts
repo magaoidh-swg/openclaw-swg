@@ -32,6 +32,7 @@ import { parseEventLine, type AgentEvent } from "./bridge.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES } from "./roles.ts";
+import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 let tick = NOW;
@@ -2279,6 +2280,7 @@ describe("approvals: a risky action waits for a person", () => {
         ["gamemaster", "all", "saved", false],
         ["staff", "risky", "built in", false],
         ["author", "risky", "built in", false],
+        ["reviewer", "risky", "built in", false],
         ["narrator", "risky", "built in", false],
       ]);
       expect(shown.find((m) => m.name === "gamemaster")).toMatchObject({ policySavedBy: "operator", policyBuiltIn: "risky" });
@@ -2544,7 +2546,11 @@ describe("approvals: a risky action waits for a person", () => {
         inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to, text })}\n`)]);
         return intake.round();
       };
-      const http = await serveHttp(s.options, { port: 0, host: "127.0.0.1", token: "the-main-token-of-these-tests-0123", turn: (t) => desk.open(t), web: runnerRoutes(desk, SECRET, {
+      // The review job's runs (#144, slice 7), as main.ts puts them together: the Studio claims one, and its token opens the reviewer's tools.
+      const reviews = createReviewDesk({ store: async () => store, view: () => roleOptions(s.options, roleNamed("reviewer")!, s.context) });
+      setReviewServer(s.settings, reviews.serverName);
+      const http = await serveHttp(s.options, { port: 0, host: "127.0.0.1", token: "the-main-token-of-these-tests-0123", turn: (t) => desk.open(t), review: (t) => reviews.open(t), web: runnerRoutes(desk, SECRET, {
+          reviews,
           prompt: async (slot) => (isSlot(slot) ? liveText(store, slot) : undefined),
           lessons: async (slot) => {
             const given = isSlot(slot) ? await lessonsFor(store, slot) : [];
@@ -2577,7 +2583,7 @@ describe("approvals: a risky action waits for a person", () => {
       // A person's decision wakes the turn that asked, as main.ts wires it; each read of the event file, the game master.
       s.whenDecided((a) => desk.decided(a));
       const wakes = createWakeIntake({ lookups: storeLookups(async () => store), wake: (w) => desk.wake(w) });
-      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes };
+      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes, reviews };
     }
 
     it("the Studio reads the live prompt of its jobs with its key: a version's text, or nothing for the built-in one", async () => {
@@ -3042,6 +3048,67 @@ describe("approvals: a risky action waits for a person", () => {
       await agent("ticket", { action: "verify", ticket: m, text: "Read." }, "support");
       const plain = await agent("ticket", { action: "plan", ticket: m, text: "Heal.", calls: [{ tool: "player", args: { player: "testa", action: "heal" } }] }, "support");
       expect((await store.getApproval(Number(/approval (\d+)/.exec(plain.text)?.[1])))?.reason).toContain("a plan runs without a person only in a turn of a name answered here");
+    });
+
+    it("the review job (#144, slice 7): a run's token opens the reviewer's tools, which change nothing; it drafts from open feedback, names stripped", async () => {
+      const { store, runner, base, reviews } = await inside();
+      const at = new Date().toISOString();
+      await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "x" }, at);
+      // nothing open: nothing to review
+      await expect(reviews.start({}, "operator")).rejects.toThrow("no open feedback for every open feedback: there is nothing to review");
+      const one = await store.saveFeedback({ kind: "ticket", subject: "1", name: "Support", mode: "support", verdict: "not_good", text: "It warped kira into a wall.", context: "ticket 1 of kira: stuck", by: "operator" }, at);
+      const two = await store.saveFeedback({ kind: "ticket", subject: "2", name: "Support", mode: "support", verdict: "not_good", text: "A warp to coordinates again.", context: "ticket 2: stuck", by: "operator" }, at);
+      await store.saveFeedback({ kind: "story", subject: "the-well-0000", verdict: "good", text: "Nice.", context: "story", by: "operator" }, at);
+      const run = await reviews.start({ name: "Support" }, "operator");
+      expect(run).toMatchObject({ state: "queued", scope: { name: "Support" }, by: "operator" });
+      await expect(reviews.start({}, "operator")).rejects.toThrow(`review ${run.n} is queued: one review runs at a time`);
+
+      // the Studio claims it with its key, and gets a token for the reviewer's tools
+      expect((await runner("/runner/reviews/claim", {}, "a-guess-of-a-key-that-is-long-enough")).status).toBe(401);
+      const claimed = (await (await runner("/runner/reviews/claim", { prompt: "built-in", lessons: [], server: "Made-up Galaxy" })).json()) as { review: { n: number; token: string; about: string } };
+      expect(claimed.review).toMatchObject({ n: run.n, about: `Review ${run.n}, asked by operator: 2 open feedback row(s) for the name Support.` });
+      expect(claimed.review.token).toMatch(/^swgr_/);
+      expect((await runner("/runner/reviews/claim", {})).status).toBe(204);
+      const client = new Client({ name: "swg-gamemaster-studio", version: "0.0.0" });
+      await client.connect(new StreamableHTTPClientTransport(new URL(base + MCP_PATH), { requestInit: { headers: { authorization: `Bearer ${claimed.review.token}` } } }));
+      const call = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content.map((c) => c.text).join("\n");
+      // its tools: reads and drafts, none that changes the game
+      const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+      expect(tools).toEqual(["canon", "feedback", "guide", "news", "proposal", "story", "ticket"]);
+      for (const t of tools.filter((x) => x !== "ticket" && x !== "story")) expect(changesSomething(t, { action: t === "news" ? "read" : "list" })).toBe(false);
+      expect(await call("ticket", { action: "open", player: "kira", text: "x" })).toMatch(/^error: the reviewer role uses ticket with action=read, list only/);
+      expect(await call("story", { action: "start", story: "x", player: "kira" })).toMatch(/^error: the reviewer role uses story with action=read, list only/);
+
+      // the run's scope: Support's two rows, not the story's
+      const listed = await call("feedback", { action: "list" });
+      expect(listed).toContain("2 open feedback row(s) for the name Support");
+      expect(listed).not.toContain("Nice.");
+      expect(await call("feedback", { action: "read", n: one.n })).toContain("ticket 1 of kira: stuck");
+      // a lesson that names a character is refused; one resting on feedback outside the run is refused
+      expect(await call("proposal", { action: "lesson", scope: "name:support", text: "Never warp kira to coordinates.", why: "Two walls.", feedback: [one.n, two.n] })).toContain("it names kira, a character this server knows");
+      expect(await call("proposal", { action: "lesson", scope: "name:support", text: "Warp to a known place.", why: "Walls.", feedback: [3] })).toContain("feedback 3 is not open feedback of this review");
+      const lesson = await call("proposal", { action: "lesson", scope: "name:support", text: "Warp a stuck player to a starport or a good spot, never to coordinates.", why: "Two players were warped into walls.", feedback: [one.n, two.n] });
+      expect(lesson).toMatch(/^proposal \d+ drafted: a lesson for name:support/);
+      // an issue's text keeps no character's name and not the server's
+      const issue = await call("proposal", { action: "issue", title: "Support warps kira into walls on Made-up Galaxy", body: "Feedback says kira and Kira were warped into a wall.", why: "Twice.", feedback: [one.n, two.n] });
+      expect(issue).toContain('an issue "Support warps <character> into walls on <server name>"');
+      const drafts = await store.listProposals({ run: run.n });
+      expect(drafts.find((p) => p.kind === "issue")).toMatchObject({ title: "Support warps <character> into walls on <server name>", text: "Feedback says <character> and <character> were warped into a wall.", state: "draft", feedback: [one.n, two.n] });
+      expect(await call("proposal", { action: "prompt", slot: "name:support", text: "You are Support. Warp only to known places.", why: "Walls.", feedback: [one.n] })).toContain("written from the built-in one");
+      expect(await call("proposal", { action: "live", slot: "name:support" })).toContain("the built-in prompt is live (version 0)");
+      // nothing is live: the lesson is a draft, the feedback still open
+      expect(await store.listLessons({ states: ["active"] })).toEqual([]);
+      expect((await store.getFeedback(one.n))?.state).toBe("open");
+
+      // the Studio says how it ended; the token dies with it
+      expect(await (await runner(`/runner/reviews/${run.n}/end`, { state: "done", summary: "One lesson, one issue, one prompt version.", tokensIn: 900, tokensOut: 300, model: "made-up model" })).json()).toEqual({ n: run.n, state: "done" });
+      expect(await store.getReviewRun(run.n)).toMatchObject({ state: "done", summary: "One lesson, one issue, one prompt version.", tokensIn: 900, prompt: "built-in" });
+      await expect(call("feedback", { action: "list" })).rejects.toThrow(/401|unauthorized/i);
+      await client.close().catch(() => undefined);
+      // outside a run, no draft is made
+      const again = await reviews.start({}, "operator");
+      expect(await reviews.recover()).toBe(0);
+      expect(again.state).toBe("queued");
     });
 
     it("a player's conversation (#217): the Studio's Strands storage keeps its bytes here with its key, and a name's days forget it", async () => {

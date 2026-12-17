@@ -1,5 +1,7 @@
 import { APPROVAL_HOURS_DEFAULT, callerNow, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { spotFrom, withBearings } from "../../packages/core/bearing.js";
+import { feedbackTool, proposalTool, reviewServerOf } from "../../packages/core/review.js";
+import { sharedStore } from "../../packages/core/store.js";
 import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
@@ -444,6 +446,9 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
     withDocs(approvalTool(settings, clock ? () => clock.now() : undefined)),
     withDocs(ticketTool(settings)),
     withDocs(notesTool(settings)),
+    // The review job's (#144, slice 7): what people said about finished work, and the drafts made from it.
+    withDocs(feedbackTool(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings))),
+    withDocs(proposalTool({ store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), serverName: () => reviewServerOf(settings) })),
     withDocs(guideTool()),
   ];
 }

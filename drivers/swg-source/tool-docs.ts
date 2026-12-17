@@ -15,6 +15,21 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What was decided while I was away?", args: { action: "list", all: true } },
     ],
   },
+  feedback: {
+    when: "In a review of the feedback people left on finished work (the review job): first list what is open, then read the rows whose words point at the same problem. Not for a player's own words: a ticket keeps those.",
+    examples: [
+      { ask: "What did people say about the last tickets?", args: { action: "list" } },
+      { ask: "Read feedback 12 with what it was about.", args: { action: "read", n: 12 } },
+    ],
+  },
+  proposal: {
+    when: "In a review, when several feedback rows show the same problem: draft the one lesson, prompt version or issue text that answers it, resting on those rows. A person approves each draft; nothing is live until then.",
+    examples: [
+      { ask: "Three tickets say Support warped players into walls.", args: { action: "lesson", scope: "name:support", text: "Warp a stuck player to a city's starport or a good spot, never to coordinates near them.", why: "Three players were warped into walls.", feedback: [12, 15, 19] } },
+      { ask: "What does Support's prompt say now?", args: { action: "live", slot: "name:support" } },
+      { ask: "The ticket tool should say when a plan expires.", args: { action: "issue", title: "Say when a ticket's plan expires", body: "Two people found a plan expired without warning. The ticket's answer could say when it expires.", why: "Feedback 4 and 9: plans expired unseen.", feedback: [4, 9] } },
+    ],
+  },
   notes: {
     when: "When a player says something the next conversation should know (how they like to be called, a problem they keep having, what they were told would happen), and when a note you were given no longer holds. Not for what happened in a story (story keeps that) or a support problem (ticket keeps that).",
     examples: [
