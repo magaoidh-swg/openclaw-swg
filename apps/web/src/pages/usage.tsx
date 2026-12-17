@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, studio, type ModelUse, type UseLine } from "@/lib/api";
-import { byAgent, teamTitle } from "@/lib/team";
+import { byAgent, byAgentAndModel, teamTitle, type AgentModelLine } from "@/lib/team";
 import { costWords, dollars, tokenCount } from "@/lib/agents";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -18,7 +18,9 @@ import { unpricedText } from "@/lib/usage";
 
 const PROVIDER: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", compatible: "OpenAI-compatible server", ollama: "Ollama" };
 
-function Lines({ what, rows, empty }: { what: string; rows: UseLine[]; empty: string }) {
+function Lines({ what, rows, empty }: { what: string; rows: Array<UseLine | AgentModelLine>; empty: string }) {
+  // the rows of "By agent answered in game" carry their model (#363): a column of its own
+  const withModel = rows.some((r) => "model" in r);
   const used = rows.filter((r) => r.calls > 0);
   if (!used.length) return <Empty>{empty}</Empty>;
   return (
@@ -27,6 +29,7 @@ function Lines({ what, rows, empty }: { what: string; rows: UseLine[]; empty: st
         <TableHeader>
           <TableRow>
             <TableHead>{what}</TableHead>
+            {withModel ? <TableHead>Model</TableHead> : null}
             <TableHead className="text-right">Runs</TableHead>
             <TableHead className="text-right">Failed</TableHead>
             <TableHead className="text-right">Tokens in</TableHead>
@@ -40,7 +43,8 @@ function Lines({ what, rows, empty }: { what: string; rows: UseLine[]; empty: st
         <TableBody>
           {used.map((r) => (
             <TableRow key={r.key}>
-              <TableCell className="whitespace-normal">{r.label}</TableCell>
+              <TableCell className="whitespace-normal">{"agent" in r ? r.agent : r.label}</TableCell>
+              {withModel ? <TableCell className="whitespace-nowrap">{"model" in r ? r.model : ""}</TableCell> : null}
               <TableCell className="text-right tabular-nums" title={`${r.requests} request(s) to the model`}>
                 {r.calls}
               </TableCell>
@@ -141,9 +145,13 @@ export function ModelUsePage() {
             {u.by_name ? (
               <Section title="By agent answered in game">
                 <p className="text-sm text-muted-foreground">
-                  The runs of &quot;Answering a player in game&quot;, by the agent whose name was told: each agent runs on its own model when its card on the <Link to="/team">Team page</Link> gives it one.
+                  The runs of &quot;Answering a player in game&quot;, by the agent whose name was told and the model it answered on: each agent runs on its own model when its card on the <Link to="/team">Team page</Link> gives it one, and an agent that changed model in these days has a row for each.
                 </p>
-                <Lines what="Agent" rows={byAgent(u.by_name, names.data?.names ?? [], (role) => teamTitle(role))} empty="No player was answered in these days." />
+                <Lines
+                  what="Agent"
+                  rows={u.by_name_model ? byAgentAndModel(u.by_name_model, names.data?.names ?? [], (role) => teamTitle(role)) : byAgent(u.by_name, names.data?.names ?? [], (role) => teamTitle(role))}
+                  empty="No player was answered in these days."
+                />
               </Section>
             ) : null}
             <Section title="By model">

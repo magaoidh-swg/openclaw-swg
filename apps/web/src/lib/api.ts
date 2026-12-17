@@ -288,6 +288,8 @@ export interface ModelUse {
   by_model: UseLine[];
   /** The runner's turns by the in-game name they answered for: the page adds them up by agent (#328). Absent from an older Studio. */
   by_name?: UseLine[];
+  /** The same by name and model (#363): which model each agent answered on. Absent from a Studio before 0.45. */
+  by_name_model?: Array<UseLine & { name: string; provider: string; model: string }>;
   unknown: Array<{ provider: string; model: string; calls: number; why: string }>;
   failing: FailingJob[];
   prices_written: string;

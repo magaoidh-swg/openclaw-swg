@@ -177,6 +177,24 @@ def test_the_runners_turns_are_added_up_by_the_name_they_answered_for() -> None:
     assert by_name["Holocron"].cost is not None
     # sorted by calls, most first
     assert [line.key for line in use.by_name] == ["Support", "Holocron"]
+    # and by name and model (#363): a name that ran on two models has a line for each, with its own runs and cost
+    by_model = {(line.name, line.model): line for line in use.by_name_model}
+    assert set(by_model) == {
+        ("Support", "claude-haiku-5-5"),
+        ("Holocron", "claude-sonnet-5-5"),
+        ("Holocron", "claude-haiku-5-5"),
+    }
+    sonnet = by_model[("Holocron", "claude-sonnet-5-5")]
+    assert (sonnet.provider, sonnet.label, sonnet.calls, sonnet.input) == (
+        "anthropic",
+        "anthropic claude-sonnet-5-5",
+        1,
+        1000,
+    )
+    haiku = by_model[("Holocron", "claude-haiku-5-5")]
+    assert haiku.calls == 2
+    assert sonnet.cost is not None and haiku.cost is not None
+    assert sonnet.cost + haiku.cost == pytest.approx(by_name["Holocron"].cost)
 
 
 def test_use_is_added_up_by_day_by_job_and_by_model() -> None:
