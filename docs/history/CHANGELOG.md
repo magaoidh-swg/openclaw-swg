@@ -6,6 +6,38 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The staff mode is the Sandbox, and the ruleset says who may use it (#324)
+
+**Read this before you update a running server.**
+
+- **Nothing changes by upgrading**: migration 35 made the server Custom with "Who may use the
+  Sandbox" set to the team and "A character's admin level counts" yes, which is how it behaved.
+- **Store migration 38**: the product's agent of the staff mode is renamed "Sandbox" in the `agent`
+  table (only its own row, while it still has the name "Staff"); applied at the first start. The
+  id `staff` stays in keys (`SWG_MCP_TOKEN_STAFF`), the activity log, approvals, names and turns.
+- **The name "GM" is not moved.** It stays bound to the Sandbox. To give the Sandbox a name of its
+  own and "GM" to the Game Master: on the Names page add the new name (for example "Genie") bound to
+  the Sandbox, then edit "GM" and bind it to the game master mode (with "everyone"). The game's chat
+  server must write tells for both names (`chatNames`).
+- **Choosing Official stops the Sandbox**: every tell to a Sandbox name is refused, with the reason
+  `ruleset` on the Tells page and one sentence to the sender. On a **Core3** server the Sandbox is
+  the only agent in game, so Official leaves none; the Rules page says so there.
+- **A Sandbox for everyone** is possible only when a person chooses Relaxed, or "Everyone" for the
+  Sandbox under Custom, both of which ask for the web password again. Any player may then ask it for
+  things for themselves; the service still holds the asker rule, the caps and the budgets, and the
+  ruleset's own gift switches (#323).
+
+What changed:
+
+- The staff mode is shown and worded as the **Sandbox** (its title on both drivers, the agent, the
+  pages and "What the words mean").
+- `checkName` saves a Sandbox name no wider than the ruleset's switch, and, under "the admin level
+  counts: no", no name of another agent for the team or a list. `routeTell` refuses a tell to a name
+  kept from before that the ruleset does not allow, with the new reason `ruleset`. The Names page
+  marks such a name "refused by the ruleset".
+- The Rules page holds every switch but rehearsals (#334).
+- AGENTS.md principle 3 says how far a Sandbox name may reach (conflict 9 of the decision document).
+
 ### Official: the game master gives nobody what they did not earn (#323)
 
 **Read this before you update a running server.** A server upgraded by store migration 35 is Custom

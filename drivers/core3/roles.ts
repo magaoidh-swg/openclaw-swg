@@ -54,10 +54,17 @@ export const DEVELOPER: Role = {
   prompt: SYSTEM_PROMPT,
 };
 
+/**
+ * What the Rules page says on a Core3 server (#324, conflict 7 of the decision document): its game takes tells from its
+ * staff only, and the Sandbox is its one agent in game, so a ruleset that lets nobody use the Sandbox leaves none.
+ */
+export const CORE3_RULESET_NOTE =
+  "On this server the Sandbox is the only agent in game, and the game takes tells from its staff only. Under Official, or with the Sandbox for nobody, no agent answers in game at all; under Relaxed it still answers the team alone. Official becomes useful here once Core3 has a Support agent.";
+
 export const STAFF: Role = {
   name: "staff",
-  title: "Staff",
-  summary: "The server's team asking in game for themselves: look someone up, move me, revive me, give me this, spawn these around me. Acts on the one who asked and nobody else.",
+  title: "Sandbox",
+  summary: "Does what the one who asks asks, for them: look someone up, move me, revive me, give me this, spawn these around me. Acts on the one who asked and nobody else; who may ask is the server's ruleset, and this game takes tells from its staff only.",
   purpose: "A member of the server's team who tells or mails the agent's name in game and asks for something for their own character: a lookup, a warp on their planet or to another the server has loaded, a revive, credits or an item, creatures to fight. Typed tools only, with the Lua written by the service: no code, no console, no database.",
   tools: ["guide", "approval", "status", "find", "read", "journal", "inspect", "player", "grant", "spawn"],
   reads: "data",
@@ -71,7 +78,7 @@ export const STAFF: Role = {
   // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
   policy: "risky",
   acts: "asker",
-  actsText: "Only the member of the team who asked, in game, and only for themselves. Anyone can be read.",
+  actsText: "Only the one who asked, in game, and only for themselves. Anyone can be read.",
   inside: true,
   forStaff: true,
   prompt: [

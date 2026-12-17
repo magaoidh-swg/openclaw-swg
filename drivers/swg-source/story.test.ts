@@ -3899,7 +3899,8 @@ describe("approvals: a risky action waits for a person", () => {
       // mira's account is in the game's admin table: her tell to GM is a turn of the staff mode, as its own agent
       await tell("Mira", "teleport me to Theed", "GM");
       const t = (await claim()) as ClaimedTurn;
-      expect(t).toMatchObject({ name: "GM", mode: "staff", player: "mira", agent: "Staff" });
+      // the staff mode's agent is shown as the Sandbox (#324); its id stays staff
+      expect(t).toMatchObject({ name: "GM", mode: "staff", player: "mira", agent: "Sandbox" });
       expect(t.system).toContain("You answer the team of <server name>");
       const c = await connect(t);
       const tools = (await c.client.listTools()).tools.map((x) => x.name);

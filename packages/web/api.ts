@@ -515,6 +515,15 @@ export function createWeb(o: WebOptions): WebHandler {
     return false;
   };
 
+  /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
+  const nameRulesOf = async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
+    const v = await o.ruleset?.view();
+    const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
+    const sandbox = of("sandbox");
+    const adminLevel = of("adminLevel");
+    return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
+  };
+
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
     const token = cookie(req, SESSION_COOKIE);
@@ -1211,7 +1220,8 @@ export function createWeb(o: WebOptions): WebHandler {
       }
       try {
         const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-        const name = checkName(body, { modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name), inside: o.names.modes.filter((m) => m.inside).map((m) => m.name), staffOnly: o.names.modes.filter((m) => m.forStaff).map((m) => m.name), eventKinds: (o.names.eventKinds ?? []).map((k) => k.kind) });
+        const rules = await nameRulesOf();
+        const name = checkName(body, { ...rules, modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name), inside: o.names.modes.filter((m) => m.inside).map((m) => m.name), staffOnly: o.names.modes.filter((m) => m.forStaff).map((m) => m.name), eventKinds: (o.names.eventKinds ?? []).map((k) => k.kind) });
         const held = await store.tellNames();
         if (!findName(held, name.name) && held.length >= NAMES_MAX) throw new NameProblem(`This server keeps at most ${NAMES_MAX} names. Remove one first.`, 409);
         await store.saveTellName(name, "operator", new Date(now()).toISOString());
@@ -1252,7 +1262,7 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes, ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");

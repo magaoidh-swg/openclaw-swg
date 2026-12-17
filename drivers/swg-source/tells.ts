@@ -8,7 +8,7 @@
  * that exists, at most once in ten minutes.
  */
 import { posix } from "node:path";
-import { tellTaker, type TellIntakeMode } from "../../packages/core/intake.js";
+import { tellTaker, type TellIntakeMode, type TellTakerDeps } from "../../packages/core/intake.js";
 import { SENDER_CACHE_MS, type Sender } from "../../packages/core/route.js";
 import type { Store } from "../../packages/core/store.js";
 import { characterKey, parseInboxLine, parseStaffFlags, type InboxTell } from "../../packages/core/tells.js";
@@ -34,6 +34,8 @@ export interface TellIntakeDeps {
   turns?: Pick<TurnDesk, "take">;
   now?: () => number;
   log?: (message: string) => void;
+  /** The ruleset's rules of names, read for every tell (#324). */
+  rules?: TellTakerDeps["rules"];
 }
 
 export interface TellIntake {
@@ -83,7 +85,7 @@ export function createTellIntake(deps: TellIntakeDeps): TellIntake {
   }
 
   // Keeping, routing, queueing and answering one tell is every driver's (packages/core/intake.ts).
-  const taker = tellTaker({ settings, sendTell: deps.sendTell, ...(deps.turns ? { turns: deps.turns } : {}), now, ...(deps.log ? { log: deps.log } : {}) });
+  const taker = tellTaker({ settings, sendTell: deps.sendTell, ...(deps.turns ? { turns: deps.turns } : {}), now, ...(deps.log ? { log: deps.log } : {}), ...(deps.rules ? { rules: deps.rules } : {}) });
   const take = (store: Store, tell: InboxTell, signal?: AbortSignal) => taker(store, tell, () => senderOf(tell, signal), signal);
 
   let turn: Promise<unknown> = Promise.resolve();

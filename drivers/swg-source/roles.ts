@@ -194,9 +194,9 @@ export const ROLES: readonly Role[] = [
   },
   {
     name: "staff",
-    title: "Staff",
-    summary: "The server's team asking in game for themselves: move me, heal me, give me this, spawn these around me. Acts on the one who asked and nobody else.",
-    purpose: "A member of the server's team who tells a name for staff in game (GM, for example) and asks for something for their own character: a teleport, a heal, an item, a badge, creatures to fight. What they could do with the game's own admin commands, with a record.",
+    title: "Sandbox",
+    summary: "Does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. Acts on the one who asked and nobody else; who may ask is the server's ruleset.",
+    purpose: "Whoever the server's ruleset lets use it (nobody under Official; the team, or everyone, as a person chooses on the Rules page) tells its name in game (GM, for example) and asks for something for their own character: a teleport, a heal, an item, a badge, creatures to fight. On a server for the team, what they could do with the game's own admin commands, with a record.",
     tools: [...READS, "notes", "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell"],
     reads: "data",
     only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] } },
@@ -210,7 +210,7 @@ export const ROLES: readonly Role[] = [
     // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
     policy: "risky",
     acts: "asker",
-    actsText: "Only the member of the team who asked, in game, and only for themselves. Anyone can be read.",
+    actsText: "Only the one who asked, in game, and only for themselves. Anyone can be read.",
     inside: true,
     forStaff: true,
     prompt: [

@@ -8,6 +8,7 @@
  */
 import { characterKey } from "./tells.js";
 import { limitsOf, limitsProblem, type TurnLimits } from "./turns.js";
+import { RULESET_WORDS, type RulesetNow } from "./ruleset.js";
 
 /** Who may use a name: every player, the game's own admins, or the characters on its list. */
 export const NAME_ACCESS = ["everyone", "staff", "list"] as const;
@@ -56,7 +57,7 @@ export const NAME_CHARACTERS_MAX = 50;
 export const NAMES_MAX = 20;
 
 /** Why a tell was not routed. */
-export const TELL_REFUSALS = ["no_name", "off", "waiting", "not_allowed", "self", "empty"] as const;
+export const TELL_REFUSALS = ["no_name", "off", "waiting", "not_allowed", "self", "empty", "ruleset"] as const;
 export type TellRefusal = (typeof TELL_REFUSALS)[number];
 
 export const TELL_DECISIONS = ["routed", "refused"] as const;
@@ -82,6 +83,34 @@ export interface Routing {
   mode?: string;
   /** One sentence for a person. */
   note: string;
+  /** For a refusal by the ruleset: what the sender is told (refusalAnswer). */
+  said?: string;
+}
+
+/**
+ * What the server's ruleset says about names and tells (#324): the widest a Sandbox name may be, whether a
+ * name may be for the team alone, and which modes are the Sandbox (the role's `forStaff`). Read from the
+ * ruleset as it stands (tellRules); unset in a test of the routing alone: nothing is held, as before rulesets.
+ */
+export interface TellRules {
+  ruleset: RulesetNow["ruleset"];
+  sandbox: "nobody" | "team" | "everyone";
+  adminLevel: "yes" | "no";
+  sandboxModes: readonly string[];
+}
+
+/** The rules of names and tells as the ruleset stands now. */
+export const tellRules = (now: Pick<RulesetNow, "ruleset" | "switches">, sandboxModes: readonly string[]): TellRules => ({ ruleset: now.ruleset, sandbox: now.switches.sandbox, adminLevel: now.switches.adminLevel, sandboxModes });
+
+const rulesetOf = (rules: Pick<TellRules, "ruleset">) => `this server's ruleset (${RULESET_WORDS[rules.ruleset].label})`;
+
+/** Why the ruleset refuses a tell to this name; undefined when it does not. */
+function rulesetRefusal(name: TellName, rules: TellRules): { note: string; said: string } | undefined {
+  const sandbox = rules.sandboxModes.includes(name.mode);
+  if (sandbox && rules.sandbox === "nobody") return { note: `${name.name} is the Sandbox's, and ${rulesetOf(rules)} lets nobody use the Sandbox`, said: `${name.name} is not available on this server: its rules let nobody ask for things for themselves.` };
+  if (sandbox && rules.sandbox === "team" && name.access === "everyone") return { note: `${name.name} is the Sandbox's for everyone, and ${rulesetOf(rules)} lets the team alone use the Sandbox`, said: `${name.name} is not available on this server: its rules let only the server's team ask for things for themselves.` };
+  if (!sandbox && rules.adminLevel === "no" && name.access !== "everyone") return { note: `${name.name} is for ${name.access === "staff" ? "the game's admins" : "the characters on its list"} only, and under ${rulesetOf(rules)} every name is for everyone: a name for the team would give the team a way players do not have`, said: `${name.name} is not available on this server: its rules give the team no way players do not have.` };
+  return undefined;
 }
 
 export const findName = (names: readonly TellName[], to: string): TellName | undefined => names.find((n) => characterKey(n.name) === characterKey(to));
@@ -95,7 +124,7 @@ export function needsSender(tell: { from: string; to: string; text: string }, na
 const isSelf = (from: string, to: string, names: readonly TellName[]) => characterKey(from) === characterKey(to) || findName(names, from) !== undefined;
 
 /** The decision for one tell: routed to a name and its mode, or refused with one reason. */
-export function routeTell(tell: { from: string; to: string; text: string }, names: readonly TellName[], sender: Sender = {}): Routing {
+export function routeTell(tell: { from: string; to: string; text: string }, names: readonly TellName[], sender: Sender = {}, rules?: TellRules): Routing {
   const name = findName(names, tell.to);
   const known = name ? { name: name.name, mode: name.mode } : {};
   // A name's own tell is never a player's: nothing an agent sends may start a turn.
@@ -105,6 +134,9 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   // kept from before every name was answered here (issue #229): nothing answers it until a person saves it
   if (!name.answers) return { decision: "refused", reason: "waiting", ...known, note: `${name.name} was answered outside this application before an update, and waits for a person to choose its mode and save it on the Names page` };
   if (!tell.text.trim()) return { decision: "refused", reason: "empty", ...known, note: "the tell had no text" };
+  // The ruleset before who the sender is: under Official the Sandbox answers nobody, whoever asks (#324).
+  const ruled = rules ? rulesetRefusal(name, rules) : undefined;
+  if (ruled) return { decision: "refused", reason: "ruleset", ...known, note: ruled.note, said: ruled.said };
   if (name.access === "staff" && sender.admin !== true) {
     return {
       decision: "refused",
@@ -138,6 +170,7 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
 export function refusalAnswer(routing: Routing, name: TellName | undefined): string | undefined {
   if (routing.decision !== "refused" || !name || !name.answers) return undefined;
   if (routing.reason === "off") return `${name.name} is not available right now.`;
+  if (routing.reason === "ruleset") return routing.said;
   if (routing.reason === "not_allowed") return name.access === "staff" ? `${name.name} answers the server's team only.` : `${name.name} answers only the characters it was set up for.`;
   return undefined;
 }
@@ -170,6 +203,9 @@ export interface NameRules {
   staffOnly?: readonly string[];
   /** The game's events a name may choose to start its turns (issue #264): the driver's own kinds; none for a driver whose events are fixed. */
   eventKinds?: readonly string[];
+  /** The ruleset's switches about names (#324): the widest a Sandbox name may be (unset: the team), and whether a name may be for the team alone (unset: yes). */
+  sandbox?: TellRules["sandbox"];
+  adminLevel?: TellRules["adminLevel"];
 }
 
 /**
@@ -187,8 +223,15 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   if (rules.ownerOnly.includes(mode) && access === "everyone") {
     throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: that mode holds every tool, and a player's words must never reach it. Choose staff or a list of characters, or another mode.`);
   }
-  if ((rules.staffOnly ?? []).includes(mode) && access === "everyone") {
-    throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: that mode gives the one who asks what they ask for, so any player could ask it for credits. Choose staff (the game's own admins) or a list of characters.`);
+  // The Sandbox gives the one who asks what they ask for: the ruleset says the widest one of its names may be (#324).
+  if ((rules.staffOnly ?? []).includes(mode)) {
+    const widest = rules.sandbox ?? "team";
+    if (widest === "nobody") throw new NameProblem(`${name} cannot be bound to the Sandbox: this server's ruleset lets nobody use it (the Rules page). Choose another agent, or change the ruleset first.`);
+    if (widest === "team" && access === "everyone") {
+      throw new NameProblem(`${name} cannot be bound to the Sandbox for everyone: it gives the one who asks what they ask for, and this server's ruleset lets the team alone use it, so any player could ask it for credits. Choose staff (the game's own admins) or a list of characters, or let everyone use the Sandbox on the Rules page.`);
+    }
+  } else if (rules.adminLevel === "no" && access !== "everyone") {
+    throw new NameProblem(`Under this server's ruleset every name is for everyone: a name for the team would give the team a way players do not have. Choose everyone for ${name}, or let the admin level count on the Rules page.`);
   }
   let level = 0;
   if (access === "staff" && input.level !== undefined && input.level !== null && input.level !== "") {

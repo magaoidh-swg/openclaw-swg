@@ -1534,6 +1534,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [rulesetUpgrade(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`)],
     postgres: [rulesetUpgrade(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)],
   },
+  // 38: the product's agent of the staff mode is shown as the Sandbox (issue #324). Its row of the table of 15 is renamed
+  // while it still carries the name the product gave it; the id `staff` stays everywhere it is recorded.
+  {
+    id: 38,
+    sqlite: [`update agent set name = 'Sandbox' where defined = 'staff' and name = 'Staff'`],
+    postgres: [`update agent set name = 'Sandbox' where defined = 'staff' and name = 'Staff'`],
+  },
 ];
 
 /** A row of the table content as the database returns it. */

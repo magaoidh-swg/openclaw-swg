@@ -25,7 +25,8 @@
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
-import { rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
@@ -406,6 +407,8 @@ async function main(): Promise<void> {
     sendTell: (to, text, signal, from) => (game ? game.gm.sendTell(to, text, signal, from) : Promise.reject(new Error("no game"))),
     turns: desk,
     log: (message) => console.error(`[swg-gamemaster] ${message}`),
+    // the ruleset as it stands, for every tell: who may use the Sandbox, and whether a name may be the team's alone (#324)
+    rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name)),
   }).start(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
   let clockWarned = false;

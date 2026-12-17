@@ -348,7 +348,7 @@ start in a day" (60 by default) while the Game master agent is on. Switch the na
 requests from players; events still reach it. A person's decision on a call a turn asked for, and
 a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode.
 
-**Names for the team.** Bind a name to the **Staff** mode for "The server's team" (GM, for the
+**Names for the team.** Bind a name to the **Sandbox** (the `staff` mode) for "The server's team" (GM, for the
 team's own requests: move me, give me this, spawn these around me, on the one who asked only), and
 one to the **Author** mode (Writer, drafts for the canon). The game writes tells for one name until
 its chat server takes a list (issue #200); until then choose which one name the game's
