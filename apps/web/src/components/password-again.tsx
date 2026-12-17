@@ -1,8 +1,9 @@
 // The web application's password, asked again (#277). A few controls could open the service to
 // whoever reaches the page: a key for the Developer or QA mode, a mode that acts with nobody asked,
 // a prompt version made live, a provider's key or address. The service asks for the password with
-// each of them, whatever the session; a deployment with no password refuses them with a sentence
-// that says what to set instead, and the page shows it like any other refusal.
+// each of them, whatever the session; an open deployment with no password refuses them with a sentence
+// that says what to set instead, and the page shows it like any other refusal. One declared private
+// (SWG_MCP_WEB=private, #386) never asks: the call goes through the first time, and no dialog shows.
 import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";

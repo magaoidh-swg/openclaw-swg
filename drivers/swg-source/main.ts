@@ -45,7 +45,7 @@ import { createWeb, webEnv } from "../../packages/web/api.js";
 import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
-import { openWebLine } from "../../packages/web/again.js";
+import { webStartLines } from "../../packages/web/again.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
@@ -288,12 +288,13 @@ async function main(): Promise<void> {
   // Made at the start, so the Team page and the log have them from the first request.
   void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // The web application: the same store, read by a signed-in operator.
-  const { on: webOn, password: webPassword, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
+  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
   let runs = 0;
   const web = webOn
     ? createWeb({
         driver: "swg-source",
         password: webPassword || undefined,
+        declaredPrivate: webPrivate,
         store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
         info: async () => ({
           version: VERSION,
@@ -489,10 +490,7 @@ async function main(): Promise<void> {
       .catch(() => undefined);
   void tick();
   setInterval(() => void tick(), 60_000).unref();
-  console.error(
-    `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
-  );
-  if (web && !webPassword && webActions) console.error(`[swg-gamemaster] ${openWebLine}`);
+  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp; developer (the main token, ${options.tools.length} tools)${roles.length ? `; other roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

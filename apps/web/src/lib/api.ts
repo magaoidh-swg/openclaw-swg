@@ -1192,7 +1192,8 @@ export const api = {
   /** The first-run setup finished or skipped (true), or offered again (false) (#329). */
   setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
-  me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
+  /** access: how this web application is reached (#386): behind a password, declared private, or open. */
+  me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open" }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
   saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),

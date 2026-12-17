@@ -6,11 +6,12 @@
  * and is recorded in the activity log, exactly as an agent's call is.
  *
  * With a password, a browser signs in and holds a session cookie. Without one the
- * API is open: for a server that is only reachable on a trusted network.
+ * API is open: for a server that is only reachable on a trusted network. Declared private
+ * (`SWG_MCP_WEB=private`, #386), the controls an open one refuses go on, sent as JSON.
  */
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { accessOf, againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -170,16 +171,21 @@ export const WEB_PASSWORD_MIN = 12;
 /**
  * How the web application is switched on, from the service's environment, the same for every
  * driver: SWG_MCP_WEB_PASSWORD (or _FILE) for the operator's sign-in, SWG_MCP_WEB=open for none,
- * SWG_MCP_WEB_ACTIONS=on|off for running tools from the pages (on with a password unless set).
- * `on` false: the data API is not served. Throws with what is wrong.
+ * SWG_MCP_WEB=private for none on a web application only the owner can reach (#386: the controls an
+ * open one refuses go on), SWG_MCP_WEB_ACTIONS=on|off for running tools from the pages (on with a
+ * password or private unless set). `on` false: the data API is not served. Throws with what is wrong.
  */
-export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; actions: boolean } {
+export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; declaredPrivate: boolean; actions: boolean } {
   const password = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFile(env.SWG_MCP_WEB_PASSWORD_FILE).trim() : undefined);
   if (password !== undefined && password.length < WEB_PASSWORD_MIN) throw new Error(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
-  const open = env.SWG_MCP_WEB?.trim().toLowerCase() === "open";
+  const web = env.SWG_MCP_WEB?.trim().toLowerCase();
+  const open = web === "open";
+  const declaredPrivate = web === "private";
+  if (declaredPrivate && password !== undefined)
+    throw new Error("SWG_MCP_WEB=private and SWG_MCP_WEB_PASSWORD are both set: choose one. With a password the owner already has every control, asked for it again; private is for a web application with no password that only the owner can reach");
   const setting = env.SWG_MCP_WEB_ACTIONS?.trim().toLowerCase();
   if (setting && setting !== "on" && setting !== "off") throw new Error("SWG_MCP_WEB_ACTIONS must be on or off");
-  return { on: !!password || open, ...(password ? { password } : {}), actions: setting ? setting === "on" : !!password };
+  return { on: !!password || open || declaredPrivate, ...(password ? { password } : {}), declaredPrivate, actions: setting ? setting === "on" : !!password || declaredPrivate };
 }
 const SESSION_COOKIE = "gm_session";
 const SESSION_MS = 12 * 60 * 60 * 1000;
@@ -277,6 +283,11 @@ export interface WebChange {
 export interface WebOptions {
   /** The operator's password. Undefined: no sign-in, everyone who can reach the API is the operator. */
   password?: string;
+  /**
+   * No password, and the person who runs the service declared that only the owner can reach this web application
+   * (`SWG_MCP_WEB=private`, #386): the controls an open one refuses go on, sent as JSON. Read from the environment only.
+   */
+  declaredPrivate?: boolean;
   store: () => Promise<Store>;
   /** What the overview shows about this server besides the store: version, world, who is online. */
   info: () => Promise<Record<string, unknown>>;
@@ -527,7 +538,10 @@ async function scheduleView(store: Store) {
 
 export function createWeb(o: WebOptions): WebHandler {
   if (o.password !== undefined && o.password.length < WEB_PASSWORD_MIN) throw new Error(`the web password must be at least ${WEB_PASSWORD_MIN} characters`);
+  if (o.password !== undefined && o.declaredPrivate) throw new Error("a web application with a password is not declared private: choose one");
   const password = o.password;
+  // how the web application is reached (#386): fixed for the life of the service, never from a request or the store
+  const access = accessOf(password, o.declaredPrivate === true);
   const now = o.now ?? Date.now;
   const sessions = new Map<string, number>();
   const budgets = (): Budgets => o.budgets?.() ?? BUDGET_DEFAULTS;
@@ -535,8 +549,10 @@ export function createWeb(o: WebOptions): WebHandler {
    * A control that asks for the password again (again.ts): true when the request may go on;
    * otherwise the refusal is sent, with 403 so that the page does not read it as signed out.
    */
-  const asked = async (res: ServerResponse, given: unknown, what: string, openRefusal: string): Promise<boolean> => {
-    const refused = againCheck(password, given, what, openRefusal, sameSecret);
+  const asked = async (req: IncomingMessage, res: ServerResponse, given: unknown, what: string, openRefusal: string): Promise<boolean> => {
+    // declared private: only a JSON request goes on, which another web site cannot make without a preflight (#386)
+    const isJson = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() === "application/json";
+    const refused = againCheck(password, given, what, openRefusal, sameSecret, { private: access === "private", json: isJson });
     if (!refused) return true;
     if (refused.again && typeof given === "string" && given) await new Promise((r) => setTimeout(r, 400));
     json(res, 403, refused);
@@ -602,12 +618,12 @@ export function createWeb(o: WebOptions): WebHandler {
       if (token) sessions.delete(token);
       return json(res, 200, { signedIn: false }, { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
-    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined });
+    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined, access });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
     // The Studio asks here before it saves a provider's key or address: the password again, from a signed-in browser.
     if (path === "/api/again" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-      if (!(await asked(res, body.password, "save a provider's key or address", OPEN_PROVIDER_REFUSAL))) return true;
+      if (!(await asked(req, res, body.password, "save a provider's key or address", OPEN_PROVIDER_REFUSAL))) return true;
       return json(res, 200, { ok: true });
     }
     const store = await o.store();
@@ -623,7 +639,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.done !== "boolean") return json(res, 400, { error: "done: true when the setup is finished or skipped, false to offer it again" });
       await store.setSetting(SETUP_DONE_KEY, body.done ? "done" : undefined, "operator", new Date(now()).toISOString());
       const s = await setupState();
-      return json(res, 200, { ...s, offered: setupOffered(s), open: password === undefined });
+      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access });
     }
 
     // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
@@ -842,7 +858,7 @@ export function createWeb(o: WebOptions): WebHandler {
       // not the whole check. It is held to the reward table and the budgets again when it runs.
       if (decide[2] === "approve") {
         const waiting = await (await o.store()).getApproval(id);
-        if (waiting?.state === "waiting" && waiting.role === OPERATOR_ROLE && !(await asked(res, body.password, `approve a grant by hand (approval ${id})`, OPEN_BY_HAND_REFUSAL))) return true;
+        if (waiting?.state === "waiting" && waiting.role === OPERATOR_ROLE && !(await asked(req, res, body.password, `approve a grant by hand (approval ${id})`, OPEN_BY_HAND_REFUSAL))) return true;
       }
       try {
         return json(res, 200, decide[2] === "approve" ? await o.approvals.approve(id) : await o.approvals.refuse(id, typeof body.why === "string" ? body.why : undefined));
@@ -1132,7 +1148,7 @@ export function createWeb(o: WebOptions): WebHandler {
           if (body.version === null) {
             await store.setSetting(liveKey(slot), undefined, "operator", at);
           } else {
-            if (!(await asked(res, body.password, "make a prompt version live", OPEN_PROMPT_REFUSAL))) return true;
+            if (!(await asked(req, res, body.password, "make a prompt version live", OPEN_PROMPT_REFUSAL))) return true;
             const n = body.version;
             if (typeof n !== "number" || !Number.isInteger(n) || !(await store.getPromptVersion(slot, n))) return json(res, 400, { error: `version: one of the versions of ${slot}, or null for the built-in one` });
             await store.setSetting(liveKey(slot), String(n), "operator", at);
@@ -1164,7 +1180,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/audit" && req.method === "POST") {
       if (!o.audit) return json(res, 404, { error: "this server has no audit report" });
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-      if (!(await asked(res, body.password, "see the audit report", OPEN_AUDIT_REFUSAL))) return true;
+      if (!(await asked(req, res, body.password, "see the audit report", OPEN_AUDIT_REFUSAL))) return true;
       const days = body.days === undefined || body.days === null || body.days === "" ? undefined : Number(body.days);
       try {
         return json(res, 200, await o.audit(days));
@@ -1205,9 +1221,9 @@ export function createWeb(o: WebOptions): WebHandler {
         const loosens = plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id);
         // the first choice on a fresh store loosens nothing that was set: it asks for no password again (#329)
         const first = firstChoiceFree({ ...(await setupState()), rulesetFrom: (await o.ruleset.view()).from, password: password !== undefined });
-        if (!plan.cleared && loosens.length && !first && !(await asked(res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
+        if (!plan.cleared && loosens.length && !first && !(await asked(req, res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
         const saved = await o.ruleset.save(change);
-        return json(res, 200, { actions: true, open: password === undefined, ...saved.view, line: saved.line });
+        return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
       } catch (e) {
         if (e instanceof RulesetProblem) return json(res, e.status, { error: e.message });
         throw e;
@@ -1221,11 +1237,11 @@ export function createWeb(o: WebOptions): WebHandler {
       const body = await readBody(req).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the list is too long" });
       const named = mode[1] ?? "";
-      if (o.modes.loosens?.(named, body.policy) && !(await asked(res, body.password, `let the ${named} mode act with nobody asked`, openPolicyRefusal(named)))) return true;
+      if (o.modes.loosens?.(named, body.policy) && !(await asked(req, res, body.password, `let the ${named} mode act with nobody asked`, openPolicyRefusal(named)))) return true;
       // The test list: a test character is exempt from the ruleset, so under a ruleset that holds the list (#323) adding one
       // asks for the password again. Every change of the list is recorded in the activity log, for the audit report (#333).
       const listed = await o.modes.testChange?.(body.testCharacters).catch(() => undefined);
-      if (listed?.held && listed.added.length && !(await asked(res, body.password, `put ${listed.added.join(", ")} on the test list`, openTestListRefusal(listed.added)))) return true;
+      if (listed?.held && listed.added.length && !(await asked(req, res, body.password, `put ${listed.added.join(", ")} on the test list`, openTestListRefusal(listed.added)))) return true;
       try {
         await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters, paused: body.paused, why: body.why });
         if (listed && (listed.added.length || listed.removed.length)) {
@@ -1259,7 +1275,7 @@ export function createWeb(o: WebOptions): WebHandler {
             const variable = agent ? a.asksAgain?.(agent.role) : undefined;
             if (agent && variable) {
               const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-              if (!(await asked(res, body.password, `make a key for ${agent.name}`, openKeyRefusal(agent.name, variable)))) return true;
+              if (!(await asked(req, res, body.password, `make a key for ${agent.name}`, openKeyRefusal(agent.name, variable)))) return true;
             }
             // The one answer that holds a key. It is not kept: the page shows it once.
             return json(res, 200, await a.connect(id));
@@ -1367,12 +1383,12 @@ export function createWeb(o: WebOptions): WebHandler {
       const agents = ((await o.agents?.list()) ?? []).map((a) => {
         // A key that asks for the password again; on a deployment with none, why it is never made here.
         const variable = o.agents?.asksAgain?.(a.role);
-        return { ...a, waiting: waiting.filter((w) => w.agent === a.id).length, ...(variable ? { asksAgain: true, ...(password === undefined ? { refused: openKeyRefusal(a.name, variable) } : {}) } : {}) };
+        return { ...a, waiting: waiting.filter((w) => w.agent === a.id).length, ...(variable ? { asksAgain: true, ...(access === "open" ? { refused: openKeyRefusal(a.name, variable) } : {}) } : {}) };
       });
-      return json(res, 200, { actions: o.agents?.setOn !== undefined, password: password !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
+      return json(res, 200, { actions: o.agents?.setOn !== undefined, password: password !== undefined, access, agents, fixed: o.agents?.fixed?.() ?? [] });
     }
 
-    if (path === "/api/ruleset") return o.ruleset ? json(res, 200, { actions: o.ruleset.save !== undefined, open: password === undefined, ...(await o.ruleset.view()) }) : json(res, 404, { error: "this server has no ruleset" });
+    if (path === "/api/ruleset") return o.ruleset ? json(res, 200, { actions: o.ruleset.save !== undefined, open: access === "open", access, ...(await o.ruleset.view()) }) : json(res, 404, { error: "this server has no ruleset" });
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {
@@ -1711,7 +1727,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
     if (path === "/api/setup") {
       const s = await setupState();
-      return json(res, 200, { ...s, offered: setupOffered(s), open: password === undefined });
+      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access });
     }
     if (path === "/api/roadmap") {
       const thisYear = new Date(now()).getUTCFullYear();

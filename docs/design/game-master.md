@@ -162,6 +162,35 @@ How it is held:
   it. A switch whose part is not built yet is saved and shown, and the page says it is not held by
   this version yet: the Sandbox and the admin level until #324, rehearsals until #334.
 
+### Who can reach the web application: password, private, open
+
+Eight controls of the web application could open the server to whoever reaches the page (`packages/web/again.ts`):
+a Developer or Tester key, a mode that acts with nobody asked, a prompt version made live, a looser ruleset, a
+test character the ruleset holds, a grant by hand the ruleset held, the audit report, a provider's key or address.
+What happens to each depends on how the web application is reached, which the person who runs the service sets
+in its environment and nothing else can change (#386):
+
+```mermaid
+flowchart TD
+    ask["A request for one of the eight"] --> pw{"SWG_MCP_WEB_PASSWORD set?"}
+    pw -- yes --> given{"The password in the request?"}
+    given -- "yes, the right one" --> go["It goes on"]
+    given -- "no, or a wrong one" --> again["403, again: the page asks for it"]
+    pw -- no --> priv{"SWG_MCP_WEB=private?"}
+    priv -- yes --> json{"Sent as JSON?"}
+    json -- yes --> go
+    json -- "no: another web site could send it" --> refused["403: only from this application's own page"]
+    priv -- "no: open" --> open["403, open: what to set instead"]
+```
+
+| Question | Answer |
+|---|---|
+| Where is it set? | `SWG_MCP_WEB` (`open` or `private`) or `SWG_MCP_WEB_PASSWORD` on the service, read once at start (`webEnv`, `packages/web/api.ts`); `createWeb` takes `declaredPrivate`. No route, page, tool or store row sets or reads it |
+| Both a password and `private`? | The service does not start, and says to choose one |
+| What survives a restart? | Nothing is kept: the state is the environment's at each start. Sessions behind a password are in memory and end with the process |
+| What does `private` not change? | `/mcp` needs a key in every state; a saved provider key is never shown; behind a password nothing changes |
+| What can the pages tell? | `GET /api/me`, `/api/setup`, `/api/ruleset` and `/api/agents` answer `access` (`password`, `private` or `open`); Settings shows it, the setup explains the three |
+
 What the switches of #323 do, and where. "Earned" is what the game's own systems pay for something
 done: a quest's own reward (a chronicle's or a playable story's, paid by the story runner), an arc's
 payout, a ticket's one quest item. Nothing else is given by an agent under Official.

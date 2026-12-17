@@ -193,6 +193,8 @@ export function RulesPage() {
                         This web application has no password, so here a rule can be made stricter and never looser: a choice that loosens one is refused. To loosen them, whoever runs this application sets SWG_MCP_RULESET (official,
                         relaxed or custom; under custom, the rules in the settings file) and then presses &quot;Use the configuration&quot; here, or sets a password (SWG_MCP_WEB_PASSWORD), which this page then asks for.
                       </p>
+                    ) : v.access === "private" ? (
+                      <p className="text-xs text-muted-foreground">This web application is declared private (SWG_MCP_WEB=private): only the owner can reach it, so making the rules looser asks for nothing more. Every change is recorded with who made it.</p>
                     ) : (
                       <p className="text-xs text-muted-foreground">Making the rules looser (Relaxed, or a switch toward it) asks for the web application&apos;s password again. Making them stricter asks nothing.</p>
                     )}

@@ -21,7 +21,11 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   calls `asked` (`packages/web/api.ts`), which answers 403 with `again: true` (ask) or `open: true`
   (no password: refused, with what to set). The page wraps the call in `useAgain`
   (`apps/web/src/components/password-again.tsx`), which shows the dialog and sends it again with
-  `password`. The Studio asks the same through `POST /api/again`.
+  `password`. The Studio asks the same through `POST /api/again`. Declared private (`SWG_MCP_WEB=private`),
+  `asked` lets it go on with no password only when the request is JSON (`content-type: application/json`, which
+  the page sends): a test of such a control sends that header, and one without it is refused (#386). A page
+  that says what the web application does without a password reads `access` (`password`, `private`, `open`)
+  and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`).
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
 

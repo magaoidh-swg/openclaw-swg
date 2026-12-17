@@ -17,6 +17,7 @@ import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup"
 import { cn } from "@/lib/utils";
 import { teamTitle } from "@/lib/team";
 import { NameForm } from "@/pages/names";
+import { ACCESS_WORDS, accessOf, type WebAccess } from "@/lib/access";
 import { Choice } from "@/pages/rules";
 import { ProviderCard } from "@/pages/settings";
 
@@ -26,6 +27,8 @@ interface SetupView {
   done: boolean;
   offered: boolean;
   open: boolean;
+  /** How this web application is reached (#386). */
+  access?: WebAccess;
 }
 
 /** Whether the first page opens the setup: undefined until the service has said. */
@@ -56,6 +59,36 @@ function StepCard({ n, title, done, now, open, onOpen, children }: { n: number; 
         <CardDescription className={done ? "" : "text-foreground"}>{now}</CardDescription>
       </CardHeader>
       {open ? <CardContent className="flex flex-col gap-3 text-sm">{children}</CardContent> : null}
+    </Card>
+  );
+}
+
+/** Who can reach this web application (#386), before the steps: what it lets this page do, and the three ways it can be set. */
+function AccessCard({ access }: { access: WebAccess | undefined }) {
+  if (!access) return null;
+  const now = ACCESS_WORDS[access];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          This web application: {now.title.toLowerCase()}
+        </CardTitle>
+        <CardDescription>{now.means}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1 text-sm text-muted-foreground">
+        <p>The person who runs this application chooses one of three in its configuration; no page changes it:</p>
+        <ul className="list-disc pl-5">
+          <li>
+            <span className="font-medium text-foreground">Behind a password</span> (<span className="font-mono text-xs">SWG_MCP_WEB_PASSWORD</span>): a sign-in, and the owner&apos;s controls ask for the password again.
+          </li>
+          <li>
+            <span className="font-medium text-foreground">Declared private</span> (<span className="font-mono text-xs">SWG_MCP_WEB=private</span>): no password, and the owner&apos;s controls work, for a web application nobody but the owner can reach.
+          </li>
+          <li>
+            <span className="font-medium text-foreground">Open</span> (<span className="font-mono text-xs">SWG_MCP_WEB=open</span>): no password, and the owner&apos;s controls are refused, because anyone who reaches it could be using it.
+          </li>
+        </ul>
+      </CardContent>
     </Card>
   );
 }
@@ -100,6 +133,7 @@ export function SetupPage() {
       title="Set this server up"
       hint="Five steps from a new installation to an agent that answers a player in game. Each says what is true on this server now; a step that is done is marked so, and every one of them can be changed later on its own page."
     >
+      <AccessCard access={accessOf(view.data)} />
       {steps.map((s, i) => (
         <StepCard key={s.id} n={i + 1} title={s.title} done={s.done} now={s.now} open={open === s.id} onOpen={() => setOpened(s.id)}>
           {s.id === "game" ? (

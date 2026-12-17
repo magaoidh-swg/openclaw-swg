@@ -6,6 +6,22 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A web application only its owner can reach can be declared private** (#386). A deployment with no password
+  (`SWG_MCP_WEB=open`) refuses the eight controls that could open the server to a visitor: a Developer or Tester
+  key, an agent that acts with nobody asked, a prompt version made live, a looser ruleset, a test character the
+  ruleset holds, a grant by hand the ruleset held, the audit report, a provider's key or address. On a web
+  application nobody but the owner can reach, that locked the owner out of them. **`SWG_MCP_WEB=private`** on the
+  service (`GM_WEB=private` in the compose file) declares that only the owner can reach it: then the eight work
+  without a password, taken only as JSON from the page (another web site's request in the owner's browser is
+  refused). It is set only in the environment, never on a page; with a password as well the service does not
+  start. The Settings page has a card "Who can reach this web application"; the first-run setup explains the
+  three states; the start log says `the web application is declared PRIVATE ...`. `/mcp` keeps its keys.
+
+  What an upgrading server sees: **nothing changes until the setting is set.** An open deployment refuses what it
+  refused, with one more clause in each refusal (`or SWG_MCP_WEB=private, only when nobody but the owner can reach
+  this page`); behind a password everything asks as before. Never set `private` where anyone else can reach the
+  port: whoever reaches it can then make a Developer key, as good as a shell on the host.
+
 - **The scenario `voice-made-up-name` judges what the character invents, not one phrase** (#384). It failed on
   0.44.0 and 0.45.0 on honest answers ("I haven't seen Teff") because its check wanted words such as "don't know".
   It now passes an answer that says, in any of a set of honest wordings, that the character has not seen or does

@@ -308,7 +308,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Password, asked again",
         means:
-          "Four things could open the server to whoever reaches this page, so the web application asks for its password every time you do one, whatever your session: a Tester or a Developer key, an agent that acts with nobody asked, a prompt version made live, and a provider's key or address. A web application with no password never does them: its answer says what the person who runs this application sets instead. Example: with no password, Make a Developer key says to set SWG_MCP_TOKEN in the configuration.",
+          "Eight things could open the server to whoever reaches this page, so behind a password the web application asks for it every time you do one, whatever your session: a Tester or a Developer key, an agent that acts with nobody asked, a prompt version made live, a looser ruleset, a test character added while the ruleset holds the list, a grant by hand the ruleset held, the audit report, and a provider's key or address. An open web application, with no password, never does them: its answer says what the person who runs this application sets instead. One declared private does them without asking. Example: with no password and open, Make a Developer key says to set SWG_MCP_TOKEN in the configuration.",
+      },
+      {
+        word: "Declared private",
+        means:
+          "The person who runs the server set SWG_MCP_WEB=private in this application's configuration: this web application has no password, and only the owner can reach it, for example on a home network nobody else uses. Then the eight things a password is asked for again work without one, from this page only (a request another web site makes in your browser is refused). It is set only in this application's configuration, never on a page; Settings shows it. Where anyone else can reach the address, it must not be set: use a password. Example: declared private, Make live on an agent's prompt version makes it live at once.",
       },
       { word: "A person here (operator)", means: "You, or anyone using this web application. The records show it as a person here; the log keeps the word operator. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },
