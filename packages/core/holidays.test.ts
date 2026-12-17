@@ -2,10 +2,10 @@
 // game and its verb holiday: drivers/swg-source/story.test.ts.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";
-import { cannotStart, checkHoliday, holidayEvents, holidayMoves, holidayOf, parseHolidayReply, type HolidayFacts } from "./holidays.ts";
+import { cannotStart, checkHoliday, holidayEvents, holidayMoves, holidayOf, isHoliday, parseHolidayReply, type HolidayFacts } from "./holidays.ts";
 import type { Content } from "./store.ts";
 
-const facts = (running: string[], on: string[] = ["lifeday"]): HolidayFacts => ({ running, keys: { halloween: on.includes("halloween"), lifeday: on.includes("lifeday"), loveday: on.includes("loveday"), empireday_ceremony: on.includes("empireday_ceremony") } });
+const facts = (running: string[], on: string[] = ["lifeday"]): HolidayFacts => ({ running: running.filter(isHoliday), keys: { halloween: on.includes("halloween"), lifeday: on.includes("lifeday"), loveday: on.includes("loveday"), empireday_ceremony: on.includes("empireday_ceremony") } });
 const ev = (id: string, holiday: string, state = "approved"): Content => ({ id, kind: "event", title: id, summary: "s", text: "t", data: JSON.stringify({ holiday }), state, author: "human", starts: "2026-12-01T00:00:00Z", ends: "2026-12-31T00:00:00Z", created: "", updated: "", version: 1 }) as Content;
 
 describe("a holiday on an event", () => {
@@ -23,6 +23,10 @@ describe("a holiday on an event", () => {
     expect(parseHolidayReply("started=lifeday running=lifeday,loveday keys=halloween:0,lifeday:1,loveday:1,empireday_ceremony:0")).toEqual({ running: ["lifeday", "loveday"], keys: { halloween: false, lifeday: true, loveday: true, empireday_ceremony: false } });
     expect(parseHolidayReply("running= keys=halloween:1")).toEqual({ running: [], keys: { halloween: true, lifeday: false, loveday: false, empireday_ceremony: false } });
     expect(parseHolidayReply("accepted")).toBeUndefined();
+    // the game's list can hold an empty name and events other than the four holidays: both are left out (#154)
+    expect(parseHolidayReply("running=,halloween keys=halloween:1")?.running).toEqual(["halloween"]);
+    expect(parseHolidayReply("stopped=lifeday running=,,gcw_city_invasion,loveday,, keys=loveday:1")?.running).toEqual(["loveday"]);
+    expect(parseHolidayReply("running=lifeday,lifeday keys=lifeday:1")?.running).toEqual(["lifeday"]);
     expect(cannotStart("halloween", facts([]))).toMatch(/^this game was not started with \[GameServer\] halloween=true/);
     expect(cannotStart("lifeday", facts([]))).toBeUndefined();
   });

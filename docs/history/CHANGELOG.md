@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The game's list of running events, read with care (#154)
+
+- The `holiday` verb's `running=` list can hold an empty name (removing the first of several events
+  leaves its comma) and events other than the four holidays: both are left out, with a test. Nothing
+  to do for a running server.
+
 ### A lair as a phase's hunting ground (#226)
 
 Needs a game running bridge 5 (the `lair` verb); on an older game a lair is refused, by hand and in a

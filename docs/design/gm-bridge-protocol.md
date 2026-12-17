@@ -443,6 +443,10 @@ OK <id> started=lifeday running=lifeday keys=…
 OK <id> stopped=lifeday running= keys=…
 ```
 
+`running` is the game's own list of universe-wide events: it can hold an empty name (removing the
+first of several events leaves its comma, `PlanetObject::removeUniverseEvent`) and events other than
+the four holidays. The service keeps only the four holidays from it.
+
 The game does not save what runs: a restart empties it, and the game's own controller starts a
 holiday whose key is on about ten minutes later
 ([two switches](../knowledge/holidays-two-switches.md)).
