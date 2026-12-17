@@ -32,7 +32,7 @@ import { createWakeIntake, storeLookups } from "./wake.ts";
 import { parseEventLine, type AgentEvent } from "./bridge.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
-import { INSIDE_MODES } from "./roles.ts";
+import { INSIDE_MODES, WORDS_ROLES } from "./roles.ts";
 import { bars as roadmapBars } from "../../packages/core/roadmap.ts";
 import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
 import { answerQuestRead } from "./quest-items.fixture.js";
@@ -2883,7 +2883,7 @@ describe("approvals: a risky action waits for a person", () => {
         ["staff", "risky", "built in", false],
         ["author", "risky", "built in", false],
         ["reviewer", "risky", "built in", false],
-        ["narrator", "risky", "built in", false],
+        // the narrator is on no page: a setting of a Game Master name (#326)
       ]);
       expect(shown.find((m) => m.name === "gamemaster")).toMatchObject({ policySavedBy: "operator", policyBuiltIn: "risky" });
       // the page is told which mode changes the game only through a ticket's plan
@@ -2902,7 +2902,8 @@ describe("approvals: a risky action waits for a person", () => {
       expect(policyFrom({ approvalPolicy: { staff: "all" } }, "staff").policy).toBe("all");
       await expect(saveMode(after.settings, "director", { policy: "all" }, "operator", iso())).rejects.toThrow("no mode director");
       await expect(saveMode(after.settings, "qa", {}, "operator", iso())).rejects.toThrow(/nothing to save/);
-      expect(MODES.map((m) => m.name)).toEqual(shown.map((m) => m.name));
+      // every mode is shown but the narrator, a setting of a Game Master name (#326)
+      expect(MODES.filter((m) => !m.folded).map((m) => m.name)).toEqual(shown.map((m) => m.name));
     });
   });
 
@@ -3118,6 +3119,7 @@ describe("approvals: a risky action waits for a person", () => {
         agentOf: (mode) => agents.ofMode(mode),
         view: (mode) => (INSIDE_MODES.includes(mode) ? roleOptions(s.options, roleNamed(mode)!, s.context) : undefined),
         prompt: (mode) => roleNamed(mode)?.prompt ?? "",
+        words: WORDS_ROLES,
         sendTell: async (from, to, text) => void told.push(`${from} -> ${to}: ${text}`),
         online: async (player) => online.includes(player),
         where: (player) => s.server.gm.whereNow(player),
@@ -3187,6 +3189,46 @@ describe("approvals: a risky action waits for a person", () => {
       const wakes = createWakeIntake({ lookups: storeLookups(async () => store), wake: (w) => desk.wake(w) });
       return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes, reviews };
     }
+
+    it("a Game Master name set to words only (#326) runs with the narrator's tools as the Game Master's agent, wakes on no event, and set to stories starts quests", async () => {
+      const { tell, claim, connect, end, store, desk, agents } = await inside();
+      const now = () => new Date().toISOString();
+      const holocron = { name: "Holocron", mode: "gamemaster", access: "everyone" as const, characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) };
+      await store.saveTellName({ ...holocron, starts: "words" }, "operator", now());
+      expect((await store.tellNames()).find((n) => n.name === "Holocron")).toMatchObject({ mode: "gamemaster", starts: "words" });
+      await tell("kira", "Where was I in my story?", "Holocron");
+      const t = (await claim()) as ClaimedTurn;
+      // the turn runs as the narrator's role, with its prompt; it is the Game Master's agent's
+      expect(t).toMatchObject({ name: "Holocron", mode: "narrator", player: "kira", agent: "Game master" });
+      expect(t.system).toContain("You are the narrator on <server name>");
+      const gm = (await agents.list()).find((a) => a.defined === "gamemaster")!;
+      expect((await store.getTurn(t.n))?.agent).toBe(gm.id);
+      const c = await connect(t);
+      const tools = (await c.client.listTools()).tools.map((x) => x.name);
+      expect(tools).toEqual(expect.arrayContaining(["narrate", "history", "story"]));
+      for (const tool of ["chronicle", "scene", "world", "actor", "quest"]) expect(tools).not.toContain(tool);
+      // a quest cannot be started: the tool does not exist for this turn, and a story is read, never started
+      expect(await c.call("chronicle", { player: "kira", title: "x" })).toBe("error: unknown tool chronicle");
+      expect(await c.call("story", { action: "start", plan: "the-well-0000", player: "kira" })).toMatch(/^error: the narrator role uses story with action=open, note, read, list, brief, close, archive only; action=start is not this role's/);
+      const refused = (await store.calls({ tool: "story" })).at(0);
+      expect(refused).toMatchObject({ role: "narrator", isError: true, agent: gm.id });
+      await end(t.n, { state: "done", reply: "You were looking for Pell." });
+
+      // the game's events wake the Game Master's names that start stories, never one that starts words only
+      expect(await desk.wake({ kind: "story", mode: "gamemaster", player: "kira", source: "event:returned-1", text: "kira is back" })).toEqual({ skipped: "no_name" });
+      // switching the Game Master off stops what its words-only name waits for too
+      await tell("kira", "And before that?", "Holocron");
+      expect(await desk.stopAll("operator", "the Game Master was switched off", "gamemaster")).toBe(1);
+
+      // set to stories and quests too: the same name runs as the Game Master, and a quest tool is its own
+      await store.saveTellName({ ...holocron, starts: "stories" }, "operator", now());
+      await tell("kira", "Give me something to do.", "Holocron");
+      const s2 = (await claim()) as ClaimedTurn;
+      expect(s2).toMatchObject({ name: "Holocron", mode: "gamemaster", agent: "Game master" });
+      expect((await (await connect(s2)).client.listTools()).tools.map((x) => x.name)).toEqual(expect.arrayContaining(["chronicle", "scene", "world"]));
+      await end(s2.n, { state: "done", reply: "Here is a quest." });
+      expect(await desk.wake({ kind: "story", mode: "gamemaster", player: "kira", source: "event:returned-2", text: "kira is back" })).toMatchObject({ added: true });
+    });
 
     it("the Studio reads the live prompt of its jobs with its key: a version's text, or nothing for the built-in one", async () => {
       const { runner, store } = await inside();
@@ -3515,7 +3557,7 @@ describe("approvals: a risky action waits for a person", () => {
       const { tell, claim, connect, end, store, told, approvals } = await inside({ admins: ["mira"], online: ["mira", "kira"], game: { bridge0: false, weatherVerb: true } });
       const now = () => new Date().toISOString();
       await store.saveTellName({ name: "Holocron", mode: "gamemaster", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
-      await store.saveTellName({ name: "Chronicler", mode: "narrator", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
+      await store.saveTellName({ name: "Chronicler", mode: "gamemaster", starts: "words", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
       /** One turn of a name that makes one call, which is parked; the turn ends. Returns the turn and the approval. */
       const parkIn = async (from: string, to: string, tool: string, args: Record<string, unknown>) => {
         await tell(from, "please", to);

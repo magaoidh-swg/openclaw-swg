@@ -283,7 +283,7 @@ prompt was talked into and whatever a person approves. `swg-source` driver.
 | `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, news (also writing a headline, which waits for a person), lore, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays; above the cap, the reward table or a budget it waits for a person | The risky actions | Any player, as story; a protected character waits |
 | `staff` | `SWG_MCP_TOKEN_STAFF` (reads only: it changes nothing outside a turn) | guide, approval, online, situation, inspect, news, inventory, catalog, history, events, journal, player, grant, spawn, collection, badge, faction, quest, lots, tell | Acts on the one who asked in game, in a turn of this application, and nobody else; outside a turn every change is refused. `player`: `heal`, `revive`, `warp`, `clearbuffs`, waypoints. Never bound to a name everyone may use. Its policy is never `none`: saving it is refused, and a `none` in the settings file is read as `risky` | A gift over the reward table, a cap or a budget; a protected character | The one who asked |
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | lore, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
-| `narrator` | `SWG_MCP_TOKEN_NARRATOR` | lore, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
+| `narrator` | `SWG_MCP_TOKEN_NARRATOR` | lore, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story. On no page: the role a Game Master name set to start words only runs as (#326); its token opens these tools and nothing more | The risky actions | Any player, with words |
 
 A token for a mode comes from one of two places: a key made for the mode's agent on the Agents page
 (below; for the developer and QA only behind the web application's password, asked again), or the mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
@@ -327,8 +327,9 @@ mode that holds it can add a note to any story.
 ## Agents: one for each mode
 
 The product defines one agent for each mode the server has (`DEFINED_AGENTS` in
-`packages/core/agents.ts`): Game master, Support, Sandbox, Narrator, Studio author, Reviewer, and the
-Tester (`qa`) and the Developer, the two keys of the page Connect a coding agent. They are
+`packages/core/agents.ts`): Game master, Support, Sandbox, Studio author, Reviewer, and the
+Tester (`qa`) and the Developer, the two keys of the page Connect a coding agent; and the Narrator,
+kept and not listed (#326). They are
 made in the store's `agent` table when the service starts; nobody adds one. Each has a switch: an
 agent that is off is refused (`403`, with a sentence) whatever key it comes with. A program outside
 the application connects as one with a key made on Connect a coding agent (or with

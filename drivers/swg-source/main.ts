@@ -41,7 +41,7 @@ import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
-import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.js";
+import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { openWebLine } from "../../packages/web/again.js";
@@ -233,6 +233,7 @@ async function main(): Promise<void> {
     agentOf: (mode) => agents.ofMode(mode),
     view: (mode) => (INSIDE_MODES.includes(mode) ? viewOf(mode) : undefined),
     prompt: (mode) => roleNamed(mode)?.prompt ?? "",
+    words: WORDS_ROLES,
     sendTell: (from, to, text) => (game ? game.gm.sendTell(to, text, undefined, from) : Promise.reject(new Error("no game"))),
     online: async (player) => (game ? (await game.onlineNames()).includes(player.toLowerCase()) : undefined),
     where: async (player) => (game ? game.gm.whereNow(player, AbortSignal.timeout(8000)) : undefined),
@@ -383,8 +384,10 @@ async function main(): Promise<void> {
                 chatName: settings.agentChatName,
                 chatNames: settings.chatNames,
                 actions: webActions,
-                // A name's prompt starts as its mode's, and its tool lessons are for the mode's tools.
-                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: r.name === WAKES_MODE })),
+                // A name's prompt starts as the mode its turns run as, and its tool lessons are for that mode's tools.
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, ...(r.folded ? { folded: r.folded } : {}), prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: r.name === WAKES_MODE })),
+                // A Game Master name may be set to start words only: its turns run as the narrator's role (#326).
+                words: WORDS_ROLES,
               },
         // The Turns page: there with the Names page. Stopping one is the operator's action.
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },

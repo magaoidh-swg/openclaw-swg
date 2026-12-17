@@ -45,8 +45,27 @@ export interface TellName {
    * (drivers/core3/events.ts). None: events start nothing for it. The swg-source driver's events (#211) do not read it.
    */
   events?: string[];
+  /**
+   * What a player's tell to this name may start (#326): `stories` (its mode's whole role: quests, scenes, the
+   * world) or `words` (a recap, a letter, what an item is called, the news: the mode's words-only role, the
+   * narrator's tools of the swg-source driver). Unset: stories. Only a mode that has a words-only role takes words.
+   */
+  starts?: NameStarts;
   updated?: string;
   updatedBy?: string;
+}
+
+/** What a tell to a name may start (#326). */
+export const NAME_STARTS = ["stories", "words"] as const;
+export type NameStarts = (typeof NAME_STARTS)[number];
+
+/**
+ * The role a turn of this name runs as: its mode, or, for a name set to words only, the words-only role of its
+ * mode (`words`: a mode's words-only role, the driver's). Undefined: the name is set to words only and its mode
+ * has none, and nothing is run for it rather than its whole mode.
+ */
+export function turnMode(name: Pick<TellName, "mode" | "starts">, words: Readonly<Record<string, string>>): string | undefined {
+  return name.starts === "words" ? words[name.mode] : name.mode;
 }
 
 export const NAME_PATTERN = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
@@ -206,6 +225,8 @@ export interface NameRules {
   /** The ruleset's switches about names (#324): the widest a Sandbox name may be (unset: the team), and whether a name may be for the team alone (unset: yes). */
   sandbox?: TellRules["sandbox"];
   adminLevel?: TellRules["adminLevel"];
+  /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. Unset: none. */
+  words?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -265,6 +286,10 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   const unknown = asked.find((e) => !offered.includes(e));
   if (unknown !== undefined) throw new NameProblem(offered.length ? `"${unknown.slice(0, 40)}" is not one of the game's events a turn can start from: ${offered.join(", ")}.` : "This server's names do not choose the game's events: its driver starts turns from them by its own rules.");
   const events = [...new Set(asked)];
+  // what a tell may start (#326): words only where the mode has a words-only role
+  const starts = input.starts === undefined || input.starts === null || input.starts === "" ? "stories" : input.starts;
+  if (typeof starts !== "string" || !(NAME_STARTS as readonly string[]).includes(starts)) throw new NameProblem(`Say what a tell to ${name} may start: stories (stories and quests too) or words (words only).`);
+  if (starts === "words" && !rules.words?.[mode]) throw new NameProblem(`${name} cannot be set to words only: the ${mode} mode has no words-only part. Words only is a setting of a Game Master name.`);
   // saved by a person: answered here from now on, a name kept from before the update too
-  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers: true, limits, ...(level ? { level } : {}), ...(events.length ? { events } : {}) };
+  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers: true, limits, ...(level ? { level } : {}), ...(events.length ? { events } : {}), ...(starts === "words" ? { starts: "words" as const } : {}) };
 }

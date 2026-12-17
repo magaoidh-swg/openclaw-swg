@@ -205,7 +205,8 @@ export async function modesView(
   const saved = await s.settings();
   const test = savedNames(saved);
   const unasked = book.modes.some((r) => r.autonomy) ? await s.approvals({ unasked: true, since: dayStart(nowMs), limit: 500 }) : undefined;
-  return book.modes.map((role: Role) => {
+  // the words-only part of another mode is on no page (#326): it is a setting of that mode's names
+  return book.modes.filter((role) => !role.folded).map((role: Role) => {
     const { policy, from, said } = policyFrom(book, settings, role.name, saved);
     const kept = saved[policyKey(role.name)];
     const pause = pauseOf(saved, role.name);

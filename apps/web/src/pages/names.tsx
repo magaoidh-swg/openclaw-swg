@@ -16,13 +16,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, studio, type JobSetting, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, rulesetNote, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
-type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Limits; level: string; events: string[] };
+type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Limits; level: string; events: string[]; starts: string };
 const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
-const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", limits: NO_LIMITS, level: "", events: [] };
+const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", limits: NO_LIMITS, level: "", events: [], starts: "stories" };
 const formOf = (n: TellName, modes: NameList["modes"]): Form => ({
   name: n.name,
   // a name kept from before the update may be bound to a mode this application cannot answer: a person chooses again
@@ -33,6 +33,7 @@ const formOf = (n: TellName, modes: NameList["modes"]): Form => ({
   greeting: n.greeting,
   level: n.level ? String(n.level) : "",
   events: n.events ?? [],
+  starts: n.starts ?? "stories",
   // a limit the service did not send (an older service) stays empty: the default
   limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, n.limits[l.key] === undefined ? "" : String(n.limits[l.key])])) as Limits,
 });
@@ -50,7 +51,7 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
     e.preventDefault();
     setBusy(true);
     try {
-      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, limits: limitsOfForm(form.limits), ...(form.access === "staff" && form.level.trim() ? { level: Number(form.level) } : {}), ...(list.eventKinds?.length ? { events: form.events } : {}) });
+      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, limits: limitsOfForm(form.limits), ...(form.access === "staff" && form.level.trim() ? { level: Number(form.level) } : {}), ...(list.eventKinds?.length ? { events: form.events } : {}), ...(list.words?.[form.mode] ? { starts: form.starts } : {}) });
       toast.success(old ? `${form.name} is saved.` : `${form.name.trim()} is added.`);
       // a cents limit that cannot be applied to the model that answers is said now, not found later (#288)
       const unpriced = unpricedLimitText({ ...old?.limits, ...limitsOfForm(form.limits) }, answer);
@@ -107,6 +108,24 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
         </label>
       </div>
       <p className="text-sm text-muted-foreground">{accessWords(form.access).means}</p>
+      {list.words?.[form.mode] ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-starts`}>What a tell may start</Label>
+          <Select value={form.starts} onValueChange={(starts) => set({ starts })}>
+            <SelectTrigger id={`${id}-starts`} className="w-60" aria-label="What a tell may start">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STARTS.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {STARTS_WORDS[s].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-xs text-muted-foreground">{startsWords(form.starts).means}</span>
+        </div>
+      ) : null}
       {form.access === "staff" ? (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-level`}>Lowest admin level</Label>
@@ -216,6 +235,7 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
           </Link>{" "}
           mode, for {accessText(name)}
         </span>
+        {name.starts === "words" ? <Badge variant="secondary">{STARTS_WORDS.words.label}</Badge> : null}
         <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/tells?name=${encodeURIComponent(name.name)}`}>
           its tells
         </Link>

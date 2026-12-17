@@ -6,6 +6,30 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The narrator is folded into the Game Master (#326)
+
+**Read this before you update a running server.**
+
+- **Store migration 36**: a column `starts` on the names (`stories` by default), and every name bound
+  to the narrator is bound to the Game Master with **words only**; applied at the first start. Such a
+  name holds the same tools as before (its turns run as the `narrator` role), keeps its greeting,
+  limits, prompt versions, lessons, notes and kept conversations, and is woken by no game event, as
+  before. Nothing starts answering more than it did.
+- The Narrator leaves the Agents and Modes pages and a name's choice of mode. Its agent's row is kept,
+  hidden. **`SWG_MCP_TOKEN_NARRATOR` keeps opening the narrator's words, and nothing more**: it is not
+  made a former name of the Game Master, which would have opened quests and the world to it.
+- A words-only name's turns are the Game Master's agent's: switched off with it, counted on its row.
+
+What changed:
+
+- A Game Master name has **What a tell may start** on the Names page: *Stories and quests too*, or
+  *Words only* (a recap, a letter, what an item is called, the news). The service holds it: a
+  words-only turn holds the narrator's tools and `only`, so a quest cannot be started from it, and the
+  activity log shows its calls under `narrator`. `POST /api/names` takes `starts`; another mode set to
+  words is refused with why.
+- The Prompts page shows a words-only name's built-in prompt as the narrator's, which is what its turns
+  run with.
+
 ### Canon is renamed Lore (#331)
 
 **Read this before you update a running server.**

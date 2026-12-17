@@ -86,6 +86,13 @@ export interface Role {
    * any player could ask it for credits (route.ts, `checkName`).
    */
   forStaff?: true;
+  /**
+   * This role is the words-only part of another (#326): a name of that mode set to start words only runs as this
+   * role. It is on no list (Modes, Agents, Names): no name is bound to it, and nothing on a page names it. Its own
+   * key of the configuration still opens it, and only it: it must never become a former name (`was`) of the role
+   * it is folded into, or that key would open the whole of that role.
+   */
+  folded?: string;
 }
 
 /** What a role's limits ask of the server around it. */
@@ -158,8 +165,14 @@ export function namesIn(book: Pick<RoleBook, "modes">, role: string): string[] {
   return r ? [r.name, ...(r.was ?? [])] : [role];
 }
 
-/** The modes this application's runner may answer a name with. */
+/** The modes this application's runner may run a turn as: those a name is bound to, and their words-only roles. */
 export const insideModes = (book: Pick<RoleBook, "modes">): string[] => book.modes.filter((r) => r.inside).map((r) => r.name);
+
+/** The modes a person sees and binds a name to: every mode but a words-only part of another (#326). */
+export const listedModes = (book: Pick<RoleBook, "modes">): Role[] => book.modes.filter((r) => !r.folded);
+
+/** The modes that have a words-only role, and that role (#326): `{ gamemaster: "narrator" }` on swg-source. */
+export const wordsRoles = (book: Pick<RoleBook, "modes">): Record<string, string> => Object.fromEntries(book.modes.filter((r) => r.folded && r.inside).map((r) => [r.folded as string, r.name]));
 
 /** The environment variable a role's token is set with. */
 export const tokenVariable = (name: string) => (name === DEVELOPER_NAME ? "SWG_MCP_TOKEN" : `SWG_MCP_TOKEN_${name.toUpperCase()}`);

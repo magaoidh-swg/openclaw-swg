@@ -64,6 +64,11 @@ export interface AgentDefinition {
   /** What it is for, in one or two sentences for the Agents page. */
   about: string;
   runs: Runs;
+  /**
+   * Kept and never listed (#326): the narrator, folded into the Game Master as a setting of its names. Its row stays,
+   * so a key of the configuration made for it is still recorded under it and switched by it.
+   */
+  hidden?: true;
 }
 
 /**
@@ -75,7 +80,7 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   { mode: "gamemaster", name: "Game master", about: "The in-game game master: answers players' tells, stages scenes, writes quests and runs stories. It runs in this application, for a name the Names page binds to the game master mode, and is woken by what happens in the game.", runs: "here" },
   { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs in this application, for a name the Names page binds to the support mode.", runs: "here" },
   { mode: "staff", name: "Sandbox", about: "Does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. For the one who asked and nobody else; who may ask is the server's ruleset (Rules): nobody, the team, or everyone. It runs in this application, for a name the Names page binds to it.", runs: "here" },
-  { mode: "narrator", name: "Narrator", about: "Words only: news, narration, a character's lines. It changes nothing in the game. It runs in this application, for a name the Names page binds to the narrator mode.", runs: "here" },
+  { mode: "narrator", name: "Narrator", about: "Words only: a recap, a letter, what an item is called, the news. Not listed: a Game Master name set to start words only runs with these tools, as the Game Master's. Kept for a key of the configuration made for it (SWG_MCP_TOKEN_NARRATOR).", runs: "here", hidden: true },
   { mode: "author", name: "Studio author", about: "The authoring agent behind the Studio chat, and behind a name for the team the Names page binds to the author mode (Writer): reads the game and the lore and writes drafts. It runs in this application.", runs: "here" },
   { mode: "reviewer", name: "Reviewer", about: "The review job of the Studio: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. It changes nothing in the game. It runs in this application when a person clicks Review on the Feedback page.", runs: "here" },
   // The two keys of the page Connect a coding agent (#332): not agents a player talks to, but a coding agent or a test runner you run.
@@ -195,8 +200,11 @@ export function createAgents(o: AgentsOptions): Agents {
         const i = DEFINED_AGENTS.findIndex((d) => d.mode === a.defined);
         return i < 0 ? DEFINED_AGENTS.length : i;
       };
-      // a stable sort keeps the store's newest-first among the agents made by hand
-      return [...all].sort((a, b) => order(a) - order(b)).map(view);
+      // a stable sort keeps the store's newest-first among the agents made by hand; a hidden one is kept and not listed (#326)
+      return [...all]
+        .filter((a) => !definitionOf(a)?.hidden)
+        .sort((a, b) => order(a) - order(b))
+        .map(view);
     },
 
     async connect(id) {
