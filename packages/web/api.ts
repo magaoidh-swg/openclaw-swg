@@ -324,7 +324,8 @@ export interface WebOptions {
    * and it returns it once.
    */
   agents?: {
-    list: () => Promise<AgentView[]>;
+    /** `all`: the hidden ones too (the reviewer, whose switch is on the Feedback page). */
+    list: (all?: boolean) => Promise<AgentView[]>;
     fixed?: () => Array<{ role: string; variable: string }>;
     /**
      * For a mode whose key is as good as a shell on the host (it holds every tool, or one the web
@@ -1606,6 +1607,11 @@ export function createWeb(o: WebOptions): WebHandler {
         weekly: (await store.settings())[REVIEW_WEEKLY_KEY]?.value === "on",
         runs: await store.listReviewRuns({ limit: 20 }),
         proposals: shown,
+        // Review feedback is a button, not an agent on the list (#327): its agent's switch is shown beside it
+        ...(await (async () => {
+          const r = (await o.agents?.list(true).catch(() => []))?.find((a) => a.defined === "reviewer");
+          return r ? { reviewer: { id: r.id, name: r.name, ...(r.off ? { off: r.off } : {}), switchable: o.agents?.setOn !== undefined } } : {};
+        })()),
       });
     }
     if (path === "/api/sessions") {

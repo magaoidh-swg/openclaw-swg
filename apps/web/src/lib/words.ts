@@ -114,7 +114,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox, the Studio author and the Reviewer. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox and the Writer. Reviewing feedback is a button on the Feedback page, not an agent on the list. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Writer runs here too, behind the Studio chat, and is never reached from the game.",
       },
       {
         word: "Coding agent",
@@ -134,7 +134,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Name",
         means:
-          "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and Writer to the author mode for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
+          "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and GM to the Sandbox for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
       },
       {
         word: "Sandbox",
@@ -205,7 +205,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Mode",
         means:
-          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are eight. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: works a player's problem as a ticket: it reads their state and proposes a fix, such as restoring a quest step, as a plan that waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Staff: the team's own requests in game, for the one who asked. Author: drafts only. Reviewer: reads feedback and drafts lessons, prompt versions and issue texts for you to approve. A Game Master name may be set to words only (the narrator role). A player's message must never reach an agent in developer mode.",
+          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are eight. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: works a player's problem as a ticket: it reads their state and proposes a fix, such as restoring a quest step, as a plan that waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Staff: the team's own requests in game, for the one who asked. Writer (author): drafts, in the web application only. Reviewer (the button Review feedback): reads feedback and drafts lessons, prompt versions and issue texts for you to approve. A Game Master name may be set to words only (the narrator role). A player's message must never reach an agent in developer mode.",
       },
       {
         word: "Ticket",

@@ -20,7 +20,7 @@ trust.
 | What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
 | Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
 | Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
-| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval), **Sandbox** (id `staff`: what the one who asks asks for, for them; who may ask is the server's ruleset) | **Game master** (stories inside what is approved and inside a budget; a name of it may be set to start words only, which runs as the `narrator` role), **Author** (drafts only), and **a character's voice** (words only, and no token: it is not a mode) |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval), **Sandbox** (id `staff`: what the one who asks asks for, for them; who may ask is the server's ruleset) | **Game master** (stories inside what is approved and inside a budget; a name of it may be set to start words only, which runs as the `narrator` role), **Writer** (id `author`: drafts, in the web application only, never reached from the game), and **a character's voice** (words only, and no token: it is not a mode) |
 
 One instance of the application serves one game server. A second server gets a second instance.
 

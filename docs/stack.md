@@ -320,7 +320,7 @@ support, game master, author, or narrator (its key only: no page lists it). What
 
 The service reads the tells players send to the game's agent name (the chat server's
 `agentChatName`) and keeps each one with where it went. Open **Names** (under Setup), add that
-name and bind it to a mode (support, the game master, staff or author; a Game Master name may be set
+name and bind it to a mode (support, the game master or staff; a Game Master name may be set
 to start **words only**: a recap, a letter, the news, and never a quest); from then on
 **Tells** (under Records) shows each tell as "to Support, answered here" or as refused, with the
 reason. Every name is **answered here**: its tells become turns of this application's own agent,
@@ -353,8 +353,9 @@ requests from players; events still reach it. A person's decision on a call a tu
 a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode.
 
 **Names for the team.** Bind a name to the **Sandbox** (the `staff` mode) for "The server's team" (GM, for the
-team's own requests: move me, give me this, spawn these around me, on the one who asked only), and
-one to the **Author** mode (Writer, drafts for the lore). The game writes tells for one name until
+team's own requests: move me, give me this, spawn these around me, on the one who asked only). The
+Writer is not reached from the game (#327): the team writes lore, stories and arcs in the Studio, and a
+name kept for it from before is switched off. The game writes tells for one name until
 its chat server takes a list (issue #200); until then choose which one name the game's
 `agentChatName` is, and list the names in the service's setting `chatNames` when the game has
 more.

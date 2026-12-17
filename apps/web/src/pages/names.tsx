@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, studio, type JobSetting, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
@@ -259,6 +259,16 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
           <Link className="underline underline-offset-4" to="/rules">
             Rules
           </Link>
+        </p>
+      ) : null}
+      {keptNote(name, list.modes) ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400" role="note">
+          {keptNote(name, list.modes)}{" "}
+          {name.mode === "author" ? (
+            <Link className="underline underline-offset-4" to="/studio">
+              Studio
+            </Link>
+          ) : null}
         </p>
       ) : null}
       {name.answers ? (

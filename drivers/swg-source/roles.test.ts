@@ -210,7 +210,8 @@ describe("a role's limits, decided from the call alone", () => {
     // outside a turn the rule is not asked
     expect(await refusal(support, "tell", { to: "tobin", text: "x" }, test)).toBeUndefined();
     // the runner answers only the modes that say so, and never one that holds every tool, code or the database
-    expect(INSIDE_MODES).toEqual(["support", "gamemaster", "staff", "author", "narrator"]);
+    // the Writer (author) works in the web application only (#327): no name in game, no turn
+    expect(INSIDE_MODES).toEqual(["support", "gamemaster", "staff", "narrator"]);
     for (const m of INSIDE_MODES) {
       const r = role(m);
       expect(r.tools).not.toBe("all");

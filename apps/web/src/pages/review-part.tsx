@@ -2,6 +2,7 @@
 // decide each draft it made. Nothing a draft says is live until you approve it here; an issue's text
 // is filed by you, from your own browser, on GitHub's new-issue page.
 import { useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { Code, Empty, Expand, Loading, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
@@ -60,22 +61,54 @@ function Review({ data, reload }: { data: ProposalList; reload: () => void }) {
       fail(e);
     }
   };
+  const reviewer = data.reviewer;
+  const [reviewerOn, setReviewerOn] = useState(reviewer?.off === undefined);
+  const switchReviewer = async (on: boolean) => {
+    if (!reviewer) return;
+    setReviewerOn(on);
+    try {
+      await api.switchAgent(reviewer.id, on);
+      toast.success(on ? "Review feedback is switched on." : "Review feedback is switched off: no review runs, asked for or weekly, until you switch it on.");
+      reload();
+    } catch (e) {
+      setReviewerOn(!on);
+      fail(e);
+    }
+  };
   return (
     <>
-      <Section title="Review">
+      <Section title="Review feedback">
         <div className="flex flex-col gap-2 text-sm">
           <p className="text-muted-foreground">
-            A review reads the open feedback and drafts what would answer it: a lesson, a new version of a prompt, or the text of an issue for the product. It changes nothing in the game, and nothing it drafts is used until you approve it below.
+            Review feedback reads the open feedback and drafts what would answer it: a lesson, a new version of a prompt, or the text of an issue for the product. It changes nothing in the game, and nothing it drafts is used until you approve it below.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" disabled={busy || !data.actions || running !== undefined} onClick={() => void start()}>
-              Review the open feedback
+            <Button size="sm" disabled={busy || !data.actions || running !== undefined || !reviewerOn} onClick={() => void start()}>
+              Review feedback
             </Button>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={weeklyOn} disabled={!data.actions} onChange={(e) => void weekly(e.target.checked)} />
               Review every week
             </label>
+            {reviewer ? (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={reviewerOn} disabled={!reviewer.switchable} onChange={(e) => void switchReviewer(e.target.checked)} />
+                Switched on
+              </label>
+            ) : null}
           </div>
+          <p className="text-xs text-muted-foreground">
+            Its model is the job &quot;Reviewing feedback&quot; on{" "}
+            <Link className="underline underline-offset-4" to="/settings">
+              Settings
+            </Link>
+            , and its prompt the one of that job on{" "}
+            <Link className="underline underline-offset-4" to="/prompts">
+              Prompts
+            </Link>
+            .
+            {reviewer?.off ? ` Switched off ${ago(reviewer.off)}: no review runs until it is switched on.` : ""}
+          </p>
           {data.runs.length ? (
             <ul className="flex flex-col gap-1">
               {data.runs.slice(0, 5).map((r) => (

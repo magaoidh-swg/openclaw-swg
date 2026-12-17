@@ -377,8 +377,20 @@ describe("the agents the product defines", () => {
 
     const studio = createAgents({ store: async () => store, role: (name) => name === "author" });
     const author = (await studio.list()).find((a) => a.defined === "author");
-    expect(author).toMatchObject({ name: "Studio author", runs: "here" });
-    await expect(studio.connect(author?.id ?? "")).rejects.toThrow("Studio author runs in this application: no program connects as it");
+    expect(author).toMatchObject({ name: "Writer", runs: "here" });
+    await expect(studio.connect(author?.id ?? "")).rejects.toThrow("Writer runs in this application: no program connects as it");
+  });
+
+  it("lists the Writer and not the reviewer, whose switch is beside Review feedback, and which is kept (#327)", async () => {
+    const store = await openStore({});
+    const agents = createAgents({ store: async () => store, role: (name) => ["gamemaster", "support", "staff", "narrator", "author", "reviewer"].includes(name) });
+    expect((await agents.list()).map((a) => a.name)).toEqual(["Game master", "Support", "Sandbox", "Writer"]);
+    const reviewer = (await agents.list(true)).find((a) => a.defined === "reviewer");
+    expect(reviewer).toMatchObject({ name: "Reviewer", runs: "here" });
+    // switched by its id, as the Feedback page does
+    expect((await agents.setOn(reviewer?.id ?? "", false, "operator")).off).toBeDefined();
+    expect((await agents.ofMode("reviewer"))?.off).toBeDefined();
+    await store.close();
   });
 
   it("a restart keeps the switch", async () => {

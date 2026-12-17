@@ -65,8 +65,9 @@ export interface AgentDefinition {
   about: string;
   runs: Runs;
   /**
-   * Kept and never listed (#326): the narrator, folded into the Game Master as a setting of its names. Its row stays,
-   * so a key of the configuration made for it is still recorded under it and switched by it.
+   * Kept and not listed with the agents: the narrator, folded into the Game Master as a setting of its names (#326),
+   * and the reviewer, which is the button Review feedback on the Feedback page (#327). Its row stays, so its calls are
+   * still recorded under it and switched by it.
    */
   hidden?: true;
 }
@@ -81,8 +82,8 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs in this application, for a name the Names page binds to the support mode.", runs: "here" },
   { mode: "staff", name: "Sandbox", about: "Does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. For the one who asked and nobody else; who may ask is the server's ruleset (Rules): nobody, the team, or everyone. It runs in this application, for a name the Names page binds to it.", runs: "here" },
   { mode: "narrator", name: "Narrator", about: "Words only: a recap, a letter, what an item is called, the news. Not listed: a Game Master name set to start words only runs with these tools, as the Game Master's. Kept for a key of the configuration made for it (SWG_MCP_TOKEN_NARRATOR).", runs: "here", hidden: true },
-  { mode: "author", name: "Studio author", about: "The authoring agent behind the Studio chat, and behind a name for the team the Names page binds to the author mode (Writer): reads the game and the lore and writes drafts. It runs in this application.", runs: "here" },
-  { mode: "reviewer", name: "Reviewer", about: "The review job of the Studio: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. It changes nothing in the game. It runs in this application when a person clicks Review on the Feedback page.", runs: "here" },
+  { mode: "author", name: "Writer", about: "Writes with you in the web application: the Studio chat, Write a story, an arc, a season. It reads the game and the lore and saves drafts; a draft reaches the game only once you approve it. It is not reached from the game (#327).", runs: "here" },
+  { mode: "reviewer", name: "Reviewer", about: "The review job: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. Not listed with the agents: it is the button Review feedback on the Feedback page, with its switch beside it (#327).", runs: "here", hidden: true },
   // The two keys of the page Connect a coding agent (#332): not agents a player talks to, but a coding agent or a test runner you run.
   { mode: "qa", name: "Tester", about: "Reads everything, and changes the test characters only: the key for a coding agent's automated tests.", runs: "outside" },
   { mode: "developer", name: "Developer", about: "Everything, code in the game, the database and the console included: the owner's own coding agent. Give its key to nothing a player's message can reach.", runs: "outside" },
@@ -105,8 +106,11 @@ export interface AgentsOptions {
 }
 
 export interface Agents {
-  /** Every agent, the defined ones first in their order, then the others newest first, withdrawn ones too. Never a token or its hash. */
-  list(): Promise<AgentView[]>;
+  /**
+   * Every agent, the defined ones first in their order, then the others newest first, withdrawn ones too. Never a token
+   * or its hash. A hidden one (the narrator, the reviewer) only with `all`: the Feedback page shows the reviewer's switch.
+   */
+  list(all?: boolean): Promise<AgentView[]>;
   /** Make the defined agents this server's modes have and the store lacks. Safe to call again. */
   define(): Promise<void>;
   /**
@@ -193,16 +197,16 @@ export function createAgents(o: AgentsOptions): Agents {
   return {
     define,
 
-    async list() {
+    async list(hidden = false) {
       await define();
       const all = await (await o.store()).agents();
       const order = (a: Agent) => {
         const i = DEFINED_AGENTS.findIndex((d) => d.mode === a.defined);
         return i < 0 ? DEFINED_AGENTS.length : i;
       };
-      // a stable sort keeps the store's newest-first among the agents made by hand; a hidden one is kept and not listed (#326)
+      // a stable sort keeps the store's newest-first among the agents made by hand; a hidden one is kept and listed only when asked (#326, #327)
       return [...all]
-        .filter((a) => !definitionOf(a)?.hidden)
+        .filter((a) => hidden || !definitionOf(a)?.hidden)
         .sort((a, b) => order(a) - order(b))
         .map(view);
     },

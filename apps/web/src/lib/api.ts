@@ -729,6 +729,8 @@ export interface ProposalList {
   weekly: boolean;
   runs: ReviewRun[];
   proposals: Proposal[];
+  /** The review job's agent (#327): not on the Agents page, its switch beside Review feedback. `off`: since when it is off. */
+  reviewer?: { id: string; name: string; off?: string; switchable: boolean };
 }
 
 /** A person's feedback on one subject, with the copy of the subject made when it was written. */
