@@ -1178,7 +1178,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if ((path === "/api/agents" || agentAction) && req.method === "POST") {
       if (!o.agents) return json(res, 404, { error: "this server keeps no agents" });
       const a = o.agents;
-      if (!agentAction) return json(res, 404, { error: "this server's agents are its own, one for each mode: nothing is added. Connect a program as one of them on the Agents page" });
+      if (!agentAction) return json(res, 404, { error: "this server's agents are its own, one for each mode: nothing is added. A coding agent connects with a Tester or a Developer key, on Connect a coding agent" });
       if (!a.setOn || !a.connect || !a.disconnect || !a.withdraw) return json(res, 403, { error: "this server does not let the web application change its agents (SWG_MCP_WEB_ACTIONS)" });
       const id = agentAction[1] ?? "";
       if (!AGENT_ID.test(id)) return json(res, 404, { error: "no such agent" });

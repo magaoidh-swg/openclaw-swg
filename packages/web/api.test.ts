@@ -1161,7 +1161,7 @@ describe("agents in the data API", () => {
     const first = await listed();
     expect(first.actions).toBe(true);
     expect(first.agents.map((a) => [a.name, a.role, a.defined, a.runs, a.keyed])).toEqual([
-      ["QA", "qa", "qa", "outside", false],
+      ["Tester", "qa", "qa", "outside", false],
       ["Developer", "developer", "developer", "outside", false],
     ]);
     // the tokens of the configuration are listed by variable, never by value
@@ -1170,12 +1170,12 @@ describe("agents in the data API", () => {
     // nothing is added: the agents are the server's own
     const add = await post("agents", { name: "Holocron for players", mode: "qa" });
     expect(add.status).toBe(404);
-    expect(((await add.json()) as { error: string }).error).toContain("Connect a program as one of them");
+    expect(((await add.json()) as { error: string }).error).toContain("a Tester or a Developer key, on Connect a coding agent");
 
     const made = await post(`agents/${support}/connect`);
     expect(made.status).toBe(200);
     const body = (await made.json()) as { agent: { id: string; name: string; keyed: boolean }; token: string };
-    expect(body.agent).toMatchObject({ id: support, name: "QA", keyed: true });
+    expect(body.agent).toMatchObject({ id: support, name: "Tester", keyed: true });
     expect(body.token).toMatch(/^swgm_[A-Za-z0-9_-]{43}$/);
     await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "qa", client: "c", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: support });
     await store.addApproval({ role: "qa", client: "c", agent: support, tool: "grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
@@ -1189,8 +1189,8 @@ describe("agents in the data API", () => {
     expect(pages[0]).not.toContain(TOKEN);
     expect((JSON.parse(pages[0] ?? "{}") as { agents: Array<{ id: string; waiting: number }> }).agents.find((a) => a.id === support)?.waiting).toBe(1);
     // the log and the approvals name the agent
-    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: support, agentName: "QA" }]);
-    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: support, agentName: "QA", state: "waiting" }]);
+    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: support, agentName: "Tester" }]);
+    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: support, agentName: "Tester", state: "waiting" }]);
     expect(JSON.parse(await (await get("calls?agent=a-99999999")).text())).toEqual([]);
     // a filter that is not an agent's id is ignored, not passed to the database
     expect((JSON.parse(await (await get("calls?agent=%27%20or%201=1")).text()) as unknown[]).length).toBe(1);
@@ -1210,7 +1210,7 @@ describe("agents in the data API", () => {
     expect((await post(`agents/${support}/disconnect`)).status).toBe(200);
     expect(await agents.find(key)).toBeUndefined();
     const again = await post(`agents/${support}/disconnect`);
-    expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([409, "QA has no connection key made here"]);
+    expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([409, "Tester has no connection key made here"]);
     expect((await post(`agents/${support}/withdraw`)).status).toBe(409);
 
     const hand = await agents.create("Helper", "qa");

@@ -122,13 +122,14 @@ application shows them and lets a person choose each mode's approval policy and 
 characters.
 
 The agents are the product's own, one for each mode, listed on the Agents page: the Game master,
-Support, the Sandbox, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be
-switched off, and is then refused whatever key it comes with. Every one of them runs inside the
-application, on the Strands Agents SDK in the Studio service, with the model key entered on the
-Settings page; players reach them through the names of the Names page. QA and the Developer are the
-exception: a test runner or your own coding agent, a program that connects to the MCP endpoint as
-one with a key made there, shown once; the service keeps only a hash of it
-([how](docs/stack.md#connect-a-program-as-an-agent)). The MCP endpoint is also what the runner's own
+Support, the Sandbox, the Narrator, the Studio author and the Reviewer. Each can be switched off, and
+is then refused whatever key it comes with. Every one of them runs inside the application, on the
+Strands Agents SDK in the Studio service, with the model key entered on the Settings page; players
+reach them through the names of the Names page. A coding agent or a test runner you run is not one
+of them: it connects to the MCP endpoint with a **Tester key** (changes the test characters only) or a
+**Developer key** (everything), made on the page Connect a coding agent and shown once; the service
+keeps only a hash of it ([how](docs/stack.md#connect-a-coding-agent), and the guide
+[testing with a coding agent](docs/testing-with-a-coding-agent.md)). The MCP endpoint is also what the runner's own
 turns use. A key set as an environment variable is its
 mode's agent's. The activity log, the approvals and the budgets name the agent.
 

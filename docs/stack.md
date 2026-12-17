@@ -101,7 +101,8 @@ application uses, with an example for each.
 |---|---|---|
 | Rules | The server's ruleset (Official, Relaxed or Custom), where it came from, what choosing another would change, and every switch with what it does, what each value means and what a person sees when it refuses | Choose a ruleset; under Custom, choose each switch; "Use the configuration". Loosening asks for the password again. Saved in the database; held from the next call on |
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
-| Agents | This server's agents, one for each mode: what each is for, where it runs, whether it is on, how it connects, its last use | Switch one off or on; connect a program as one (its key is shown once), make a new key, take the key away |
+| Agents | This server's agents, one for each mode: what each is for, whether it is on, how it connects, its last use | Switch one off or on; take away a key made before |
+| Connect a coding agent | The Tester key and the Developer key a coding agent or a test runner connects with: what each may do, what the ruleset makes of it, the test characters, its last use, the loop of an automated test | Make a key (shown once, with the configuration for a harness; the Developer key after a warning), make a new one, take it away, switch it off or on |
 | Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its limits, its greeting; which names the game's chat server does not write tells for yet; and a name kept from before every name was answered here, which waits for a person | Add a name, change one, switch one off, remove one, each with a form, bound to a mode this application can answer, with its limits. A mode that holds every tool cannot be saved for everyone |
 | Tools, and one tool | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Modes page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
@@ -270,7 +271,7 @@ application with no password refuses them with a sentence that says what to set 
 |---|---|---|
 | Under a ruleset that holds them: a test character added, and a grant by hand approved | Modes, Approvals | `testCharacters` in the settings file, then "Back to the default" for the list on the Modes page. A grant by hand that the ruleset held cannot be approved without a password: refuse it, or make the gift with the game's own commands |
 | The ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value | Rules | `SWG_MCP_RULESET` on `core` (`official`, `relaxed` or `custom`) and, under `custom`, `rules` in the service's settings file ([mcp-server.md](mcp-server.md#the-ruleset)); then "Use the configuration" on the Rules page, which takes back what was saved there (an upgraded server has its ruleset saved by the upgrade) and is never asked. Making the rules stricter asks nothing |
-| A connection key for the Developer or the QA agent | Agents | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
+| A Developer key or a Tester key | Connect a coding agent | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
 | A mode's approval policy set to "nobody is asked" or "acts alone" | Modes | `approvalPolicy` in the service's settings file ([mcp-server.md](mcp-server.md)); take back any choice saved on the page, which wins over the file |
 | A prompt version made live | Prompts | Nothing: set a password |
 | A provider's key, or a new address | Settings | `GM_MODEL_PROVIDER`, `GM_MODEL_API_KEY`, `GM_MODEL_BASE_URL` in `.env` (`STUDIO_MODEL_*` on `studio`), then recreate `studio` |
@@ -364,16 +365,20 @@ more.
 
 How it works, and what survives a restart: [a tell's way in](design/game-master.md#a-tells-way-in).
 
-### Connect a program as an agent
+### Connect a coding agent
 
-The server's agents are on the **Agents** page (under Setup), one for each mode: nothing is added.
-Every agent runs in the application but QA and the Developer, which are programs you run (a test
-runner, your own coding agent) and connect over MCP. A key that an agent which runs here was given
-before still works until you take it away on its card.
+The server's agents are on the **Agents** page (under Setup), one for each mode: nothing is added,
+and each runs in the application. A coding agent or a test runner you run connects over MCP with
+one of two keys, on **Connect a coding agent** (under Setup): a **Tester key** (the `qa` mode: reads
+everything, changes the test characters only) or a **Developer key** (the `developer` mode:
+everything, made only after a warning). A key that an agent which runs here was given before still
+works until you take it away on its card. The loop of an automated test, with a worked example:
+[testing-with-a-coding-agent.md](testing-with-a-coding-agent.md).
 
-1. On the agent's card, **Connect a program**.
-2. The page shows the key once, with the entry for the program's MCP configuration and copy
-   buttons. Copy it now: the server keeps only a hash and cannot show it again.
+1. On the key's card, **Make a Tester key** (or a Developer key).
+2. The page shows the key once, with the configuration for a harness (a `claude mcp add` line, a
+   `.mcp.json` entry, the address and header) and copy buttons. Copy it now: the server keeps only a
+   hash and cannot show it again.
 3. Put it where the program runs: the `Authorization: Bearer <key>` header of its MCP server
    entry, at `http://<host>:8080/mcp`.
 4. From then on the Agent activity page, the Approvals page and the budgets name that agent.
@@ -398,7 +403,7 @@ a key made on the Agents page is the better choice: it can be replaced there, wi
 | `GM_TOKEN` | developer | The owner's own agent. Never an agent a player's message can reach |
 | `GM_TOKEN_GAMEMASTER` | game master | Nothing, as a rule: the game master runs in this application, each turn with a key of its own. Only a program you run yourself in that mode (a test) |
 | `GM_TOKEN_SUPPORT` | support | Nothing, as a rule: Support runs in this application. It works each problem as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
-| `GM_TOKEN_QA` | QA | A developer's or tester's agent. Set the test characters on the Modes page first: until then it can change nobody |
+| `GM_TOKEN_QA` | qa (the Tester key) | A coding agent's automated tests. Set the test characters on the Modes page first: until then it can change nobody |
 | `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
 | `GM_TOKEN_NARRATOR` | narrator | Nothing, as a rule: the Narrator runs in this application |
 

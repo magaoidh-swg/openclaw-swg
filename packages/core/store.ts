@@ -1541,6 +1541,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`update agent set name = 'Sandbox' where defined = 'staff' and name = 'Staff'`],
     postgres: [`update agent set name = 'Sandbox' where defined = 'staff' and name = 'Staff'`],
   },
+  // 39: the product's agent of the qa mode is the Tester key of the page Connect a coding agent (issue #332). Its row is
+  // renamed while it still carries the name the product gave it; the id `qa` stays everywhere it is recorded.
+  {
+    id: 39,
+    sqlite: [`update agent set name = 'Tester' where defined = 'qa' and name = 'QA'`],
+    postgres: [`update agent set name = 'Tester' where defined = 'qa' and name = 'QA'`],
+  },
 ];
 
 /** A row of the table content as the database returns it. */

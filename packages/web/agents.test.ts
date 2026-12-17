@@ -1,12 +1,51 @@
 // The rules behind the Agents and Model use pages (apps/web/src/lib/agents.ts): the line for an MCP
 // client's configuration, and tokens and cost as a person reads them.
 import { describe, expect, it } from "vitest";
-import { agentState, clientConfig, connectsWith, costWords, dollars, tokenCount } from "../../apps/web/src/lib/agents.ts";
+import { agentState, clientConfig, connectsWith, costWords, dollars, harnessConfigs, KEY_KINDS, keyKindOf, type AgentLike, keyUnderRules, splitAgents, tokenCount } from "../../apps/web/src/lib/agents.ts";
 
 describe("the Agents page's words", () => {
   it("writes the entry for an MCP client's configuration from this server's address and the token", () => {
     const config = JSON.parse(clientConfig("https://gm.example.net/", "swgm_made-up-token")) as { mcpServers: Record<string, { type: string; url: string; headers: Record<string, string> }> };
     expect(config.mcpServers["swg-gamemaster"]).toEqual({ type: "http", url: "https://gm.example.net/mcp", headers: { Authorization: "Bearer swgm_made-up-token" } });
+  });
+});
+
+describe("Connect a coding agent (#332)", () => {
+  const agent = (defined: string, runs: "here" | "outside") => ({ name: defined, role: defined, defined, runs, keyed: false });
+
+  it("takes the Tester and the Developer off the agents players talk to, in the order of the page", () => {
+    const all: AgentLike[] = [agent("developer", "outside"), agent("gamemaster", "here"), agent("qa", "outside"), agent("support", "here"), { name: "Holocron", role: "qa", keyed: true }];
+    const { coding, others } = splitAgents(all);
+    expect(coding.map((a) => a.defined)).toEqual(["qa", "developer"]);
+    expect(others.map((a) => a.name)).toEqual(["gamemaster", "support", "Holocron"]);
+    expect(coding.map((a) => keyKindOf(a)?.label)).toEqual(["Tester key", "Developer key"]);
+    expect(keyKindOf(agent("support", "here"))).toBeUndefined();
+  });
+
+  it("says what each key may do in one sentence, and warns before a Developer key", () => {
+    expect(KEY_KINDS.map((k) => [k.label, k.may])).toEqual([
+      ["Tester key", "Reads everything, and changes the test characters only."],
+      ["Developer key", "Everything, code in the game, the database and the console included."],
+    ]);
+    expect("warning" in KEY_KINDS[0]).toBe(false);
+    expect(KEY_KINDS[1].warning).toContain("never to anything a player's message can reach");
+  });
+
+  it("gives the configuration for a harness with this server's address and the key", () => {
+    const configs = harnessConfigs("https://gm.example.net/", "swgm_made-up-token");
+    expect(configs.map((c) => c.label)).toEqual(["Claude Code, from a terminal", "A project's .mcp.json", "Any other MCP client"]);
+    expect(configs[0]?.text).toBe('claude mcp add --transport http swg-gamemaster https://gm.example.net/mcp --header "Authorization: Bearer swgm_made-up-token"');
+    expect(configs[1]?.text).toBe(clientConfig("https://gm.example.net/", "swgm_made-up-token"));
+    expect(configs[2]?.text).toBe("https://gm.example.net/mcp\nAuthorization: Bearer swgm_made-up-token");
+  });
+
+  it("says what the ruleset makes of a Developer key, and nothing of a Tester key", () => {
+    const [tester, developer] = KEY_KINDS;
+    expect(keyUnderRules(developer, "test", "official")).toMatch(/^Under the Official ruleset a Developer key changes the test characters only: .* waits for a person on the Approvals page\.$/);
+    expect(keyUnderRules(developer, "test", "custom")).toMatch(/^Under this server's ruleset a Developer key changes the test characters only/);
+    expect(keyUnderRules(developer, "on", "relaxed")).toBe("Under this server's ruleset a Developer key may do everything, as its approval policy on the Modes page says.");
+    expect(keyUnderRules(developer, undefined, undefined)).toBeUndefined();
+    expect(keyUnderRules(tester, "test", "official")).toBeUndefined();
   });
 });
 

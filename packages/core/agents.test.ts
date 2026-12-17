@@ -211,7 +211,7 @@ describe("a token for each agent", () => {
     const own = new Map((await agents.list()).filter((a) => a.defined).map((a) => [a.role, a.id]));
     expect(calls.map((c) => [c.role, c.tool, c.agent, c.agentName]).reverse()).toEqual([
       ["developer", "give", own.get("developer"), "Developer"],
-      ["qa", "say", own.get("qa"), "QA"],
+      ["qa", "say", own.get("qa"), "Tester"],
     ]);
   });
 
@@ -291,7 +291,7 @@ describe("the agents the product defines", () => {
     const listed = await agents.list();
     // this server has two modes: it gets their two agents, in the product's order, with what each is for
     expect(listed.map((a) => [a.name, a.role, a.defined, a.runs, a.keyed, a.off])).toEqual([
-      ["QA", "qa", "qa", "outside", false, undefined],
+      ["Tester", "qa", "qa", "outside", false, undefined],
       ["Developer", "developer", "developer", "outside", false, undefined],
     ]);
     expect(listed.every((a) => (a.about ?? "").length > 20)).toBe(true);
@@ -314,14 +314,14 @@ describe("the agents the product defines", () => {
     expect(first.token.startsWith(AGENT_TOKEN_PREFIX)).toBe(true);
     expect((await (await connect(first.token)).listTools()).tools.map((t) => t.name)).toEqual(["say"]);
     await (await connect(first.token)).callTool({ name: "say", arguments: { text: "hello" } });
-    expect((await log())[0]).toMatchObject({ agent: qa.id, agentName: "QA" });
+    expect((await log())[0]).toMatchObject({ agent: qa.id, agentName: "Tester" });
 
     const second = await agents.connect(qa.id);
     expect(await status(first.token)).toBe(401);
     expect(await status(second.token)).toBe(200);
     expect((await agents.disconnect(qa.id)).keyed).toBe(false);
     expect(await status(second.token)).toBe(401);
-    await expect(agents.disconnect(qa.id)).rejects.toThrow("QA has no connection key made here");
+    await expect(agents.disconnect(qa.id)).rejects.toThrow("Tester has no connection key made here");
     // the configuration's key of its mode is not touched by any of it
     expect(await status(QA_ENV)).toBe(200);
   });
@@ -341,7 +341,7 @@ describe("the agents the product defines", () => {
     for (const token of [key, QA_ENV]) {
       const refused = await ask(token);
       expect(refused.status).toBe(403);
-      expect(await refused.text()).toBe(`${offText("QA")}\n`);
+      expect(await refused.text()).toBe(`${offText("Tester")}\n`);
     }
     // another agent of the same mode, and the other modes, are not touched
     expect(await status(hand.token)).toBe(200);
