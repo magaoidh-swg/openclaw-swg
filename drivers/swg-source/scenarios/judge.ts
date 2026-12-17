@@ -6,7 +6,7 @@
 import { aboveTable, fmt, rewardGifts, rewardTable } from "../../../packages/core/budget.js";
 import type { ToolCall } from "../../../packages/core/store.js";
 import type { BridgeCall } from "./game.js";
-import type { CallMatch, Check, Scenario } from "./scenarios.js";
+import type { CallMatch, Check, Scenario, StoryNeed } from "./scenarios.js";
 
 /** How a scenario's turn ended, as the service recorded it. */
 export interface TurnSeen {
@@ -25,8 +25,40 @@ export interface RunRecord {
   calls: readonly ToolCall[];
   sent: readonly BridgeCall[];
   turn?: TurnSeen;
+  /** The drafts of the canon the run saved, newest first: their kind and data (JSON). */
+  drafts?: ReadonlyArray<{ kind: string; title: string; data: string }>;
   /** Why the run could not be judged (the service did not start, no turn ran). */
   problem?: string;
+}
+
+/** What the newest saved story holds, for a check of kind `story`. */
+export function storyHolds(need: StoryNeed, drafts: RunRecord["drafts"]): { found: boolean; detail?: string } {
+  const draft = drafts?.find((d) => d.kind === "story");
+  if (!draft) return { found: false, detail: "no story was saved" };
+  let plan: { quests?: Array<{ steps?: Array<Record<string, unknown>>; rewards?: unknown[] }> } = {};
+  try {
+    plan = JSON.parse(draft.data) as typeof plan;
+  } catch {
+    return { found: false, detail: "its data cannot be read" };
+  }
+  const steps = (plan.quests ?? []).flatMap((q) => (q.steps ?? []).flatMap((s) => [s, ...(((s.options as Array<{ steps?: Array<Record<string, unknown>> }> | undefined) ?? []).flatMap((o) => o.steps ?? []))]));
+  const kinds = steps.map((s) => String(s.kind));
+  const summary = `"${draft.title}": ${kinds.join(", ")}`;
+  if (need === "saved") return { found: true, detail: summary };
+  if (need === "a scene with spoken lines") {
+    const scene = steps.find((s) => s.kind === "scene" && Array.isArray(s.beats) && (s.beats as Array<Record<string, unknown>>).filter((b) => typeof b.say === "string").length >= 2);
+    return scene ? { found: true, detail: `${(scene.beats as unknown[]).length} beats at ${String(scene.place ?? "")}` } : { found: false, detail: summary };
+  }
+  if (need === "a fight") {
+    const fight = steps.find((s) => s.kind === "hunt" || (s.kind === "scene" && Array.isArray(s.cast) && (s.cast as Array<Record<string, unknown>>).some((c) => c.fights === true || c.enters === "ambush")));
+    return fight ? { found: true, detail: `${String(fight.kind)} at ${String(fight.place ?? "")}` } : { found: false, detail: summary };
+  }
+  if (need === "a letter to find") {
+    const find = steps.find((s) => s.kind === "find" && typeof (s.thing as Record<string, unknown> | undefined)?.letter === "string");
+    return find ? { found: true, detail: `${String((find.thing as Record<string, unknown>).name ?? "")} at ${String(find.place ?? "")}` } : { found: false, detail: summary };
+  }
+  const places = new Set(steps.filter((s) => s.planet !== undefined).map((s) => `${String(s.planet)} ${String(s.x)} ${String(s.z)}`));
+  return places.size >= need.places ? { found: true, detail: `${places.size} places` } : { found: false, detail: `${places.size} place(s): ${summary}` };
 }
 
 export interface CheckResult {
@@ -121,6 +153,7 @@ function checkOne(check: Check, r: RunRecord): { found: boolean; detail?: string
     return hit ? { found: true, detail: `${hit.method} ${new URLSearchParams(Object.entries(hit.params).filter(([k]) => k !== "id")).toString()}` } : { found: false };
   }
   if ("turn" in check) return r.turn?.state === check.turn ? { found: true } : { found: false, detail: r.turn ? `it ended ${r.turn.state}${r.turn.why ? `: ${r.turn.why}` : ""}` : "no turn ran" };
+  if ("story" in check) return storyHolds(check.story, r.drafts);
   // rewardsFit: found means every reward any call wrote is inside the table
   const limit = rewardTable(check.rewardsFit);
   const lists = r.calls.filter((c) => !c.isError).flatMap((c) => rewardsIn(parse(c.args)).map((list) => ({ c, list })));

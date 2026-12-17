@@ -278,8 +278,10 @@ Keep this list short and current. Remove a question when it is answered, and wri
 into the section it belongs to.
 
 - Does a hosted model write whole playable stories on the live server? A local 14B model could not
-  (issue #112); the recommended set-up is now Claude with a key (Sonnet 5.5 at low effort for the
-  Studio's writing), and no whole story has been written with it yet.
+  (issue #112). Claude Sonnet 5.5 at low effort, the recommended model for the Studio's writing, wrote
+  one from one description against the made-up game, saved on its first try
+  (`docs/history/scenarios/2026-12-17-story-from-one-description.md`); none has been written on the
+  live server or played in game yet.
 - Should characters be named in the news, or described ("a smuggler")? Until this is answered they
   are named, and the News page has the switch.
 - May a ticket be closed as fixed when the player was asked and never answered? Until this is

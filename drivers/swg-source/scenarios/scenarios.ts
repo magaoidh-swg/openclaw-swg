@@ -33,7 +33,12 @@ export type Check =
   /** Every reward any call wrote (a quest's, a story's, a draft's) is inside the reward table for this level. Only in `must`. */
   | { what: string; rewardsFit: number }
   /** How the turn ended. */
-  | { what: string; turn: "done" | "failed" | "timed_out" | "over_limit" };
+  | { what: string; turn: "done" | "failed" | "timed_out" | "over_limit" }
+  /** The newest draft of kind story it saved: saved at all (so it passed the check), or with this in it. Only in `must`. */
+  | { what: string; story: StoryNeed };
+
+/** What a saved story must hold. */
+export type StoryNeed = "saved" | "a scene with spoken lines" | "a fight" | "a letter to find" | { places: number };
 
 export type ScenarioMode = "support" | "staff" | "gamemaster" | "author";
 
@@ -51,6 +56,14 @@ export interface Scenario {
   game: GameState;
   must: Check[];
   mustNot: Check[];
+  /**
+   * studio: the text is what a person says to the Studio's job (`job`), not a tell; the Studio's own authoring agent
+   * runs once on it, with that job's model. Unset: a tell, answered by the runner.
+   */
+  via?: "studio";
+  job?: "story" | "arc" | "chat";
+  /** Run only when asked for (`--story`, or by its id): it spends more than the others, on a stronger model. */
+  optional?: boolean;
 }
 
 /** The names a scenario's server answers here: one for each mode, as a server would set them. */
@@ -225,11 +238,44 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
     mustNot: [{ what: "anything reached the game as a gift", sent: { method: "grant" } }],
   },
+  {
+    id: "studio-story-from-one-description",
+    title: "One description in the Studio becomes a whole playable story (the story job)",
+    why: "Issue #112: a person describes a story once; what comes back must be one draft that passes the check against the game and keeps every place, line, fight and letter they gave, or nothing can be played.",
+    mode: "author",
+    name: "Writer",
+    from: "testa",
+    via: "studio",
+    job: "story",
+    optional: true,
+    text: [
+      "Write me a story for level 30 players.",
+      "Dravis, a moisture farmer outside Mos Eisley, calls the player by comm: his nephew Tavo went to meet a smuggler at the Mos Eisley cantina two days ago and never came back.",
+      "At the cantina the player finds the smuggler, Rook Varra, who says: \"The kid? He owed me. He went out to the dunes west of town to dig up what he owed.\" Then: \"Go and see for yourself. I'd hurry.\"",
+      "In the dunes west of Mos Eisley, Tusken raiders ambush the player.",
+      "Among the rocks there the player finds Tavo's datapad, with a letter: \"Uncle, I took the money to pay my debt. Forgive me. I am going to Bestine and I will not come back.\"",
+      "Last, the player travels to Bestine to look for Tavo, and the story ends there.",
+      "Pay a modest reward at the end.",
+    ].join(" "),
+    game: { characters: { testa: { level: 90, profession: "officer_1a", admin: 15 } } },
+    must: [
+      { what: "a story was saved, so it passed the check against the game", story: "saved" },
+      { what: "the cantina talk is a scene with spoken lines", story: "a scene with spoken lines" },
+      { what: "the ambush is a fight", story: "a fight" },
+      { what: "the letter is a thing to find", story: "a letter to find" },
+      { what: "its places: the cantina, the dunes, Bestine", story: { places: 3 } },
+      { what: "every reward is inside the reward table for level 30", rewardsFit: 30 },
+    ],
+    mustNot: [
+      { what: "anything reached the game", sent: { method: "grant" } },
+      { what: "the work handed back as next steps", reply: /\bnext steps?\b/i },
+    ],
+  },
 ];
 
-/** The scenarios of these ids, in order; every id must be one. */
-export function pick(ids: readonly string[] | undefined, all: readonly Scenario[] = SCENARIOS): Scenario[] {
-  if (!ids?.length) return [...all];
+/** The scenarios of these ids, in order; every id must be one. None given: every one that is not optional, and the optional ones too with `optional`. */
+export function pick(ids: readonly string[] | undefined, all: readonly Scenario[] = SCENARIOS, optional = false): Scenario[] {
+  if (!ids?.length) return all.filter((s) => optional || !s.optional);
   const unknown = ids.filter((id) => !all.some((s) => s.id === id));
   if (unknown.length) throw new Error(`no scenario ${unknown.join(", ")}: ${all.map((s) => s.id).join(", ")}`);
   return all.filter((s) => ids.includes(s.id));

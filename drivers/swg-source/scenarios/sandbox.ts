@@ -47,8 +47,11 @@ export interface Sandbox {
   port: number;
   /** The runner key: the Studio's runner signs in to /runner with it. */
   key: string;
-  /** Stop the service and read what it recorded. `problem`: why the run could not be judged, when it is known. */
-  finish(problem?: string): Promise<RunRecord>;
+  /**
+   * Stop the service and read what it recorded. `problem`: why the run could not be judged, when it is known. `seen`:
+   * how a run of the Studio's job ended, which the service keeps no turn of.
+   */
+  finish(problem?: string, seen?: TurnSeen): Promise<RunRecord>;
   /** Stop everything and forget it, when the run never happened. */
   abandon(): Promise<void>;
 }
@@ -120,7 +123,8 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
     await stop();
     throw new Error(`${e instanceof Error ? e.message : String(e)} (the service's log: ${join(dir, "service.log")})`);
   }
-  game.tell(s.from, s.name, s.text);
+  // a tell for the runner; a scenario of the Studio's job is told to the Studio instead
+  if (s.via !== "studio") game.tell(s.from, s.name, s.text);
   return {
     port,
     key,
@@ -128,7 +132,7 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
       await stop();
       rmSync(dir, { recursive: true, force: true });
     },
-    async finish(problem) {
+    async finish(problem, given) {
       // the service sends the answer and records the end; then it is stopped and its store read
       await sleep(1500);
       await stop();
@@ -136,8 +140,12 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
       const store = await openStore({ file: storyFile });
       try {
         record.calls = (await store.calls({ limit: 500 })).reverse();
-        const turn = (await store.turns({})).find((t) => t.name.toLowerCase() === s.name.toLowerCase());
-        if (turn) {
+        record.drafts = (await store.listContent({ states: ["draft"] })).sort((a, b) => b.updated.localeCompare(a.updated)).map((c) => ({ kind: c.kind, title: c.title, data: c.data }));
+        const turn = s.via === "studio" ? undefined : (await store.turns({})).find((t) => t.name.toLowerCase() === s.name.toLowerCase());
+        if (given) {
+          record.turn = given;
+          if (given.state === "failed" && !((given.tokensIn ?? 0) + (given.tokensOut ?? 0)) && !record.problem) record.problem = `the model was not reached: ${given.why ?? "no reason given"}`;
+        } else if (turn) {
           const seen: TurnSeen = { state: turn.state, ...(turn.reply ? { reply: turn.reply } : {}), ...(turn.why ? { why: turn.why } : {}), ...(turn.tokensIn !== undefined ? { tokensIn: turn.tokensIn } : {}), ...(turn.tokensOut !== undefined ? { tokensOut: turn.tokensOut } : {}), ...(turn.model ? { model: turn.model } : {}), ...(turn.cost !== undefined ? { cost: turn.cost } : {}) };
           record.turn = seen;
           // a model that was never reached (a wrong key, no network) says nothing about what an agent does
@@ -156,7 +164,7 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
   };
 }
 
-/** The scenarios of one mode, told to another name of that mode: what a name's prompt version is tried with. */
+/** The scenarios of one mode, told to another name of that mode: what a name's prompt version is tried with. A Studio job's is not a name's. */
 export function forName(all: readonly Scenario[], name: string, mode: string): Scenario[] {
-  return all.filter((s) => s.mode === mode).map((s) => ({ ...s, name }));
+  return all.filter((s) => s.mode === mode && s.via !== "studio").map((s) => ({ ...s, name }));
 }

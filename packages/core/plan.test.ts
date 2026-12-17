@@ -1,7 +1,7 @@
 // A playable story: what a plan may say, how it reads, which names it carries, and how its steps map to journal tasks.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";
-import { branchQuest, checkPlan, choiceOf, everyQuest, planOutline, planRefs, PlanProblem, stepOfTask, taskOfStep } from "./plan.ts";
+import { branchQuest, checkPlan, choiceOf, everyQuest, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep } from "./plan.ts";
 
 /** A debt collected in Mos Eisley: a call, a journey, a talk that turns into an ambush, a letter, a call. */
 export const PLAN = {
@@ -43,6 +43,27 @@ export const PLAN = {
     },
   ],
 };
+
+describe("a story's level and its rewards (#112)", () => {
+  it("a story that says its level pays inside the reward table there, or its save is refused with the numbers", () => {
+    // 4,000 credits: above the table at level 5, inside it at level 30
+    const low = checkPlan({ ...PLAN, level: 5 });
+    expect(low.level).toBe(5);
+    expect(planRewardProblems(low)).toEqual(['quest 1 ("What Pell Owes") pays 4,000 credits to a character (level 5): the game\'s own quests pay at most 1,335 there: lower the reward, or the story\'s level if it is written for higher']);
+    expect(planRewardProblems(checkPlan({ ...PLAN, level: 30 }))).toEqual([]);
+    // no level: nothing here; the table of the character it is started for still holds
+    expect(planRewardProblems(checkPlan(PLAN))).toEqual([]);
+    expect(planOutline(checkPlan({ ...PLAN, level: 30 })).split("\n")[1]).toBe("For level 30: its rewards are inside the reward table there.");
+    expect(() => checkPlan({ ...PLAN, level: 91 })).toThrow(/level \(the level the story is written for\)/);
+  });
+
+  it("an answer's rewards are held to the same table", () => {
+    const quest = PLAN.quests[0]!;
+    const steps = [...quest.steps, { kind: "choice", title: "The money", text: "Decide.", question: "Keep it?", options: [{ label: "Keep it", rewards: [{ kind: "credits", count: 900_000 }], steps: [{ kind: "go", title: "Run", text: "Run.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" }] }, { label: "Return it" }] }];
+    const plan = checkPlan({ ...PLAN, level: 30, quests: [{ ...quest, steps: steps.filter((s) => s.kind !== "go") }] });
+    expect(planRewardProblems(plan)).toEqual([expect.stringMatching(/^quest 1's answer 1 \("Keep it"\) pays 900,000 credits to a character \(level 30\)/)]);
+  });
+});
 
 describe("a playable story", () => {
   it("is checked, with defaults filled in", () => {

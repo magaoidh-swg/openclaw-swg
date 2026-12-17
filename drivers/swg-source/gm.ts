@@ -121,7 +121,7 @@ import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
-import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
+import { everyQuest, planRefs, planRewardProblems, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
@@ -419,7 +419,8 @@ export function createGm(d: GmDeps) {
 
   /** What is wrong with a story's plan as the game is now: names that do not exist, planets that are not running. */
   async function verifyPlan(plan: Plan): Promise<string[]> {
-    const problems: string[] = [];
+    // a story that says its level pays inside the reward table there (issue #112)
+    const problems: string[] = [...planRewardProblems(plan)];
     const refs = planRefs(plan);
     const view = await zones.look();
     for (const planet of refs.planets) {
@@ -1994,7 +1995,7 @@ export function createGm(d: GmDeps) {
       let checked = "";
       if (input.kind === "story") {
         const problems = await verifyPlan(JSON.parse(input.data) as Plan);
-        if (problems.length) throw new Refusal(`the story is not complete: it names things this game does not have. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
+        if (problems.length) throw new Refusal(`the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
         checked = ` Every creature, item, relic and planet in it was checked against the game. So was the place of every scene and thing to find, on a planet that runs.${await notUpNote(planRefs(JSON.parse(input.data) as Plan).planets)}`;
       }
       if (input.kind === "arc") {

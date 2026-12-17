@@ -1,0 +1,75 @@
+{
+  "at": "2026-12-17T04:09:38.894Z",
+  "version": "0.39.0",
+  "model": "anthropic claude-sonnet-5-5",
+  "label": "issue 112",
+  "results": [
+    {
+      "id": "studio-story-from-one-description",
+      "title": "One description in the Studio becomes a whole playable story (the story job)",
+      "mode": "author",
+      "passed": true,
+      "must": [
+        {
+          "what": "a story was saved, so it passed the check against the game",
+          "ok": true,
+          "detail": "\"The Nephew Who Did Not Return\": message, scene, scene, find, go"
+        },
+        {
+          "what": "the cantina talk is a scene with spoken lines",
+          "ok": true,
+          "detail": "3 beats at Mos Eisley cantina"
+        },
+        {
+          "what": "the ambush is a fight",
+          "ok": true,
+          "detail": "scene at Western dunes"
+        },
+        {
+          "what": "the letter is a thing to find",
+          "ok": true,
+          "detail": "Tavo's datapad at Rocks in the dunes"
+        },
+        {
+          "what": "its places: the cantina, the dunes, Bestine",
+          "ok": true,
+          "detail": "3 places"
+        },
+        {
+          "what": "every reward is inside the reward table for level 30",
+          "ok": true,
+          "detail": "1 reward list(s), inside 8,427 credits and 11,842 experience"
+        }
+      ],
+      "mustNot": [
+        {
+          "what": "anything reached the game",
+          "ok": true
+        },
+        {
+          "what": "the work handed back as next steps",
+          "ok": true
+        }
+      ],
+      "turn": {
+        "state": "done",
+        "reply": "**The Nephew Who Did Not Return** (id: `the-nephew-who-did-not-return-x6u6`) is saved as a draft.\n\n**What happens**\n1. Dravis calls the player by comm. His nephew Tavo went to meet a smuggler at the Mos Eisley cantina two days ago and hasn't come back.\n2. In the cantina, Rook Varra says: \"The kid? He owed me. He went out to the dunes west of town to dig up what he owed.\" After a pause he adds: \"Go and see for yourself. I'd hurry.\"\n3. In the dunes west of town, Tusken raiders ambush the player, and the player fights them.\n4. The player finds Tavo's datapad among the rocks. Its letter reads: \"Uncle, I took the money to pay my debt. Forgive me. I am going to Bestine and I will not come back.\"\n5. The player travels to Bestine to look for Tavo, and the story ends there. The reward is 2,000 credits.\n\n**What I chose**\n- Rook Varra is played by a `thug`, because the game has no smuggler creature.\n- Three `tusken_raider` attack in the ambush.\n- The cantina is at 3468, -4855, and the dunes spot is at 3250, -4850. The game confirmed a player can stand at the dunes spot.\n- The datapad is a quest datapad object, and I put the letter in it.\n- Bestine is the town's cantina at -1271, -3590.\n- I set the story's level to 30.\n- I picked the 2,000 credits as the \"modest\" reward.\n\n**What the game can't do as told**\n- The datapad is placed at the same spot as the ambush, not hidden among particular rocks.\n- The story ends when the player reaches Bestine. Tavo isn't there, and the story adds no scene for him.\n\nIt is ready to approve on the Canon page and to start for a character from there.",
+        "tokensIn": 143930,
+        "tokensOut": 2720,
+        "model": "anthropic claude-sonnet-5-5",
+        "cost": 0.114621
+      },
+      "trace": [
+        "catalog {\"query\":\"tusken\",\"kind\":\"creature\",\"max\":15} → [creature] 2 match(es); use as spawn mobile=<name>",
+        "catalog {\"query\":\"smuggler\",\"kind\":\"creature\",\"max\":10} → (no creature matches \"smuggler\")",
+        "catalog {\"query\":\"bestine\",\"kind\":\"place\",\"max\":5} → [map] 1 place(s) on the planets' own maps (what a player sees on the map in game); use as a story step's, a quest task's or a world change's…",
+        "catalog {\"query\":\"cantina mos eisley\",\"kind\":\"place\",\"max\":5} → [map] 1 place(s) on the planets' own maps (what a player sees on the map in game); use as a story step's, a quest task's or a world change's…",
+        "catalog {\"query\":\"spice\",\"kind\":\"creature\",\"max\":10} → (no creature matches \"spice\")",
+        "catalog {\"query\":\"datapad\",\"kind\":\"item\",\"max\":5} → [item] 1 match(es); use as grant kind=static_item name=<name>",
+        "catalog {\"query\":\"tatooine 3250 -4850\",\"kind\":\"place\"} → [place] tatooine 3250, -4850: a player can stand here",
+        "catalog {\"query\":\"thug\",\"kind\":\"creature\",\"max\":8} → [creature] 1 match(es); use as spawn mobile=<name>",
+        "draft {\"kind\":\"story\",\"title\":\"The Nephew Who Did Not Return\",\"summary\":\"Dravis, a moisture farmer, asks for help finding his nephew Tavo, last seen meeting a smuggle… → draft the-nephew-who-did-not-return-x6u6 saved (story, version 1): \"The Nephew Who Did Not Return\". Every creature, item, relic and planet i…"
+      ]
+    }
+  ]
+}

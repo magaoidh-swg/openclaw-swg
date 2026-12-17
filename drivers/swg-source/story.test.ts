@@ -1025,7 +1025,7 @@ describe("a playable story", () => {
     (broken.data.quests[0]!.steps[4] as { planet: string }).planet = "dantooine";
     broken.data.quests[0]!.rewards = [{ kind: "static_item", name: "item_made_up" } as never];
     const refused = await server.gm.draft(broken).catch((e: Error) => e.message);
-    expect(refused).toContain("the story is not complete: it names things this game does not have. Nothing was saved.");
+    expect(refused).toContain("the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level. Nothing was saved.");
     expect(refused).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
     expect(refused).toContain('the game has no item named "item_made_up".');
     expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
@@ -1037,6 +1037,13 @@ describe("a playable story", () => {
     const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
     await expect(server.gm.draft(story)).rejects.toThrow(new RegExp(`a draft called "What Pell Owes" already exists: ${id}\\. To change it, send it again with id=${id}`));
     expect(await server.gm.draft({ ...story, id, summary: "A debt and a letter." })).toContain("version 2");
+  });
+
+  it("a story that says its level is refused when it pays above the reward table there (#112)", async () => {
+    const { server } = await boot();
+    const levelled = (level: number) => ({ ...story, title: `What Pell Owes at ${level}`, data: { ...story.data, level, quests: story.data.quests.map((q) => ({ ...q, rewards: [{ kind: "credits", count: 4000 }] })) } });
+    await expect(server.gm.draft(levelled(5))).rejects.toThrow(/pays 4,000 credits to a character \(level 5\): the game's own quests pay at most 1,335 there: lower the reward/);
+    expect(await server.gm.draft(levelled(30))).toMatch(/^draft \S+ saved \(story, version 1\)/);
   });
 
   it("on a server with a model for it, the scene's characters answer the player by themselves", async () => {

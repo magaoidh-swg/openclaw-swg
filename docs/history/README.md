@@ -10,5 +10,6 @@ repository as it is now, and is rewritten when that changes.
 | [NGE-PLAN.md](NGE-PLAN.md) | The original plan for SWG Source support, written when the repository was a set of OpenClaw plugins |
 | [upgrade-notes-swg-emu-precu.md](upgrade-notes-swg-emu-precu.md) | Version-to-version notes for the Pre-CU OpenClaw plugin |
 | [scenarios/2026-12-17-development.md](scenarios/2026-12-17-development.md) | The scenarios' first run with a real model (Claude Haiku 5.5), while they were built: what passed and failed. Each release adds its own run here as `scenarios/v<version>.md` and `.json` ([docs/scenarios.md](../scenarios.md)) |
+| [scenarios/2026-12-17-story-from-one-description.md](scenarios/2026-12-17-story-from-one-description.md) | The first whole story the Studio's story job wrote from one description (Claude Sonnet 5.5, against the made-up game, issue #112): what it saved and what it chose |
 
 A decision is changed by a new record in `adr/` that supersedes the old one, never by rewriting it.
