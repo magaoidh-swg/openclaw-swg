@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api, type Turn } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { TURN_STATE_WORDS, turnStateWords } from "@/lib/names";
+import { TURN_STATE_WORDS, turnKindWords, turnStateWords } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
 const ANY = "any";
@@ -29,6 +29,9 @@ function TurnCalls({ n }: { n: number }) {
 function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const words = turnStateWords(turn.state);
+  const kind = turnKindWords(turn.kind);
+  // a turn the game started sent nothing: what it ended with is its note
+  const means = turn.quiet && turn.state === "done" ? "The model ended the turn: its answer is the note above, and nothing was sent to the player." : words.means;
   const live = turn.state === "queued" || turn.state === "running";
   const took = seconds(turn);
   const stop = async () => {
@@ -46,7 +49,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
     <li className="flex scroll-mt-4 flex-col gap-2 p-4" id={`turn-${turn.n}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">Turn {turn.n}</span>
-        <Badge variant={turn.state === "failed" || turn.state === "timed_out" || turn.state === "over_limit" ? "destructive" : live ? "default" : "secondary"} title={words.means}>
+        <Badge variant={turn.state === "failed" || turn.state === "timed_out" || turn.state === "over_limit" ? "destructive" : live ? "default" : "secondary"} title={means}>
           {words.label}
         </Badge>
         <span className="text-sm">
@@ -65,18 +68,24 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
           </Button>
         ) : null}
       </div>
+      {turn.kind !== "tell" ? (
+        <p className="text-xs text-muted-foreground">
+          Started by {kind.label}
+          {turn.about ? `: ${turn.about}` : ""}. {turn.quiet ? "Its answer is a note for you here: the player is sent nothing, and gets no notices." : "Its answer goes to the player, as the turn it answers did."}
+        </p>
+      ) : null}
       <p className="text-sm whitespace-pre-wrap break-words">
-        <span className="text-muted-foreground">They wrote: </span>
+        <span className="text-muted-foreground">{kind.wrote}: </span>
         {turn.text}
       </p>
       {turn.reply ? (
         <p className="text-sm whitespace-pre-wrap break-words">
-          <span className="text-muted-foreground">{turn.state === "done" ? `${turn.name} answered: ` : "The answer, not sent: "}</span>
+          <span className="text-muted-foreground">{turn.quiet ? `${turn.name}'s note: ` : turn.state === "done" ? `${turn.name} answered: ` : "The answer, not sent: "}</span>
           {turn.reply}
         </p>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        {words.means}
+        {means}
         {turn.why && turn.state !== "done" ? ` ${turn.why.charAt(0).toUpperCase()}${turn.why.slice(1).replace(/\.$/, "")}.` : ""}
       </p>
       <p className="text-xs text-muted-foreground">
@@ -84,6 +93,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
         {took !== undefined ? `, ${took} s` : ""}
         {turn.tokensIn !== undefined || turn.tokensOut !== undefined ? `, ${(turn.tokensIn ?? 0).toLocaleString("en")} tokens in and ${(turn.tokensOut ?? 0).toLocaleString("en")} out` : ""}
         {turn.model ? `, ${turn.model}` : ""}
+        {turn.cost !== undefined ? `, about $${turn.cost < 0.01 ? turn.cost.toFixed(4) : turn.cost.toFixed(2)}` : ""}
         {turn.tells.length > 1 ? `; ${turn.tells.length} tells answered together` : ""}
       </p>
       {turn.prompt ? (
@@ -134,7 +144,7 @@ export function TurnsPage() {
   return (
     <Page
       title="Turns"
-      hint="Every answer this application's own agent gave to a player who told a name that is answered here, newest first. A turn acts for the player who asked and nobody else, within its name's limits. Stop ends one at once: its next tool call is refused."
+      hint="Every turn of this application's own agents, newest first: an answer to a player who told a name answered here, or a turn the game started (a line heard in a scene, a finished quest, a returning player, a person's decision). A turn acts for one player and nobody else, within its name's limits. Stop ends one at once: its next tool call is refused."
     >
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">

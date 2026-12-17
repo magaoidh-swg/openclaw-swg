@@ -94,6 +94,11 @@ export interface TurnLimits {
   perDay: number;
   /** 0: no limit. */
   dayTokens: number;
+  /** Turns the game's events may start in a day; 0: none. */
+  eventsPerDay: number;
+  /** US cents one turn, and the name in a day, may cost where the price is known; 0: no limit. */
+  cost: number;
+  dayCost: number;
 }
 
 /** One answer of a name to a player, run by this application's runner. */
@@ -121,6 +126,14 @@ export interface Turn {
   prompt?: string;
   /** The lessons it was given, by number. */
   lessons?: number[];
+  /** What started it, when the game did (issue #211): `scene:<…>`, `quest:<…>`, `approval:<n>`. */
+  source?: string;
+  /** What it is about: a scene, a story, an approval. */
+  about?: string;
+  /** Its answer is not sent to the player, who gets no notices either: the game started it. */
+  quiet: boolean;
+  /** What its model use cost, in US dollars, where the price is known. */
+  cost?: number;
 }
 
 export interface TurnList {
@@ -145,7 +158,7 @@ export interface NameList {
   chatName: string;
   /** What a name can be bound to. everyTool: never for a name everyone may use. */
   /** `prompt`: what a name of the mode works from until a version of its own is live; `tools`: the mode's tools, for a lesson about one. */
-  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[] }>;
+  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }>;
   /** Every name the game's chat server writes tells for (the service's setting chatNames). */
   chatNames?: string[];
   names: TellName[];

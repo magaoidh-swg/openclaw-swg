@@ -84,6 +84,8 @@ export interface Question {
   by: string;
   /** What it is for: an agent's own question, or the "is it fixed?" of a ticket. */
   purpose: "agent" | `ticket:${number}` | `report:${number}`;
+  /** The turn of this application's runner it was asked in: its answer starts a turn in that lane (issue #211). */
+  turn?: number;
   state: "open" | "answered" | "closed" | "no_answer";
   /** yes, no, choice or text. */
   answer?: string;
@@ -248,7 +250,7 @@ export function createVerbs(d: VerbDeps) {
   }
 
   /** Open a question and remember it, so that its answer, or no answer, is recorded. */
-  async function openQuestion(o: { player: string; kind: AskKind; title: string; text: string; choices?: string[]; minutes: number; purpose: Question["purpose"]; prefix: string }, signal?: AbortSignal): Promise<Question> {
+  async function openQuestion(o: { player: string; kind: AskKind; title: string; text: string; choices?: string[]; minutes: number; purpose: Question["purpose"]; prefix: string; turn?: number }, signal?: AbortSignal): Promise<Question> {
     await need("ask", signal);
     const c = callerNow();
     const asked = d.iso();
@@ -263,6 +265,7 @@ export function createVerbs(d: VerbDeps) {
       expires: new Date(Date.parse(asked) + o.minutes * 60_000).toISOString(),
       by: c ? (c.agent?.name ?? (c.client ? `${c.role} (${c.client})` : c.role)) : "service",
       purpose: o.purpose,
+      ...((o.turn ?? c?.turn) !== undefined ? { turn: o.turn ?? c?.turn } : {}),
       state: "open",
     };
     if (!ASK_ID.test(q.id)) throw new Refusal("the question's id could not be made");
@@ -387,7 +390,9 @@ export function createVerbs(d: VerbDeps) {
     if ((await has("ask", signal)) !== true) return undefined;
     try {
       // The question is the support role's own words to the player, like its tell: it is not a change of a plan.
-      const q = await asService(() => openQuestion({ player, kind: "yesno", title: `Ticket ${ticket}`, text: question, minutes: ASK_MINUTES_DEFAULT, purpose: `ticket:${ticket}`, prefix: "qt" }, signal));
+      // The turn that asked is kept: the player's answer wakes that lane.
+      const turn = callerNow()?.turn;
+      const q = await asService(() => openQuestion({ player, kind: "yesno", title: `Ticket ${ticket}`, text: question, minutes: ASK_MINUTES_DEFAULT, purpose: `ticket:${ticket}`, prefix: "qt", ...(turn !== undefined ? { turn } : {}) }, signal));
       return q.id;
     } catch {
       return undefined; // offline, or the window could not be opened: a tell reaches them later

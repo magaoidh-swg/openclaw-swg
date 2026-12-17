@@ -298,8 +298,8 @@ name and bind it to a mode; from then on **Tells** (under Records) shows each te
 Support (support)" or as refused, with the reason. For those names nothing answers a player from
 here: the agent that answers is the one on your agent host.
 
-A name can be **answered here** instead: switch it on in the name's form (Support is the mode this
-application can answer). Its tells become turns of this application's own agent, each with the
+A name can be **answered here** instead: switch it on in the name's form (for a name bound to
+support, the game master, staff, author or narrator). Its tells become turns of this application's own agent, each with the
 limits set below the switch, and each answer is on **Turns** (under Records), with **Stop** for
 one that runs. Two things must be true for a turn to run:
 
@@ -313,6 +313,16 @@ one that runs. Two things must be true for a turn to run:
 
 On a server whose agent host also answers that name through its plugin, the player would get two
 answers: switch "Answered here" on only for a name the host does not answer.
+
+**The game master answered here.** A name bound to the game master mode and answered here also
+takes the game's events: a line heard or a fight in one of its scenes, a quest it wrote finished,
+something it placed found, a player with an open story back in the game. Each starts a quiet turn
+(nothing is sent to the player; the turn's note is on Turns), at most "Turns the game's events
+start in a day" (60 by default) while the Game master agent is on. Switch the name off to take no
+requests from players; events still reach it. A person's decision on a call a turn asked for, and
+a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode. To move
+a game master from an agent host to here: turn the host's channel for this game off first, then
+switch "Answered here" on (the changelog, "Events start turns", has the steps).
 
 **Names for the team.** Bind a name to the **Staff** mode for "The server's team" (GM, for the
 team's own requests: move me, give me this, spawn these around me, on the one who asked only), and

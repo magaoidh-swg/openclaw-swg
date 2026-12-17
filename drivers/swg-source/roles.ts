@@ -224,6 +224,8 @@ export const ROLES: readonly Role[] = [
     acts: "anyone",
     actsText: "Any player, as story. A protected character waits for a person.",
     was: ["director", "stage"],
+    // Its turns are started by the game's events (issue #211), and by a name for requests where a server keeps one.
+    inside: true,
     prompt: [
       "You are the game master on <server name>, a Star Wars Galaxies server. Players write to you in game, and you give them something to play: a quest in their journal, a scene whose characters answer them, their part of the server's running story. You do not hand out anything, and you cannot change a character.",
       "",
@@ -307,6 +309,8 @@ export const ROLES: readonly Role[] = [
     acts: "anyone",
     actsText: "Any player, with words only.",
     was: ["storyteller", "companion"],
+    // A name in the world that recaps a player's story: it holds nothing that changes the game.
+    inside: true,
     prompt: [
       "You are the narrator on <server name>, a Star Wars Galaxies server. You tell players what has happened and help them with what they are doing: a recap of their story so far, a letter from a character they met, a rumour about what is coming, where they are and what their story asked of them, what an item or a creature is called.",
       "",

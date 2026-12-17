@@ -24,8 +24,14 @@ export const isEnd = (s: string): boolean => (TURN_ENDS as readonly string[]).in
 export const RUNNER_ENDS = ["done", "failed", "timed_out", "over_limit"] as const;
 export type RunnerEnd = (typeof RUNNER_ENDS)[number];
 
-/** What started a turn. Only tells today; events (a scene, a quest, a decided approval) are later kinds. */
-export type TurnKind = "tell";
+/**
+ * What started a turn: a player's tell, or an event of the game (issue #211): a line or a fight a
+ * scene's actors sensed, a quest of the game master's finished or what it placed found, a player with
+ * an open story back in the game, a player's answer in a window a turn opened, a person's decision on
+ * a call or a plan a turn asked for.
+ */
+export const TURN_KINDS = ["tell", "scene", "quest", "story", "answer", "decided"] as const;
+export type TurnKind = (typeof TURN_KINDS)[number];
 
 /** The limits of one name's turns. Each is a number the service holds, set on the Names page. */
 export interface TurnLimits {
@@ -39,9 +45,15 @@ export interface TurnLimits {
   perDay: number;
   /** Most tokens all of this name's turns may use in a day (UTC); 0: no limit. */
   dayTokens: number;
+  /** Most turns the game's events may start for this name in a day (UTC); 0: events start none. */
+  eventsPerDay: number;
+  /** Most one turn may cost, in US cents, where the model's price is known; 0: no limit. The runner holds it. */
+  cost: number;
+  /** Most all of this name's turns may cost in a day (UTC), in US cents, as far as prices are known; 0: no limit. */
+  dayCost: number;
 }
 
-export const TURN_LIMITS_DEFAULT: TurnLimits = { seconds: 180, calls: 25, tokens: 200_000, perDay: 40, dayTokens: 0 };
+export const TURN_LIMITS_DEFAULT: TurnLimits = { seconds: 180, calls: 25, tokens: 200_000, perDay: 40, dayTokens: 0, eventsPerDay: 60, cost: 0, dayCost: 0 };
 /** What a person may set each limit to: the least and the most. */
 export const TURN_LIMITS_RANGE: Readonly<Record<keyof TurnLimits, readonly [number, number]>> = {
   seconds: [30, 900],
@@ -49,6 +61,9 @@ export const TURN_LIMITS_RANGE: Readonly<Record<keyof TurnLimits, readonly [numb
   tokens: [10_000, 2_000_000],
   perDay: [1, 500],
   dayTokens: [0, 100_000_000],
+  eventsPerDay: [0, 1000],
+  cost: [0, 10_000],
+  dayCost: [0, 1_000_000],
 };
 /** Turns running at once, all names together. More wait in their lanes. */
 export const TURNS_RUNNING_MAX = 4;
@@ -89,7 +104,16 @@ export function limitsOf(saved: Partial<TurnLimits> | undefined): TurnLimits {
 export function limitsProblem(input: unknown): string | undefined {
   if (input === undefined || input === null) return undefined;
   if (typeof input !== "object" || Array.isArray(input)) return "The limits are numbers: seconds, calls, tokens, turns a day and tokens a day.";
-  const words: Record<keyof TurnLimits, string> = { seconds: "Seconds for one turn", calls: "Tool calls in one turn", tokens: "Tokens in one turn", perDay: "Turns by one player in a day", dayTokens: "Tokens of the name in a day" };
+  const words: Record<keyof TurnLimits, string> = {
+    seconds: "Seconds for one turn",
+    calls: "Tool calls in one turn",
+    tokens: "Tokens in one turn",
+    perDay: "Turns by one player in a day",
+    dayTokens: "Tokens of the name in a day",
+    eventsPerDay: "Turns the game's events start in a day",
+    cost: "Cents one turn may cost",
+    dayCost: "Cents the name may cost in a day",
+  };
   for (const key of Object.keys(TURN_LIMITS_DEFAULT) as Array<keyof TurnLimits>) {
     const v = (input as Record<string, unknown>)[key];
     if (v === undefined || v === null) continue;
@@ -118,10 +142,63 @@ export function endNotice(state: TurnState, name: string): string | undefined {
 }
 
 /** Why a tell to a name this application answers was not queued, as the player hears it. Undefined: it was queued. */
-export function notQueued(why: "agent_off" | "per_day" | "day_tokens", name: string): string {
+export function notQueued(why: "agent_off" | "per_day" | "day_tokens" | "day_cost", name: string): string {
   if (why === "agent_off") return `${name} is not available right now.`;
   if (why === "per_day") return `You have asked ${name} a lot today. Come back tomorrow, or ask a person.`;
   return `${name} is not available any more today. Try again tomorrow, or ask a person.`;
+}
+
+/**
+ * What an event of the game is about to start a turn for, before the name's limits are asked: its
+ * kind, the mode whose work it is, the player it concerns, the text the model reads, and a key that
+ * keeps one event from starting two turns. `lane`: the turn it answers, for an answer in a window or
+ * a decision (its name, player and lane, and whether its answer is sent to the player).
+ */
+export interface Wake {
+  kind: Exclude<TurnKind, "tell">;
+  mode: string;
+  player: string;
+  text: string;
+  source: string;
+  about?: string;
+  /** Added to a queued turn of the same kind in the lane: what one scene sensed while it waited. */
+  merge?: boolean;
+  /** The turn this answers, when it answers one: its lane, and whether that turn's answer was sent to the player. */
+  of?: { name: string; mode: string; player: string; lane: string; quiet: boolean };
+}
+
+/** Why an event started no turn, for the service's log. Undefined: it may start one. */
+export type WakeSkip = "no_name" | "agent_off" | "busy" | "events_per_day" | "day_tokens" | "day_cost";
+
+export const wakeSkipWords: Record<WakeSkip, string> = {
+  no_name: "no name bound to that mode is answered here (an agent host may be answering it)",
+  agent_off: "the mode's agent is switched off",
+  busy: "a turn of that player's lane is running, and reads its scene itself",
+  events_per_day: "the name's turns started by events for today are used up",
+  day_tokens: "the name's tokens for today are used up",
+  day_cost: "the name's cost for today is used up",
+};
+
+/**
+ * What a turn the game started is told first, in place of the tell's header: what started it, who it
+ * acts for, and that its answer is not sent (unless it answers a turn whose answer was).
+ */
+export function eventHeader(o: { name: string; player: string; kind: Exclude<TurnKind, "tell">; quiet: boolean; limits: TurnLimits }): string {
+  const what: Record<Exclude<TurnKind, "tell">, string> = {
+    scene: "what the actors of a scene sensed",
+    quest: "a quest you wrote, or something you placed, that the game reports on",
+    story: "a player with an open story of yours who is back in the game",
+    answer: "a player's answer in a window that an earlier turn of yours opened",
+    decided: "a person's decision on a call or a plan an earlier turn of yours asked for",
+  };
+  return [
+    `You are ${o.name}. This turn was started by the game, not by a tell: ${what[o.kind]}. It concerns ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,
+    o.quiet
+      ? `Your last message in this turn is not sent to anyone: it is kept on the Turns page as your note of what you did and why. Speak to ${o.player} only through your tools (an actor, narrate, a quest, a waypoint) when the story needs it, and do nothing when nothing is needed.`
+      : `Your last message in this turn is sent to ${o.player} as tells from ${o.name}, split at 512 characters: tell them the outcome, short and plain, with no markup. Do not send it with the tell tool as well.`,
+    `This turn may make ${o.limits.calls} tool calls and run ${o.limits.seconds} seconds; it is stopped when it reaches either. A person can stop it at any time.`,
+    "",
+  ].join("\n");
 }
 
 /** The start of a day (UTC) as ISO text: what "in a day" counts from. */

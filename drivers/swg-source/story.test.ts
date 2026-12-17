@@ -27,6 +27,8 @@ import { limitsOf, PROMPT_HEADING, SERVICE_HEADING } from "../../packages/core/t
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
+import { createWakeIntake, storeLookups } from "./wake.ts";
+import { parseEventLine, type AgentEvent } from "./bridge.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES } from "./roles.ts";
@@ -1825,7 +1827,7 @@ describe("approvals: a risky action waits for a person", () => {
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools, onCall: callLog(game.settings, (done) => logged.push(done)) };
     const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal));
-    const { options, approvals, tickets } = withApprovals(plain, game.settings, () => tick, context);
+    const { options, approvals, tickets, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
     const agent = (name: string, args: Record<string, unknown>, role?: string) => {
@@ -1840,7 +1842,7 @@ describe("approvals: a risky action waits for a person", () => {
       await Promise.all(logged);
       return store.calls({ limit: 50 });
     };
-    return { ...game, options, approvals, tickets, store, agent, operator, id, sent, log, context };
+    return { ...game, options, approvals, tickets, whenDecided, store, agent, operator, id, sent, log, context };
   }
 
   it("a large grant is parked: the agent gets a number and nothing reaches the game", async () => {
@@ -2499,7 +2501,10 @@ describe("approvals: a risky action waits for a person", () => {
         return { client, call };
       };
       const end = async (n: number, body: Record<string, unknown>) => (await runner(`/runner/turns/${n}/end`, body)).json() as Promise<{ state: string }>;
-      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base };
+      // A person's decision wakes the turn that asked, as main.ts wires it; each read of the event file, the game master.
+      s.whenDecided((a) => desk.decided(a));
+      const wakes = createWakeIntake({ lookups: storeLookups(async () => store), wake: (w) => desk.wake(w) });
+      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes };
     }
 
     it("the Studio reads the live prompt of its jobs with its key: a version's text, or nothing for the built-in one", async () => {
@@ -2646,6 +2651,137 @@ describe("approvals: a risky action waits for a person", () => {
       const u = (await claim()) as ClaimedTurn;
       expect(u.system).toContain(`${PROMPT_HEADING}\n${builtIn}`);
       expect(u).toMatchObject({ prompt: "built-in", lessons: [every.n, tool.n] });
+    });
+
+    /** One line of the bridge's event file, as the service reads it. */
+    const line = (o: Record<string, unknown>) => parseEventLine(JSON.stringify({ ts: new Date().toISOString(), ...o })) as AgentEvent;
+    const keeper = (limits: Record<string, number> = {}, answers = true) =>
+      // the game master's name: answered here, switched off for players' requests (decision document, 6.6); events still reach it
+      ({ name: "Keeper", mode: "gamemaster", access: "everyone" as const, characters: [], on: false, greeting: "Keeper here.", answers, limits: limitsOf(limits) });
+
+    it("events start turns of the game master answered here: what a scene sensed, a finished quest, a find, a returning player; quiet, inside its limits, once each", async () => {
+      const { wakes, claim, connect, end, store, told, desk, agents, tell } = await inside();
+      const at = new Date().toISOString();
+      await store.saveTellName(keeper({ eventsPerDay: 4 }), "operator", at);
+      // a player's tell to the game master's name is refused: it takes no requests here
+      await tell("kira", "make me a story", "Keeper");
+      expect((await store.tells({ from: "kira" }))[0]).toMatchObject({ decision: "refused", reason: "off" });
+      expect(await store.turns()).toEqual([]);
+      expect(told).toEqual(["Keeper -> kira: Keeper is not available right now."]);
+      const heard = told.length;
+
+      // one read of the event file: what a scene's actors sensed, for two players; what nobody caused, and a character that answers by itself, wake nobody
+      const read = [
+        line({ type: "scene", scene: "sc-well", actor: "9001", kind: "heard", who: "Kira", text: "Where is Pell?" }),
+        line({ type: "scene", scene: "sc-well", actor: "9001", kind: "attacked", who: "Kira" }),
+        line({ type: "scene", scene: "sc-well", actor: "9001", kind: "near", who: "Kira" }),
+        line({ type: "scene", scene: "wv-abcdefgh", actor: "9005", kind: "heard", who: "Kira", text: "hello" }),
+        line({ type: "scene", scene: "sc-well", actor: "9002", kind: "heard", who: "Tobin", text: "I will pay." }),
+      ];
+      expect(await wakes(read)).toBe(2);
+      // the same read again (a reader that started over) starts nothing more
+      expect(await wakes(read)).toBe(0);
+      const queued = await store.turns({ state: "queued" });
+      expect(queued.map((t) => [t.kind, t.name, t.mode, t.player, t.quiet, t.about])).toEqual([
+        ["scene", "Keeper", "gamemaster", "tobin", true, "scene sc-well"],
+        ["scene", "Keeper", "gamemaster", "kira", true, "scene sc-well"],
+      ]);
+      const kiras = queued[1]!;
+      expect(kiras.text).toContain('actor 9001 heard kira say: "Where is Pell?"; kira attacked actor 9001');
+      expect(kiras.text).not.toContain("near");
+
+      // the runner claims it as the game master's own agent: the game's header, the mode's prompt; the player hears nothing
+      const t = (await claim()) as ClaimedTurn;
+      expect(t).toMatchObject({ n: kiras.n, kind: "scene", name: "Keeper", mode: "gamemaster", player: "kira", agent: "Game master" });
+      expect(t.system).toContain("You are Keeper. This turn was started by the game, not by a tell: what the actors of a scene sensed. It concerns kira");
+      expect(t.system).toContain("Your last message in this turn is not sent to anyone");
+      expect(t.system).toContain("You are the game master on <server name>");
+      expect(told.slice(heard)).toEqual([]);
+      const c = await connect(t);
+      const tools = (await c.client.listTools()).tools.map((x) => x.name);
+      expect(tools).toEqual(expect.arrayContaining(["actor", "scene_events", "story", "guide"]));
+      expect(tools).not.toContain("grant");
+      // it acts for kira only: the same words for tobin are refused by the service
+      expect(await c.call("narrate", { player: "tobin", how: "message", text: "A voice in the dark." })).toMatch(/^error: this turn was started by kira, and it acts on kira only/);
+      // while kira's turn runs, what her scene senses next waits for nobody: the turn reads the scene itself
+      expect(await wakes([line({ type: "scene", scene: "sc-well", actor: "9001", kind: "heard", who: "Kira", text: "Answer me!" })])).toBe(0);
+      await end(t.n, { state: "done", reply: "Pell answers through actor 9001; nothing else is needed.", tokensIn: 900, tokensOut: 40 });
+      expect(await store.getTurn(t.n)).toMatchObject({ state: "done", reply: "Pell answers through actor 9001; nothing else is needed." });
+      expect(told.slice(heard)).toEqual([]);
+
+      // a quest the game master wrote ends; one it did not write wakes nobody
+      await store.kvSet("chronicle:700", JSON.stringify({ player: "kira", story: "the-well-0000", spec: { title: "What Pell Owes", rewards: [] } }));
+      expect(await wakes([line({ type: "chronicle", player: "kira", oid: "700", kind: "complete", title: "What Pell Owes" }), line({ type: "chronicle", player: "kira", oid: "701", kind: "complete" })])).toBe(1);
+      // a player with an open story is back (the event the service asks the game to write at their login)
+      expect(await wakes([line({ type: "story", kind: "returned", player: "Kira", story: "the-well-0000", title: "The Well" })])).toBe(1);
+      const byKind = (await store.turns({ player: "kira" })).map((x) => [x.kind, x.about]);
+      expect(byKind).toEqual(expect.arrayContaining([["quest", "story the-well-0000"], ["story", "story the-well-0000"]]));
+      // the fifth turn of the day's events is over the name's limit of four: it starts nothing
+      await store.kvSet("prop:801", JSON.stringify({ story: "the-well-0000", name: "a sealed letter", player: "kira" }));
+      expect(await wakes([line({ type: "prop", kind: "found", oid: "801", player: "kira" })])).toBe(0);
+      await store.saveTellName(keeper({ eventsPerDay: 10 }), "operator", at);
+      expect(await wakes([line({ type: "prop", kind: "found", oid: "801", player: "kira" })])).toBe(1);
+
+      // the game master's agent switched off on the Agents page: events start nothing, and switching it off stopped what waited
+      const gm = (await agents.list()).find((a) => a.defined === "gamemaster")!;
+      await agents.setOn(gm.id, false, "operator");
+      await desk.stopAll("operator", "its agent was switched off", "gamemaster");
+      expect(await wakes([line({ type: "scene", scene: "sc-gate", actor: "9003", kind: "heard", who: "testa", text: "hi" })])).toBe(0);
+      await agents.setOn(gm.id, true, "operator");
+      // the name not answered here (an agent host answers it): events start nothing here, so nothing answers twice
+      await store.saveTellName(keeper({ eventsPerDay: 10 }, false), "operator", at);
+      expect(await wakes([line({ type: "scene", scene: "sc-gate", actor: "9003", kind: "heard", who: "testa", text: "hi" })])).toBe(0);
+      await store.saveTellName(keeper({ eventsPerDay: 10 }), "operator", at);
+
+      // a restart while a turn the game started runs: interrupted, not run again, and the player is told nothing
+      expect(await wakes([line({ type: "scene", scene: "sc-gate", actor: "9003", kind: "heard", who: "testa", text: "hi" })])).toBe(1);
+      const u = (await claim()) as ClaimedTurn;
+      expect(u.player).toBe("testa");
+      expect(await desk.recover()).toBe(1);
+      expect(await store.getTurn(u.n)).toMatchObject({ state: "interrupted" });
+      expect(told.slice(heard)).toEqual([]);
+    });
+
+    it("a person's decision wakes the turn that asked, and its answer reaches the player; a window's answer wakes the lane that opened it; a day's cost holds", async () => {
+      const { tell, claim, connect, end, store, told, approvals, wakes } = await inside();
+      await tell("kira", "My datapad for the Legacy quest is gone.");
+      const first = (await claim()) as ClaimedTurn;
+      const one = await connect(first);
+      await one.call("ticket", { action: "open", text: "datapad gone" });
+      await one.call("inspect", { player: "kira" });
+      await one.call("ticket", { action: "verify", ticket: 1, text: "No datapad in the inventory." });
+      const planned = await one.call("ticket", { action: "plan", ticket: 1, text: "Give it back once.", calls: [GRANT] });
+      const approval = Number(/approval (\d+)/.exec(planned)?.[1]);
+      expect((await store.getApproval(approval))?.turn).toBe(first.n);
+      await end(first.n, { state: "done", reply: "A person is being asked.", cost: 0.004 });
+      expect((await store.getTurn(first.n))?.cost).toBe(0.004);
+      const before = told.length;
+
+      // a person approves the plan on the Approvals page: a turn of kind decided, in kira's lane with Support, not quiet
+      await approvals.approve(approval, "operator");
+      const d = (await claim()) as ClaimedTurn;
+      expect(d).toMatchObject({ kind: "decided", name: "Support", mode: "support", player: "kira" });
+      expect(d.text).toContain(`You asked for approval ${approval} (the plan of ticket 1) in turn ${first.n}. operator approved it. Nothing has run yet: make its calls with ticket action=act ticket=1`);
+      expect(d.system).toContain("Your last message in this turn is sent to kira as tells from Support");
+      expect(await store.getTurn(d.n)).toMatchObject({ source: `approval:${approval}`, quiet: false, about: `approval ${approval}` });
+      // its notices and its answer go to the player, as a tell's do
+      await end(d.n, { state: "done", reply: "A person approved it: your datapad is on its way." });
+      expect(told.slice(before).at(-1)).toBe("Support -> kira: A person approved it: your datapad is on its way.");
+
+      // an answer in a window a turn opened wakes that lane; one asked outside a turn wakes nobody
+      await store.kvSet("ask:qa-made-up-1", JSON.stringify({ id: "qa-made-up-1", player: "kira", turn: first.n, purpose: "agent" }));
+      await store.kvSet("ask:qa-made-up-2", JSON.stringify({ id: "qa-made-up-2", player: "kira", purpose: "agent" }));
+      expect(await wakes([line({ type: "answer", id: "qa-made-up-1", player: "Kira", answer: "yes" }), line({ type: "answer", id: "qa-made-up-2", player: "Kira", answer: "no" })])).toBe(1);
+      const a = (await claim()) as ClaimedTurn;
+      expect(a).toMatchObject({ kind: "answer", name: "Support", player: "kira" });
+      expect(a.text).toContain("Kira answered your question (ask action=answer id=qa-made-up-1), which you asked in turn");
+      await end(a.n, { state: "done", reply: "Thank you.", cost: 0.02 });
+
+      // the name's cost for the day is reached (2 cents): a tell is not queued, and the player hears why
+      await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ dayCost: 2 }) }, "operator", new Date().toISOString());
+      await tell("kira", "one more thing");
+      expect(told.at(-1)).toBe("Support -> kira: Support is not available any more today. Try again tomorrow, or ask a person.");
+      expect(await claim()).toBeUndefined();
     });
 
     it("a stopped turn's next call is refused, its player is told, and the runner's late answer is not sent", async () => {
