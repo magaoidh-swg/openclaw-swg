@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, CONTENT_KINDS } from "@/lib/api";
 import { useHas } from "@/lib/server";
 import { useLoad } from "@/lib/live";
+import { aboutFor } from "@/lib/nav";
 import { KINDS, kindWhere, NAV, TESTER_WORDS, WORD_NEEDS, WORDS } from "@/lib/words";
 
 /** The ten kinds of lore entry, each with an example. Also shown on the Lore page. */
@@ -64,7 +65,7 @@ export function WordsPage() {
                           {item.label}
                         </Link>
                       </dt>
-                      <dd className="text-muted-foreground">{item.about}</dd>
+                      <dd className="text-muted-foreground">{aboutFor(item, there, modes.data ? tester : undefined)}</dd>
                     </div>
                   ))}
                 </dl>

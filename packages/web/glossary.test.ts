@@ -4,9 +4,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FEATURES } from "../../apps/web/src/lib/features.ts";
-import { NAV, RECORDS } from "../../apps/web/src/lib/nav.ts";
+import { aboutFor, NAV, RECORDS } from "../../apps/web/src/lib/nav.ts";
 import { createDockerClient } from "../docker-engine/docker.ts";
 import * as core3 from "../../drivers/core3/tools.ts";
+import { MODES as CORE3_MODES } from "../../drivers/core3/roles.ts";
+import { MODES as SWG_SOURCE_MODES } from "../../drivers/swg-source/roles.ts";
 import { featuresOf } from "./features.ts";
 
 const source = readFileSync(new URL("../../apps/web/src/lib/words.ts", import.meta.url), "utf8");
@@ -55,6 +57,38 @@ describe("what the words mean", () => {
     expect(about("Home")).not.toMatch(/ticket|arc/i);
     expect(about("Settings")).not.toMatch(/ticket|arc/i);
     expect(RECORDS.find((t) => t.label === "Feedback")?.about).toMatch(/^What people said about finished work: calls agents made and their turns, and where this server has them tickets/);
+  });
+
+  it("on a Core3 server, the menu's lines name only what that server has: Records' tabs, Connect's keys, Rules (#388)", () => {
+    const docker = createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 });
+    const tools = [...core3.createTools(core3.resolveSettings({}), docker).map((t) => t.name), "guide"];
+    const has: readonly string[] = featuresOf({ tools, modes: true, agents: true, tells: true, turns: true });
+    const there = (f: string | undefined) => f === undefined || has.includes(f);
+    // a Tester key is the qa mode's: the instance's own modes say whether it has one, never the driver's name
+    const tester = CORE3_MODES.some((m) => m.name === "qa");
+    expect(tester).toBe(false);
+    const item = (to: string) => NAV.flatMap((g) => g.items).find((i) => i.to === to)!;
+    const records = aboutFor(item("/records"), there, tester);
+    // every tab it names is a tab this server shows, and it names every one
+    const shownTabs = RECORDS.filter((t) => there(t.needs));
+    expect(shownTabs.map((t) => t.label)).not.toContain("Audit");
+    for (const gone of ["changes", "the game log", "the audit"]) expect(records, gone).not.toContain(gone);
+    for (const t of shownTabs) expect(records, t.label).toContain(t.label === "Model use" ? "model use" : t.label.toLowerCase());
+    expect(aboutFor(item("/connect"), there, tester)).not.toMatch(/Tester/);
+    expect(aboutFor(item("/connect"), there, tester)).toContain("a Developer key opens everything");
+    expect(aboutFor(item("/rules"), there, tester)).not.toMatch(/test list/);
+    // the word on "What the words mean" names what a server may lack only as "where this server has them"
+    const recordsWord = source.slice(source.indexOf('word: "Records"'), source.indexOf('word: "Records"') + 400);
+    expect(recordsWord).toContain("activity, given and feedback, and where this server has them tells, turns, changes, model use, the game log and the audit");
+    expect(needs.find((n) => n.word === "Said it would act, made no call")?.feature).toBe("turns");
+    // the words page and the menu read these; a server with a Tester key and every tab keeps every word
+    const all = () => true;
+    expect(SWG_SOURCE_MODES.some((m) => m.name === "qa")).toBe(true);
+    expect(aboutFor(item("/records"), all, true)).toBe("Who did what, for looking back, a tab each: activity, tells, turns, changes, given, feedback, model use, the game log and the audit.");
+    expect(aboutFor(item("/connect"), all, true)).toBe(item("/connect").about);
+    expect(aboutFor(item("/rules"), all, true)).toBe(item("/rules").about);
+    // not known yet: nothing is left out
+    expect(aboutFor(item("/rules"), all, undefined)).toBe(item("/rules").about);
   });
 
   it('says "this application", never "the service" (#380)', () => {
