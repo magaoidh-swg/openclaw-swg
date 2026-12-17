@@ -266,10 +266,19 @@ class StrandsRunner:
         self._client: MCPClient | None = None
         self._tools: list[Any] = []
         self._problem: str | None = None
+        self._absent: str | None = None
+
+    def absent(self, why: str) -> None:
+        """The service has no authoring agent for this stack (#297): never connect, and say why when asked."""
+        self.close()
+        self._absent = why
+        self._problem = why
 
     def connect(self) -> None:
         """Connect to the game master's MCP endpoint. Safe to call again after a failure."""
         self.close()
+        if self._absent is not None:
+            return
         try:
             client = MCPClient(
                 url=f"{self._settings.core_url.rstrip('/')}/mcp",

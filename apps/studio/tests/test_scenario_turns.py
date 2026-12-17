@@ -83,6 +83,9 @@ async def test_the_service_asks_the_studio_to_run_a_scenario_s_turn_against_its_
 
     def handle(request: httpx.Request) -> httpx.Response:
         asked.append(f"{request.url.host}:{request.url.port}{request.url.path}")
+        if request.url.path == "/runner/jobs":
+            # the Studio asks the service itself which jobs it has, at the start (#297): not the sandbox
+            return httpx.Response(200, json={"jobs": ["chat", "answer"]})
         return core.handle(request)
 
     monkeypatch.setattr(

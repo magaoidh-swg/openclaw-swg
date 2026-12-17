@@ -40,6 +40,7 @@ from studio.auth import Operator, Service, SessionChecker
 from studio.config import RUNNER_KEY_SHARED, Settings, runner_key_shared, runner_secret
 from studio.db import Conversation, Database, Message
 from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
+from studio.jobs import NO_AUTHOR, has_authoring, not_offered, service_jobs
 from studio.models import (
     ELSEWHERE,
     JOBS,
@@ -78,6 +79,9 @@ from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instru
 log = logging.getLogger("studio")
 
 TITLE_FROM_FIRST_MESSAGE = 60
+# How often, and how many times, the service is asked which jobs it has while it is starting (#297).
+JOBS_ASKED = 30
+JOBS_ASKED_EVERY_S = 2.0
 STORED_RESULT_MAX = 4000
 # The longest span the Model use page asks for.
 USAGE_DAYS_MAX = 90
@@ -199,6 +203,8 @@ class SettingsView(BaseModel):
     elsewhere: list[tuple[str, str]]
     # What the person who runs the stack should change in its configuration, each a sentence.
     warnings: list[str] = []
+    # Which of the Studio's jobs this stack has, when it lacks some (#297): one sentence, or empty.
+    jobs_note: str = ""
 
 
 class ProviderChange(BaseModel):
@@ -256,6 +262,15 @@ def last_user_text(messages: Sequence[ChatMessage]) -> str:
             return message.content.strip()
         return "\n".join(part.text for part in message.content if part.type == "text" and part.text).strip()
     return ""
+
+
+async def _jobs(request: Request, settings: Settings) -> frozenset[JobId] | None:
+    """The jobs the game master service has; asked again while it has not said (it may have started after this one)."""
+    known: frozenset[JobId] | None = getattr(request.app.state, "jobs", None)
+    if known is None:
+        known = await service_jobs(request.app.state.core, settings.core_url, runner_secret(settings))
+        request.app.state.jobs = known
+    return known
 
 
 def _database(request: Request) -> Database:
@@ -361,7 +376,7 @@ async def _asked_again(
         await checker.again(cookie, body.password)
 
 
-def settings_routes(api: APIRouter, settings: Settings) -> None:
+def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR0915 - the page's routes share its view
     async def view(request: Request) -> SettingsView:
         jobs, providers = await stored(_database(request))
         vault: Vault = request.app.state.vault
@@ -395,7 +410,10 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                 )
             )
         rows: list[JobView] = []
+        have = await _jobs(request, settings)
         for job, about in JOBS.items():
+            if have is not None and job not in have:
+                continue  # not on this stack: no model is chosen for it (#297)
             choice = choose(settings, vault, job, jobs, providers)
             problem: str | None = None
             try:
@@ -420,7 +438,8 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                 )
             )
         warnings = [RUNNER_KEY_SHARED] if runner_key_shared(settings) else []
-        return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE), warnings=warnings)
+        note = not_offered(have) if have is not None else ""
+        return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE), warnings=warnings, jobs_note=note)
 
     @api.get("/settings")
     async def read_settings(request: Request, _: Operator) -> SettingsView:
@@ -898,6 +917,28 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         return DataStreamResponse(create_run(run))
 
 
+def settle_runner(runner: StrandsRunner, jobs: frozenset[JobId] | None) -> None:
+    """Connect the authoring agent where the service has its jobs; where it has none, say so once (#297)."""
+    if has_authoring(jobs):
+        runner.connect()
+        return
+    runner.absent(NO_AUTHOR)
+    log.info("%s.", NO_AUTHOR[0].upper() + NO_AUTHOR[1:])
+
+
+async def settle_jobs(app: FastAPI, settings: Settings, client: httpx.AsyncClient, runner: StrandsRunner) -> None:
+    """Ask the service which jobs it has until it says, for about a minute, then connect the agent or not."""
+    jobs: frozenset[JobId] | None = None
+    for _ in range(JOBS_ASKED):
+        await asyncio.sleep(JOBS_ASKED_EVERY_S)
+        jobs = await service_jobs(client, settings.core_url, runner_secret(settings))
+        if jobs is not None:
+            break
+    if getattr(app.state, "jobs", None) is None:
+        app.state.jobs = jobs
+    await asyncio.to_thread(settle_runner, runner, jobs)
+
+
 def create_app(  # noqa: PLR0913 - each part is given by tests
     settings: Settings,
     *,
@@ -921,11 +962,18 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
             log.warning(RUNNER_KEY_SHARED)
         app.state.speaker = speaker or speak
         app.state.turn_tools = turn_tools
+        # Which of the Studio's jobs this stack has (#297): a service with no author mode gets no authoring agent.
+        app.state.jobs = await service_jobs(client, settings.core_url, runner_secret(settings))
         own_runner: StrandsRunner | None = None
+        settling: asyncio.Task[None] | None = None
         if runner is None:
             own_runner = StrandsRunner(settings)
-            # The game master service may still be starting: the agent connects again on first use.
-            own_runner.connect()
+            if app.state.jobs is None:
+                # The game master service may still be starting: asked again for a minute, then the agent is connected
+                # or not; until then it connects on first use, as before.
+                settling = asyncio.create_task(settle_jobs(app, settings, client, own_runner))
+            else:
+                settle_runner(own_runner, app.state.jobs)
         app.state.runner = runner or own_runner
         try:
             if database is not None:
@@ -938,6 +986,8 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
                     async with answering(app, settings, client, turn_tools):
                         yield
         finally:
+            if settling is not None:
+                settling.cancel()
             if own_runner is not None:
                 own_runner.close()
             if core is None:

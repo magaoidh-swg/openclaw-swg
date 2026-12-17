@@ -506,6 +506,20 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
 
 /** Where the runner asks for work. Not under /api (the operator's): the runner signs in with the secret the two services share. */
 export const RUNNER_PATH = "/runner";
+
+/** The Studio's jobs, by the id its Settings page uses (apps/studio/src/studio/models.py, JOBS). */
+export const STUDIO_JOBS = ["chat", "story", "arc", "voice", "answer", "news", "review"] as const;
+export type StudioJob = (typeof STUDIO_JOBS)[number];
+
+/**
+ * Which of the Studio's jobs this instance has, from the parts it has (issue #297): the authoring jobs need a mode
+ * named author, the review job one named reviewer, a character's voice and the news the service's address for each,
+ * and answering a player only the turn desk, which every instance has. Never from the driver's name.
+ */
+export function studioJobs(parts: { modes: readonly string[]; voice: boolean; news: boolean }): StudioJob[] {
+  const author = parts.modes.includes("author");
+  return STUDIO_JOBS.filter((job) => (job === "chat" || job === "story" || job === "arc" ? author : job === "review" ? parts.modes.includes("reviewer") : job === "voice" ? parts.voice : job === "news" ? parts.news : true));
+}
 const BODY_MAX = 64 * 1024;
 
 function reply(res: ServerResponse, status: number, body: unknown): true {
@@ -599,12 +613,16 @@ export function runnerRoutes(
     sessions?: () => Promise<Store>;
     /** The review job's runs (#144, slice 7): the Studio claims one and says how it ended. */
     reviews?: ReviewDesk;
+    /** The Studio's jobs this instance has (studioJobs): the Studio connects its authoring agent only when it has them (#297). */
+    jobs?: readonly StudioJob[];
   } = {},
 ): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
   return async (req, res, path) => {
     if (path !== RUNNER_PATH && !path.startsWith(`${RUNNER_PATH}/`)) return false;
     if (!secret) return reply(res, 503, { error: "this service has no key for the Studio's runner: set SWG_MCP_RUNNER_KEY (STUDIO_RUNNER_KEY on the Studio), or SWG_MCP_TOKEN_AUTHOR" });
     if (!timingSafeEqual(digest(req.headers.authorization ?? ""), digest(`Bearer ${secret}`))) return reply(res, 401, { error: "the runner signs in with its own key (SWG_MCP_RUNNER_KEY), or with the author token while none is set" });
+    // Which of the Studio's jobs this service has: unset, every job (a service from before #297 said nothing).
+    if (path === `${RUNNER_PATH}/jobs` && req.method === "GET") return reply(res, 200, { jobs: more.jobs ?? STUDIO_JOBS });
     if (path === `${RUNNER_PATH}/claim` && req.method === "POST") {
       const t = await desk.claim();
       if (!t) {

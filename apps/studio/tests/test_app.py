@@ -6,6 +6,7 @@ The database is real: set TEST_DATABASE_URL to a PostgreSQL the tests may write 
 import asyncio
 import hashlib
 import json
+import logging
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 
@@ -590,3 +591,113 @@ async def test_the_application_runs_a_turn_and_keeps_its_use_with_the_name_and_t
         # its use is kept as a failed run of the job, with the name and the turn
         assert (await database.latest_runs())["answer"][0][1] is not None
         assert await database.turn_runs(4100) == [("Support", "answer", False)]
+
+
+async def test_a_service_with_no_author_mode_gets_no_authoring_agent_and_says_so_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A Core3 stack (#297): the Studio starts quietly, its Settings page has only this stack's jobs."""
+    assert DATABASE_URL
+    asked: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/runner/jobs":
+            assert request.headers.get("authorization") == f"Bearer {'r' * 32}"
+            return httpx.Response(200, json={"jobs": ["answer"]})
+        if request.url.path == "/mcp":
+            return httpx.Response(500, json={"error": "no author token here"})
+        return httpx.Response(200, json={"signedIn": True})
+
+    settings = Settings(
+        database_url=DATABASE_URL,
+        mcp_token=SecretStr("t" * 32),
+        runner_key=SecretStr("r" * 32),
+        core_url="http://core",
+        runner=False,
+    )
+    caplog.set_level("INFO")
+    async with Database.open(DATABASE_URL) as database:
+        # no runner given: the Studio's own authoring agent, which must not try the service's /mcp
+        app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            client.cookies.set("gm_session", GOOD_COOKIE)
+            view = (await client.get("/studio/settings")).json()
+            info = (await client.get("/studio/info")).json()
+            health = (await client.get("/studio/health")).json()
+    assert "/mcp" not in asked
+    # one line says why, and nothing is logged as an error
+    said = [r for r in caplog.records if "authoring agent is not connected" in r.getMessage()]
+    assert len(said) == 1
+    assert said[0].levelname == "INFO"
+    assert not [
+        r for r in caplog.records if r.levelno >= logging.WARNING and r.name.startswith(("studio", "strands", "mcp"))
+    ]
+    # the Settings page: only the jobs this stack has, and a sentence for the rest
+    assert [job["job"] for job in view["jobs"]] == ["answer"]
+    assert view["jobs_note"].startswith(
+        "This server's game master service has these of the Studio's jobs: Answering a player in game."
+    )
+    assert "Studio chat, Writing a story, Writing an arc" in view["jobs_note"]
+    assert info["ready"] is False
+    assert "no author mode" in info["problem"]
+    assert health["ok"] is True
+
+
+async def test_a_service_that_says_nothing_about_its_jobs_shows_every_job() -> None:
+    """A service from before #297, or one not up yet: every job, and no sentence."""
+    assert DATABASE_URL
+    settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr("t" * 32), core_url="http://core", runner=False)
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, runner=ScriptedRunner(), database=database, core=core_service())
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            view = (await signed_in(client).get("/studio/settings")).json()
+    assert [job["job"] for job in view["jobs"]] == ["chat", "story", "arc", "voice", "answer", "news", "review"]
+    assert view["jobs_note"] == ""
+
+
+async def test_a_service_that_starts_after_the_studio_is_asked_again_before_the_agent_connects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The service is not up when the Studio starts (#297): asked again, and no agent connects where it has none."""
+    assert DATABASE_URL
+    monkeypatch.setattr("studio.app.JOBS_ASKED_EVERY_S", 0.01)
+    asked: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/runner/jobs":
+            # down for the first two asks, as a service that is still starting
+            if asked.count("/runner/jobs") <= 2:
+                return httpx.Response(503, json={"error": "starting"})
+            return httpx.Response(200, json={"jobs": ["answer"]})
+        return httpx.Response(200, json={"signedIn": True})
+
+    settings = Settings(
+        database_url=DATABASE_URL,
+        mcp_token=SecretStr("t" * 32),
+        runner_key=SecretStr("r" * 32),
+        core_url="http://core",
+        runner=False,
+    )
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            for _ in range(200):
+                if app.state.jobs is not None and not (await client.get("/studio/health")).json()["agent"]:
+                    break
+                await asyncio.sleep(0.01)
+            client.cookies.set("gm_session", GOOD_COOKIE)
+            view = (await client.get("/studio/settings")).json()
+    assert asked.count("/runner/jobs") == 3
+    assert "/mcp" not in asked
+    assert [job["job"] for job in view["jobs"]] == ["answer"]

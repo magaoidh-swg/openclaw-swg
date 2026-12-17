@@ -526,6 +526,9 @@ To switch it on, with nothing read twice (the inbox is one queue: nothing else m
 1. Make sure nothing else polls the game's agent inbox.
 2. Settings page: the job "Answering a player in game" has its model and key. The Studio runs
    beside this service with the same `SWG_MCP_RUNNER_KEY` (its `STUDIO_RUNNER_KEY`) and `SWG_MCP_TOKEN_AUTHOR`.
+   It is the only job this driver has: the Studio asks this service (`GET /runner/jobs`), lists only
+   that job on the Settings page with a sentence for the others, and connects no authoring agent
+   (this driver has no author mode). Its log says so in one line at start.
 3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
 4. Names page: the agent's name, bound to the staff mode, access staff (the admin level the
    game's `MinAdminLevel` lets through, or higher). Agents page: Staff on.

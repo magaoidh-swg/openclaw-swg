@@ -24,7 +24,7 @@ import { loosens, modesView, roleContext, saveMode } from "../../packages/core/m
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { openWebLine } from "../../packages/web/again.js";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
-import { createTurnDesk, runnerRoutes } from "../../packages/core/desk.js";
+import { createTurnDesk, runnerRoutes, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { CORE3_EVENT_KINDS } from "./events.js";
@@ -197,7 +197,7 @@ async function main(): Promise<void> {
   // The Studio's runner signs in with its own key (SWG_MCP_RUNNER_KEY), or the author token while none is set, as on every driver.
   const runnerKey = runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8"));
   if (runnerKey.warning) console.error(`[swg-gamemaster] ${runnerKey.warning}`);
-  const runner = runnerRoutes(desk, runnerKey.key, { sessions: store });
+  const runner = runnerRoutes(desk, runnerKey.key, { sessions: store, jobs: studioJobs({ modes: MODES.map((m) => m.name), voice: false, news: false }) });
   // Switching an agent off also ends the turns it runs, and those that wait for it.
   const setAgentOn = async (id: string, on: boolean) => {
     const agent = await agents.setOn(id, on, OPERATOR_ROLE);
