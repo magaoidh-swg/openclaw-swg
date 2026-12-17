@@ -23,6 +23,13 @@ commits the deployed NGE image is built from; issue #325's research):
   `script/gm/gm_actor.java` (`NEAR_RANGE` 16, `near` on entering, `left` on leaving, `heard`; for
   10 s after it appears it reports `near` once for each player and never `left`).
 
+**A station id may be negative.** The game keeps it as a signed number, and on a live SWG Source
+server every account's station id read from `players` was negative (seen read only on the deployed
+server, issue #354). A reader that takes only digits drops every row without a word: an event then
+paid nobody, and the audit's team section was empty. Every reader of a station id uses `STATION_ID`
+(`packages/core/attendance.ts`, any integer), and no number stands for "no account" in a query
+(`select null`, never `select -1`).
+
 Whether `left` is written when a player logs out inside the volume is *unverified*: the bridge's
 `logout` event closes a presence in any case.
 

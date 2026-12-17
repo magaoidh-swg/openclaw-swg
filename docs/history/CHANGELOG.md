@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A negative station id is read: an event pays its attendees, and the audit shows the team (#354)
+
+- The game's station ids (accounts) are signed, and a live server's are negative. The account
+  reader of an event's attendance and the audit report's team reader took only digits, dropped
+  every row, and so an event paid nobody ("whose account the game's database does not know") and
+  the audit's team section was empty. Both now take any integer (`STATION_ID` in
+  `packages/core/attendance.ts`), and the team query no longer uses `-1` to mean "nobody".
+- When the game answers with a row the service cannot read, the close of an event or the audit's
+  team section now says so (and an event waits and tries again) instead of paying nobody or
+  showing an empty team. No migration.
+- An event closed before this release paid nothing and a second close pays nothing: its attendees
+  get their token from a new event.
+
 ### A rehearsed scene's lines are marked as rehearsal (#334)
 
 - What a character of a rehearsed scene says (the voice job's line) is recorded in the game log as

@@ -187,6 +187,13 @@ export const accountKey = (key: string, stationId: string): string => createHmac
 const OID = /^[1-9][0-9]{0,18}$/;
 
 /**
+ * A station id (an account) as the game's table `players` gives it: any integer. The game keeps it signed, and a live
+ * server's are negative (#354): a pattern that took only digits dropped every row and paid nobody. Read it with this,
+ * never with a pattern of its own.
+ */
+export const STATION_ID = "-?[0-9]{1,20}";
+
+/**
  * The sqlplus script that reads the account of each of these characters from the game's own table `players`, read
  * only, ending with a line that says the answer is whole. Object ids that are not numbers are left out.
  */
@@ -204,17 +211,26 @@ export function accountScript(oids: readonly string[]): string {
   ].join("\n");
 }
 
-/** The rows of accountScript: each character's station id, by its object id. Throws when the answer was cut short. */
+const ACCOUNT_ROW = new RegExp(`^A\\|([1-9][0-9]{0,18})\\|(${STATION_ID})$`);
+
+/**
+ * The rows of accountScript: each character's station id, by its object id. Throws when the answer was cut short, and
+ * when a row of it could not be read: a character the game did answer for is never called unknown to its database.
+ */
 export function parseAccounts(out: string): Map<string, string> {
   const found = new Map<string, string>();
   let whole = false;
+  let rows = 0;
   for (const line of out.split("\n").map((l) => l.trim())) {
     if (line === "E|") whole = true;
-    const m = /^A\|([1-9][0-9]{0,18})\|([0-9]{1,12})$/.exec(line);
+    if (!line.startsWith("A|")) continue;
+    rows += 1;
+    const m = ACCOUNT_ROW.exec(line);
     if (m?.[1] && m[2]) found.set(m[1], m[2]);
   }
   // the answer itself is never quoted: it holds the station ids
   if (!whole) throw new Error(`the answer about characters' accounts was cut short (${found.size} row(s) read, no end line)`);
+  if (found.size < rows) throw new Error(`${rows - found.size} of ${rows} row(s) of the game's answer about characters' accounts could not be read (an object id or a station id that is not a whole number)`);
   return found;
 }
 
