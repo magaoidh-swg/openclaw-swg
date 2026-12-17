@@ -13,6 +13,7 @@ import { asPerson } from "../../packages/core/approvals.ts";
 import { givenTotals } from "../../packages/core/budget.ts";
 import { openStore, sharedStore } from "../../packages/core/store.ts";
 import { setNewsModel } from "../../packages/core/news.ts";
+import { checkContent } from "../../packages/core/content.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
@@ -381,7 +382,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   };
   engine.set("nge", cluster);
   // the game's database, when a test gives it one: the resource report's reading, and the players' structures of each planet
-  const db = { inputs: [] as string[], structures: (more.structures ?? {}) as Record<string, string[]>, down: false, game: madeUpGame() };
+  // stations: each character's account (its station id), by object id, as the game's table players holds it
+  const db = { inputs: [] as string[], structures: (more.structures ?? {}) as Record<string, string[]>, stations: (more.stations ?? {}) as Record<string, string>, down: false, game: madeUpGame() };
   if (more.databaseContainer) {
     engine.set(String(more.databaseContainer), {
       status: "running",
@@ -395,6 +397,11 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (db.down) return { code: 1, stdout: "ORA-12541: TNS:no listener\n" };
         const planet = /o\.scene_id = '([a-z0-9_]+)'/.exec(script)?.[1];
         if (planet) return { code: 0, stdout: `\n${(db.structures[planet] ?? []).map((row) => `S|${row}`).join("\n")}\nE|\n` };
+        // the accounts of the characters an event's herald saw (attendance.ts accountScript)
+        if (/from players p where p\.character_object in/.test(script)) {
+          const asked = (/in \(([0-9, ]+)\)/.exec(script)?.[1] ?? "").split(",").map((o) => o.trim());
+          return { code: 0, stdout: `\n${asked.filter((o) => db.stations[o]).map((o) => `A|${o}|${db.stations[o]}`).join("\n")}\nE|\n` };
+        }
         return { code: 0, stdout: resourceAnswer(db.game) };
       },
     });
@@ -5758,5 +5765,131 @@ describe("the game's shipped holidays as events of the lore (issue #154)", () =>
     expect(await game.server.gm.syncHolidays()).toEqual([]);
     expect(game.calls.filter((c) => c.method === "holiday")).toEqual([]);
     expect(((await game.server.gm.holidaysView()) as { missing?: string }).missing).toMatch(/this needs bridge 4; the game runs bridge 1/);
+  });
+});
+
+describe("an event's attendance (#325)", () => {
+  const DB = { databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
+  const at = (ms: number) => new Date(ms).toISOString();
+  // kira and tobin are two characters of one account; vel is of another, and stays three minutes only
+  const stations = { "101": "5001", "102": "5001", "103": "5002" };
+  const attendanceData = (reward: Record<string, unknown> = { kind: "badge", name: "bdg_community_live_event" }) => ({
+    attendance: { herald: { planet: "tatooine", x: 3470, z: -4850, mobile: "commoner", name: "The Herald" }, word: "present", reward },
+  });
+  const scene = (herald: string, kind: string, who: string, oid: string, ms: number, text?: string): AgentEvent =>
+    parseEventLine(JSON.stringify({ ts: at(ms), type: "scene", scene: herald, actor: "9100", kind, who, who_oid: oid, ...(text ? { text } : {}) })) as AgentEvent;
+
+  async function opened(file: string, data = attendanceData()) {
+    const game = await boot(file, ["kira", "tobin", "vel"], false, { ...DB, stations });
+    const store = await sharedStore({ file }, {});
+    const T0 = tick;
+    await store.saveContent({ id: "the-gathering", kind: "event", title: "The gathering", summary: "Everyone meets the herald.", text: "Come to Mos Eisley.", data: JSON.stringify(data), author: "human", starts: at(T0 - 60_000), ends: at(T0 + 3_600_000) }, "operator", at(T0));
+    await store.setContentState("the-gathering", "approved", "operator", at(T0));
+    return { game, store, T0 };
+  }
+
+  it("counts two characters of one account once, pays one badge, and a second close pays nothing", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const { game, store, T0 } = await opened(file);
+    const did = await game.server.gm.syncEvents();
+    expect(did.join("\n")).toMatch(/"The gathering" \(the-gathering\) opened: its herald .* counts 10 minutes within 16 m of the herald, or saying "present" to it once; every account that attends gets 1 × Live event badge \(community\)/);
+    const run = await store.getEventRun("the-gathering");
+    expect(run).toMatchObject({ state: "open", herald: expect.stringMatching(/^wh-[a-z0-9]{8}$/) });
+    const herald = run?.herald ?? "";
+    expect((await store.worldChanges()).find((c) => c.id === herald)).toMatchObject({ key: "event:the-gathering", kind: "npc" });
+    // kira stands eleven minutes; tobin (her account's other character) says the word; vel stays three minutes
+    await game.server.gm.gameEvents([
+      scene(herald, "near", "Kira", "101", T0),
+      scene(herald, "near", "Tobin", "102", T0 + 1000),
+      scene(herald, "near", "Vel", "103", T0 + 2000),
+      scene(herald, "heard", "Tobin", "102", T0 + 60_000, "I am Present!"),
+      scene(herald, "left", "Vel", "103", T0 + 180_000),
+      scene(herald, "left", "Tobin", "102", T0 + 240_000),
+      scene(herald, "left", "Kira", "101", T0 + 660_000),
+    ]);
+    // the accounts are read once, from the game's database, and kept as a keyed hash: never the station id
+    await game.server.gm.syncEvents();
+    const rows = await store.attendance("the-gathering");
+    expect(rows.map((a) => a.player)).toEqual(["kira", "tobin", "vel"]);
+    expect(rows[0]?.account).toBe(rows[1]?.account);
+    expect(rows[0]?.account).not.toBe(rows[2]?.account);
+    expect(JSON.stringify(rows)).not.toContain("5001");
+    expect(game.db.inputs.some((s) => /from players p where p\.character_object in \(101, 102, 103\)/.test(s) && /set transaction read only/.test(s))).toBe(true);
+    // the end: closed, one payout for the account, none for vel
+    tick = T0 + 3_600_000 + 60_000;
+    expect((await game.server.gm.syncEvents()).join("\n")).toContain("closed: 2 character(s) attended by the rule (10 minutes within 16 m of the herald, or saying \"present\" to it once); 1 account(s) are paid 1 × Live event badge (community) at their next login; 1 more character(s) of an account already counted get nothing");
+    expect((await store.payouts({ arc: "the-gathering" })).map((p) => p.player)).toEqual(["kira"]);
+    expect((await store.worldChanges()).find((c) => c.key === "event:the-gathering")).toBeUndefined();
+    await game.server.gm.payPending();
+    expect(game.calls.filter((c) => c.method === "badge").map((c) => c.params)).toEqual([expect.objectContaining({ player: "kira", action: "grant", name: "bdg_community_live_event" })]);
+    expect((await store.gifts({ arc: "the-gathering" })).map((g) => ({ player: g.player, kind: g.kind, source: g.source, value: g.value }))).toEqual([{ player: "kira", kind: "badge", source: "event", value: 1000 }]);
+    // a second close, by the clock or by a person, pays nothing
+    expect(await game.server.gm.closeEvent("the-gathering")).toMatch(/already closed: nothing more is paid/);
+    await game.server.gm.syncEvents();
+    await game.server.gm.payPending();
+    expect(await store.payouts({ arc: "the-gathering" })).toHaveLength(1);
+    expect(game.calls.filter((c) => c.method === "badge")).toHaveLength(1);
+    // the page: by character, never by account
+    const view = await game.server.gm.eventView("the-gathering");
+    expect(view).toMatchObject({ state: "closed", reward: "1 × Live event badge (community)" });
+    expect(view?.attendees.map((a) => [a.character, a.attended, a.paid, a.sameAccount])).toEqual([
+      ["kira", true, true, false],
+      ["tobin", true, false, true],
+      ["vel", false, false, false],
+    ]);
+    expect(JSON.stringify(view)).not.toMatch(/account"|5001|5002/);
+  });
+
+  it("keeps the count over a restart of the service and of the game", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const { game, store, T0 } = await opened(file);
+    await game.server.gm.syncEvents();
+    const herald = (await store.getEventRun("the-gathering"))?.herald ?? "";
+    await game.server.gm.gameEvents([scene(herald, "near", "Kira", "101", T0)]);
+    // the service starts again on the same store: kira's open presence is still there
+    const again = await boot(file, ["kira", "tobin", "vel"], false, { ...DB, stations });
+    expect((await store.openPresences("kira")).map((a) => a.event)).toEqual(["the-gathering"]);
+    await again.server.gm.gameEvents([scene(herald, "left", "Kira", "101", T0 + 6 * 60_000)]);
+    expect((await store.attendance("the-gathering"))[0]?.seconds).toBe(360);
+    // the game starts again: what was open closes when the old start was last seen up, and counting goes on after
+    tick = T0 + 7 * 60_000;
+    await again.server.gm.syncEvents();
+    await again.server.gm.gameEvents([scene(herald, "near", "Kira", "101", T0 + 7 * 60_000)]);
+    // the clock sees the game up a minute later, and then it is gone and started again
+    tick = T0 + 8 * 60_000;
+    await again.server.gm.syncEvents();
+    again.cluster.startedAt = "2026-12-16T07:00:00.000000000Z";
+    tick = T0 + 9 * 60_000;
+    await again.server.gm.syncEvents();
+    const after = (await store.attendance("the-gathering"))[0];
+    expect(after?.since).toBeUndefined();
+    expect(after?.seconds).toBeGreaterThanOrEqual(360 + 60);
+    // a logout closes a presence too
+    await again.server.gm.gameEvents([scene(herald, "near", "Kira", "101", T0 + 9 * 60_000), parseEventLine(JSON.stringify({ ts: at(T0 + 12 * 60_000), type: "logout", player: "Kira", oid: "101" })) as AgentEvent]);
+    expect((await store.attendance("the-gathering"))[0]?.since).toBeUndefined();
+    tick = T0 + 3_600_000 + 60_000;
+    expect((await again.server.gm.syncEvents()).join("\n")).toContain("1 account(s) are paid");
+  });
+
+  it("refuses a gear token under Official, warns of it under Custom, and pays a holiday's coin only on an event of that holiday", async () => {
+    const official = await boot(undefined, ["kira"], false, { ...DB, ruleset: "official" });
+    const gear = JSON.stringify(attendanceData({ kind: "static_item", name: "item_heroic_token_axkva_01_01", count: 5 }));
+    expect((await official.server.gm.checkEvent(gear)).join("\n")).toMatch(/heroic jewellery with stats .* so this server's ruleset \(Official\) refuses it as an event's reward/);
+    const custom = await boot(undefined, ["kira"], false, DB);
+    expect(await custom.server.gm.checkEvent(gear)).toEqual([]);
+    expect(() => checkContent({ kind: "event", title: "Coins", summary: "s", text: "t", starts: "2026-12-20T10:00:00Z", ends: "2026-12-20T12:00:00Z", data: attendanceData({ kind: "static_item", name: "item_event_halloween_coin", count: 20 }) }, "coins")).toThrow(/Galactic Moon Festival's currency, paid only while it runs/);
+    expect(() => checkContent({ kind: "event", title: "Coins", summary: "s", text: "t", starts: "2026-12-20T10:00:00Z", ends: "2026-12-20T12:00:00Z", data: { ...attendanceData({ kind: "static_item", name: "item_event_halloween_coin", count: 20 }), holiday: "halloween" } }, "coins")).not.toThrow();
+    expect(() => checkContent({ kind: "event", title: "No end", summary: "s", text: "t", starts: "2026-12-20T10:00:00Z", data: attendanceData() }, "no-end")).toThrow(/counts attendance needs ends/);
+  });
+
+  it("does not open without the game's database: attendance is counted by account", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const game = await boot(file, ["kira"], false, {});
+    const store = await sharedStore({ file }, {});
+    await store.saveContent({ id: "no-db", kind: "event", title: "No database", summary: "s", text: "t", data: JSON.stringify(attendanceData()), author: "human", starts: at(tick - 60_000), ends: at(tick + 3_600_000) }, "operator", at(tick));
+    await store.setContentState("no-db", "approved", "operator", at(tick));
+    expect((await game.server.gm.syncEvents()).join("\n")).toMatch(/is not opened: attendance is counted by account, which is read from the game's database/);
+    expect((await store.getEventRun("no-db"))?.state).toBe("waiting");
+    expect((await store.worldChanges()).some((c) => c.key === "event:no-db")).toBe(false);
   });
 });

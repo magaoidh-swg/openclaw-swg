@@ -364,6 +364,56 @@ export interface Participation {
   text: string;
 }
 
+/**
+ * An event of the lore that counts attendance (issue #325, packages/core/attendance.ts): opened when it begins, with its
+ * herald placed and its reward fixed; closed when it ends, when one payout for each account that attended is queued.
+ * `waiting`: it should be open and is not, with why (`result`).
+ */
+export const EVENT_RUN_STATES = ["waiting", "open", "closed"] as const;
+export type EventRunState = (typeof EVENT_RUN_STATES)[number];
+
+export interface EventRun {
+  /** The event's id in the lore. */
+  event: string;
+  state: EventRunState;
+  /** The herald's world change id. */
+  herald?: string;
+  /** The reward fixed when it opened, as JSON ({kind, name, count}): every attendee gets exactly this. */
+  reward: string;
+  /** The rule fixed when it opened, as JSON ({minutes, word?}). */
+  rule: string;
+  opened?: string;
+  closed?: string;
+  /** The start of the game the open presences belong to, and the last time that start was seen up. */
+  boot?: string;
+  alive?: string;
+  /** What the close did, or why it waits. */
+  result?: string;
+  updated: string;
+}
+
+/**
+ * One character at an event: the time spent within reach of its herald, and whether they said its word. The account is
+ * a keyed hash of the game's station id, never the id itself (attendance.ts `accountKey`), and never shown.
+ */
+export interface Attendance {
+  event: string;
+  /** The character's first name, lower case. */
+  player: string;
+  /** The character's object id, as the game wrote it: what the account is read by. */
+  oid?: string;
+  account?: string;
+  /** When the open presence began; unset while they are away. */
+  since?: string;
+  /** Seconds within reach, of presences already closed. */
+  seconds: number;
+  said: boolean;
+  first: string;
+  last: string;
+  /** This character is the one its account is paid through. */
+  paid: boolean;
+}
+
 /** What a player is owed for a phase they took part in. Paid when they are next online. */
 export interface Payout {
   n: number;
@@ -470,8 +520,8 @@ export interface ApprovalFilter {
  */
 export const GIFT_STATES = ["promised", "given", "dropped"] as const;
 export type GiftState = (typeof GIFT_STATES)[number];
-/** Where a gift came from: a tool call, a quest's reward, a phase of an arc. */
-export const GIFT_SOURCES = ["tool", "quest", "arc"] as const;
+/** Where a gift came from: a tool call, a quest's reward, a phase of an arc, an event's attendance (its id in `arc`). */
+export const GIFT_SOURCES = ["tool", "quest", "arc", "event"] as const;
 export type GiftSource = (typeof GIFT_SOURCES)[number];
 
 /** One thing the game master gave a character, or promised as a quest's reward. */
@@ -755,6 +805,18 @@ export interface Store {
   /** Take a pending payout to pay it. False when someone else already has: then leave it alone. */
   claimPayout(n: number, now: string): Promise<boolean>;
   markPayoutPaid(n: number, result: string, now: string): Promise<void>;
+  /** An event's run (#325); undefined before it was ever opened. */
+  getEventRun(event: string): Promise<EventRun | undefined>;
+  /** Every event run, or those in these states; the most recently changed first. */
+  eventRuns(filter?: { states?: readonly EventRunState[]; limit?: number }): Promise<EventRun[]>;
+  /** Write an event's run whole: inserted the first time, replaced after. */
+  putEventRun(run: Omit<EventRun, "updated">, now: string): Promise<void>;
+  /** The characters at an event, first seen first. */
+  attendance(event: string): Promise<Attendance[]>;
+  /** The characters whose presence is open, at every event, or for one character. */
+  openPresences(player?: string): Promise<Attendance[]>;
+  /** Write one character's row at an event whole: inserted the first time, replaced after. */
+  putAttendance(row: Attendance): Promise<void>;
   /** Add a headline. False when it has a key and a headline with that key was already written (whatever became of it). */
   addNews(h: Pick<Headline, "id" | "text" | "planet" | "sourceKind" | "sourceId" | "expires"> & { key?: string; state?: NewsState }, now: string): Promise<boolean>;
   getNews(id: string): Promise<Headline | undefined>;
@@ -1580,7 +1642,57 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`update lesson set scope = substr(scope, 1, length(scope) - 5) || 'lore' where scope like 'name:%:canon'`],
     postgres: [`update lesson set scope = substr(scope, 1, length(scope) - 5) || 'lore' where scope like 'name:%:canon'`],
   },
+  // 41: an event's attendance (issue #325): the run of an event of the lore that counts it, and each character's time
+  // within reach of its herald. The account is a keyed hash, never the game's station id.
+  {
+    id: 41,
+    sqlite: [
+      `create table event_run (event text primary key, state text not null, herald text, reward text not null, rule text not null, opened text, closed text, boot text, alive text, result text, updated text not null)`,
+      `create table attendance (event text not null, player text not null, oid text, account text, since text, seconds integer not null, said integer not null, first text not null, last text not null, paid integer not null, primary key (event, player))`,
+      `create index attendance_open on attendance (since)`,
+    ],
+    postgres: [
+      `create table event_run (event text primary key, state text not null, herald text, reward text not null, rule text not null, opened text, closed text, boot text, alive text, result text, updated text not null)`,
+      `create table attendance (event text not null, player text not null, oid text, account text, since text, seconds bigint not null, said integer not null, first text not null, last text not null, paid integer not null, primary key (event, player))`,
+      `create index attendance_open on attendance (since)`,
+    ],
+  },
 ];
+
+const EVENT_RUN_COLUMNS = "event, state, herald, reward, rule, opened, closed, boot, alive, result, updated";
+type EventRunRow = { event: string; state: string; herald: string | null; reward: string; rule: string; opened: string | null; closed: string | null; boot: string | null; alive: string | null; result: string | null; updated: string };
+function eventRunOf(r: EventRunRow): EventRun {
+  return {
+    event: r.event,
+    state: (EVENT_RUN_STATES as readonly string[]).includes(r.state) ? (r.state as EventRunState) : "waiting",
+    reward: r.reward,
+    rule: r.rule,
+    updated: r.updated,
+    ...(r.herald ? { herald: r.herald } : {}),
+    ...(r.opened ? { opened: r.opened } : {}),
+    ...(r.closed ? { closed: r.closed } : {}),
+    ...(r.boot ? { boot: r.boot } : {}),
+    ...(r.alive ? { alive: r.alive } : {}),
+    ...(r.result ? { result: r.result } : {}),
+  };
+}
+
+const ATTENDANCE_COLUMNS = "event, player, oid, account, since, seconds, said, first, last, paid";
+type AttendanceRow = { event: string; player: string; oid: string | null; account: string | null; since: string | null; seconds: number | string; said: number | string; first: string; last: string; paid: number | string };
+function attendanceOf(r: AttendanceRow): Attendance {
+  return {
+    event: r.event,
+    player: r.player,
+    seconds: Number(r.seconds),
+    said: Number(r.said) === 1,
+    first: r.first,
+    last: r.last,
+    paid: Number(r.paid) === 1,
+    ...(r.oid ? { oid: r.oid } : {}),
+    ...(r.account ? { account: r.account } : {}),
+    ...(r.since ? { since: r.since } : {}),
+  };
+}
 
 /** A row of the table content as the database returns it. */
 type ContentRow = Omit<Content, "starts" | "ends" | "scope"> & { starts: string | null; ends: string | null; scope?: string | null };
@@ -2868,6 +2980,50 @@ function build(db: Db, kind: string, where: string): Store {
 
     async markPayoutPaid(n, result, now) {
       await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
+    },
+
+    async getEventRun(event) {
+      const rows = await db.all<EventRunRow>(`select ${EVENT_RUN_COLUMNS} from event_run where event = ?`, [event]);
+      return rows[0] ? eventRunOf(rows[0]) : undefined;
+    },
+
+    async eventRuns(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
+      const rows = await db.all<EventRunRow>(`select ${EVENT_RUN_COLUMNS} from event_run${where.length ? ` where ${where.join(" and ")}` : ""} order by updated desc limit ?`, args);
+      return rows.map(eventRunOf);
+    },
+
+    async putEventRun(r, now) {
+      const values = [r.state, r.herald ?? null, r.reward, r.rule, r.opened ?? null, r.closed ?? null, r.boot ?? null, r.alive ?? null, r.result ?? null, now];
+      if ((await db.all("select event from event_run where event = ?", [r.event])).length) {
+        await db.run("update event_run set state = ?, herald = ?, reward = ?, rule = ?, opened = ?, closed = ?, boot = ?, alive = ?, result = ?, updated = ? where event = ?", [...values, r.event]);
+      } else {
+        await db.run("insert into event_run (state, herald, reward, rule, opened, closed, boot, alive, result, updated, event) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [...values, r.event]);
+      }
+    },
+
+    async attendance(event) {
+      return (await db.all<AttendanceRow>(`select ${ATTENDANCE_COLUMNS} from attendance where event = ? order by first asc, player asc`, [event])).map(attendanceOf);
+    },
+
+    async openPresences(player) {
+      const rows = await db.all<AttendanceRow>(`select ${ATTENDANCE_COLUMNS} from attendance where since is not null${player ? " and player = ?" : ""} order by event, player`, player ? [player] : []);
+      return rows.map(attendanceOf);
+    },
+
+    async putAttendance(a) {
+      const values = [a.oid ?? null, a.account ?? null, a.since ?? null, Math.round(a.seconds), a.said ? 1 : 0, a.first, a.last, a.paid ? 1 : 0];
+      if ((await db.all("select player from attendance where event = ? and player = ?", [a.event, a.player])).length) {
+        await db.run("update attendance set oid = ?, account = ?, since = ?, seconds = ?, said = ?, first = ?, last = ?, paid = ? where event = ? and player = ?", [...values, a.event, a.player]);
+      } else {
+        await db.run("insert into attendance (oid, account, since, seconds, said, first, last, paid, event, player) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [...values, a.event, a.player]);
+      }
     },
 
     async addNews(h, now) {

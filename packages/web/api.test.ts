@@ -417,6 +417,33 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${off.base}/api/tools`)).json()) as any).actions).toBe(false);
   });
 
+  it("shows an event's attendance by character (#325), and closes it early only while actions are on", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const input = checkContent({ kind: "event", title: "The gathering", summary: "S", text: "X", starts: "2026-12-16T12:00:00Z", ends: "2026-12-16T14:00:00Z", data: { attendance: { herald: { planet: "tatooine", x: 1, z: 2, mobile: "commoner" }, reward: { kind: "badge", name: "bdg_community_live_event" } } } }, "the-gathering");
+    await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    const closed: string[] = [];
+    const serve = async (close: boolean) => {
+      const web = createWeb({
+        store: async () => store,
+        info: async () => ({ version: "9.9.9" }),
+        attendance: { view: async (id) => (id === "the-gathering" ? { event: id, state: "open", attendees: [{ character: "kira", minutes: 4 }] } : undefined), ...(close ? { close: async (id) => (closed.push(id), `${id} closed`) } : {}) },
+      });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const on = await serve(true);
+    expect(await (await fetch(`${on}/api/events/the-gathering/attendance`)).json()).toEqual({ attendance: { event: "the-gathering", state: "open", attendees: [{ character: "kira", minutes: 4 }] }, canClose: true });
+    expect(await (await fetch(`${on}/api/events/no-such/attendance`)).json()).toEqual({ attendance: null, canClose: true });
+    expect(await (await fetch(`${on}/api/events/the-gathering/close`, { method: "POST" })).json()).toEqual({ text: "the-gathering closed" });
+    expect((await fetch(`${on}/api/events/no-such/close`, { method: "POST" })).status).toBe(404);
+    const off = await serve(false);
+    expect(((await (await fetch(`${off}/api/events/the-gathering/attendance`)).json()) as { canClose: boolean }).canClose).toBe(false);
+    expect((await fetch(`${off}/api/events/the-gathering/close`, { method: "POST" })).status).toBe(403);
+    expect(closed).toEqual(["the-gathering"]);
+  });
+
   it("shows an arc's outcomes and the one it ended with, and lets a person correct it while actions are on", async () => {
     const { base, store } = await startWith(true);
     const input = checkContent({ kind: "arc", title: "The Raids", summary: "S", text: "X", data: { outcomes: [{ id: "held", label: "Anchorhead held" }, { id: "fell", label: "Anchorhead fell" }], phases: [{ title: "The gate", text: "x" }] } }, "the-raids-0000");

@@ -185,9 +185,9 @@ player in its own words, and the activity log keeps the service's sentence with 
 | **Rehearsing a draft in game** (#334) | Off | On | Off or on | After: the story runner refuses `rehearse` and `try step`; the data API refuses the same; the Sandbox's rehearsal actions are refused | No button on a draft's page; a call says "rehearsals are off under the Official ruleset" |
 | **Who may be put on the test list** (proposed here, not in #322) | Held: adding a character asks for the password again and is listed in the audit report | As today | Either | After: `saveMode` in `packages/core/modes.ts`, and the data API's `asked` | "Under the Official ruleset a test character is exempt from every rule: adding one asks for the password again and is recorded." (section 12, conflict 5) |
 
-Two settings sit on the Rules page beside the switches without being switches: **the reward token**,
-the game's own item an event pays (#325), and **attendance counted by** character or account
-(section 13, question 3).
+An event's reward token is a field of the event itself (#325), chosen from the game's own tokens
+(`packages/core/tokens.ts`), and attendance is counted by account, always (section 13, question 3):
+neither is a setting of the Rules page.
 
 ### 4.3 A tell, from a player to an answer, under each ruleset
 
@@ -452,21 +452,28 @@ What the design fixes: the report is read only, for the owner only, and says wha
 
 ## 9. An event's attendance and its token (#325)
 
-- **An event** is opened by the Game Master (an agent's open waits for a person, like an arc's
-  start) or by a person: a place, a start, an end, a rule of attendance, and its reward.
+- **An event** is an event of the lore that asks for attendance (`data.attendance`): a person approves
+  it on the Lore page (an agent only drafts it), and it opens by itself when it begins: a place, a
+  start, an end, a rule of attendance, and its reward.
 - **Attendance by rule, from what the game already reports.** A scene's actors write `near` and
   `left` within 16 metres for each player, and `heard` when one speaks
   ([the protocol](../design/gm-bridge-protocol.md)). An event places a herald character, and the
   service counts a player present for N minutes from those events, or present by a named action
-  (saying a word to the herald). Whether a placed world-change character writes `near` and `left`
-  as a scene's actor does is *unverified*; if not, the herald is a scene actor.
+  (saying a word to the herald). A placed world-change character that listens writes `near` and
+  `left` as a scene's actor does: `world kind=npc listens=1` attaches `gm.gm_actor`, whose 16 m trigger
+  volume writes them (dsrc `script/gm/gm_world.java`, `script/gm/gm_actor.java`), so the herald is a
+  world change.
 - **The reward is paid as a phase's payout is**: one `payout` row for each attendee, with `arc` set
   to the event's id and `phase` 0. The table's unique key (player, arc, phase) means a second close
   or a second claim pays nothing, and the row waits until the character's next login. A payout can
   carry an item already (`static_item` is one of `ARC_REWARD_KINDS`).
-- **The token** is an item of the game the owner picks on the Rules page. Which of the game's items
-  are tokens is for #325 to find in the game's tables; nothing is invented.
-- **By character, today.** The driver reads no account from the game: `inspect` reports no account
+- **The token** is one of the game's own: a live-event badge (`collection.tab`), or a holiday's
+  currency on an event that names that holiday. The gear tokens (heroic, battlefield, Galactic Civil
+  War, Chronicles and content tokens) buy gear with stats: refused under Official, warned of
+  otherwise. Nothing is invented. Each token's worth in the budgets is data (`packages/core/tokens.ts`).
+- **By account.** The game's database maps each character to its account (`players.station_id`,
+  src `game/server/database/schema/players.tab`), and the service already reads that database, read
+  only. The account is kept as a keyed hash and never shown: one person's two characters are paid once
   (section 13, question 3).
 - **Under Official** an event's token is earned, and the Given page shows the event, its attendees
   and what each got.
@@ -702,12 +709,11 @@ Each is the owner's to confirm.
    gifts are counted. *Cost of the alternative:* an advantage the service itself hands out, which
    Official exists to prevent. *Cost of the choice:* a teleport for the team is an admin command,
    with no record in this application but the audit report's.
-3. **An event's attendance: by character or by account.** *Taken:* by character now, because the
-   game does not tell the service a character's account (`inspect` reports none); by account once
-   the bridge reports it, which is a small change to `inspect` on the game's side. Under Official
-   the Rules page says which is in force. *Alternative:* wait for the account before building
-   events. *Cost of the choice:* one person with two characters at an event is paid twice until
-   then.
+3. **An event's attendance: by character or by account.** *Taken:* by account, from the start. The
+   premise of the first answer was wrong: the game's own table `players` holds each character's
+   account (`station_id`), and the service reads that database read only, with no game change
+   (issue #325's research). The account is kept as a keyed hash, never shown. *Alternative:* by
+   character. *Cost of the alternative:* one person with two characters is paid twice.
 4. **A rehearsal started by a tell.** *Taken:* left out; it is started in the web application, and
    steered from the game by the Sandbox. *Alternative:* a tell to the Sandbox starts one.
    *Cost of the choice:* one trip to the page per rehearsal.
@@ -820,10 +826,11 @@ flowchart LR
 
 - Where the game writes its customer service log, and any record of trades, mail, bank and bazaar
   transfers (#333). Core3's equivalent.
-- Which of the game's items are tokens (#325).
-- Whether a placed world-change character writes `near` and `left` as a scene's actor does (#325).
+- Which of the game's items are tokens (#325): answered, see section 9.
+- Whether a placed world-change character writes `near` and `left` as a scene's actor does (#325):
+  yes, see section 9.
 - Which read tells the service that another player is near a character (#334).
-- Whether the game can report a character's account through `inspect` without more than a small
-  bridge change (#325).
+- Whether the game can report a character's account (#325): it need not; the game's database holds it
+  (section 9).
 - The cost of a voice line with the new blocks, and whether the provider caches a prompt that short
   (#335).

@@ -142,7 +142,7 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
           kind: item.kind,
           ...(item.name ? { name: item.name } : {}),
           amount: item.amount,
-          value: creditValue(item.kind, item.amount),
+          value: creditValue(item.kind, item.amount, item.name),
           source: from?.source ?? "tool",
           ...(from?.story ? { story: from.story } : {}),
           ...(from?.arc ? { arc: from.arc } : {}),

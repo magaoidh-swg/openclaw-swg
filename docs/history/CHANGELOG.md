@@ -6,6 +6,45 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### An event's attendance, and the same token for everyone who came (#325)
+
+**Read this before you update a running server.**
+
+- **Store migration 41**: the tables `event_run` and `attendance`; applied at the first start. Nothing
+  is written into them until an approved event asks for attendance.
+- **`grant` takes `kind=badge`** (the game's verb `badge`, through `grant` so that it is counted and
+  recorded). A badge counts 1,000 in the budgets, as any object did.
+- **A holiday's currency now counts 100 each in the budgets** (it counted 1,000, as every object):
+  twenty Galactic Moon Festival coins are 2,000 credits' worth, not 20,000. The worths are rows of
+  `packages/core/tokens.ts`; every other object still counts 1,000.
+- **The service reads each attendee's account from the game's database** (`players.station_id`, one
+  read-only query in the database container, as the resource report reads its tables), only for an
+  event that counts attendance. It keeps a keyed hash, never the station id; the key is the key-value
+  row `attendance:key`. Without `databaseContainer` and `dbConnect` such an event is not opened, and its
+  page says why.
+- Built on the research's recommended answers on #325, which the owner has not confirmed yet: the
+  reward is a live-event badge, or a holiday's currency on an event of that holiday, and gear tokens
+  are refused under Official (`EVENT_TOKENS`, `GEAR_TOKENS` and `rewardVerdict`); a token's worth is
+  its row (`HOLIDAY_COIN_WORTH`, `BADGE_WORTH`); attendance is counted by account, always
+  (`packages/core/attendance.ts`); the default rule is ten minutes within 16 m, or the herald's word
+  once (`ATTENDANCE_MINUTES_DEFAULT`, the event's `minutes` and `word`).
+
+What changed:
+
+- An event of the lore may count attendance (`data.attendance`: a herald, minutes, a word, a reward).
+  When it begins and is approved, the service places its herald (a world change that listens and cannot
+  be fought, id `wh-…`) and counts presence from the herald's `near`, `left` and `heard` and from
+  logouts. When it ends, each account that attended gets the same token once, at its next login,
+  through the payout path of the arcs; a second close pays nothing. A herald's words wake no agent.
+- The Lore page: "Count attendance" in an event's editor (the herald's place, creature and name, the
+  minutes, the word, the token), and "Attendance" on the event's page: who came, by character and never
+  by account, what was paid, and "Close it now and pay" (`GET /api/events/<id>/attendance`,
+  `POST /api/events/<id>/close`). The Given page shows such a gift as "event attendance".
+- Corrected in the decision document: the account can be read without a game change (sections 9 and
+  13, question 3), and a placed world character that listens writes `near` and `left`
+  ([note](../knowledge/a-characters-account-is-in-players.md)).
+- "What the words mean" has Attendance, Herald and Token (an event's).
+
 ### One Writer, in the web application only; reviewing feedback is a button (#327)
 
 **Read this before you update a running server.**

@@ -444,6 +444,28 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.calls({ player, role: "stage" })).toHaveLength(2);
     });
 
+    it("keeps an event's run and its attendance (#325), each written whole and read back", async () => {
+      const s = await get();
+      const event = `gathering-${run}`;
+      const at = "2026-12-17T10:00:00.000Z";
+      expect(await s.getEventRun(event)).toBeUndefined();
+      await s.putEventRun({ event, state: "waiting", reward: '{"kind":"badge"}', rule: '{"minutes":10}', result: "no database" }, at);
+      await s.putEventRun({ event, state: "open", herald: "wh-abcdefgh", reward: '{"kind":"badge"}', rule: '{"minutes":10}', opened: at, boot: "b1", alive: at }, "2026-12-17T10:01:00.000Z");
+      expect(await s.getEventRun(event)).toEqual({ event, state: "open", herald: "wh-abcdefgh", reward: '{"kind":"badge"}', rule: '{"minutes":10}', opened: at, boot: "b1", alive: at, updated: "2026-12-17T10:01:00.000Z" });
+      expect((await s.eventRuns({ states: ["open"] })).map((r) => r.event)).toContain(event);
+      expect((await s.eventRuns({ states: ["closed"] })).map((r) => r.event)).not.toContain(event);
+      const kira = `kira${run}`;
+      await s.putAttendance({ event, player: kira, oid: "101", seconds: 0, said: false, first: at, last: at, since: at, paid: false });
+      await s.putAttendance({ event, player: `tobin${run}`, seconds: 0, said: true, first: "2026-12-17T10:00:05.000Z", last: at, paid: false });
+      expect((await s.openPresences(kira)).map((a) => a.event)).toEqual([event]);
+      await s.putAttendance({ event, player: kira, oid: "101", account: "hash", seconds: 660, said: false, first: at, last: "2026-12-17T10:11:00.000Z", paid: true });
+      expect(await s.openPresences(kira)).toEqual([]);
+      expect(await s.attendance(event)).toEqual([
+        { event, player: kira, oid: "101", account: "hash", seconds: 660, said: false, first: at, last: "2026-12-17T10:11:00.000Z", paid: true },
+        { event, player: `tobin${run}`, seconds: 0, said: true, first: "2026-12-17T10:00:05.000Z", last: at, paid: false },
+      ]);
+    });
+
     if (reopen) {
       it("still has it all after being opened again", async () => {
         const s = await reopen();

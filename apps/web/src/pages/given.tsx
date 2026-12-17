@@ -47,9 +47,13 @@ function Source({ g }: { g: Gift }) {
   const link = "text-primary underline-offset-4 hover:underline";
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
-      <span>{g.source === "arc" ? "arc payout" : g.source === "quest" ? "quest reward" : "grant"}</span>
+      <span>{g.source === "arc" ? "arc payout" : g.source === "quest" ? "quest reward" : g.source === "event" ? "event attendance" : "grant"}</span>
       {g.text ? <span className="text-muted-foreground">{g.source === "quest" ? `"${g.text}"` : g.text}</span> : null}
-      {g.arc ? (
+      {g.arc && g.source === "event" ? (
+        <Link className={link} to={`/lore/${g.arc}`}>
+          {g.arc}
+        </Link>
+      ) : g.arc ? (
         <Link className={link} to={`/arcs/${g.arc}`}>
           {g.arc}
         </Link>
@@ -158,7 +162,7 @@ export function GivenPage() {
   return (
     <Page
       title="Given"
-      hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards and arc payouts. Counted in credits' worth: credits as they are, 10 experience = 1, an object = 1,000, a skill = 5,000, a buff = 100. A record: nothing here is written by a person."
+      hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards, arc payouts and what an event's attendance paid. Counted in credits' worth: credits as they are, 10 experience = 1, an object or a badge = 1,000 (a holiday's coin = 100), a skill = 5,000, a buff = 100. A record: nothing here is written by a person."
       actions={
         <Select value={days} onValueChange={(v) => setParams({ days: v })}>
           <SelectTrigger className="w-36">
