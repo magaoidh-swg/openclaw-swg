@@ -57,8 +57,11 @@ director can add a headline of their own, which waits for a person like any risk
 one.
 
 **Who is paid.** A phase can carry rewards, written and approved with the arc. When the phase
-ends, everyone in its ledger is paid them: at once when online, otherwise at their next login. You
-do not pay them yourself, and you do not grant a second time. So the ledger is what you owe your
+ends, everyone in its ledger is paid them: at once when online, otherwise at their next login. Each
+character is paid inside the reward table for their own level, like any other gift: credits and
+experience above it are not paid, and the arc's log says what was cut. So a phase's rewards are
+written for its highest level and paid smaller to a lower one. You do not pay them yourself, and you
+do not grant a second time, nor make up the difference. So the ledger is what you owe your
 care to: one line for every character who really took part, none for one who stood nearby.
 
 **A line in the ledger needs a reason the server can see.** A `count` or `credit` that names a

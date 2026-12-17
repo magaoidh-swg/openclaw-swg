@@ -454,7 +454,7 @@ export function ArcPage() {
                                 {pay ? (
                                   pay.paid ? (
                                     <Badge variant="outline" title={`${when(pay.paid)}: ${pay.result ?? ""}`}>
-                                      {/^NOT paid: the arc's budget/.test(pay.result ?? "") ? "not paid: over the arc's budget" : /NOT paid/.test(pay.result ?? "") ? "payout had a problem" : "paid"}
+                                      {/^NOT paid: the arc's budget/.test(pay.result ?? "") ? "not paid: over the arc's budget" : /NOT paid/.test(pay.result ?? "") ? "payout had a problem" : /cut to the reward table/.test(pay.result ?? "") ? "paid, cut to the reward table" : "paid"}
                                     </Badge>
                                   ) : (
                                     <Badge variant="secondary" title={rewardsOf(pay.rewards)}>

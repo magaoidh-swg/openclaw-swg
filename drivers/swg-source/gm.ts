@@ -107,7 +107,7 @@ import {
 } from "./eval.js";
 import { Refusal } from "./parse.js";
 import { asService, callerNow, needsApproval, needsPerson } from "../../packages/core/approvals.js";
-import { arcBudgetLine, arcCost, dayStart, fmt, left, rewardGifts, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
+import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { Gift } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
@@ -2416,8 +2416,13 @@ export function createGm(d: GmDeps) {
             online.set(due.player, reply?.ok === true && /online=1/.test(reply.text));
           }
           if (!online.get(due.player)) continue;
-          const rewards = JSON.parse(due.rewards) as ChronicleReward[];
+          const written = JSON.parse(due.rewards) as ChronicleReward[];
           if (!(await store.claimPayout(due.n, d.iso()))) continue;
+          // Held to the reward table for this character's level, like any other gift (#268): what is above it is cut,
+          // and the record says so. A level that cannot be read is taken as level 1.
+          const level = rewardTable(await levelOf(due.player, signal));
+          const { pay: rewards, cut } = payoutAt(written, level);
+          const cutNote = cut.length ? `cut to the reward table for ${level.known ? `level ${level.level}` : "level 1 (the level could not be read)"}: ${cut.join("; ")}` : "";
           // The arc's budget is for all of it: what its phases paid and what the quests written for it pay.
           const worth = totalValue(rewardGifts(rewards));
           const spent = await store.giftSum({ arc: due.arc });
@@ -2431,12 +2436,14 @@ export function createGm(d: GmDeps) {
           for (const r of rewards) {
             try {
               // The arc was approved by a person, rewards and all: paying them is not asked about again.
-              const out = await asService(() => api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count }, signal, { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}` }));
+              const out = await asService(() => api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count }, signal, { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` }));
               done.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
             } catch (e) {
               done.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
             }
           }
+          if (cutNote) done.push(cutNote);
+          if (!rewards.length && !cutNote) done.push("nothing to pay");
           await store.markPayoutPaid(due.n, done.join(", "), d.iso());
           await store.addArcLog(due.arc, "payout", `${due.player}, for phase ${due.phase + 1}: ${done.join(", ")}`, d.iso());
           paid += 1;

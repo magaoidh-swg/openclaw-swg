@@ -215,6 +215,43 @@ export function arcCost(phases: ReadonlyArray<{ rewards?: ReadonlyArray<{ kind: 
   return phases.reduce((sum, ph) => sum + totalValue(rewardGifts(ph.rewards)), 0);
 }
 
+/** A reward as a quest, a story or a phase writes it. */
+export interface RewardLine {
+  kind: string;
+  name?: string;
+  count?: number;
+}
+
+/**
+ * One phase's payout for one character, held to the reward table for that character's level like any other gift
+ * (issue #268): its credits and its experience are cut to what the table allows there, in the order they are
+ * written; objects, skills and buffs are paid as written (the table says nothing of them; the budgets count them).
+ * `cut` says, one sentence each, what was not paid and why; empty when nothing was cut.
+ */
+export function payoutAt<R extends RewardLine>(rewards: readonly R[], limit: RewardLimit): { pay: R[]; cut: string[] } {
+  const room: Record<string, number> = { credits: limit.credits, xp: limit.xp };
+  const asked: Record<string, number> = { credits: 0, xp: 0 };
+  const pay: R[] = [];
+  for (const r of rewards) {
+    if (r.kind !== "credits" && r.kind !== "xp") {
+      pay.push(r);
+      continue;
+    }
+    const want = r.count ?? 1;
+    asked[r.kind] = (asked[r.kind] ?? 0) + want;
+    const give = Math.min(want, room[r.kind] ?? 0);
+    room[r.kind] = (room[r.kind] ?? 0) - give;
+    if (give > 0) pay.push({ ...r, count: give });
+  }
+  const at = limit.known ? `level ${limit.level}` : "a level that could not be read, so the table for level 1";
+  const cut: string[] = [];
+  for (const [kind, words] of [["credits", "credits"], ["xp", "experience"]] as const) {
+    const most = kind === "credits" ? limit.credits : limit.xp;
+    if ((asked[kind] ?? 0) > most) cut.push(`${fmt((asked[kind] ?? 0) - most)} of ${fmt(asked[kind] ?? 0)} ${words} not paid: the reward table allows ${fmt(most)} at ${at}`);
+  }
+  return { pay, cut };
+}
+
 /** How an arc's rewards stand against its budget, in one sentence; undefined when it pays nothing. */
 export function arcBudgetLine(phases: Parameters<typeof arcCost>[0], budget: number): string | undefined {
   const cost = arcCost(phases);

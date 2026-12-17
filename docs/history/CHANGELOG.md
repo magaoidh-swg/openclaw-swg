@@ -6,6 +6,26 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### An arc's phase pays each character inside the reward table for their level (#268)
+
+**Read this before you update a running server.** A payout of a running arc that is still owed is
+paid by the new rule: a character of a low level who took part in a phase written for high levels
+is paid less than before. No store migration, nothing to set.
+
+- **A phase's payout is held to the reward table for each receiving character's level**, like any
+  other gift: its credits and its experience above the table for that level are cut, in the order
+  they are written; objects, skills and buffs are paid as written. The level is read from the game
+  when the payout is made (the character is online then); one that cannot be read is taken as level
+  1. The arc's budget still caps the total, counted on what is paid after the cut.
+- **The record says what was cut**: the payout's result and the arc's log (`[payout] kira, for phase
+  1: 1335 credits paid, …, cut to the reward table for level 5: 18,665 of 20,000 credits not paid:
+  …`), and each gift on the Given page (`phase 1, cut to the reward table for level 5`). The arc's
+  page shows such a payout as "paid, cut to the reward table".
+- **Cut, not held**: what is above the table is not parked for a person; a person can give it by
+  hand with `grant`, which holds it to the table again.
+- **The arc form** shows, under a phase's rewards, what a level 1 and a level 90 character who took
+  part receive. The data API has `/api/reward-table`.
+
 ### Four controls ask for the web application's password again, and an open one cannot use them (#277)
 
 **Read this before you update a running server.** No store migration. A server whose web

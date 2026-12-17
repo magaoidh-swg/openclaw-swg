@@ -823,6 +823,33 @@ describe("arc", () => {
     await expect(server.gm.playerHistory({ arc: "missing-0000" })).rejects.toThrow(/no arc/);
   });
 
+  it("pays each character of a phase inside the reward table for their level, and the record says what was cut (#268)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
+    const { server, calls, levels } = await boot(file, ["kira", "tobin", "vess"]);
+    levels.kira = 5;
+    levels.tobin = 90;
+    const store = await sharedStore({ file }, {});
+    const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.name ?? ""} ${c.params.count ?? ""}`.replace(/\s+/g, " ").trim());
+    // 20,000 credits and 5,000 experience: inside the table at level 90 (30,579 and 142,005), far above it at level 5 (1,335 and 1,040)
+    const rewards = [{ kind: "credits", count: 20_000 }, { kind: "xp", name: "quest_combat", count: 5_000 }, { kind: "static_item", name: "item_stimpack_a_02_01" }];
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ ...arc, data: { phases: [{ ...arc.data.phases[0], rewards }, arc.data.phases[1]] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    for (const player of ["kira", "tobin"]) await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player, text: "held the farm" }));
+    await asPerson("operator", () => server.gm.arc({ action: "advance", arc: id, text: "The farm held." }));
+    await server.gm.payPending();
+    expect(grants().filter((g) => g.startsWith("kira"))).toEqual(["kira: credits 1335", "kira: xp quest_combat 1040", "kira: static_item item_stimpack_a_02_01 1"]);
+    expect(grants().filter((g) => g.startsWith("tobin"))).toEqual(["tobin: credits 20000", "tobin: xp quest_combat 5000", "tobin: static_item item_stimpack_a_02_01 1"]);
+    const read = await server.gm.arc({ action: "read", arc: id });
+    expect(read).toContain("[payout] kira, for phase 1: 1335 credits paid, 1040 quest_combat xp paid, item_stimpack_a_02_01 paid, cut to the reward table for level 5: 18,665 of 20,000 credits not paid: the reward table allows 1,335 at level 5; 3,960 of 5,000 experience not paid: the reward table allows 1,040 at level 5");
+    expect(read).toContain("[payout] tobin, for phase 1: 20000 credits paid, 5000 quest_combat xp paid, item_stimpack_a_02_01 paid");
+    expect(read).not.toMatch(/tobin, for phase 1:.*cut/);
+    // the Given page's record names the cut on each gift that was cut
+    const given = await store.gifts({ player: "kira" });
+    expect(given.map((g) => `${g.kind} ${g.amount} ${g.text}`)).toContain("credits 1335 phase 1, cut to the reward table for level 5");
+    expect((await store.gifts({ player: "tobin" })).every((g) => g.text === "phase 1")).toBe(true);
+  });
+
   it("cancels only with the owner's yes, and refuses what is not an arc", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
     const { server } = await boot(file);
