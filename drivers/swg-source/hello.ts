@@ -169,3 +169,30 @@ export function bridgeSummary(info: BridgeInfo): string {
   const need = Math.max(...lacks.map((l) => l.since));
   return `${head}; not in this game: ${lacks.map((l) => l.use).join("; ")} (bridge ${need} has ${lacks.length === 1 ? "it" : "them"}: update the game's scripts)`;
 }
+
+/** The protocol this service speaks (section 1 and 2 of docs/design/gm-bridge-protocol.md). */
+export const PROTOCOL_SPOKEN = 2;
+
+/**
+ * The report of `--bridge-check` (main.ts): what the running game's bridge is, the verbs it answers, and whether
+ * that is all this service uses. `ok` only for a bridge that answers hello, speaks this protocol, has every verb the
+ * service uses and is at least the newest bridge it knows (a later answer of a verb counts too). `info` undefined:
+ * the game could not be asked.
+ */
+export function bridgeCheck(info: BridgeInfo | undefined): { ok: boolean; lines: string[] } {
+  if (!info) return { ok: false, lines: ["the game does not answer: is it running, and is SWG_MCP_SERVER_CONTAINER (GAME_SERVER_CONTAINER in the stack) its cluster container?"] };
+  const lacks = lacking(info);
+  const lines = [
+    info.hello ? `installed: GM bridge ${info.bridge}, protocol ${info.protocol}` : "installed: GM bridge 0 (it does not answer hello: its scripts are from before the bridge carried a version), or none",
+    `verbs: ${info.verbs.join(", ")}`,
+    ...(info.eval !== undefined ? [`eval: ${info.eval ? "on ([GameServer] gmBridgeEval is set: an agent can run code inside the game)" : "off"}`] : []),
+    `this service uses: GM bridge ${BRIDGE_NEWEST}, protocol ${PROTOCOL_SPOKEN}`,
+  ];
+  const protocolOk = !info.hello || info.protocol === PROTOCOL_SPOKEN;
+  if (!protocolOk) lines.push(`the game speaks protocol ${info.protocol}; this service speaks ${PROTOCOL_SPOKEN}: install the bridge release that matches this service`);
+  for (const l of lacks) lines.push(`missing: ${l.verb} (GM bridge ${l.since}): ${l.use}`);
+  const ok = info.hello && protocolOk && !lacks.length && info.bridge >= BRIDGE_NEWEST;
+  if (ok) lines.push("ok: the game has everything this service uses");
+  else if (protocolOk) lines.push(`not complete: install GM bridge ${BRIDGE_NEWEST} (the release gm-bridge-${BRIDGE_NEWEST}), compile, and restart the game`);
+  return { ok, lines };
+}

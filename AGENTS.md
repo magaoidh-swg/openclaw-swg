@@ -93,7 +93,7 @@ around it.
 | Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent, a character's voice, and the runner that answers the names answered here |
 | OpenClaw channel plugins | `plugins/` | In-game tells to an agent. No tools |
 | Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
-| The game's side | Not in this repository: the GM bridge scripts live with the game's scripts | A change there needs a new game image and a restart |
+| The game's side | The GM bridge scripts live with the game's scripts, in the SWG Source forks; `bridge/` here says which files they are and cuts a release of them with an install step (`bridge/README.md`) | A change there needs a new game image and a restart, and a new release |
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
 been tried), [docs/design/game-master.md](docs/design/game-master.md) (layers, state, flows, what

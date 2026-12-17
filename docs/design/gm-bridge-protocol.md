@@ -476,9 +476,10 @@ stop a game server: see the rules below, which exist so that it is not needed.
 ## 4. Tells to the bridge
 
 The chat server, when `[ChatServer] agentChatName` is set, appends a tell addressed to that name to
-`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered. It takes
-one name today; a comma-separated list, with `to` the name that matched, is issue #200. The service
-routes by `to` already, and its setting `chatNames` says which names the game writes for.
+`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered. It takes a
+comma-separated list of names, and `to` is the name that matched, as configured
+([swgsource-src](https://github.com/magaoidh-swg/swgsource-src) pull request 3). The service routes by `to`,
+and its setting `chatNames` says which names the game writes for.
 
 The file is only appended to. Each reader follows it by byte offset and keeps its own place: the
 game master service ([a tell's way in](game-master.md#a-tells-way-in)) and, where one is used, an
@@ -511,7 +512,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 1 | `hello`, `ask`, `map`, `waypoint`, `motd`, `resource`; `news` is known to be there (it came just before the version did) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 19 |
 | 2 | No new verb. `inspect` adds `adminLevel=` (issue #200); the `survey` event (issue #173); the names `support`, `writer` and `gm` are reserved, so no player can take one | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 20 |
 | 3 | `place` (issue #138) and `weather`; a `report` event | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 21 |
-| 4 | `holiday`: the number the service gives it (`BRIDGE_SINCE`); specified on issue #154, not in the game's scripts yet | |
+| 4 | `holiday` (issue #154) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 22 |
 | 5 | `lair` (issue #226) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 23 |
 | 6 | No new verb. `place` answers `v=@` and `v=~` (issue #238): the service reads them from this bridge on (`BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 24 |
 
@@ -529,5 +530,11 @@ this needs bridge 1; the game runs bridge 0 (no hello): update the game's script
 that is not up is not judged: the call says that the game is stopped.
 
 **Adding a verb** therefore touches three places besides the scripts: `VERSION`, this table, and
-`BRIDGE_SINCE`. **A new answer of an existing verb** that an older caller would misread goes in
+`BRIDGE_SINCE`. A new file of the bridge, or a new edit to one of the game's files, also goes into
+[bridge/manifest.json](../../bridge/manifest.json): the release is cut from it ([bridge/README.md](../../bridge/README.md)).
+
+**Releases.** Each version is released as `gm-bridge-<version>`: the scripts, the edits as patches,
+an install step and checksums, cut from tagged commits of the forks by `scripts/bridge-release.mjs`.
+`--bridge-check` of the service asks a running game `hello` and says whether its bridge is all the
+service uses. **A new answer of an existing verb** that an older caller would misread goes in
 `BRIDGE_ANSWERS_SINCE` instead, and the service reads it only from that bridge on.
