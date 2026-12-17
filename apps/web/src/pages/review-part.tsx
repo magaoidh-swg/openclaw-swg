@@ -28,7 +28,7 @@ const RUN_WORDS: Record<ReviewRun["state"], string> = {
 
 const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
-/** The review job's prompt in versions (#329: it was on the Team page). */
+/** The review job's prompt in versions (#329: it was on the Prompts page). */
 function ReviewPrompt() {
   const built = useLoad(() => studio.prompts().catch(() => undefined), []);
   const stored = useLoad(() => api.prompts().catch(() => undefined), []);
@@ -52,7 +52,7 @@ function ReviewPrompt() {
   );
 }
 
-/** The review job's lessons, and a line to write one (#329: they were on the Team page). */
+/** The review job's lessons, and a line to write one (#329: they were on the Memory page). */
 function ReviewLessons() {
   const list = useLoad(() => api.lessons().catch(() => undefined), []);
   const [text, setText] = useState("");

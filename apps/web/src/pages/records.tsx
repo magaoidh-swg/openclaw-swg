@@ -441,7 +441,7 @@ export function CharactersPage() {
           )
         }
       </Loading>
-      {/* what the names answered here remember about each character (#329: it was on the Team page) */}
+      {/* what the names answered here remember about each character (#329: it was on the Memory page) */}
       {there("studio") ? <PlayersSection /> : null}
     </Page>
   );
