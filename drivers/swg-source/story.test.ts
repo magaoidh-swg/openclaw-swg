@@ -1619,7 +1619,7 @@ describe("the stop switch, and a returning player's story", () => {
     tick += 2 * 60 * 1000;
     expect(await asPerson("operator", () => server.gm.stop({}))).toContain("no scene was live");
     // again: nothing is left to stop
-    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the support mode and the gamemaster mode may do alone: a person resumes it on the Modes page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
+    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the support mode and the gamemaster mode may do alone: a person resumes it on the Team page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
   });
 
   it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
@@ -2908,7 +2908,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("grant", { player: "Testa", kind: "credits", count: 5_000_000 }, "qa")).text).toContain("accepted: credits x5000000 to testa");
       expect((await agent("player", { player: "testa", action: "kill" }, "qa")).text).toContain("accepted");
       const other = await agent("grant", { player: "kira", kind: "credits", count: 5 }, "qa");
-      expect(other.text).toBe("error: the qa role changes test characters only: kira is not on the test list (testa). It is refused, not kept for approval; a person adds a test character on the Modes page");
+      expect(other.text).toBe("error: the qa role changes test characters only: kira is not on the test list (testa). It is refused, not kept for approval; a person adds a test character on the Rules page");
       expect((await agent("tell", { to: "kira", text: "hello" }, "qa")).text).toContain("kira is not on the test list");
       expect((await agent("eval", { code: 'return "x";', undo: 'return "x";' }, "qa")).text).toMatch(/^error: the qa role changes test characters only, and this call names no character/);
       expect((await agent("eval", { player: "testa", mode: "destructive", code: 'return "x";' }, "qa")).text).toMatch(/^error: the qa role uses eval with mode=read, change only; mode=destructive/);
@@ -2965,7 +2965,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await modesView(settings, { developer: {}, gamemaster: { as: "SWG_MCP_TOKEN_DIRECTOR" } }, [])).find((m) => m.name === "gamemaster")).toMatchObject({ policy: "all", policyFrom: "file", policyBuiltIn: "risky", token: true, tokenAs: "SWG_MCP_TOKEN_DIRECTOR", was: ["director", "stage"] });
     });
 
-    it("a policy saved on the Modes page is used on the next call and survives a restart", async () => {
+    it("a policy saved on the Team page is used on the next call and survives a restart", async () => {
       const dir = mkdtempSync(join(tmpdir(), "modes-"));
       const storyFile = join(dir, "stories.db");
       const before = await service(storyFile);
@@ -3090,7 +3090,7 @@ describe("approvals: a risky action waits for a person", () => {
         ["developer (openclaw)", 9000],
         ["Paymaster", 9000],
       ]);
-      // the Modes page counts the agents of a mode that can connect
+      // the Team page counts the agents of a mode that can connect
       await store.revokeAgent(paymaster.id, iso());
       expect((await modesView(settings, { developer: {} }, [], await store.agents())).map((m) => [m.name, m.agents]).slice(0, 2)).toEqual([
         ["developer", 1],
@@ -3555,7 +3555,7 @@ describe("approvals: a risky action waits for a person", () => {
       await store.saveTellName(keeper({ eventsPerDay: 10 }), "operator", at);
       expect(await wakes([line({ type: "prop", kind: "found", oid: "801", player: "kira" })])).toBe(1);
 
-      // the game master's agent switched off on the Agents page: events start nothing, and switching it off stopped what waited
+      // the game master's agent switched off on the Team page: events start nothing, and switching it off stopped what waited
       const gm = (await agents.list()).find((a) => a.defined === "gamemaster")!;
       await agents.setOn(gm.id, false, "operator");
       await desk.stopAll("operator", "its agent was switched off", "gamemaster");
@@ -3960,7 +3960,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(three.session.returning).toBe(true);
       expect(greeted()).toBe(2);
       await end(three.n, { state: "done", reply: "Welcome back." });
-      // the name's own window, from the Names page; 0 hours: never returning
+      // the name's own window, from the Team page; 0 hours: never returning
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ keepTurns: 2, summariseAfter: 4, idleHours: 0 }) }, "operator", new Date().toISOString());
       await tell("Kira", "Again.");
       expect(((await claim()) as ClaimedTurn).session).toEqual({ id: "support.kira", agent: "support", keepTurns: 2, summariseAfter: 4, returning: false });

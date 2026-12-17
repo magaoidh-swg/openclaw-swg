@@ -56,7 +56,7 @@ async def run_turns(  # noqa: PLR0913 - the parts a test replaces are given by n
     ends: list[TurnEnd] = []
     deadline = time.monotonic() + seconds
 
-    async def from_env() -> ModelChoice:
+    async def from_env(_turn: ClaimedTurn) -> ModelChoice:
         return from_environment(settings, "answer")
 
     # a client given by the Studio is its own and stays open; one made here is closed here

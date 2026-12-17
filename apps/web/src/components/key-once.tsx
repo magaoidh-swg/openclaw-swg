@@ -1,5 +1,5 @@
 // The one time a connection key is on the screen: the key, and the configuration a program takes
-// to connect with it. Used by the Agents page and Connect a coding agent.
+// to connect with it. Used by the Team page and Connect a coding agent.
 import { toast } from "sonner";
 import { Code } from "@/components/rows";
 import { Button } from "@/components/ui/button";

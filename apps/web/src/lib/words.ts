@@ -114,7 +114,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox and the Writer. Reviewing feedback is a button on the Feedback page, not an agent on the list. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Writer runs here too, behind the Studio chat, and is never reached from the game.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Team page: the Game master, Support, the Sandbox and the Writer. Reviewing feedback is a button on the Feedback page, not an agent on the list. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Writer runs here too, behind the Studio chat, and is never reached from the game.",
+      },
+      {
+        word: "Team",
+        means:
+          "The page with one card for each of this server's agents: what it is for, the names players reach it by, what it may do alone and what waits for you, its limits, its model, and each name's prompt and lessons. Example: on the Game Master's card you add the name Holocron for everyone and give the Game Master a stronger model than Support's.",
+      },
+      {
+        word: "Its model (an agent's)",
+        means:
+          "The model and effort an agent's turns in game run on, chosen on its card of the Team page. Without one of its own, it follows the job \"Answering a player in game\" on Settings. Example: Support stays on Claude Haiku 5.5 at low effort, the Game Master writes quests on Claude Sonnet 5.5; the Model use page shows each agent's turns on its own model.",
       },
       {
         word: "Coding agent",
@@ -124,7 +134,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Tester key",
         means:
-          "The key a coding agent connects with for automated tests: it reads everything, and changes the test characters only (the list on the Modes page). A change to any other character is refused, and says so. Its calls are in the activity log under the name Tester; its id in keys and the log is qa (SWG_MCP_TOKEN_QA). Example: a Tester key gives the test character kira a quest item and reads her inventory; giving one to mira is refused.",
+          "The key a coding agent connects with for automated tests: it reads everything, and changes the test characters only (the list on the Rules page). A change to any other character is refused, and says so. Its calls are in the activity log under the name Tester; its id in keys and the log is qa (SWG_MCP_TOKEN_QA). Example: a Tester key gives the test character kira a quest item and reads her inventory; giving one to mira is refused.",
       },
       {
         word: "Developer key",
@@ -134,7 +144,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Name",
         means:
-          "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and GM to the Sandbox for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
+          "What a player types after /tell to reach this server's AI: Support, for example. On the Team page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and GM to the Sandbox for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
       },
       {
         word: "Sandbox",
@@ -149,7 +159,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Answered here",
         means:
-          "Every name of the Names page: this application answers its tells with its own agent. Each tell becomes a turn of the Studio's runner, with the mode's tools, for the player who asked and nobody else, so a name is bound only to a mode the runner knows. A name kept from a version in which a name could be answered outside this application is not answered until a person chooses its mode and saves it; the Names page and the Now page say so. Example: kira's \"my quest item is gone\" to Support is answered by Support from this application.",
+          "Every name of the Team page: this application answers its tells with its own agent. Each tell becomes a turn of the Studio's runner, with the mode's tools, for the player who asked and nobody else, so a name is bound only to a mode the runner knows. A name kept from a version in which a name could be answered outside this application is not answered until a person chooses its mode and saves it; the Team page and the Now page say so. Example: kira's \"my quest item is gone\" to Support is answered by Support from this application.",
       },
       {
         word: "Turn",
@@ -159,7 +169,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "An event of the game",
         means:
-          "What starts a turn that is not a tell: on a Core3 server, the game's own line about a character (a death, a badge, a help ticket, a login while they have something open), for a name that ticked that kind on the Names page and takes a tell from that character. The turn is quiet: its answer is a note on the Turns page. Example: Ann's death starts one turn of Holo; Bob, who is not an admin, starts none for a name of the game's admins.",
+          "What starts a turn that is not a tell: on a Core3 server, the game's own line about a character (a death, a badge, a help ticket, a login while they have something open), for a name that ticked that kind on the Team page and takes a tell from that character. The turn is quiet: its answer is a note on the Turns page. Example: Ann's death starts one turn of Holo; Bob, who is not an admin, starts none for a name of the game's admins.",
       },
       {
         word: "Turn the game started",
@@ -178,7 +188,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Switched off",
-        means: "An agent that may not act. Every request it makes is refused with a sentence, whatever key it connects with, until a person switches it on again on the Agents page. Nothing else is touched. Example: switch the Game master off while you change its instructions.",
+        means: "An agent that may not act. Every request it makes is refused with a sentence, whatever key it connects with, until a person switches it on again on the Team page. Nothing else is touched. Example: switch the Game master off while you change its instructions.",
       },
       {
         word: "Withdraw",
@@ -262,7 +272,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Conversation (kept)",
         means:
-          "What a name answered here keeps of its talk with one character, from one turn to the next: the newest turns word for word and a summary of the older ones, as the name's settings on the Names page say. Read and forgotten on the character's page; all of a name's forgotten on the Names page. One nobody used for the name's days (at most 30) is forgotten by itself. Example: kira comes back after a day; Support's answer knows, from the summary, that her datapad was given back.",
+          "What a name answered here keeps of its talk with one character, from one turn to the next: the newest turns word for word and a summary of the older ones, as the name's settings on the Team page say. Read and forgotten on the character's page; all of a name's forgotten on the Team page. One nobody used for the name's days (at most 30) is forgotten by itself. Example: kira comes back after a day; Support's answer knows, from the summary, that her datapad was given back.",
       },
       {
         word: "Note about a player",
@@ -343,7 +353,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "One of the ways an arc can end, named when it is written: 2 to 6, each with an id and the words the news says. Its last phase ends with one: the one it gives on its count or when its days run out, or the one chosen by whoever ends it. An arc that follows can start only on the outcome it names. You correct it on the arc's page until such an arc has started. Example: \"The Raids\" can end \"Anchorhead held\" or \"Anchorhead fell\"; its last phase gives \"held\" when 40 raiders are defeated and \"fell\" if its 14 days run out first.",
       },
-      { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing (the developer and QA only), what is held and what is not on its list (acts alone inside its list), the risky and held ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
+      { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing (the developer and QA only), what is held and what is not on its list (acts alone inside its list), the risky and held ones, or every change. Chosen on an agent's card on the Team page, or on Connect a coding agent for a Tester or Developer key, and used from the next call on." },
       {
         word: "Held",
         means:
@@ -352,7 +362,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Acts alone inside its list",
         means:
-          "The approval policy that lets a mode do what its own list says with nobody asked, up to its counts for the day. Everything held, and everything risky that is not on the list, still waits. The list is the mode's own, shown on the Modes page; only a mode with one is offered this. Example: during the second phase of an arc that places raiders on Tatooine, the game master adds a raider camp there by itself, at most three a day.",
+          "The approval policy that lets a mode do what its own list says with nobody asked, up to its counts for the day. Everything held, and everything risky that is not on the list, still waits. The list is the mode's own, shown on the Team page; only a mode with one is offered this. Example: during the second phase of an arc that places raiders on Tatooine, the game master adds a raider camp there by itself, at most three a day.",
       },
       {
         word: "Ran without asking",
@@ -362,9 +372,9 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Pause (a mode's autonomy)",
         means:
-          "Stops a mode acting alone until a person clicks Resume: it then asks as under \"risky actions wait\". On the Modes page, with why; Stop everything pauses every mode. Example: you pause the game master after a camp was put in the wrong place, look at the Approvals page, and resume it the next morning.",
+          "Stops a mode acting alone until a person clicks Resume: it then asks as under \"risky actions wait\". On the Team page, with why; Stop everything pauses every mode. Example: you pause the game master after a camp was put in the wrong place, look at the Approvals page, and resume it the next morning.",
       },
-      { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
+      { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Rules page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
     ],
   },
   {
@@ -512,7 +522,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Too small for this job",
-        means: "A warning on the Settings page, and on the Names page for the model that answers players: this model has been seen to fail this job on a real server. Nothing is refused: it is a warning. Example: qwen3:14b answering players closed a ticket it had not verified.",
+        means: "A warning on the Settings page, and on the Team page for the model that answers players: this model has been seen to fail this job on a real server. Nothing is refused: it is a warning. Example: qwen3:14b answering players closed a ticket it had not verified.",
       },
       {
         word: "Tokens in, tokens out",

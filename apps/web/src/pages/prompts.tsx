@@ -48,7 +48,7 @@ function Diff({ before, after, label }: { before: string; after: string; label: 
 }
 
 /** What a card shows of a prompt that is not a person's: its built-in text and hash, what the service writes above it, and its latest runs. */
-interface Slot {
+export interface Slot {
   slot: string;
   /** The card's anchor: the job ("story"), or name-<name> */
   id: string;
@@ -65,10 +65,10 @@ const JOB_HEADER =
 const NAME_HEADER =
   "Below the service's part, which no version changes: who the turn answers and its limits, the mode's tools and limits, and the rules every agent connected to this server is told, with the list of guides. A text that says otherwise changes nothing the name may do: the service refuses the call.";
 
-const jobSlot = (b: BuiltInPrompt): Slot => ({ slot: b.slot, id: b.job, label: b.label, text: b.text, hash: b.hash, header: JOB_HEADER, runs: b.runs });
-const nameSlot = (n: NamePromptView): Slot => ({ slot: n.slot, id: `name-${n.name.toLowerCase()}`, label: `${n.name} (the ${n.mode} mode)`, text: n.text, hash: n.hash, header: NAME_HEADER, runs: n.runs });
+export const jobSlot = (b: BuiltInPrompt): Slot => ({ slot: b.slot, id: b.job, label: b.label, text: b.text, hash: b.hash, header: JOB_HEADER, runs: b.runs });
+export const nameSlot = (n: NamePromptView): Slot => ({ slot: n.slot, id: `name-${n.name.toLowerCase()}`, label: `${n.name} (the ${n.mode} mode)`, text: n.text, hash: n.hash, header: NAME_HEADER, runs: n.runs });
 
-function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: PromptSlotView; actions: boolean; onSaved: (v: PromptSlotView) => void }) {
+export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: PromptSlotView; actions: boolean; onSaved: (v: PromptSlotView) => void }) {
   const standing = promptStanding(builtIn, view.versions, view.live);
   const [text, setText] = useState(standing.text);
   const [why, setWhy] = useState("");
@@ -342,7 +342,7 @@ export function PromptsPage() {
   const built = useLoad(() => studio.prompts(), []);
   const stored = useLoad(() => api.prompts(), []);
   const [saved, setSaved] = useState<Record<string, PromptSlotView>>({});
-  // the Names page links to a name's card
+  // the Team page links to a name's card
   useScrollToHash(Boolean(stored.data));
   return (
     <Page
@@ -370,7 +370,7 @@ export function PromptsPage() {
                 />
               ) : (
                 <Empty>
-                  No name is answered here. Each name of the <Link to="/names">Names page</Link> gets a prompt of its own.
+                  No name is answered here. Each name of the <Link to="/team">Team page</Link> gets a prompt of its own.
                 </Empty>
               )}
             </Section>

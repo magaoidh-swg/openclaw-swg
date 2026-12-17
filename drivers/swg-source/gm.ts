@@ -455,7 +455,7 @@ export function createGm(d: GmDeps) {
         () => undefined,
       );
       if (admin === undefined) throw new Refusal(`whether ${player} is of the team cannot be read now (are they online?): a rehearsal is played for a character of the test list or of the team only`);
-      if (!admin) throw new Refusal(`${player} is not on the test list and not of the team: a rehearsal is played for one of them only (the test list is on the Modes page)`);
+      if (!admin) throw new Refusal(`${player} is not on the test list and not of the team: a rehearsal is played for one of them only (the test list is on the Rules page)`);
     }
     const near = nearbyPlayers(await readVerb("situation", { player, range: REHEARSAL_RANGE }, signal).catch(() => ""));
     if (near === undefined) throw new Refusal(`who is near ${player} cannot be read now, so nothing is placed: a rehearsal is placed only with no other player within ${REHEARSAL_RANGE} m`);
@@ -1477,7 +1477,7 @@ export function createGm(d: GmDeps) {
 
   /**
    * Send text as tells, split at the 512-character limit. Not journalled. From agentChatName, or
-   * from `from`: a name of the Names page, which the service's own answers are sent from.
+   * from `from`: a name of the Team page, which the service's own answers are sent from.
    */
   async function sendTell(to: unknown, text: unknown, signal?: AbortSignal, from?: string): Promise<{ to: string; parts: string[]; ids: string[] }> {
     const name = playerArg(to, "to");
@@ -2666,7 +2666,7 @@ export function createGm(d: GmDeps) {
       const alone = MODES.filter((r) => r.autonomy);
       const who = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";
       for (const r of alone) await store.setSetting(pausedKey(r.name), pauseValue(`Stop everything: ${why}`), who, now);
-      if (alone.length) out.push(`paused what ${alone.map((r) => `the ${r.name} mode`).join(" and ")} may do alone: a person resumes it on the Modes page or the Now page.`);
+      if (alone.length) out.push(`paused what ${alone.map((r) => `the ${r.name} mode`).join(" and ")} may do alone: a person resumes it on the Team page or the Now page.`);
       // every scene that can still be alive: staged in the last three hours, and not ended since
       const ended = new Set(journal.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
       // Its own minutes are in what was journalled ("…, 30 min"); an actor the game reported gone is not counted.

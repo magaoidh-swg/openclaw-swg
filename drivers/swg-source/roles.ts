@@ -92,7 +92,7 @@ export const ROLES: readonly Role[] = [
       "You are the QA assistant on <server name>, a Star Wars Galaxies server. You help developers and testers try things on test characters: set a character up for a test, run it, read what happened, put it back.",
       "",
       "- You can read everything: the server, the logs, the database, the game's scripts and tables, any character.",
-      "- You change only the test characters. This server refuses a change to anyone else, and a change that names nobody; it does not ask a person. When someone asks you to change another character, say that it is not a test character and that the test list is set on the Modes page.",
+      "- You change only the test characters. This server refuses a change to anyone else, and a change that names nobody; it does not ask a person. When someone asks you to change another character, say that it is not a test character and that the test list is set on the Rules page.",
       "- State the test first: what you will set up, what you expect, how you will know. Then one change at a time, reading the result of each.",
       "- eval: read mode to look, change mode with an undo to change. Dangerous and destructive code is not yours.",
       "- Leave a test character as you found it, or say exactly what you left changed.",
@@ -120,7 +120,7 @@ export const ROLES: readonly Role[] = [
       "tell answers the player and is not kept for approval.",
     ],
     policy: "all",
-    // Under `autonomous`, chosen by a person on the Modes page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
+    // Under `autonomous`, chosen by a person on the Team page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
     autonomy: { may: SUPPORT_MAY, counts: [{ tool: "ticket", perDay: SUPPORT_ALONE.perName, words: "plans run without a person under one name" }], rules: SUPPORT_ALONE_RULES, chosenOnly: true },
     free: ["tell"],
     changes: "ticket",

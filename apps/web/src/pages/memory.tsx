@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, type Lesson, type LessonList } from "@/lib/api";
+import { api, type Lesson, type LessonList as LessonsView } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, toolOf } from "@/lib/lessons";
@@ -47,7 +47,7 @@ function LessonRow({ l, actions, onChanged }: { l: Lesson; actions: boolean; onC
 }
 
 /** The lessons of one scope, or of one name with its tools, active first. */
-function LessonList({ lessons, actions, onChanged, toolOfLesson }: { lessons: Lesson[]; actions: boolean; onChanged: () => void; toolOfLesson?: (l: Lesson) => string | undefined }) {
+export function LessonList({ lessons, actions, onChanged, toolOfLesson }: { lessons: Lesson[]; actions: boolean; onChanged: () => void; toolOfLesson?: (l: Lesson) => string | undefined }) {
   const active = lessons.filter((l) => l.state === "active");
   return (
     <>
@@ -105,7 +105,7 @@ export function MemoryPage() {
       hint="What this server has learned about how its agents should work, one line each. The next run of a lesson's scope is given it after its prompt, under “What this server has learned”; a lesson for one of a name's tools is given under that tool's description. A lesson is advice: what an agent may do is held by the service, whatever a lesson says. A fact about the world belongs in the lore."
     >
       <Loading of={list}>
-        {(d: LessonList) => (
+        {(d: LessonsView) => (
           <>
             <Section title="Write a lesson">
               <Card>
@@ -182,7 +182,7 @@ export function MemoryPage() {
               return (
                 <Section key={key} title={name ? `The name ${name.name}` : `The name ${key}, not answered here`}>
                   <p className="text-sm text-muted-foreground">
-                    {name ? scopeLine(nameScope(key), mine.filter((l) => l.state === "active").length) : "No turn gets these: this name is not answered here. Save it on the Names page, or retire them."}
+                    {name ? scopeLine(nameScope(key), mine.filter((l) => l.state === "active").length) : "No turn gets these: this name is not answered here. Save it on the Team page, or retire them."}
                   </p>
                   <LessonList lessons={mine} actions={d.actions} onChanged={() => list.reload()} toolOfLesson={(l) => toolOf(l.scope, key)} />
                 </Section>

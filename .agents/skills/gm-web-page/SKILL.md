@@ -40,7 +40,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
-- **A link to a card on another page** (`/modes#qa`) lands on it only if the page scrolls there
+- **A link to a card on another page** (`/team#support`) lands on it only if the page scrolls there
   itself: the card is drawn after the data arrives, and the browser scrolls to a hash only when the
   element is already there. A page with such cards calls `useScrollToHash(Boolean(loaded.data))`
   (`apps/web/src/hooks/use-scroll-to-hash.ts`) and gives each card the `id` and `scroll-mt-4`.

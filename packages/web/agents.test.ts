@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { agentState, clientConfig, connectsWith, costWords, dollars, harnessConfigs, KEY_KINDS, keyKindOf, type AgentLike, keyUnderRules, splitAgents, tokenCount } from "../../apps/web/src/lib/agents.ts";
 
-describe("the Agents page's words", () => {
+describe("the Team page's words", () => {
   it("writes the entry for an MCP client's configuration from this server's address and the token", () => {
     const config = JSON.parse(clientConfig("https://gm.example.net/", "swgm_made-up-token")) as { mcpServers: Record<string, { type: string; url: string; headers: Record<string, string> }> };
     expect(config.mcpServers["swg-gamemaster"]).toEqual({ type: "http", url: "https://gm.example.net/mcp", headers: { Authorization: "Bearer swgm_made-up-token" } });
@@ -43,7 +43,7 @@ describe("Connect a coding agent (#332)", () => {
     const [tester, developer] = KEY_KINDS;
     expect(keyUnderRules(developer, "test", "official")).toMatch(/^Under the Official ruleset a Developer key changes the test characters only: .* waits for a person on the Approvals page\.$/);
     expect(keyUnderRules(developer, "test", "custom")).toMatch(/^Under this server's ruleset a Developer key changes the test characters only/);
-    expect(keyUnderRules(developer, "on", "relaxed")).toBe("Under this server's ruleset a Developer key may do everything, as its approval policy on the Modes page says.");
+    expect(keyUnderRules(developer, "on", "relaxed")).toBe("Under this server's ruleset a Developer key may do everything, as its approval policy on Connect a coding agent says.");
     expect(keyUnderRules(developer, undefined, undefined)).toBeUndefined();
     expect(keyUnderRules(tester, "test", "official")).toBeUndefined();
   });
@@ -71,7 +71,7 @@ describe("the Model use page's words", () => {
   });
 });
 
-describe("how the Agents page says an agent connects", () => {
+describe("how the Team page says an agent connects", () => {
   const fixed = [
     { role: "developer", variable: "SWG_MCP_TOKEN" },
     { role: "author", variable: "SWG_MCP_TOKEN_AUTHOR" },

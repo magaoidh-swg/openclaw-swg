@@ -105,7 +105,7 @@ export interface NgeSettings {
   agentChatName: string;
   /**
    * Every name the game's chat server writes tells for: the game's `[ChatServer] agentChatName`
-   * once it takes a list (Support, Writer, GM). Default: agentChatName alone. The Names page warns
+   * once it takes a list (Support, Writer, GM). Default: agentChatName alone. The Team page warns
    * about a name the game does not write tells for.
    */
   chatNames: string[];
@@ -117,7 +117,7 @@ export interface NgeSettings {
   protectedCharacters: string[];
   /** Characters qatool may run /qatool as. Empty: qatool is off. */
   staffCharacters: string[];
-  /** Characters the QA mode may change, until a list is saved on the Modes page. */
+  /** Characters the QA mode may change, until a list is saved on the Rules page. */
   testCharacters: string[];
   /** Item grants above this count wait for a person's approval. */
   bulkCount: number;
@@ -145,7 +145,7 @@ export interface NgeSettings {
   ruleset?: Ruleset;
   /** Under the configuration's Custom: a value for each switch; a switch left out is Official's. */
   rules?: Partial<Record<SwitchId, string>>;
-  /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Modes page wins over both. */
+  /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Team page wins over both. */
   approvalPolicy: Record<string, ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. By role name, with `default` for the rest. */
   approvalHours: Record<string, number>;

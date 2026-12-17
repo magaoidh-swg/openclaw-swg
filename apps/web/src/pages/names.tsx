@@ -1,23 +1,23 @@
-// Names and Tells. A name is what a player types after /tell: it is bound to one mode and says who
-// may use it. The service reads the game's tells itself and records, for each, the name it went
-// to or why it was refused, and this application's own agent answers it (the Turns page). A name
-// kept from before every name was answered here (issue #229) waits for a person to save it.
-import { useState, type FormEvent } from "react";
+// A name's form and row, and the Tells page. A name is what a player types after /tell: it is bound
+// to one agent and says who may use it; the Team page shows each agent's names on its card (#328).
+// The service reads the game's tells itself and records, for each, the name it went to or why it was
+// refused, and this application's own agent answers it (the Turns page). A name kept from before
+// every name was answered here (issue #229) waits for a person to save it.
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Page, PlayerLink, Section } from "@/components/rows";
+import { Empty, Loading, Page, PlayerLink } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, studio, type JobSetting, type NameList, type Tell, type TellName } from "@/lib/api";
+import { api, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
-import { ActionsOff } from "@/pages/operate";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
+import { nameAnchor } from "@/lib/team";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
 type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Limits; level: string; events: string[]; starts: string };
@@ -40,9 +40,13 @@ const formOf = (n: TellName, modes: NameList["modes"]): Form => ({
 /** The limits a person typed, as numbers; an empty box keeps the default. */
 const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
 
-/** The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. */
-function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; old?: TellName; answer?: JobSetting; onSaved: () => void; onCancel?: () => void }) {
-  const [form, setForm] = useState<Form>(old ? formOf(old, list.modes) : { ...EMPTY, name: list.names.length ? "" : list.chatName });
+/**
+ * The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. `agent`: the agent
+ * whose card it is on (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
+ * run on, for the price check of a cents limit (#288).
+ */
+export function NameForm({ list, old, agent, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
+  const [form, setForm] = useState<Form>(old ? { ...formOf(old, list.modes), ...(agent ? { mode: agent } : {}) } : { ...EMPTY, mode: agent ?? "", name: list.names.length ? "" : list.chatName });
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const problem = nameProblem(form, list.modes, list.rules);
@@ -70,23 +74,25 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
           <Label htmlFor={`${id}-name`}>Name in game</Label>
           <Input id={`${id}-name`} className="w-56" maxLength={40} placeholder={list.chatName || "Support"} disabled={old !== undefined} value={form.name} onChange={(e) => set({ name: e.target.value })} />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-mode`}>Mode</Label>
-          <Select value={form.mode} onValueChange={(mode) => set({ mode })}>
-            <SelectTrigger id={`${id}-mode`} className="w-48" aria-label="Mode">
-              <SelectValue placeholder="Choose a mode" />
-            </SelectTrigger>
-            <SelectContent>
-              {list.modes
-                .filter((m) => m.inside)
-                .map((m) => (
-                  <SelectItem key={m.name} value={m.name}>
-                    {m.title}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {agent ? null : (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-mode`}>Agent</Label>
+            <Select value={form.mode} onValueChange={(mode) => set({ mode })}>
+              <SelectTrigger id={`${id}-mode`} className="w-48" aria-label="Agent">
+                <SelectValue placeholder="Choose an agent" />
+              </SelectTrigger>
+              <SelectContent>
+                {list.modes
+                  .filter((m) => m.inside)
+                  .map((m) => (
+                    <SelectItem key={m.name} value={m.name}>
+                      {m.title}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-access`}>Who may use it</Label>
           <Select value={form.access} onValueChange={(access) => set({ access })}>
@@ -192,7 +198,11 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
   );
 }
 
-function NameRow({ name, list, answer, onChanged }: { name: TellName; list: NameList; answer?: JobSetting; onChanged: () => void }) {
+/**
+ * One name of an agent, on its card of the Team page (#328): who may use it, its limits, and what a person can do with it.
+ * `agent`: the agent it is changed as, when the name is answered here; `children`: the name's prompt and lessons.
+ */
+export function NameRow({ name, list, agent, answer, onChanged, children }: { name: TellName; list: NameList; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onChanged: () => void; children?: ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -223,34 +233,21 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
     setBusy(false);
   };
   return (
-    <li className="flex flex-col gap-3 p-4" id={name.name.toLowerCase()}>
+    <li className="flex scroll-mt-4 flex-col gap-3 p-4" id={nameAnchor(name.name)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-base font-medium">{name.name}</span>
         {name.on ? <Badge>switched on</Badge> : <Badge variant="outline">switched off</Badge>}
         {name.answers ? null : <Badge variant="destructive">waiting for a person</Badge>}
         {rulesetNote(name, mode, list.rules) ? <Badge variant="destructive">refused by the ruleset</Badge> : null}
-        <span className="text-sm">
-          <Link className="underline underline-offset-4" to={`/modes#${name.mode}`}>
-            {mode?.title ?? name.mode}
-          </Link>{" "}
-          mode, for {accessText(name)}
-        </span>
+        <span className="text-sm">for {accessText(name)}</span>
         {name.starts === "words" ? <Badge variant="secondary">{STARTS_WORDS.words.label}</Badge> : null}
         <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/tells?name=${encodeURIComponent(name.name)}`}>
           its tells
         </Link>
         {name.answers ? (
-          <>
-            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/turns?name=${encodeURIComponent(name.name)}`}>
-              its turns
-            </Link>
-            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/prompts#name-${name.name.toLowerCase()}`}>
-              its prompt
-            </Link>
-            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to="/memory">
-              its lessons
-            </Link>
-          </>
+          <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/turns?name=${encodeURIComponent(name.name)}`}>
+            its turns
+          </Link>
         ) : null}
       </div>
       {rulesetNote(name, mode, list.rules) ? (
@@ -265,7 +262,7 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
         <p className="text-sm text-amber-700 dark:text-amber-400" role="note">
           {keptNote(name, list.modes)}{" "}
           {name.mode === "author" ? (
-            <Link className="underline underline-offset-4" to="/studio">
+            <Link className="underline underline-offset-4" to="/author">
               Studio
             </Link>
           ) : null}
@@ -307,14 +304,16 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
           The game&apos;s chat server writes tells for {chatNames.join(", ")} only. A tell to {name.name} reaches nobody until the game&apos;s setting agentChatName lists it, and this service&apos;s setting chatNames too.
         </p>
       )}
-      {mode ? null : <p className="text-sm text-amber-700 dark:text-amber-400">This server has no mode called {name.mode}: choose another.</p>}
+      {mode ? null : <p className="text-sm text-amber-700 dark:text-amber-400">This server has no agent called {name.mode}: choose another.</p>}
       <p className="text-xs text-muted-foreground">
         Saved {when(name.updated)} by {name.updatedBy ?? "someone"}.
       </p>
+      {children}
       {!list.actions ? null : editing ? (
         <NameForm
           list={list}
           old={name}
+          {...(agent ? { agent } : {})}
           answer={answer}
           onSaved={() => {
             setEditing(false);
@@ -350,83 +349,6 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
         </div>
       )}
     </li>
-  );
-}
-
-/**
- * The model that answers players, when it is known to be too small for it (the Studio's list): said here as well as on
- * Settings, because a name answered here is where players meet it. Nothing is shown when the Studio does not answer.
- */
-function AnswerModelWarning({ list }: { list: NameList }) {
-  const settings = useLoad(() => studio.settings().catch(() => undefined), []);
-  const job = settings.data?.jobs.find((j) => j.job === "answer");
-  if (!job?.warning || !list.names.some((n) => n.answers)) return null;
-  return (
-    <p className="rounded-lg border border-destructive p-3 text-sm text-destructive">
-      The names answered here are answered by {job.model}. {job.warning}{" "}
-      <Link className="underline underline-offset-4" to="/settings">
-        Choose another model on Settings
-      </Link>
-      .
-    </p>
-  );
-}
-
-export function NamesPage() {
-  const loaded = useLoad(() => api.names(), []);
-  // The model that answers players here: whether it has a price, for the names' cents limits (#288). The Studio may not answer.
-  const settings = useLoad(() => studio.settings().catch(() => undefined), []);
-  const answer = settings.data?.jobs.find((j) => j.job === "answer");
-  return (
-    <Page title="Names" hint="The names players can tell in game. Each is bound to one mode and says who may use it: the service decides where a tell goes from this page and from what the game says about the sender, never from the tell's words.">
-      <Loading of={loaded}>
-        {(list: NameList) => (
-          <>
-            <p className="text-sm text-muted-foreground">
-              {intakeText(list.intake)} Every tell and what was decided about it is on the{" "}
-              <Link className="underline underline-offset-4" to="/tells">
-                Tells page
-              </Link>
-              .
-            </p>
-            {waitingNamesText(list.names) ? (
-              <p className="rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-sm" role="alert">
-                {waitingNamesText(list.names)}
-              </p>
-            ) : null}
-            <AnswerModelWarning list={list} />
-            <Section title="The names of this server">
-              {list.names.length ? (
-                <ul className="flex flex-col divide-y rounded-lg border">
-                  {list.names.map((n) => (
-                    <NameRow key={n.name} name={n} list={list} answer={answer} onChanged={loaded.reload} />
-                  ))}
-                </ul>
-              ) : (
-                <Empty>
-                  No name is set up yet, so every tell is recorded as refused: no such name. The game&apos;s chat server writes tells for the name {list.chatName}: add it below, bound to the mode its tells should reach.
-                </Empty>
-              )}
-            </Section>
-            {list.actions ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Add a name</CardTitle>
-                  <CardDescription>
-                    The name must be one the game&apos;s chat server writes tells for: {(list.chatNames?.length ? list.chatNames : [list.chatName]).join(", ")} (the game&apos;s setting agentChatName). A mode that holds every tool can never be bound to a name everyone may use; the Sandbox, which gives the one who asks what they ask for, only as widely as this server&apos;s ruleset lets it (the Rules page).
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <NameForm list={list} answer={answer} onSaved={loaded.reload} />
-                </CardContent>
-              </Card>
-            ) : (
-              <ActionsOff />
-            )}
-          </>
-        )}
-      </Loading>
-    </Page>
   );
 }
 

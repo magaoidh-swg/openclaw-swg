@@ -6,6 +6,45 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### One Team page replaces Modes, Agents and Names; a model for each agent (#328)
+
+**Read this before you update a running server.**
+
+- **The Modes, Agents and Names pages are the Team page.** Their addresses open it at the card they
+  pointed at: `/modes#support` and `/agents#support` at Support's card, `/names#<name>` at that name's
+  row; `/modes#qa` and `#developer` at Connect a coding agent, `#reviewer` at the Feedback page.
+- **Nothing that was set changes.** Every policy, pause, name, limit, prompt, lesson, note, kept
+  conversation and key is where it was in the store; only the page that shows it moved. Each agent's
+  model starts empty, so every agent keeps answering on the job "Answering a player in game" until a
+  person gives it a model of its own. No store migration, no Studio migration.
+- **Where each control went:** an agent's approval policy, what it may do alone and its pause, its
+  switch, its limits, tools and who it may act on, its names in game (add, change, remove, forget
+  their conversations), each name's prompt with its versions and each name's lessons: on its card of
+  the Team page. The Writer's card has the Studio jobs' prompts (chat, story, arc) and their lessons.
+  The Tester and Developer keys' approval policy: on Connect a coding agent, beside each key. The test
+  list: on the Rules page ("The test list"). Agents made by hand: on Connect a coding agent. The
+  reviewer's approval policy: beside Review feedback on the Feedback page. The Prompts and Memory
+  pages are unchanged in this release.
+
+What changed:
+
+- **A model and effort for each agent answered in game** (Support, the Game Master, the Sandbox): on
+  its card, "Its model", with the recommended one for it (Claude Haiku 5.5 at low effort for Support
+  and the Sandbox, Claude Sonnet 5.5 at low effort for the Game Master; xAI's grok-4.3 and grok-4.7
+  likewise) and a Try button. Kept by the Studio as a row of `studio.job` under `agent:<role>`.
+  Without one, the agent's turns use the job "Answering a player in game", as every turn did.
+- The service names each claimed turn's agent (`agentMode`); the Studio's runner asks for that agent's
+  model for each turn. A turn of a Game Master name set to words only runs on the Game Master's model.
+  The token and cents limits, the price check of a name's cents (#288), the Turns page and the Model
+  use page all use the model that answered.
+- **The Model use page adds the runner's turns up by agent** ("By agent answered in game"), from the
+  name each turn answered for.
+- The Game Master's card shows the model of its characters' voices (the job "A character answering a
+  player"), and the Writer's card the models of the Studio's jobs, each set on Settings.
+- The Studio's `/studio/settings` answers `agents`; new routes `PUT`, `DELETE` and `POST …/try` under
+  `/studio/settings/agents/<role>`. The controls an open deployment refuses (a policy that acts with
+  nobody asked, a prompt made live, a key) are refused with the same sentences as before.
+
 ## Server 0.43.0
 
 A ruleset for the server, Official, Relaxed or Custom, and a Rules page (#322), held by the service:

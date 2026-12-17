@@ -38,7 +38,7 @@ stories is *unverified*.
   the story job wants the strongest model, the voice job a fast and cheap one.
 - The recommended set-up is a hosted model with a key (`RECOMMENDED` there); a local model is never
   a default. The models above are listed in `TOO_SMALL` with the jobs they failed, and the Settings
-  and Names pages warn when a job is set to one. Add a model there when it fails a job on a real
+  and Team pages warn when a job is set to one. Add a model there when it fails a job on a real
   server.
 - Where the player stands is read by the service and given to a turn before it answers, and a
   reply is made plain by the service (`forGameChat`), not by asking the model.

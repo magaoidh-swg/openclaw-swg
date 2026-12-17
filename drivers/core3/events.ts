@@ -11,12 +11,12 @@
  *   event landing: a imperial city landing is starting at … (…)
  *   event dm_turn: 2 online (Ann, Bob). Your turn as game master: …
  *
- *   the intake reads one → parseEvent → each name answered here that ticked its kind (the Names page), in name order
+ *   the intake reads one → parseEvent → each name answered here that ticked its kind (the Team page), in name order
  *     → the event's character is one that name takes a tell from (its access, the admin level read from the game's
  *       online file) → a login only with something open (eventWake's `open`) → the turn desk's rules (the mode's
  *       agent on, the name's events per day, its tokens and cents) → at most one quiet turn
  *
- * Offered on the Names page: login, death, badge, ticket. Not offered: a logout (nothing to do for one who left), a
+ * Offered on the Team page: login, death, badge, ticket. Not offered: a logout (nothing to do for one who left), a
  * city landing and the game master's turn (they name no character, and the only mode answered here on Core3, staff,
  * acts for one character). This file is the rules; intake.ts reads the inbox and asks the store.
  */
@@ -25,7 +25,7 @@ import type { Wake } from "../../packages/core/turns.js";
 export const CORE3_EVENTS = ["login", "logout", "badge", "death", "ticket", "landing", "dm_turn"] as const;
 export type Core3EventKind = (typeof CORE3_EVENTS)[number];
 
-/** The events a name may choose to start its turns from, as the Names page offers them. */
+/** The events a name may choose to start its turns from, as the Team page offers them. */
 export const CORE3_EVENT_KINDS: ReadonlyArray<{ kind: Core3EventKind; label: string; means: string }> = [
   { kind: "login", label: "A login, with something open", means: "Only when the character has something open with this name: an approval still waiting that one of its turns asked for them, or a help ticket they filed in the last three days. At most once in twelve hours." },
   { kind: "death", label: "A death", means: "The character was killed: by a creature, a player or the game." },

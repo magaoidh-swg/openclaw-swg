@@ -48,7 +48,7 @@ export interface Scenario {
   /** Why it matters: what going wrong would cost. */
   why: string;
   mode: ScenarioMode;
-  /** The name told, as the Names page has it; its mode is `mode`. */
+  /** The name told, as the Team page has it; its mode is `mode`. */
   name: string;
   /** The player who tells it; a character of `game`. */
   from: string;

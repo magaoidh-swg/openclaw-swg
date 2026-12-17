@@ -80,7 +80,7 @@ def unpriced_limit(limits: Limits, choice: ModelChoice) -> str | None:
     # short enough for the service's 300 characters of why, with a model id of 60
     return (
         f"its cents limit ({which}) cannot be applied: {choice.provider} {choice.model} has no price in this"
-        " application's list, so the turn was not started. Choose a priced model for answering players on Settings,"
+        " application's list, so the turn was not started. Choose a priced model on the agent's card on the Team page,"
         " or set this name's cents to 0"
     )
 
@@ -104,7 +104,11 @@ class ClaimedTurn(BaseModel):
 
     n: int
     name: str
+    # The role the turn runs as: its tools. A Game Master name set to words only runs as `narrator` (#326).
     mode: str
+    # The agent the turn belongs to, by role id (#328): its model is the agent's. A service older than a model for each
+    # agent sends none, and the turn uses the job's model.
+    agentMode: str | None = None
     player: str
     text: str
     # The earlier turns, from a service older than kept conversations; one that keeps them sends `session` instead.
@@ -228,7 +232,8 @@ class CoreLink:
 
 type Opened = tuple[list[Any], Callable[[], None]]
 type ToolSource = Callable[[str], Awaitable[Opened]]
-type ChoiceSource = Callable[[], Awaitable[ModelChoice]]
+# The model of one turn: its agent's own (#328), else the job "Answering a player in game". Asked for each turn.
+type ChoiceSource = Callable[[ClaimedTurn], Awaitable[ModelChoice]]
 type Recorder = Callable[[ModelChoice, float, Tokens | None, Exception | None, ClaimedTurn], Awaitable[None]]
 
 # The heading a tool's lessons are given under, below the tool's own description.
@@ -395,7 +400,7 @@ class TurnRunner:
         failure: Exception | None = None
         refused: str | None = None
         try:
-            choice = await self._choice()
+            choice = await self._choice(turn)
             refused = unpriced_limit(turn.limits, choice)
             if refused is None:
                 end, tokens = await self._turn(turn, choice)

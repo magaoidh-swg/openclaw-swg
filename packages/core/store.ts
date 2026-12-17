@@ -93,7 +93,7 @@ export interface Tell {
   text: string;
   /** Where the sender stood, when the game said. */
   where?: string;
-  /** The name it was routed to or refused for, as the Names page spells it; none when there is no such name. */
+  /** The name it was routed to or refused for, as the Team page spells it; none when there is no such name. */
   name?: string;
   /** That name's mode when the tell came. */
   mode?: string;
@@ -120,7 +120,7 @@ export const TELL_TEXT_MAX = 2000;
 export interface Turn {
   n: number;
   kind: TurnKind;
-  /** The name that was told, as the Names page spells it, and its mode when the turn was queued. */
+  /** The name that was told, as the Team page spells it, and its mode when the turn was queued. */
   name: string;
   mode: string;
   /** The player who asked, lower case: the only character the turn may act on. */
@@ -589,7 +589,7 @@ export interface Agent {
   created: string;
   /** The mode of an agent the product defines; absent for one made by hand. */
   defined?: string;
-  /** Whether it has a connection key made on the Agents page. */
+  /** Whether it has a connection key made on the Team page. */
   keyed: boolean;
   /** When it was switched off, and by whom. An agent that is off is refused, whatever key it comes with. */
   off?: string;

@@ -32,13 +32,13 @@ export function costWords(line: { cost: number | null; priced: Priced; calls: nu
   return `about ${dollars(line.cost)}`;
 }
 
-/** What the Agents page needs to know of an agent. */
+/** What the Team page needs to know of an agent. */
 export interface AgentLike {
   name: string;
   role: string;
   /** The mode of an agent the product defines; absent for one made by hand. */
   defined?: string;
-  /** It has a connection key made on the Agents page. */
+  /** It has a connection key made on the Team page. */
   keyed: boolean;
   off?: string;
   revoked?: string;
@@ -90,7 +90,7 @@ export type KeyKind = (typeof KEY_KINDS)[number];
 /** The kind of key an agent is, for the two agents that connect from outside; undefined for every other agent. */
 export const keyKindOf = (a: Pick<AgentLike, "defined" | "runs">): KeyKind | undefined => (a.runs === "outside" ? KEY_KINDS.find((k) => k.mode === a.defined) : undefined);
 
-/** The agents a coding agent connects as, in the order of KEY_KINDS; and the rest, for the Agents page. */
+/** The agents a coding agent connects as, in the order of KEY_KINDS; and the rest, for the Team page. */
 export function splitAgents<T extends AgentLike>(agents: readonly T[]): { coding: T[]; others: T[] } {
   const coding = KEY_KINDS.flatMap((k) => agents.filter((a) => a.defined === k.mode && a.runs === "outside"));
   return { coding, others: agents.filter((a) => !coding.includes(a)) };
@@ -111,6 +111,6 @@ export function keyUnderRules(kind: KeyKind, code: string | undefined, ruleset: 
   if (kind.mode !== "developer") return undefined;
   const which = ruleset === "official" ? "the Official ruleset" : "this server's ruleset";
   if (code === "test") return `Under ${which} a Developer key changes the test characters only: a change that names any other character is refused, and code, a database write or a console command, which name nobody, waits for a person on the Approvals page.`;
-  if (code === "on") return `Under ${which} a Developer key may do everything, as its approval policy on the Modes page says.`;
+  if (code === "on") return `Under ${which} a Developer key may do everything, as its approval policy on Connect a coding agent says.`;
   return undefined;
 }

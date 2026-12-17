@@ -242,7 +242,7 @@ describe("the developer's approvals in place of confirmed_by_owner", () => {
     expect(game.console).toEqual([]);
   });
 
-  it("a developer set to ask nobody on the Modes page runs at once", async () => {
+  it("a developer set to ask nobody on Connect a coding agent runs at once", async () => {
     const { game, options, settings } = await boot();
     await saveMode(BOOK, settings, "developer", { policy: "none" }, "operator", "T");
     expect(await policyNow(BOOK, settings, "developer")).toBe("none");

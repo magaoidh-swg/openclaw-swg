@@ -88,7 +88,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `chatNames` (every name the game's chat server writes tells for, a list or one comma-separated line; default `agentChatName` alone), `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `resourceMinutes`, `resourceTimeScale` (see The resource report below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `on` keeps every tell, routes it by the Names page and answers it with this application's own agent ([a turn of the runner](design/game-master.md#a-turn-of-the-runner); the runner signs in to `/runner` with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set), and tells a refused sender why, once in ten minutes; default `on`; `record` and `answer-refusals`, its values from before, are read as `on`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Rules page), `agentChatName`, `chatNames` (every name the game's chat server writes tells for, a list or one comma-separated line; default `agentChatName` alone), `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `resourceMinutes`, `resourceTimeScale` (see The resource report below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `on` keeps every tell, routes it by the Team page and answers it with this application's own agent ([a turn of the runner](design/game-master.md#a-turn-of-the-runner); the runner signs in to `/runner` with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set), and tells a refused sender why, once in ten minutes; default `on`; `record` and `answer-refusals`, its values from before, are read as `on`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### The ruleset
@@ -201,7 +201,7 @@ These are in the server's file until the Settings page holds them (issue #135).
 
 A value that is not valid is left out and the default applies. The operator in the web
 application is a person and is never parked. The file is read at start. A mode's policy can also
-be chosen on the Modes page of the web application: that is saved in the store, wins over the
+be chosen on the Team page of the web application: that is saved in the store, wins over the
 file, and holds from the next call on (`approvalHours` is in the file only). The Core3
 driver reads `approvalPolicy` and `approvalHours` the same way, for its two modes
 ([core3.md](core3.md#modes-and-approvals-on-a-core3-server)).
@@ -285,7 +285,7 @@ prompt was talked into and whatever a person approves. `swg-source` driver.
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | lore, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | lore, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story. On no page: the role a Game Master name set to start words only runs as (#326); its token opens these tools and nothing more | The risky actions | Any player, with words |
 
-A token for a mode comes from one of two places: a key made for the mode's agent on the Agents page
+A token for a mode comes from one of two places: a key made on Connect a coding agent
 (below; for the developer and QA only behind the web application's password, asked again), or the mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
 own, at least 24 characters. The main token is always needed. An agent in a mode receives instructions that begin
 with what the mode is, which tools it has and what its limits are, and the MCP prompt
@@ -297,8 +297,8 @@ configuration; the others read the game's data only (`dsrc/`, `serverdata/`).
 **The developer's token asks nobody.** Before this release the main token's risky calls waited for
 a person. They no longer do, because the developer mode is for the owner alone: text from a player
 must never reach an agent that holds it, and no name in game can be bound to it: players reach the
-modes this application answers, through the Names page. Set `"approvalPolicy": { "developer": "risky" }`
-(or choose "Risky actions wait" for Developer on the Modes page) to have your own coding agent's
+modes this application answers, through the Team page. Set `"approvalPolicy": { "developer": "risky" }`
+(or choose "Risky actions wait" for the Developer key on Connect a coding agent) to have your own coding agent's
 risky calls wait as well.
 
 **Who it may act on** is one rule, checked for every call of a role before the tool runs
@@ -307,7 +307,7 @@ risky calls wait as well.
 when the role acts on nobody. A protected character can never be a test character.
 
 **The test characters** (`testCharacters` in the JSON file, a list of first names) and **each
-mode's approval policy** (`approvalPolicy`) are defaults. Both can be changed on the Modes page of
+mode's approval policy** (`approvalPolicy`) are defaults. Both can be changed on the Team page of
 the web application; what is saved there is kept in the store (table `setting`), wins over the
 file, holds from the agent's next call on and survives a restart.
 
@@ -349,7 +349,7 @@ the application connects as one with a key made on Connect a coding agent (or wi
 | When the store cannot be read | A key made here is refused. The tokens of the configuration still work, naming no agent |
 
 `SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_<ROLE>` are the keys of their mode's agent: a call with one is
-recorded under that agent, and refused while it is off. The Agents page names them by variable,
+recorded under that agent, and refused while it is off. The Team page and Connect a coding agent name them by variable,
 never by value, and cannot change them: that is done in the configuration.
 
 ## Connect a client

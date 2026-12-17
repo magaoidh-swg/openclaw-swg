@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, studio, type JobSetting, type Overview, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 import { BUILDER_TONE, builderWords } from "@/lib/login";
@@ -19,10 +18,10 @@ import { ScheduleSettings } from "@/components/arc-schedule";
 import { useHas } from "@/lib/server";
 import { holidayRows, type HolidaysView } from "@/lib/holidays";
 import { useLoad } from "@/lib/live";
+import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
 import { Link } from "react-router";
 import { useAgain } from "@/components/password-again";
 
-const EFFORT_LABEL: Record<string, string> = { default: "the provider's default", low: "low: fastest, cheapest", medium: "medium", high: "high", xhigh: "extra high", max: "maximum: slowest, dearest" };
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
 
 /** One provider: its key and its address. The key field is write-only. */
@@ -152,32 +151,12 @@ function isRecommended(job: JobSetting): boolean {
 
 /** One job: which provider, which of its models, how much effort; and a button that tries it. */
 function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: ProviderSetting[]; onSaved: (s: StudioSettings) => void }) {
-  const [provider, setProvider] = useState(job.provider);
-  const [model, setModel] = useState(job.model);
-  const [effort, setEffort] = useState(job.effort);
-  const [models, setModels] = useState<string[]>([]);
-  const [problem, setProblem] = useState<string>();
+  const f = useModelFields(job);
+  const { provider, model, effort } = f;
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState<{ ok: boolean; seconds: number; text: string }>();
   const [exam, setExam] = useState<VoiceExam>();
-  const kind = providers.find((p) => p.id === provider);
-  useEffect(() => {
-    let current = true;
-    setProblem(undefined);
-    studio.models(provider).then(
-      (list) => {
-        if (!current) return;
-        setModels(list.models);
-        setProblem(list.problem ?? undefined);
-      },
-      (e: unknown) => current && setProblem(e instanceof Error ? e.message : String(e)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [provider]);
   const changed = provider !== job.provider || model !== job.model || effort !== job.effort || job.source !== "settings";
-  const efforts = kind?.efforts ?? ["default"];
   const act = async (work: () => Promise<StudioSettings>, done: string) => {
     setBusy(true);
     try {
@@ -192,7 +171,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
     }
   };
   return (
-    <Card>
+    <Card id={`job-${job.job}`} className="scroll-mt-4">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {job.label} <Badge variant="secondary">{SOURCE_LABEL[job.source] ?? job.source}</Badge>
@@ -213,65 +192,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
             </Button>
           </div>
         ) : null}
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="flex flex-col gap-1.5">
-            <Label>Provider</Label>
-            <Select
-              value={provider}
-              onValueChange={(v) => {
-                setProvider(v as JobSetting["provider"]);
-                setModel("");
-                setEffort("default");
-              }}
-            >
-              <SelectTrigger aria-label={`${job.label} provider`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {providers.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`model-${job.job}`}>Model</Label>
-            {models.length ? (
-              <Select value={models.includes(model) ? model : ""} onValueChange={setModel}>
-                <SelectTrigger id={`model-${job.job}`} aria-label={`${job.label} model`}>
-                  <SelectValue placeholder={model || "Choose a model"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {models.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input id={`model-${job.job}`} aria-label={`${job.label} model`} placeholder="The model's id" value={model} onChange={(e) => setModel(e.target.value)} />
-            )}
-            {problem ? <span className="text-xs text-muted-foreground">Its models could not be listed: {problem}</span> : null}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label>Effort</Label>
-            <Select value={efforts.includes(effort) ? effort : "default"} onValueChange={(v) => setEffort(v as JobSetting["effort"])}>
-              <SelectTrigger aria-label={`${job.label} effort`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {efforts.map((e) => (
-                  <SelectItem key={e} value={e}>
-                    {EFFORT_LABEL[e] ?? e}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
+        <ModelFields id={job.job} label={job.label} f={f} providers={providers} />
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || !model.trim() || !changed} onClick={() => act(() => studio.saveJob(job.job, { provider, model: model.trim(), effort }), "Saved")}>
             Save

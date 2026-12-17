@@ -17,7 +17,7 @@ describe("routing a tell", () => {
     const kept = [...NAMES, name({ name: "Old", answers: false }), name({ name: "OldTeam", mode: "author", access: "staff", answers: false }), name({ name: "OldOff", answers: false, on: false })];
     const r = routeTell({ from: "kira", to: "Old", text: "hello?" }, kept);
     expect(r).toMatchObject({ decision: "refused", reason: "waiting", name: "Old", mode: "support" });
-    expect(r.note).toContain("waits for a person to choose its mode and save it on the Names page");
+    expect(r.note).toContain("waits for a person to choose its mode and save it on the Team page");
     expect(refusalAnswer(r, kept.find((n) => n.name === "Old"))).toBeUndefined();
     // switched off as well: still not a word, as before the update
     const off = routeTell({ from: "kira", to: "OldOff", text: "hello?" }, kept);

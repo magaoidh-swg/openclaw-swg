@@ -1,5 +1,5 @@
 /**
- * The settings of the modes that a person changes on the Modes page: each role's approval policy,
+ * The settings of the modes that a person changes on the Team page: each role's approval policy,
  * the pause of what a mode may do alone, and the list of test characters. They are kept in the
  * store (table `setting`), so they survive a restart; until something is saved, the settings
  * file's value stands, and after it the role's built-in one. They are read from the store for
@@ -105,7 +105,7 @@ export function loosens(book: Pick<RoleBook, "modes">, name: string, policy: unk
   return read === "none" || read === "autonomous";
 }
 
-/** The policies a person may choose for a mode on the Modes page. */
+/** The policies a person may choose for a mode on the Team page. */
 export function policiesOffered(role: Role): ApprovalPolicy[] {
   return APPROVAL_POLICIES.filter((p) => (p === "none" ? role.mayAskNobody === true : p === "autonomous" ? role.autonomy !== undefined : true));
 }
@@ -189,7 +189,7 @@ export function roleContext(settings: ModeSettings, questItem?: RoleContext["que
 }
 
 /**
- * Every mode as the Modes page shows it. `tokens`: the roles a token is set for in the server's
+ * Every mode as the Team page shows it. `tokens`: the roles a token is set for in the server's
  * configuration, with the old name it was set under, if it was. `agents`: the agents made in the
  * web application; the ones that are not withdrawn are counted for their mode.
  */
@@ -291,7 +291,7 @@ export async function saveMode(
     if (!role.autonomy) throw new ModeProblem(`the ${role.name} mode has no autonomy to pause`);
     if (typeof change.paused !== "boolean") throw new ModeProblem("paused must be true or false");
     if (change.why !== undefined && typeof change.why !== "string") throw new ModeProblem("why must be text");
-    writes.push([pausedKey(role.name), change.paused ? pauseValue(typeof change.why === "string" && change.why.trim() ? change.why : "paused on the Modes page") : undefined]);
+    writes.push([pausedKey(role.name), change.paused ? pauseValue(typeof change.why === "string" && change.why.trim() ? change.why : "paused on the Team page") : undefined]);
   }
   if (!writes.length) throw new ModeProblem("nothing to save: give policy, testCharacters or paused");
   const s = await store(settings);

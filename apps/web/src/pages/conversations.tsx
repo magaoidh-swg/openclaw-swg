@@ -79,7 +79,7 @@ export function ConversationsSection({ player }: { player: string }) {
   return (
     <Section title="Conversations with the names answered here">
       <p className="text-sm text-muted-foreground">
-        What each name keeps of its talk with this character: the newest turns word for word and a summary of the older ones, as the Names page sets. The next turn starts from it. One nobody used for the name&apos;s days is forgotten by itself; forget one here and the next turn starts
+        What each name keeps of its talk with this character: the newest turns word for word and a summary of the older ones, as the Team page sets. The next turn starts from it. One nobody used for the name&apos;s days is forgotten by itself; forget one here and the next turn starts
         afresh. Notes are kept apart, above.
       </p>
       <Loading of={list}>

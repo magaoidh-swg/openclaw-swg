@@ -87,7 +87,10 @@ export interface ClaimedTurn {
   n: number;
   kind: string;
   name: string;
+  /** The role the turn runs as: its tools. A Game Master name set to words only runs as the narrator's role (#326). */
   mode: string;
+  /** The agent it belongs to, by role id: its name's mode. The Studio runs the turn on this agent's model (#328). */
+  agentMode: string;
   player: string;
   /** What the player wrote: one tell, or the tells that waited, together. */
   text: string;
@@ -390,6 +393,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         kind: t.kind,
         name: t.name,
         mode: t.mode,
+        // the agent it belongs to (#328): the Studio runs it on that agent's model. A words-only Game Master name's turn
+        // runs as the narrator's role and is the Game Master's.
+        agentMode: agentModeOf(all, t),
         player: t.player,
         text: t.text,
         session: { id: sessionIdOf(t.name, t.player), agent: t.mode, keepTurns: limits.keepTurns, summariseAfter: limits.summariseAfter, returning },

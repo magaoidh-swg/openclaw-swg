@@ -18,6 +18,7 @@ import { useLoad } from "@/lib/live";
 import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { waitingNamesText } from "@/lib/names";
+import { teamAddress } from "@/lib/team";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
 import { FeedbackBox } from "@/components/feedback";
@@ -71,7 +72,7 @@ function AutonomyLines({ list, onSaved }: { list?: ModeList; onSaved: () => void
           </div>
         ) : (
           <p key={m.name} className="text-sm text-muted-foreground">
-            <Link className="font-medium text-foreground underline-offset-4 hover:underline" to={`/modes#${m.name}`}>
+            <Link className="font-medium text-foreground underline-offset-4 hover:underline" to={teamAddress("modes", m.name)}>
               {m.title}
             </Link>{" "}
             acts alone inside its list: {(m.autonomy?.counts ?? []).map(countLine).join("; ")}. What it did is on the{" "}
@@ -98,7 +99,7 @@ function Warnings({ failing, ceilings, waiting }: { failing: FailingJob[]; ceili
           // names kept from before every name was answered here (issue #229): nothing answers them until a person saves each
           <p>
             {waiting}{" "}
-            <Link className="underline underline-offset-4" to="/names">
+            <Link className="underline underline-offset-4" to="/team">
               Names
             </Link>
           </p>
@@ -164,12 +165,12 @@ export function NowPage() {
               </CardHeader>
               <CardContent className="flex flex-col gap-2 text-sm">
                 <div className={there("modes") && there("agents") ? "text-muted-foreground" : "hidden"}>
-                  <Link className="underline-offset-4 hover:underline" to="/modes">
+                  <Link className="underline-offset-4 hover:underline" to="/team">
                     Modes
                   </Link>{" "}
                   with a token in the server&apos;s configuration: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}. Each mode's agent, its switch and its keys are on the{" "}
-                  <Link className="underline-offset-4 hover:underline" to="/agents">
-                    Agents page
+                  <Link className="underline-offset-4 hover:underline" to="/team">
+                    Team page
                   </Link>
                   .
                 </div>

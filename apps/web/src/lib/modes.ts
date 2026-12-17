@@ -1,4 +1,4 @@
-// The Modes page's rules, without React: what each approval policy means in plain words, where a
+// The Team page's rules, without React: what each approval policy means in plain words, where a
 // policy comes from, and how a typed list of names is read. No imports, so it is tested as it is
 // (packages/web/modes.test.ts).
 
@@ -57,7 +57,7 @@ export function toolLabel(name: string, labels: ReadonlyMap<string, string | und
   return labels.get(name) ?? name.replace(/_/g, " ");
 }
 
-/** A mode's title (Game master) from its id (gamemaster), as the Modes page names it; the id when the server did not say. */
+/** A mode's title (Game master) from its id (gamemaster), as the Team page names it; the id when the server did not say. */
 export function modeTitle(name: string, modes: ReadonlyArray<{ name: string; title: string }> | undefined): string {
   return modes?.find((m) => m.name === name)?.title ?? name;
 }
