@@ -162,7 +162,7 @@ import {
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
 import { canonPlaceLines } from "../../packages/core/spots.js";
-import { ANSWERS_ID, checkWorldSpec, keepsScripts, townNear, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
+import { ANSWERS_ID, checkWorldSpec, keepsScripts, townNear, WorldProblem, worldId, worldText, type WorldSpec, MAP_LOOK_KEY, mapSeen, type MapLook } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
@@ -2625,8 +2625,14 @@ export function createGm(d: GmDeps) {
           }
           if (c.state === "applied" && placedIn(c.boot, markOf(spec)) && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) {
             // still there: its place on the map is looked at with it, and put back when the game no longer has it
-            const back = unknown.has(spec.planet ?? "") ? undefined : await verbs.mapKeep(spec.planet, objectsOf(c)[0], spec.onMap, signal);
-            if (back) did.push(back);
+            if (spec.onMap && !unknown.has(spec.planet ?? "")) {
+              const { on, back } = await verbs.mapKeep(spec.planet, objectsOf(c)[0], spec.onMap, signal);
+              if (back) did.push(back);
+              // what the page says of the map is what was seen last, and when (#298)
+              await store.kvSet(MAP_LOOK_KEY(c.id), JSON.stringify({ on: on ?? null, at: now } satisfies MapLook));
+              const seen = on === true && c.result ? mapSeen(c.result) : c.result;
+              if (seen !== c.result) await store.updateWorldChange(c.id, { result: seen }, now);
+            }
             continue;
           }
           // Refused by the game: tried again after ten minutes. A planet whose game server is not up
