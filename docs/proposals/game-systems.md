@@ -329,7 +329,7 @@ to change them later. The datapad waypoint and the kill target can be set until 
 | Kill | Kill credit for the named creature or social group | Count; the creature; a waypoint | **used** |
 | Kill, with a find chance | The same; each kill has a percent chance to count and shows a message | Count, chance, message | **used.** No item is given: it is a counter and a message |
 | Travel | Arriving within the radius of a location | Any coordinates on any ground planet, and the waypoint's name | **used** |
-| Message | A comm call from the relic's speaker, complete after six seconds; or a plain window, complete when OK is pressed | The text | **used.** A plain window left open at logout never completes; `advance` clears it |
+| Message | A comm call from the relic's speaker, complete after six seconds; or a plain window (`relic_comm_message_box`), meant to complete when OK is pressed | The text | **used.** The plain window was seen not to complete its task when OK was pressed on a deployed game (#304, cause not known): a playable story shows its own window and completes the task itself; `advance` clears a stuck one |
 | Craft | Crafting a prototype of the relic's item | Count; a waypoint | **used** |
 | PvP | Kills in the war | Count | **used** |
 | Find | A prop the game master placed reports that the player opened it | The prop and what it holds | **used** (`prop`, `gm_prop.java`). The stock "retrieve item" task has no code |

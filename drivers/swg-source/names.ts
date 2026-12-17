@@ -13,7 +13,7 @@
 import { createNameCache, distinct, NAME_CLOSE_MAX, NAME_SAFE, nameWord, rewardRefs, uncheckedNote, unknownSentence, worldRefs, type NameKind, type NameRef, type NameVerdict } from "../../packages/core/names.js";
 import { FIND_TARGET, PROP_TEMPLATE } from "./bridge.js";
 import { Refusal } from "./parse.js";
-import { SCENE_TARGET } from "./storyrun.js";
+import { CHOICE_TARGET, MESSAGE_TARGET, SCENE_TARGET } from "./storyrun.js";
 
 const GAME = "dsrc/sku.0/sys.server/compiled/game";
 const SHARED = "dsrc/sku.0/sys.shared/compiled/game";
@@ -169,6 +169,9 @@ const one = (kind: NameKind, name: string): NameRef[] => (name ? [{ kind, name }
 
 const GRANT_KIND: Record<string, NameKind> = { static_item: "item", template: "template", skill: "skill", xp: "xp", buff: "buff" };
 
+/** Targets of tasks only this server completes: a find, a scene, a choice, a plain message. No creature has these names. */
+const RUNNER_TARGETS: ReadonlySet<string> = new Set([FIND_TARGET, SCENE_TARGET, CHOICE_TARGET, MESSAGE_TARGET]);
+
 /** What a chronicle names, with every quest that follows it: each task's relic and target, and what it pays. */
 export function chronicleRefs(p: Record<string, unknown>, depth = 0): NameRef[] {
   const refs: NameRef[] = [];
@@ -178,8 +181,8 @@ export function chronicleRefs(p: Record<string, unknown>, depth = 0): NameRef[] 
     // a find task takes no relic: the tool gives it its own
     if (task.find !== true && text(task.relic)) refs.push({ kind: "relic", name: text(task.relic) });
     const target = text(task.target);
-    // the two targets the story runner uses for its own tasks are not creatures
-    if (task.find !== true && target && target !== FIND_TARGET && target !== SCENE_TARGET) refs.push({ kind: "creature", name: target });
+    // the targets the story runner uses for the tasks it completes itself are not creatures
+    if (task.find !== true && target && !RUNNER_TARGETS.has(target)) refs.push({ kind: "creature", name: target });
   }
   refs.push(...rewardRefs(p.rewards));
   const then = record(p.then);

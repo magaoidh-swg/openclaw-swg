@@ -8,8 +8,16 @@ comes from depends on who makes the call.
   portrait.
 - **A chronicle's message task**: the face is the task's relic. A comm relic (`relic_comm_…`, a
   slot of `saga_relic_book`) is a call from that relic's speaker, complete after six seconds.
-  Another message relic is a plain window, complete when OK is pressed. A free template cannot be
-  given.
+  Another message relic is a plain window, which the game's script means to complete when OK is
+  pressed. A free template cannot be given.
+- **The plain window did not complete its task in game.** On a deployed SWG Source game
+  (2026-12-17, bridge 7, issue #304) a chronicle's first task on `relic_comm_message_box` showed
+  its window; OK closed it, and the task stayed open (no `chronicle … kind=task` event, `status`
+  on task 1 minutes later). *Unverified why*: read in the sources, the window's owner is the quest's
+  holocron and its callback `ChroniclesMessageBoxCompleted` (`quest/task/pgc/quest_holocron.java`,
+  near line 698) completes the task, and the engine routes an OK to every script of the owner
+  (`ServerUIManager.cpp`, `receiveMessage`; `script_entry.java`, `callMessageHandlers`). The game
+  opens that window once, when the task activates, so it cannot be shown again either.
 
 The text of both is the game's own string `saga_system:holocron_string_message` with our text as
 its parameter ([why](client-strings-cannot-be-added.md)).
@@ -30,6 +38,9 @@ its parameter ([why](client-strings-cannot-be-added.md)).
 - A story step that is a call needs a relic that exists: `catalog kind=relic query=relic_comm`
   lists them, and the names check refuses one the game does not have.
 - A portrait's template is checked the same way before it is sent.
+- A playable story does not use the plain window: its plain message is a task only the service
+  completes, shown with `narrate how=box` and completed with `advance` (`drivers/swg-source/storyrun.ts`,
+  `MESSAGE_TARGET`). A chronicle an agent writes on `relic_comm_message_box` may need `advance`.
 - A comm message task left open at logout never completes by itself
   ([chronicle limits](chronicle-limits.md)).
 - A story started for a character who is offline plays its first steps while the game is still

@@ -172,6 +172,9 @@ describe("what each tool names", () => {
         { find: true, planet: "naboo", x: 1, z: 2, place: "p", title: "t", text: "x" },
         { relic: "relic_destroy_tusken_raider", target: "gm_find", title: "t", text: "x" },
         { relic: "relic_destroy_tusken_raider", target: "gm_scene", title: "t", text: "x" },
+        // a story's choice and its plain message are completed by this server: no creature has these names (#304)
+        { relic: "relic_destroy_tusken_raider", target: "gm_choice", title: "t", text: "x" },
+        { relic: "relic_destroy_tusken_raider", target: "gm_message", title: "t", text: "x" },
         "not a task",
       ],
       rewards: [{ kind: "static_item", name: "item_a" }, { kind: "credits", count: 100 }],
@@ -183,12 +186,14 @@ describe("what each tool names", () => {
       { kind: "creature", name: "thug" },
       { kind: "relic", name: "relic_destroy_tusken_raider" },
       { kind: "relic", name: "relic_destroy_tusken_raider" },
+      { kind: "relic", name: "relic_destroy_tusken_raider" },
+      { kind: "relic", name: "relic_destroy_tusken_raider" },
       { kind: "item", name: "item_a" },
       { kind: "relic", name: "relic_goto_c" },
       { kind: "xp", name: "quest_combat" },
     ]);
     expect(of("chronicle", { action: "status" })).toEqual([]);
-    expect(of("chronicle", quest)).toHaveLength(8);
+    expect(of("chronicle", quest)).toHaveLength(10);
   });
 });
 
