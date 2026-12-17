@@ -159,9 +159,45 @@ How it is held:
   never asked, as a mode's policy taken back is not. A change toward Official asks nothing. Each
   change is a line in the activity log (tool `ruleset`, client `web`) with what it set.
 - **Held where each boundary already is**: each switch says on the Rules page where the service holds
-  it. Each is held by the part that issue #323 (gifts, a person's grant, code, the test list) and
-  #324 (the Sandbox, the admin level) build; until then a switch is saved and shown, and the page
-  says it is not held by this version yet. Rehearsals have nothing to hold until #334.
+  it. A switch whose part is not built yet is saved and shown, and the page says it is not held by
+  this version yet: the Sandbox and the admin level until #324, rehearsals until #334.
+
+What the switches of #323 do, and where. "Earned" is what the game's own systems pay for something
+done: a quest's own reward (a chronicle's or a playable story's, paid by the story runner), an arc's
+payout, a ticket's one quest item. Nothing else is given by an agent under Official.
+
+| Switch | Held in | Under its strict value |
+|---|---|---|
+| Gifts given because someone asked | `refusal` (`packages/core/roles.ts`), before the approval policy, for a call the driver's `gives` names (`grant`, on both drivers) | A call in a player's turn (`asker` set) is refused, not parked, unless it is a call of a ticket's approved plan |
+| What an agent may give | The same place | Any agent's own giving call is refused unless it is a call of a ticket's approved plan. A quest's own reward, an arc's payout and the story runner's payment are not calls of `grant` by an agent, and stay held to the table and the budgets. QA gives to test characters only, who are exempt; the developer's grant is a grant by hand |
+| A person's grant | `holdToBudget` (`packages/core/gifts.ts`), for the operator and the Developer key | A grant to a character not on the test list is parked (role `operator` for a person's). Approving it asks for the password again (`packages/web/api.ts`), and its run is held to the reward table and the character's day again: over them it is refused, never approvable. An open deployment cannot approve one |
+| Code, SQL and the console | The developer's `limits` and its policy, in `withModeApprovals` (`packages/core/mode-approvals.ts`) | A change that names a character not on the test list is refused; a change that names nobody waits for a person; the developer's `none` is read as `risky` |
+| Who may be put on the test list | The data API's route of a mode (`testListChange` in `packages/core/modes.ts`) | Adding a character asks for the password again. Every change of the list, under any ruleset, is a line in the activity log (tool `test_list`), which the audit report (#333) reads |
+
+```mermaid
+flowchart TD
+    call["A call that gives"] --> who{"Who makes it?"}
+    who -- "an agent in a player's turn" --> askedSw{"Gifts given because<br/>someone asked"}
+    askedSw -- never --> refusedA["Refused, not parked"]
+    askedSw -- yes --> earnedSw
+    who -- "an agent outside a turn" --> earnedSw{"What an agent may give"}
+    earnedSw -- "only what was earned" --> planQ{"A call of a ticket's<br/>approved plan?"}
+    planQ -- no --> refusedE["Refused, not parked"]
+    planQ -- yes --> budget["Held to the table and the budgets"]
+    earnedSw -- anything --> budget
+    who -- "a person, or the Developer key" --> handSw{"A person's grant"}
+    handSw -- free --> budget
+    handSw -- held --> testQ{"On the test list?"}
+    testQ -- yes --> budget
+    testQ -- no --> parked["Parked: approving asks the password again"]
+    parked --> againQ{"Inside the table and the budgets?"}
+    againQ -- yes --> given["Given, recorded with its approval"]
+    againQ -- no --> refusedH["Refused, not approvable"]
+```
+
+Not in scope, and said plainly: the owner still holds the game's database and the game's own admin
+commands. The ruleset keeps the game master from being the route; what goes round it is found by the
+audit report (#333), not prevented.
 - **A running server's upgrade** (store migration 35) writes Custom with every switch as the server
   behaved before rulesets: the Sandbox for the team, gifts when asked, a person's grant free, the
   admin level counts, anything an agent's tools give, code on, rehearsals off, the test list as any

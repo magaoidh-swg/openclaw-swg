@@ -1,7 +1,8 @@
 import { APPROVAL_HOURS_DEFAULT, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT } from "../../packages/core/budget.js";
-import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
+import { isHours, isPolicy, perRole, testCharactersNow } from "../../packages/core/modes.js";
 import { rulesetConfig } from "../../packages/core/ruleset.js";
+import { rulesetNow } from "../../packages/core/ruleset-now.js";
 import { parseTellIntake } from "../../packages/core/intake.js";
 import { createGiftKeeper } from "../../packages/core/gifts.js";
 import { approvalToolIn } from "../../packages/core/mode-approvals.js";
@@ -258,6 +259,9 @@ export function createTools(
     store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
     budgets: { characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc },
     iso: () => (clock ?? realClock).iso(),
+    // the ruleset and the test list as they stand: a grant by hand is held under a ruleset that holds it (#323)
+    rules: () => rulesetNow(settings),
+    testCharacters: () => testCharactersNow(settings),
     levelOf: async (player, signal) => {
       const { result } = await server.act(`inspect ${player}`, () => `return inspect(${luaString(player)}, 0)`, { read: true }, signal).catch(() => ({ result: {} as Record<string, unknown> }));
       return typeof result.level === "number" && result.level > 0 ? result.level : undefined;

@@ -66,7 +66,7 @@ One instance of the application serves one game server. A second server gets a s
    counted against a budget. When in doubt the answer is no reward. The service holds this, not
    the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
    table for the character's level or over a budget (a character's day, an agent's day, an arc)
-   waits for a person, and an arc's payout stops at the arc's budget. A new way of giving
+   waits for a person, and an arc's payout stops at the arc's budget. The server's ruleset (`packages/core/ruleset.ts`) can hold more: under Official an agent gives only what was earned and nothing because it was asked (`refusal`), and a person's grant waits like an agent's (`holdToBudget`). A new way of giving
    something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
    recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the

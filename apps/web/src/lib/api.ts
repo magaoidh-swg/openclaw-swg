@@ -1220,7 +1220,7 @@ export const api = {
   /** The calls that wait for a person ("waiting"), or the ones already decided ("decided"). */
   approvals: (state: "waiting" | "decided" | "unasked") => request<ApprovalList>(`/api/approvals?state=${state}`),
   /** Say yes: the parked call runs now, with the arguments it was parked with. Returns how it ended. */
-  approve: (id: number) => post<Approval>(`/api/approvals/${id}/approve`, {}),
+  approve: (id: number, password?: string) => post<Approval>(`/api/approvals/${id}/approve`, password ? { password } : {}),
   /** Say no: it never runs. */
   refuse: (id: number, why?: string) => post<Approval>(`/api/approvals/${id}/refuse`, why ? { why } : {}),
   /** Who holds a token: the agents made here, and the tokens of the server's configuration. */

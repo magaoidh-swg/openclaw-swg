@@ -6,6 +6,30 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Official: the game master gives nobody what they did not earn (#323)
+
+**Read this before you update a running server.** A server upgraded by store migration 35 is Custom
+with every switch as it behaved, so nothing changes for it. A new installation, or a server whose
+ruleset is set to Official, now holds four switches the Rules page showed as not held:
+
+- **Gifts given because someone asked**: under "never", an agent in a player's turn gives nothing
+  (`grant`) unless it is a call of a ticket's approved plan: refused, not parked.
+- **What an agent may give**: under "only what was earned", no agent's own `grant` outside a ticket's
+  approved plan. A quest's own reward, an arc's payout and a story's reward are earned and still held
+  to the table and the budgets.
+- **A person's grant**: under "held", a grant on the Tools page (or by the Developer key) to a
+  character not on the test list waits on the Approvals page. Approving it asks for the web password
+  again, and it is held to the reward table and the character's day once more: over them it is
+  refused, not approvable. A web application with no password cannot approve one.
+- **Code, SQL and the console**: under "test characters only", the Developer key changes test
+  characters only, a change that names nobody (code, a database write, a console command, the stop
+  switch, a restart) waits for a person, and its "nothing waits" is read as "risky actions wait".
+- **The test list**: under "held", adding a test character asks for the password again. Every change
+  of the list, under any ruleset, is now a line in the activity log (tool `test_list`) for the audit
+  report (#333).
+
+No store migration. Design: [what the switches do](../design/game-master.md#what-the-server-allows-at-all-the-ruleset).
+
 ### A ruleset for the server, and a Rules page (#322)
 
 **Read this before you update a running server.**

@@ -83,7 +83,7 @@ export const SWITCHES = [
     ],
     refuses: "The agent's tool result: \"this server's ruleset gives nothing because it was asked: credits, items, experience and skills come from what a player does.\" Refused, not kept for approval.",
     heldWhere: "In the rules every call of an agent passes before its approval policy (issue #323).",
-    held: false,
+    held: true,
   },
   {
     id: "byHand",
@@ -95,7 +95,7 @@ export const SWITCHES = [
     ],
     refuses: "The Tools page: \"waiting for approval: under this ruleset a grant by hand to a character who is not on the test list waits like an agent's, and is held to the reward table for their level.\"",
     heldWhere: "Where every gift is held to the reward table and the budgets (issue #323).",
-    held: false,
+    held: true,
   },
   {
     id: "adminLevel",
@@ -119,19 +119,19 @@ export const SWITCHES = [
     ],
     refuses: "The agent's tool result: \"this server's ruleset gives only what was earned: credits, items, experience and skills come from what a player does.\"",
     heldWhere: "Where every gift is held to the reward table and the budgets (issue #323).",
-    held: false,
+    held: true,
   },
   {
     id: "code",
     title: "Code, SQL and the console over MCP",
     what: "What a program connected with the Developer key may change.",
     values: [
-      { value: "test", label: "Test characters only", means: "A change that names a character must name one on the test list; code, a database write or a console command, which name nobody, waits for a person." },
+      { value: "test", label: "Test characters only", means: "A change that names a character must name one on the test list; code, a database write or a console command, which name nobody, waits for a person; the Developer key's \"nothing waits\" is read as \"risky actions wait\"." },
       { value: "on", label: "On", means: "The Developer key may do everything, as its approval policy says." },
     ],
     refuses: "The coding agent's tool result: \"this server's ruleset lets a Developer key change test characters only\", or \"waiting for approval\".",
     heldWhere: "In the rules every call passes, and the developer's approval policy (issue #323).",
-    held: false,
+    held: true,
   },
   {
     id: "rehearsals",
@@ -155,7 +155,7 @@ export const SWITCHES = [
     ],
     refuses: "\"Under this ruleset a test character is exempt from every rule: adding one asks for the password again and is recorded.\"",
     heldWhere: "Where the test list is saved (issue #323).",
-    held: false,
+    held: true,
   },
 ] as const satisfies readonly SwitchDef[];
 

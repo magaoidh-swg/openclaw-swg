@@ -10,7 +10,7 @@ import type { WebMode } from "../../packages/web/api.js";
 import { MODES } from "./roles.js";
 import type { NgeSettings } from "./server.js";
 
-export { policiesOffered, roleContext, testCharactersNow, TEST_CHARACTERS_MAX } from "../../packages/core/modes.js";
+export { policiesOffered, roleContext, testCharactersNow, testListChange, TEST_CHARACTERS_MAX } from "../../packages/core/modes.js";
 
 export type ModeSettings = Pick<NgeSettings, "approvalPolicy" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile">;
 

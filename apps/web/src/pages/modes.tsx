@@ -180,6 +180,8 @@ function TestCharacters({ mode, actions, onSaved }: { mode: Mode; actions: boole
   const saved = (list?.names ?? []).join(", ");
   const [text, setText] = useState(saved);
   const [busy, setBusy] = useState(false);
+  // under a ruleset that holds the test list, adding a character asks for the password again (#323)
+  const again = useAgain();
   // what was saved (here or by someone else) replaces what is typed only when it changes
   useEffect(() => setText(saved), [saved]);
   if (!list) return null;
@@ -188,7 +190,7 @@ function TestCharacters({ mode, actions, onSaved }: { mode: Mode; actions: boole
   const save = async (names: string[] | null) => {
     setBusy(true);
     try {
-      onSaved(await api.saveMode(mode.name, { testCharacters: names }));
+      onSaved(await again((password) => api.saveMode(mode.name, { testCharacters: names, ...(password ? { password } : {}) })));
       toast.success(names === null ? "The test list is the settings file's again." : names.length ? `Test characters: ${names.join(", ")}. From the next call on.` : "No test characters: this mode can change nobody.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));

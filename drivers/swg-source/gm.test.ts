@@ -1,6 +1,7 @@
 // The bridge verbs, journal, backup and restart against a fake Docker engine
 // that answers the console line the way script.gm.gm_bridge will
 // (docs/design/gm-bridge-protocol.md) and keeps gm-bridge-events.jsonl.
+import { AS_BEFORE } from "../../packages/core/ruleset.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -167,6 +168,9 @@ function boot(
         dbConnect: "u/p@localhost/FREEPDB1",
         protectedCharacters: ["Tobin"],
         staffCharacters: ["Kira"],
+        // the server as it behaved before rulesets, as a running server is upgraded (#322); a test of a ruleset says its own
+        ruleset: "custom",
+        rules: AS_BEFORE,
       }),
       socketPath: engine.socketPath,
       requestTimeoutMs: 5_000,
