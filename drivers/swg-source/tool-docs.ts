@@ -15,6 +15,14 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What was decided while I was away?", args: { action: "list", all: true } },
     ],
   },
+  notes: {
+    when: "When a player says something the next conversation should know (how they like to be called, a problem they keep having, what they were told would happen), and when a note you were given no longer holds. Not for what happened in a story (story keeps that) or a support problem (ticket keeps that).",
+    examples: [
+      { ask: "kira asks to be called Captain from now on.", args: { action: "add", player: "kira", name: "support", text: "Prefers to be called Captain." } },
+      { ask: "What do we know about kira?", args: { action: "read", player: "kira" } },
+      { ask: "She is not stuck on the Legacy quest any more: note 4 no longer holds.", args: { action: "remove", note: 4 } },
+    ],
+  },
   ticket: {
     when: "Whenever a player reports that something is wrong with their character, and for every step of putting it right: it is the only way the support role changes anything. Also at the start of a session, to see which tickets are open and which wait for a player's answer. Not for a story or a quest you are telling (story), and not to look at a player (your read tools do that; the ticket keeps what you read).",
     examples: [

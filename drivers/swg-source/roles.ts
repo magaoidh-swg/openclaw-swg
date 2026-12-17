@@ -154,7 +154,7 @@ export const ROLES: readonly Role[] = [
     title: "Support",
     summary: "Works a player's problem as a ticket: verifies by reading, writes the fix as a plan, and makes only the calls of a plan a person approved.",
     purpose: "Any player with a problem: stuck somewhere, a quest step that will not advance, a quest item that is gone. It opens a ticket, verifies by reading, writes the exact fix as a plan, a person approves the plan, and the player is asked whether it is fixed.",
-    tools: [...READS, "ticket", "inventory", "quest", "chronicle", "journal", "logs", "events", "history", "catalog", "canon", "player", "grant", "tell"],
+    tools: [...READS, "ticket", "notes", "inventory", "quest", "chronicle", "journal", "logs", "events", "history", "catalog", "canon", "player", "grant", "tell"],
     reads: "data",
     only: {
       player: { arg: "action", values: ["heal", "revive", "warp", "unfreeze", "waypoint", "waypoint_remove", "waypoints"] },
@@ -197,7 +197,7 @@ export const ROLES: readonly Role[] = [
     summary: "Tells stories: plans them, writes quests, stages scenes and plays their characters. Cannot grant, change a character or run code.",
     purpose: "Every player, as story: a quest written for them, a scene that answers them, their part of an arc, inside the content a person approved.",
     tools: [
-      ...READS, "canon", "catalog", "find", "read", "history", "events", "journal",
+      ...READS, "notes", "canon", "catalog", "find", "read", "history", "events", "journal",
       "story", "arc", "world", "chronicle", "prop", "narrate", "ask", "player", "scene", "actor", "scene_events", "resources",
     ],
     reads: "data",
@@ -246,7 +246,7 @@ export const ROLES: readonly Role[] = [
     title: "Staff",
     summary: "The server's team asking in game for themselves: move me, heal me, give me this, spawn these around me. Acts on the one who asked and nobody else.",
     purpose: "A member of the server's team who tells a name for staff in game (GM, for example) and asks for something for their own character: a teleport, a heal, an item, a badge, creatures to fight. What they could do with the game's own admin commands, with a record.",
-    tools: [...READS, "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell"],
+    tools: [...READS, "notes", "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell"],
     reads: "data",
     only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] } },
     limits: [
@@ -301,7 +301,7 @@ export const ROLES: readonly Role[] = [
     title: "Narrator",
     summary: "Recaps, narrates and answers a player's questions about their own story. Words only.",
     purpose: "A player who wants to know where they stand: a recap of their story so far, a letter from a character they met, what an item or a creature is called.",
-    tools: [...READS, "canon", "catalog", "history", "events", "story", "narrate", "resources"],
+    tools: [...READS, "notes", "canon", "catalog", "history", "events", "story", "narrate", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT } },
     limits: ["Words only: a line of narration, a comm call, a mail. It gives nothing, moves nobody, finishes no quest and stages no scene.", "It does not start a story for a character."],

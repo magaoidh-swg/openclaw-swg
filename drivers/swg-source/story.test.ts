@@ -2784,6 +2784,34 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await claim()).toBeUndefined();
     });
 
+    it("notes about a player (#217): a turn keeps them for its asker and its name only, and the next turn of that name is given them", async () => {
+      const { tell, claim, connect, end, store } = await inside();
+      await tell("Kira", "Call me Captain from now on, please.");
+      const first = (await claim()) as ClaimedTurn;
+      expect(first.system).not.toContain("NOTES ABOUT THIS PLAYER");
+      const one = await connect(first);
+      expect((await one.client.listTools()).tools.map((t) => t.name)).toContain("notes");
+      // the asker's, for the turn's name, whatever the model says
+      expect(await one.call("notes", { action: "add", player: "tobin", text: "Is a smuggler." })).toBe("error: this turn was started by kira: it keeps notes about kira only");
+      expect(await one.call("notes", { action: "add", name: "gm", text: "Prefers to be called Captain." })).toMatch(/^Note (\d+) kept about kira for support: Prefers to be called Captain\.$/);
+      expect(await one.call("notes", { action: "add", text: "two\nlines" })).toBe("error: text: one line: a note is one thing about the player");
+      const tobins = await store.addPlayerNote({ player: "tobin", name: "support", text: "Tobin's own note.", source: "person", by: "operator" }, "2026-12-16T12:00:00.000Z");
+      expect(await one.call("notes", { action: "read", player: "kira" })).toMatch(/^Notes about kira for support \(1 of at most 20\):\n\d+\. Prefers to be called Captain\. \(by Support, \d{4}-\d\d-\d\d\)$/);
+      // another character's note is as if it did not exist
+      expect(await one.call("notes", { action: "remove", note: tobins.n })).toBe(`error: no note ${tobins.n} about kira for support`);
+      expect(await store.playerNotes({ player: "kira" })).toMatchObject([{ player: "kira", name: "support", source: "agent", by: "Support", turn: first.n }]);
+      await end(first.n, { state: "done", reply: "Aye, Captain." });
+      // the next turn of Support for kira is given the note, in the service's part
+      await tell("Kira", "Hello again.");
+      const second = (await claim()) as ClaimedTurn;
+      expect(second.system).toMatch(/NOTES ABOUT THIS PLAYER [^\n]*\nAbout kira:\n\d+\. Prefers to be called Captain\. \(by Support, /);
+      expect(second.system.indexOf("NOTES ABOUT THIS PLAYER")).toBeLessThan(second.system.indexOf("HOW YOU WORK"));
+      // twenty at most for one character and one name
+      for (let i = 2; i <= 20; i += 1) await store.addPlayerNote({ player: "kira", name: "support", text: `note ${i}`, source: "person", by: "operator" }, "2026-12-16T12:00:00.000Z");
+      const two = await connect(second);
+      expect(await two.call("notes", { action: "add", text: "One more." })).toBe("error: kira already has 20 notes for support: remove one that no longer holds (notes action=remove) before you add another");
+    });
+
     it("a stopped turn's next call is refused, its player is told, and the runner's late answer is not sent", async () => {
       const { tell, claim, connect, end, told, desk, store } = await inside();
       await tell("kira", "I am stuck in a wall.");

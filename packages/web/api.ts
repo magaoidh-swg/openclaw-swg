@@ -15,6 +15,7 @@ import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkLesson, LessonProblem, nameScope, roomFor } from "../core/lessons.js";
+import { NoteProblem, noteCharacter, noteName, noteRoom, noteText } from "../core/notes.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
@@ -755,6 +756,37 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // Notes about a player (issue #217): a person adds one, changes one, deletes one. The agent's own are kept by the tool notes.
+    if (path === "/api/notes" && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      try {
+        const player = noteCharacter(body.player);
+        const name = noteName(body.name);
+        if (!(await answeredNames(store)).some((n) => n.name.toLowerCase() === name)) return json(res, 400, { error: `name: no name ${name} is answered here. Notes are for a name the Names page has "Answered here" on` });
+        const text = noteText(body.text);
+        const full = noteRoom((await store.playerNotes({ player, name })).length, player, name);
+        if (full) return json(res, 400, { error: full });
+        return json(res, 200, await store.addPlayerNote({ player, name, text, source: "person", by: "operator" }, new Date(now()).toISOString()));
+      } catch (e) {
+        if (e instanceof NoteProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+    const noteDo = /^\/api\/notes\/(\d{1,9})(\/delete)?$/.exec(path);
+    if (noteDo && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
+      const n = Number(noteDo[1]);
+      if (!(await store.getPlayerNote(n))) return json(res, 404, { error: `no note ${n}` });
+      if (noteDo[2]) return json(res, 200, { deleted: await store.deletePlayerNote(n) });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      try {
+        return json(res, 200, await store.editPlayerNote(n, noteText(body.text), "operator", "person", new Date(now()).toISOString()));
+      } catch (e) {
+        if (e instanceof NoteProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
     const lessonDo = /^\/api\/lessons\/(\d{1,9})\/(retire|restore)$/.exec(path);
     if (lessonDo && req.method === "POST") {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
@@ -1191,6 +1223,10 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
+    if (path === "/api/notes") {
+      const who = q.get("player")?.trim().toLowerCase();
+      return json(res, 200, { actions: o.runTool !== undefined, names: (await answeredNames(store)).map((n) => n.name), notes: await store.playerNotes(who ? { player: who } : {}) });
+    }
     if (path === "/api/feedback") {
       const state = q.get("state") ?? "open";
       const states = state === "all" ? undefined : (FEEDBACK_STATES as readonly string[]).includes(state) ? [state as FeedbackState] : ["open" as const];

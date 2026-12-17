@@ -585,6 +585,26 @@ export interface LessonList {
   lessons: Lesson[];
 }
 
+/** A note about a player (issue #217): one line, for one character and one name answered here. */
+export interface PlayerNote {
+  n: number;
+  player: string;
+  name: string;
+  text: string;
+  source: "agent" | "person";
+  by: string;
+  turn?: number;
+  created: string;
+  updated: string;
+}
+
+export interface NoteList {
+  actions: boolean;
+  /** The names answered here: a note belongs to one of them. */
+  names: string[];
+  notes: PlayerNote[];
+}
+
 export type FeedbackKind = "ticket" | "story" | "approval" | "studio_turn" | "turn";
 export type FeedbackVerdict = "good" | "not_good" | "should_have_asked";
 
@@ -993,6 +1013,11 @@ export const api = {
   lessons: () => request<LessonList>("/api/lessons"),
   addLesson: (l: { text: string; scope: string }) => post<Lesson>("/api/lessons", l),
   lessonAction: (n: number, what: "retire" | "restore") => post<Lesson>(`/api/lessons/${n}/${what}`, {}),
+  /** Notes about players, every character's or one's. */
+  notes: (player?: string) => request<NoteList>(`/api/notes${player ? `?player=${encodeURIComponent(player)}` : ""}`),
+  addNote: (x: { player: string; name: string; text: string }) => post<PlayerNote>("/api/notes", x),
+  editNote: (n: number, text: string) => post<PlayerNote>(`/api/notes/${n}`, { text }),
+  deleteNote: (n: number) => post<{ deleted: boolean }>(`/api/notes/${n}/delete`, {}),
   /** The versions of each job's and each name's prompt, and which is live. */
   prompts: () => request<PromptsView>("/api/prompts"),
   /** Keep an edit of a slot (`job:story`, `name:support`) as a new version, not live yet. `base`: the hash of the built-in text it was written from. */

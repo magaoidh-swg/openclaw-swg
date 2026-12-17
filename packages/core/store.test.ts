@@ -300,6 +300,23 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.getLesson(two.n))?.retiredBy).toBeUndefined();
     });
 
+    it("keeps notes about a player (#217): one character's, for one name or every name, changed and deleted", async () => {
+      const s = await get();
+      // a character of its own for each run: the PostgreSQL database is shared by the test files
+      const who = `kira${run.replace(/[^a-z]/g, "")}`.slice(0, 30);
+      const one = await s.addPlayerNote({ player: who, name: "support", text: "Prefers to be called Captain.", source: "agent", by: "Support", turn: 7 }, "2026-12-16T12:00:00.000Z");
+      const two = await s.addPlayerNote({ player: who, name: "gm", text: "Asked for a teleport twice.", source: "person", by: "operator" }, "2026-12-16T12:01:00.000Z");
+      expect(one).toMatchObject({ player: who, name: "support", text: "Prefers to be called Captain.", source: "agent", by: "Support", turn: 7 });
+      expect(two.turn).toBeUndefined();
+      expect((await s.playerNotes({ player: who })).map((x) => x.n)).toEqual([one.n, two.n]);
+      expect((await s.playerNotes({ player: who, name: "gm" })).map((x) => x.text)).toEqual(["Asked for a teleport twice."]);
+      expect(await s.editPlayerNote(one.n, "Call them Captain.", "operator", "person", "2026-12-16T12:02:00.000Z")).toMatchObject({ text: "Call them Captain.", by: "operator", source: "person", updated: "2026-12-16T12:02:00.000Z", created: "2026-12-16T12:00:00.000Z" });
+      expect(await s.deletePlayerNote(two.n)).toBe(true);
+      expect(await s.deletePlayerNote(two.n)).toBe(false);
+      expect(await s.getPlayerNote(two.n)).toBeUndefined();
+      expect(await s.editPlayerNote(two.n, "x", "operator", "person", "2026-12-16T12:03:00.000Z")).toBeUndefined();
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");

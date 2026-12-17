@@ -14,6 +14,7 @@ import { api, type Lesson, type LessonList } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, toolOf } from "@/lib/lessons";
+import { PlayersSection } from "./players";
 
 function LessonRow({ l, actions, onChanged }: { l: Lesson; actions: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -190,6 +191,7 @@ export function MemoryPage() {
           </>
         )}
       </Loading>
+      <PlayersSection />
     </Page>
   );
 }

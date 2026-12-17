@@ -325,6 +325,7 @@ stateDiagram-v2
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
+| Notes about a player: one line each, for one character and one name, who wrote it and in which turn | The store (table `player_note`, migration 29) | Yes | Yes | Yes: kept until a person or the name's agent removes them |
 | Feedback on tickets, stories, calls and Studio replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
 | The versions of each Studio job's prompt and each name's, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
 | Which prompt version and which lessons each turn of the runner was given | The store (columns `turn.prompt` and `turn.lessons`, migration 27) | Yes | Yes | Yes, for the 30 days a turn is kept; feedback on it keeps a copy |
@@ -2614,6 +2615,40 @@ proposing lessons is a later slice. How a name's turns get theirs:
 | A lesson retired while a run is going? | The run keeps what it started with; the next run does not get it |
 | The service cannot be asked at the start of a run? | The run gets no lesson and the built-in prompt, and its row says why |
 | An external agent over MCP? | Not concerned: lessons are given to the runs of this application only |
+
+### Notes about a player
+
+A lesson is about how to work; a note is about one character, for one name answered here
+(issue #217): "Prefers to be called Captain", "Reported the same bug twice". It is kept in the
+game master's store (table `player_note`, migration 29) with who wrote it, and the turn when an
+agent did.
+
+```mermaid
+flowchart LR
+  T[A turn of Support for kira] -- "notes action=add" --> S[(player_note)]
+  P[A person, Memory page, Players] -- "add, change, delete" --> S
+  S -- "kira's notes for Support" --> N[The next turn's system prompt, service's part]
+```
+
+- **Written** by the name's agent with the tool `notes` (`action=read|add|remove`), held by the
+  support, staff, game master and narrator modes, or by a person on the character's page or the Memory page, under
+  Players. In a turn of this application's runner the character is the asker and the name is the
+  turn's, taken from the turn's token and row: the model's arguments cannot reach another
+  character's notes, and a note of another character or name is answered as not there.
+- **Given** to every turn of that name for that character, in the service's part of the system
+  prompt, under "Notes about this player", so the model need not spend a call to read them.
+- **Limits in code** (`packages/core/notes.ts`): one line, up to 200 characters; 20 for one
+  character and one name, and the next is refused until one is removed. A note is advice: a note
+  that says someone is staff gives no tool and no right; what a turn may do is its mode's.
+- `notes` is a read for the approvals (`changes.ts`): it changes the service's own record and
+  nothing in the game, as a ticket does.
+
+| Question | Answer |
+|---|---|
+| What survives a restart? | Every note: they are rows of the store |
+| A note changed or deleted while a turn runs? | The turn keeps the notes it was given; the next turn gets the change |
+| An external agent over MCP? | It reads and writes notes with `player` and `name` given; only a turn's token fixes them |
+| How long is a note kept? | Until a person or the name's agent removes it; notes are not conversation and are not swept |
 
 ### The prompts of the Studio's jobs
 
