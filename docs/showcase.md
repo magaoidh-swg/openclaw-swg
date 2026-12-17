@@ -7,7 +7,7 @@ page of the web application that holds the same thing. The pictures are in `site
 |---|---|
 | `answers-game.jpg`, `answers-web.jpg` | A placed character answering a player; the World page with the same exchange |
 | `story-game-call.jpg`, `story-game-scene.jpg` | A playable story's opening comm call, and its scene |
-| `story-web-canon.jpg`, `story-web-play.jpg` | The story in the canon; the same story under Stories in play |
+| `story-web-canon.jpg`, `story-web-play.jpg` | The story in the lore; the same story under Stories in play |
 | `arc-game.jpg`, `arc-web.jpg` | What a phase of an arc put on a plaza; the arc's page |
 | `map-web.jpg` | The place picker with a planet's own map |
 

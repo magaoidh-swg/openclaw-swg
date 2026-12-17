@@ -19,7 +19,7 @@ source for how Strands is used, and this skill does not repeat it.
   model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
   of the `author` role and holds that role's tools and nothing else: it reads the game and the
-  canon and saves drafts. It cannot change the game or approve its own draft, because the role
+  lore and saves drafts. It cannot change the game or approve its own draft, because the role
   holds no tool that does. Do not give it a tool of its own.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
   and file tools). The authoring chat gives it its stored conversation as messages. The runner's

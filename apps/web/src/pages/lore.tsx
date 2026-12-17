@@ -1,4 +1,4 @@
-// The canon: what people and the authoring AI have written about the world, and its state.
+// The lore: what people and the authoring AI have written about the world, and its state.
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -36,7 +36,7 @@ const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
   archived: [{ to: "draft", label: "Reopen as draft" }],
 };
 
-export function CanonPage() {
+export function LorePage() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "all";
   const where = params.get("planet") ?? "all";
@@ -51,7 +51,7 @@ export function CanonPage() {
   };
   return (
     <Page
-      title="Canon"
+      title="Lore"
       hint="Everything written about this server's world: what is true in it, who lives there, and the stories and arcs to play. It is the script, not a record of what happened in the game (that is under Records). You and the authoring AI write it; in-game agents see what you have approved."
       actions={
         <div className="flex items-center gap-2">
@@ -80,7 +80,7 @@ export function CanonPage() {
             </SelectContent>
           </Select>
           <Button asChild>
-            <Link to="/canon/new">Write</Link>
+            <Link to="/lore/new">Write</Link>
           </Button>
         </div>
       }
@@ -102,7 +102,7 @@ export function CanonPage() {
                   {rows
                     .filter((c) => c.kind === kind)
                     .map((c) => (
-                      <Link key={c.id} to={`/canon/${c.id}`} className="group">
+                      <Link key={c.id} to={`/lore/${c.id}`} className="group">
                         <Card className="h-full transition-colors group-hover:border-primary">
                           <CardHeader>
                             <CardTitle className="flex items-center justify-between gap-2 text-base">
@@ -134,7 +134,7 @@ export function CanonPage() {
   );
 }
 
-/** Offered while the canon has no setting: one draft that says the era, for the owner to edit and approve. */
+/** Offered while the lore has no setting: one draft that says the era, for the owner to edit and approve. */
 function StartingSetting() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -143,7 +143,7 @@ function StartingSetting() {
     try {
       const saved = await api.saveContent({ ...STARTING_SETTING });
       toast.success("A draft setting is saved: read it, change what is not true of your server, and approve it");
-      void navigate(`/canon/${saved.id}`);
+      void navigate(`/lore/${saved.id}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -685,7 +685,7 @@ function readDetails(data: string): Record<string, unknown> {
   }
 }
 
-/** A canon entry's details: fields for what its kind is known to carry, and a name with a value for anything else. */
+/** A lore entry's details: fields for what its kind is known to carry, and a name with a value for anything else. */
 /** An event that is one of the game's shipped holidays (#154): started on its start and stopped on its end, when this game has the key. */
 function HolidayPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const view = useLoad(() => api.get<HolidaysView>("holidays"), []);
@@ -847,7 +847,7 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="summary">Summary</Label>
           <Input id="summary" maxLength={300} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
-          <p className="text-xs text-muted-foreground">One or two sentences. This is what an agent sees when it skims the canon.</p>
+          <p className="text-xs text-muted-foreground">One or two sentences. This is what an agent sees when it skims the lore.</p>
         </div>
         <WhereItApplies kind={draft.kind} data={draft.data} value={draft.where} own={own} onChange={(where) => set("where", where)} />
         {draft.kind === "arc" && draft.where.on && outsidePlanets(draft.data, draft.where.planets).length ? (
@@ -910,14 +910,14 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
   );
 }
 
-export function CanonNewPage() {
+export function LoreNewPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const asked = params.get("kind");
   const kind = (CONTENT_KINDS as readonly string[]).includes(asked ?? "") ? (asked as ContentKind) : "theme";
   return (
-    <Page title="Write for the canon" hint="It starts as a draft. In-game agents see it once you approve it.">
-      <Editor initial={{ kind, title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } }} onSaved={(c) => navigate(`/canon/${c.id}`)} />
+    <Page title="Write for the lore" hint="It starts as a draft. In-game agents see it once you approve it.">
+      <Editor initial={{ kind, title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } }} onSaved={(c) => navigate(`/lore/${c.id}`)} />
     </Page>
   );
 }
@@ -961,7 +961,7 @@ function StartStory({ id }: { id: string }) {
   );
 }
 
-export function CanonItemPage() {
+export function LoreItemPage() {
   const { id = "" } = useParams();
   const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id]);
   async function move(to: ContentState) {
@@ -1006,7 +1006,7 @@ export function CanonItemPage() {
           }
         >
           <p className="text-sm text-muted-foreground">
-            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the canon: in-game agents read it." : "Kept, but not shown to in-game agents."}
+            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the lore: in-game agents read it." : "Kept, but not shown to in-game agents."}
           </p>
           {c.warnings?.length ? (
             <Section title="Its dates overlap what is planned">

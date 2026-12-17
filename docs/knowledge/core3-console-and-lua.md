@@ -34,7 +34,7 @@ REST server is used for the agent chat alone, its inbox and its reply endpoint (
   Approvals page. The staff mode, the one a turn of the runner may hold, has typed tools instead
   (`inspect`, `player`, `grant`, `spawn`), whose Lua the service writes over the fork's game
   master module (`drivers/core3/staff.ts`). The store holds the activity log, the approvals, the
-  modes' settings, the agents and the gifts; there is no canon.
+  modes' settings, the agents and the gifts; there is no lore.
 - A snippet is linted before it is sent (`drivers/core3/lint.ts`), against the fork's Lua API
   reference when the server has one. A C++ exception can escape `pcall` in Core3, so "wrap it in
   pcall" is not a guard.

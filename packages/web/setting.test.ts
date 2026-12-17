@@ -1,4 +1,4 @@
-// The setting the Canon page offers to a server that has none (#335, apps/web/src/lib/setting.ts).
+// The setting the Lore page offers to a server that has none (#335, apps/web/src/lib/setting.ts).
 import { describe, expect, it } from "vitest";
 import { checkContent } from "../core/content.ts";
 import { everyoneKnows } from "../core/voice-world.ts";
@@ -6,7 +6,7 @@ import type { Content } from "../core/store.ts";
 import { offersSetting, STARTING_SETTING } from "../../apps/web/src/lib/setting.ts";
 
 describe("the starting setting", () => {
-  it("is offered while the canon has no setting at all, approved or not", () => {
+  it("is offered while the lore has no setting at all, approved or not", () => {
     expect(offersSetting([])).toBe(true);
     expect(offersSetting(["theme", "cast"])).toBe(true);
     expect(offersSetting(["theme", "setting"])).toBe(false);

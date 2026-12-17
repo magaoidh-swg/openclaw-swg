@@ -113,8 +113,8 @@ written per driver (`packages/web/features.ts`):
 
 | Feature | It is there when |
 |---|---|
-| `canon`, `arcs`, `world`, `news`, `stories`, `tickets`, `approvals`, `events` | The tool of that job exists (`canon`, `arc`, `world`, `news`, `story`, `ticket`, `approval`, `events`) |
-| `studio` | `canon` and `draft` exist: the authoring agent reads the one and saves the other |
+| `lore`, `arcs`, `world`, `news`, `stories`, `tickets`, `approvals`, `events` | The tool of that job exists (`lore`, `arc`, `world`, `news`, `story`, `ticket`, `approval`, `events`) |
+| `studio` | `lore` and `draft` exist: the authoring agent reads the one and saves the other |
 | `budgets` | `grant` exists: everything given is given by it |
 | `characters` | `story` or `inspect` exists |
 | `changes` | `undo` exists and the service can read the journal for the page |

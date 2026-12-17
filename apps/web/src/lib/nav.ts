@@ -13,7 +13,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     about: "What is written for this server's world, by you and by the authoring AI.",
     items: [
       { to: "/author", needs: "studio", label: "Studio", about: "Tell the authoring AI what you want written. It saves drafts for you to approve." },
-      { to: "/canon", needs: "canon", label: "Canon", about: "Everything written about this server's world: its setting, characters, places, stories and arcs. Not a record of what happened." },
+      { to: "/lore", needs: "lore", label: "Lore", about: "Everything written about this server's world: its setting, characters, places, stories and arcs. Not a record of what happened." },
       { to: "/arcs", needs: "arcs", label: "Arcs", about: "Stories for many players at once, in phases. Start one, watch it, steer it." },
       { to: "/roadmap", needs: "arcs", label: "Roadmap", about: "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year." },
     ],

@@ -17,9 +17,9 @@ not written). Built parts differ in how far they have been tried, and section 10
   exists only while it is being played.
 - The AI's **plan** (why this story, what comes next) and its **log** of what has happened are
   kept by this server, so any agent can pick a story up on another day.
-- People write the **canon**: the setting, themes, server-wide events, recurring characters,
+- People write the **lore**: the setting, themes, server-wide events, recurring characters,
   places and templates. They write it by hand or in a chat with an authoring AI, and approve it.
-  In-game agents read the canon before they invent anything.
+  In-game agents read the lore before they invent anything.
 - This server never reads or writes the game's database. Whatever must last in the game is saved
   by the game itself, as game objects.
 
@@ -30,10 +30,10 @@ flowchart TB
     people["Owner, admins<br/>browser"]
     coder["The owner's coding agent, a test runner<br/>any MCP client, developer or QA key"]
     subgraph stack["swg-gamemaster (this repository)"]
-        web["Web application<br/>React: pages, Canon editor, Studio chat"]
+        web["Web application<br/>React: pages, Lore editor, Studio chat"]
         studio["Studio service<br/>Python, Strands: the authoring agent,<br/>the runner that answers the names"]
         core["Game master service<br/>Node: MCP endpoint, tools, guards, data API"]
-        store[("PostgreSQL<br/>stories, activity, events, tells, canon, conversations")]
+        store[("PostgreSQL<br/>stories, activity, events, tells, lore, conversations")]
         journal[("Change journal<br/>file on disk")]
     end
     model["Model provider"]
@@ -68,9 +68,9 @@ flowchart TB
 | Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Names page (game master, support, staff, author, narrator), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
 | Guides | Skills served by this server, in the instructions and the guide tool | How to read a situation, plan, write a chronicle, run a scene | Built |
 | Game master service | TypeScript on Node, one instance per game server with one driver: the MCP endpoint, that driver's tools (named for what they do, with no prefix for the kind of server) and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
-| Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`story`), every tool call (`activity`), every event the game reported, the canon (`canon`, `draft`) | Built |
-| Web application | React, shadcn/ui and assistant-ui, built with Bun; served by the stack's entry, which also routes `/api`, `/studio` and `/mcp`. One application for every driver: it shows the pages this server has ([how that is known](architecture.md#one-instance-one-driver-plain-tool-names)) | Nothing of its own: it shows the store, edits the canon, and holds the chat | Built |
-| Studio service | Python on FastAPI with Strands Agents: the authoring agent behind the chat. An MCP client of the game master service with the `author` role | Its conversations. What it writes are drafts in the canon | Built |
+| Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`story`), every tool call (`activity`), every event the game reported, the lore (`lore`, `draft`) | Built |
+| Web application | React, shadcn/ui and assistant-ui, built with Bun; served by the stack's entry, which also routes `/api`, `/studio` and `/mcp`. One application for every driver: it shows the pages this server has ([how that is known](architecture.md#one-instance-one-driver-plain-tool-names)) | Nothing of its own: it shows the store, edits the lore, and holds the chat | Built |
+| Studio service | Python on FastAPI with Strands Agents: the authoring agent behind the chat. An MCP client of the game master service with the `author` role | Its conversations. What it writes are drafts in the lore | Built |
 | Arcs in the store | More tables in the same file | Arcs, phases, cast, world changes with their undo, who took part | Planned |
 | GM bridge | Java scripts inside the game | How to do one safe thing per call: read the situation, build a chronicle, spawn an actor, make it speak | Built |
 | Game engine | The game itself | Everything it always did: fights, quest tracking, waypoints, rewards, saving | Unchanged |
@@ -84,7 +84,7 @@ flowchart TB
 | **Modes by token** | A turn that answers a player gets a token made for it that opens only its name's mode, for that player, with the mode's limits and approval policy; the owner's coding agent gets another. The limit is in the server, not in the prompt |
 | **Every agent inside, on Strands** | One place answers a name, with one set of prompts, its model and key on the Settings page, its cost recorded, and nothing else to install ([where the agents run](../proposals/agents-inside.md)) |
 | **A second service in Python for the chat's agent** | The authoring agent is not on the tool path and gains from the Python agent libraries. It knows the game only through `/mcp`, with a role that can read and write drafts, so nothing about the game exists twice and the guards and the activity log apply to it |
-| **Drafts need a person** | An agent's draft becomes canon only when a person approves it. An authoring agent that could publish by itself could change the tone of a server on a misread request |
+| **Drafts need a person** | An agent's draft becomes lore only when a person approves it. An authoring agent that could publish by itself could change the tone of a server on a misread request |
 | **React, shadcn/ui, assistant-ui, Bun** for the web application | Components the repository owns, and a chat thread that shows text and tool calls as they stream |
 | **Typed tools, not code** | One wrong call into the game engine stops a planet. Each tool takes checked values and maps to one bridge verb that validates again before touching the engine |
 | **A console line per call** into the game | The game already has an admin console that can run a script method. Nothing is added to the engine, and there is no new network port |
@@ -246,9 +246,9 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | **QA** | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | A change must name a test character | Nothing | Test characters only: a change to anyone else is refused, not parked |
 | **Support** | Any player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; grant, complete or clear a quest; advance a quest step; give a quest item back; `tell` | Never credits, skills, experience or an item that is not a quest item, whatever is approved. No change outside a ticket's approved plan | The plan of a ticket, as a whole ([A support ticket](#a-support-ticket)). Its `tell` to the player waits for nobody | Any player, through a ticket whose plan was approved |
 | **Sandbox** (id `staff`) | Whoever the server's ruleset lets ask for themselves (a name such as GM): nobody under Official, the team, or everyone | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart, backup, broadcast, arc, world or story; never kill, freeze or strip skills. Bound no wider than the ruleset's "Who may use the Sandbox"; a name's own access may be narrower. Its policy is never `none` | A gift over the reward table, a cap or a budget; a protected character | The one who asked, in a turn of this application; outside a turn it changes nothing |
-| **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
-| **Author** | The people who write the world | The canon, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
-| **Narrator** | A player who asks where they stand | The canon, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
+| **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the lore, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
+| **Author** | The people who write the world | The lore, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
+| **Narrator** | A player who asks where they stand | The lore, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
 
 A character's voice (a placed character that answers by itself) is not a mode: it is a model with
 no token and no tools, asked for one line.
@@ -425,7 +425,7 @@ stateDiagram-v2
 | The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn. The agent of the qa mode is named Tester, the Developer's Developer (migration 39 renamed the first from QA) | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
 | What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
-| The canon: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
+| The lore: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
 | Notes about a player: one line each, for one character and one name, who wrote it and in which turn | The store (table `player_note`, migration 29) | Yes | Yes | Yes: kept until a person or the name's agent removes them |
@@ -611,7 +611,7 @@ stateDiagram-v2
 ### An arc
 
 An arc is a story for the whole server in phases. It has two parts with separate lifecycles. The
-**content** is a piece of the canon (kind `arc`, its phases in its structured fields), written by a
+**content** is a piece of the lore (kind `arc`, its phases in its structured fields), written by a
 person or drafted by an agent, and approved by a person. The **run** is the arc in motion: which
 phase it is in, since when, and what has been counted.
 
@@ -662,7 +662,7 @@ in a line: a quest cannot branch, and a branch is a second arc.
 | Someone advances it | The `outcome` they give (`arc action=advance outcome=held`): required when the arc names outcomes, refused when it is not one of them or the phase is not the last | `last_phase` |
 | It expires (its end by date, its most days, its event) | None; an arc that follows it on `expired` may start | `expired`, `event` |
 | It is cancelled | None | `cancelled` |
-| Its content leaves the canon | None | `out_of_canon` |
+| Its content leaves the lore | None | `out_of_canon` |
 | The arc names no outcomes | None | `last_phase` |
 
 The outcome is checked when the arc is saved (`checkOutcomes` in `packages/core/arc.ts`: the ids
@@ -677,14 +677,14 @@ stands still, in its structured fields, written and approved with the rest of it
 *not before*, `ends` is *end by*, and `data.schedule` holds *start by*, *at most days*, *players
 online* (at least, at most, for so many minutes), *follows* (another arc ended, with one of the
 outcomes named, after so many days; several arcs in one entry mean any one of them), *not with*
-(other arcs), *during* an event of the canon (and *ends with* it), a *hold* below a number of
+(other arcs), *during* an event of the lore (and *ends with* it), a *hold* below a number of
 players, and *repeat yearly*. A phase with a count may say *at least days*. No page asks for JSON:
-the Canon page has a section "When it runs".
+the Lore page has a section "When it runs".
 
 | Layer | Where | What it does |
 |---|---|---|
 | The kinds of requirement | `packages/core/conditions.ts` | Each checked against the facts of one moment (the time, every arc's run, the events in force, who is online), and said in a sentence. Met, not met, or unknown; **unknown is never taken for true** |
-| The schedule | `packages/core/schedule.ts` | The fields checked when the arc is saved (dates in order, numbers in range); the arcs and the event it names checked against the canon (`scheduleProblems`): on save of a draft a followed arc may not exist yet, on approval it must; an outcome must be the followed arc's (or `expired`, `cancelled`); **a chain that comes back to the arc is refused, naming the loop**. And the decisions, from facts: may it start (`mayStart`: start, wait with every reason, or missed), must it end (`mustEnd`), is it held (`holdNow`), and since when a timed requirement holds (`nextSince`) |
+| The schedule | `packages/core/schedule.ts` | The fields checked when the arc is saved (dates in order, numbers in range); the arcs and the event it names checked against the lore (`scheduleProblems`): on save of a draft a followed arc may not exist yet, on approval it must; an outcome must be the followed arc's (or `expired`, `cancelled`); **a chain that comes back to the arc is refused, naming the loop**. And the decisions, from facts: may it start (`mayStart`: start, wait with every reason, or missed), must it end (`mustEnd`), is it held (`holdNow`), and since when a timed requirement holds (`nextSince`) |
 | The schedule at work | `packages/core/arc-clock.ts` | Arming and disarming (`armArc`, `disarmArc`), the checks every start makes (`startProblem`: it runs once, it is approved, no zone it needs is switched off, its budget), the start itself (`startArc`, shared by a person's start, an agent's and the clock's), an expiry (`expireArc`), and the clock's part (`clockArcs`) |
 | The pages and the agents | `/api/arcs/<id>`, `arc action=read`, the Settings and Now pages | The schedule in sentences; for an arc on the roadmap, where it stands and the one line the clock stored (why it waits, why it was missed); for one that is not, what it would do now |
 
@@ -731,7 +731,7 @@ the vein. The last phase of an arc that names outcomes says `onFact`, the outcom
 person approves is a **pattern**: an arc with `data.pattern` (the resource classes whose new types
 fit, and optionally a planet, rare only, and the fewest days left) and slots in its words and
 fields: `{type}`, `{class}`, `{planet}`, `{x}`, `{z}`, `{density}`. A world change's planet, x and z
-may be the slots alone: "at the new type's richest point" on the Canon page. A pattern is checked
+may be the slots alone: "at the new type's richest point" on the Lore page. A pattern is checked
 filled with sample values, has no schedule, and is never started itself.
 
 ```mermaid
@@ -747,7 +747,7 @@ stateDiagram-v2
 |---|---|---|
 | The rules | `packages/core/pattern.ts`, no I/O | The pattern checked, a type that fits (`fits`), the slots filled (`fillPattern`): a field that is `{x}` or `{z}` alone becomes the number; the draft keeps `data.from` (the pattern, the type, the planet) |
 | The look | `draftFromPatterns` in `drivers/swg-source/gm.ts` | After each reading kept (`afterReading` of the report's reader), one look at a time. For each approved pattern with no draft of its waiting: the first live type that fits and that it has not drafted (`pattern:<arc>:<type>` in the key-value store), its richest point when the pattern uses one (`resources action=richest`, kept), the arc checked as any draft is, saved as a draft by "resource report", a line in the pattern's log |
-| The person | The Canon page | Reads the draft, changes it, gives it a schedule if it should start by itself, approves it, or archives it. Archiving does not draft that type again |
+| The person | The Lore page | Reads the draft, changes it, gives it a schedule if it should start by itself, approves it, or archives it. Archiving does not draft that type again |
 
 | Question | Answer |
 |---|---|
@@ -867,9 +867,9 @@ flowchart LR
 | What survives a restart of the service? | Everything, the outcome and the roadmap included. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length; a last phase that ends so gives its `onTime` outcome. At the first tick an armed arc whose *not before* passed meanwhile starts, its log saying how late; one whose *start by* passed too is missed ("while the service was not running"), never started late into a window a person closed; a run past its *end by* expires, its log giving the date it was due; a follower's delay counts from the other arc's end, not from the restart; Stop everything is still held |
 | What if a start was half made? | `startArc` writes the run first. The next tick sees the run and does not start it again; a second process that tries fails on the run's key and does nothing. The headline of a start may be missing; the log says it started |
 | What survives a restart of the game? | Everything: the game holds none of it. While the game does not answer, no arc starts by its schedule (it waits, saying so); expiries happen. When it answers, what was due starts at the next tick, and the world changes are placed again |
-| How does an in-game agent know? | `situation` ("IN FORCE") and `canon` ("ARCS") give the current phase's text on every read; `arc` reads the whole arc. An arc on the roadmap that starts within seven days is there too, as `coming: <title>, from <date>: <summary>`, with nothing of its phases: an agent foreshadows it and does not spoil it (#191, slice 6) |
+| How does an in-game agent know? | `situation` ("IN FORCE") and `lore` ("ARCS") give the current phase's text on every read; `arc` reads the whole arc. An arc on the roadmap that starts within seven days is there too, as `coming: <title>, from <date>: <summary>`, with nothing of its phases: an agent foreshadows it and does not spoil it (#191, slice 6) |
 | How does a writer know what is planned? | `arc action=roadmap`: what runs and what is planned between `from` and `to` (the next 90 days when both are left out, at most a year and a half ahead: `roadmapWindow`), by date, estimates marked, with what each follows (`roadmapLines`, the same reckoning as the Roadmap page). The Studio's author holds `arc` for list, read and roadmap only, and its prompt tells it to read the window its draft would occupy before it proposes dates, and to choose dates that do not overlap (#318) |
-| What if a draft's dates overlap what is planned anyway? | The prompt is advice, so the service checks: when an arc draft with a *not before* is saved, its dates (from *not before* for the length of its phases' days) are compared with every arc that runs or is on the roadmap (`draftOverlaps`, `packages/core/roadmap.ts`). An overlap is never refused, since a person may want two arcs at once and how many run at once is a setting: the draft is saved, and the warning (what it overlaps, a shared planet, and whether the arcs at once let it run beside them or it would wait) is in the draft tool's reply, so the agent can move the dates, and on the draft on the Canon page and on its row of the Roadmap page, so a person sees it before approving. It is worked out again on every read (`draftWarnings`, `packages/core/roadmap-read.ts`), never stored: it says what the roadmap holds now. A draft with no *not before* (one that only follows another arc) is not compared |
+| What if a draft's dates overlap what is planned anyway? | The prompt is advice, so the service checks: when an arc draft with a *not before* is saved, its dates (from *not before* for the length of its phases' days) are compared with every arc that runs or is on the roadmap (`draftOverlaps`, `packages/core/roadmap.ts`). An overlap is never refused, since a person may want two arcs at once and how many run at once is a setting: the draft is saved, and the warning (what it overlaps, a shared planet, and whether the arcs at once let it run beside them or it would wait) is in the draft tool's reply, so the agent can move the dates, and on the draft on the Lore page and on its row of the Roadmap page, so a person sees it before approving. It is worked out again on every read (`draftWarnings`, `packages/core/roadmap-read.ts`), never stored: it says what the roadmap holds now. A draft with no *not before* (one that only follows another arc) is not compared |
 | What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |
 | Who counts? | An agent that saw it happen (`arc action=count`), or a person on the arc's page. The game does not report kills to the arc |
 | What is AI on the fly, and what is written once? | The arc and its phases are written once and approved. Which scene a player meets inside a phase is decided live |
@@ -1191,7 +1191,7 @@ look for a good point; the service judges that point again by the same rule.
 | Does the game need a change for this? | No. The checker is compiled in the game's script folder like an `eval` body and only reads. It is compiled once while the service runs, and again when the game no longer has the class |
 | What if the planet has no game server running, or the game does not answer? | The point is not checked and is used as it was before this existed. The answer says "not checked" and why. A world change for such a planet fails as before, and is tried again |
 | What does it cost the game? | One console call for up to six points. For a bad point the game samples up to 64 points nearby, and stops looking after 400 ms |
-| Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. A point a person saw working in game can be kept as a good spot (below), in the canon. Nothing else is stored: a restart of the service loses nothing |
+| Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. A point a person saw working in game can be kept as a good spot (below), in the lore. Nothing else is stored: a restart of the service loses nothing |
 | What survives a restart of the game? | A world change keeps the point that was asked for, not the point it was moved to: when it is put back it is checked again, as the game is then |
 
 **Beside a character, in their sight.** The safest place for a new thing is next to someone who
@@ -1225,9 +1225,9 @@ when the game's `hello` lists it, and through `eval` otherwise. `status` lists i
 on a game whose eval is off.
 
 **Good spots.** A world change that is in the game can be kept from the World page as a **good
-spot**: "Keep as a good spot" makes an approved place in the canon with its point and where it
+spot**: "Keep as a good spot" makes an approved place in the lore with its point and where it
 came from (`packages/core/spots.ts`). The person who clicks says they saw it working in game. `catalog
-kind=place` lists the canon's approved places that match the search, good spots first, before the
+kind=place` lists the lore's approved places that match the search, good spots first, before the
 planets' maps.
 
 ```mermaid
@@ -1238,7 +1238,7 @@ flowchart TD
     D --> E["Sixteen points around them,<br/>each checked, each with canSee from them"]
     E --> F["The good points in their sight, nearest first"]
     B -- "a word: cantina, plaza" --> G["catalog kind=place"]
-    G --> H["The canon's places, good spots first,<br/>then the planets' maps"]
+    G --> H["The lore's places, good spots first,<br/>then the planets' maps"]
     B -- "a point" --> I["The point is checked as before"]
     F --> J["Placed: checked again on the way in"]
     H --> J
@@ -1354,9 +1354,9 @@ the system prompt in the order a provider caches it (`sections` and `system_for`
 | Block | What it holds | Same for | Where it comes from |
 |---|---|---|---|
 | The rules | One line, no quotes, stay in character, what it knows and does not | Every character | The Studio |
-| WHAT EVERYONE KNOWS | The approved (or active) `setting` entries that apply on its planet, title and text, then the themes in force there, title and summary; for everywhere before for the planet, by title. At most 3,000 characters, whole sentences. Empty without a setting that applies, and the rule is then the one of before | Every character of a planet | `everyoneKnows`, over the canon in force ([where an entry applies](#where-a-canon-entry-applies)) |
+| WHAT EVERYONE KNOWS | The approved (or active) `setting` entries that apply on its planet, title and text, then the themes in force there, title and summary; for everywhere before for the planet, by title. At most 3,000 characters, whole sentences. Empty without a setting that applies, and the rule is then the one of before | Every character of a planet | `everyoneKnows`, over the lore in force ([where an entry applies](#where-a-lore-entry-applies)) |
 | WHO YOU ARE, WHAT YOU KNOW, WHERE YOU ARE | Its name, its cast entry or `about`, its facts, its place | Every line of one character | Its world change, or the story's scene |
-| WHAT HAPPENED HERE | The arcs that ended on its planet or everywhere, newest first: by default three within ninety days (the News page, "What characters remember after the news"). Each is the sentence it ended on and how long ago: "The Raids ended: Anchorhead held. 12 days ago." Nothing of its summary, which is written for agents; nothing of a cancelled arc, or one taken out of the canon | Every character of a planet | `happenedHere`, over the ended arc runs |
+| WHAT HAPPENED HERE | The arcs that ended on its planet or everywhere, newest first: by default three within ninety days (the News page, "What characters remember after the news"). Each is the sentence it ended on and how long ago: "The Raids ended: Anchorhead held. 12 days ago." Nothing of its summary, which is written for agents; nothing of a cancelled arc, or one taken out of the lore | Every character of a planet | `happenedHere`, over the ended arc runs |
 | WHAT IS TRUE NOW | The running arc's phase (a placed character of an arc), the planet's edition as a NewsNet terminal shows it ("which you have heard like anyone else"), the resource report's lines | Changes | The arc run, the news, the report |
 
 ```mermaid
@@ -1384,10 +1384,10 @@ cached, and a line costs what it did.
 
 | Question | Answer |
 |---|---|
-| Where is it kept? | Nothing new: the canon, the arc runs and the news are read for each line. The two numbers of what happened here are the key-value row `voice:past` |
+| Where is it kept? | Nothing new: the lore, the arc runs and the news are read for each line. The two numbers of what happened here are the key-value row `voice:past` |
 | What survives a restart of the service? | Everything: nothing of it is in memory |
 | A setting approved, a theme switched on, a headline published? | Known from the next line |
-| A server with no setting? | The Canon page offers a draft of the game's own era to edit and approve (`apps/web/src/lib/setting.ts`); until one is approved, a character knows only its own blocks, as before |
+| A server with no setting? | The Lore page offers a draft of the game's own era to edit and approve (`apps/web/src/lib/setting.ts`); until one is approved, a character knows only its own blocks, as before |
 
 ### What the game's bridge is
 
@@ -1544,7 +1544,7 @@ Three names the decision document proposes ([agents-inside.md](../proposals/agen
 | Name | Mode | Who may use it | What it does |
 |---|---|---|---|
 | Support | `support` | Everyone | A player's problem, as a ticket, on the sender only |
-| Writer | `author` | The server's team | Drafts for the canon; no change to the game |
+| Writer | `author` | The server's team | Drafts for the lore; no change to the game |
 | GM | `staff` | The server's team | The team member's own requests: move me, give me, spawn around me. On the one who asked only |
 
 A mode that gives the one who asks what they ask for (`staff`, `forStaff` in `roles.ts`), shown
@@ -2032,7 +2032,7 @@ whether to use it, never what it says. A mode without a list is not offered `aut
 | Mode | What it may do alone | Its count |
 |---|---|---|
 | Game master | Place a character or an object in the world by hand while an approved arc's phase runs, on a planet where that phase places one of the same kind | 3 world changes placed by hand in a UTC day |
-| Support | A whole ticket's plan, written in a turn of a name answered here for the player who asked, whose every call is on its list: a warp to a place the catalog knows (on the planet's map, or a place of the canon), heal, revive, unfreeze, a waypoint, a quest granted again or cleared, a step of a game master's quest advanced, one quest item. Completing a quest waits ([A support plan that runs without a person](#a-support-plan-that-runs-without-a-person)) | 3 plans for one player and 30 under one name in a UTC day; the same quest item to one character once in 30 days |
+| Support | A whole ticket's plan, written in a turn of a name answered here for the player who asked, whose every call is on its list: a warp to a place the catalog knows (on the planet's map, or a place of the lore), heal, revive, unfreeze, a waypoint, a quest granted again or cleared, a step of a game master's quest advanced, one quest item. Completing a quest waits ([A support plan that runs without a person](#a-support-plan-that-runs-without-a-person)) | 3 plans for one player and 30 under one name in a UTC day; the same quest item to one character once in 30 days |
 | Staff | Not offered: it never asks nobody, and its `risky` already holds the budgets | |
 | Developer, QA | Not offered: they keep `none` | |
 
@@ -2735,7 +2735,7 @@ and *unverified* until a game has one.
 
 ### A holiday the game ships
 
-An event of the canon may name one of the game's four holidays (`data.holiday`). The game ships
+An event of the lore may name one of the game's four holidays (`data.holiday`). The game ships
 each complete, and switches it twice: a key of its configuration at start, which gates its gifts and
 quests, and a universe-wide event, which brings its decorations and vendors and is not saved
 ([two switches](../knowledge/holidays-two-switches.md)). The service works the second, and only for
@@ -2746,7 +2746,7 @@ a holiday whose key is on, through the bridge verb `holiday` (bridge 4, specifie
 |---|---|---|
 | The rules | `packages/core/holidays.ts`, no I/O | The four holidays and their names in game; an event's `data.holiday` checked (it needs an end); the verb's reply read; which approved events name a holiday and are in force; what to start, what to stop, what cannot start and why |
 | The work | `drivers/swg-source/holidays.ts`, made in `gm.ts` | `check` on saving and approving an event; `sync` every minute from the clock in `main.ts`; `view` for the Settings page. Every call after `verbs.has` or `verbs.need("holiday")` |
-| The pages | Settings ("Holidays"), the Canon's event editor ("One of the game's holidays"), `GET /api/holidays` | The keys this game was started with, what runs, the events that name each, and what this server does about each |
+| The pages | Settings ("Holidays"), the Lore's event editor ("One of the game's holidays"), `GET /api/holidays` | The keys this game was started with, what runs, the events that name each, and what this server does about each |
 
 ```mermaid
 flowchart TD
@@ -2766,7 +2766,7 @@ flowchart TD
 |---|---|
 | When does it start and stop? | Within a minute of the event's start and end (`starts`, `ends`). An event that names a holiday needs both |
 | What is checked when an event is saved? | The holiday's name, and, from the game, its key. A key that is off, or a bridge without the verb, refuses the save (and the approval) with the reason. A game that is not up lets it be saved: the clock does not start a holiday whose key is off, and the service log says so |
-| What survives a restart of the service? | Everything: the events are in the canon, and what runs is asked of the game each minute |
+| What survives a restart of the service? | Everything: the events are in the lore, and what runs is asked of the game each minute |
 | What survives a restart of the game? | Nothing in the game: the list of what runs is not saved. The game's controller starts a holiday whose key is on about ten minutes after a start, and the service then stops it again if no event is in force. During those minutes the holiday's decorations may stand |
 | What about a holiday no event names? | It is left to the game: the service neither starts nor stops it |
 | Is it recorded? | Each start and stop is in the journal (Changes) and the service's log |
@@ -2836,7 +2836,7 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 | A story across several quests and scenes | The story store: its brief and its log |
 | A world-wide arc with phases | The game master's database: the run (phase, since when, the count) and its log |
 
-## 9. The canon and the studio
+## 9. The lore and the studio
 
 ```mermaid
 sequenceDiagram
@@ -2847,14 +2847,14 @@ sequenceDiagram
     participant A as In-game agent
     P->>W: "Draft a weekend event around the races"
     W->>S: chat turn (streamed)
-    S->>C: canon, catalog (role author)
+    S->>C: lore, catalog (role author)
     C-->>S: what exists
     S->>C: draft
     C-->>S: saved as a draft
     S-->>W: the answer, with the tool calls as they happen
-    P->>W: reads the draft on the Canon page, edits, approves
+    P->>W: reads the draft on the Lore page, edits, approves
     W->>C: state = approved
-    A->>C: canon / situation
+    A->>C: lore / situation
     C-->>A: the event, among what is in force
 ```
 
@@ -2874,7 +2874,7 @@ In-game agents see content that is approved or active. A server event is announc
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
 
-### Where a canon entry applies
+### Where a lore entry applies
 
 An entry of eight kinds (setting, theme, event, cast, the three templates, arc) may say **where it
 applies**: everywhere (the default, and what every entry written before migration 32 keeps), or one
@@ -2884,7 +2884,7 @@ have. The design and the owner's decisions are on issue #197.
 
 ```mermaid
 flowchart TD
-    in["A scope arrives:<br/>the Canon editor or the data API"] --> kind{"Does the kind take one?"}
+    in["A scope arrives:<br/>the Lore editor or the data API"] --> kind{"Does the kind take one?"}
     kind -->|"place or story"| no1["Refused: a place's planet is its own,<br/>a story's come from its steps"]
     kind -->|yes| shape{"None, or 1 to 12 names<br/>with no repeats?"}
     shape -->|no| no2["Refused: the shape"]
@@ -2899,11 +2899,11 @@ flowchart TD
 | Part | Where | What it does |
 |---|---|---|
 | The rule | `packages/core/scope.ts` (pure) | What a scope is (`checkScope`), the planets an entry applies on (`entryPlanets`: its scope, a place's planet, a story's steps), whether it applies on a planet (`inScope`), the zone a space zone counts as (`groundOf`: `space_<planet>` is the planet) |
-| The check | `checkContent` (`packages/core/content.ts`), with the driver's ground planets | On save from the Canon page and the data API; again on approval (the driver's list could change with a new version). The agents' `draft` takes `planets` (left out on a rewrite: kept as it was; `[]`: everywhere) |
+| The check | `checkContent` (`packages/core/content.ts`), with the driver's ground planets | On save from the Lore page and the data API; again on approval (the driver's list could change with a new version). The agents' `draft` takes `planets` (left out on a rewrite: kept as it was; `[]`: everywhere) |
 | The store | `content.scope` (migration 32): null for everywhere, or `{"planets":[...]}` | A change of scope alone is an edit: a new version, and a history row `edited (where: everywhere to rori, tatooine)`. A copy and next year's draft of a yearly arc keep it |
-| The data API | `GET /api/content?planet=` (`all`, `everywhere`, or a planet: those for it and those for everywhere); every row carries `planets` | The Canon page's filter and its badges |
+| The data API | `GET /api/content?planet=` (`all`, `everywhere`, or a planet: those for it and those for everywhere); every row carries `planets` | The Lore page's filter and its badges |
 | The page | "Where it applies" on the editor, with the planets from `GET /api/zones` (each marked running, not running or switched off); the filter beside the state; a badge on each card | A planet switched off can be ticked, and says so: words about a planet harm nothing |
-| What agents are told | `situation` and `canon` in the driver (`drivers/swg-source/gm.ts`) | Below |
+| What agents are told | `situation` and `lore` in the driver (`drivers/swg-source/gm.ts`) | Below |
 
 | Question | Answer |
 |---|---|
@@ -2923,7 +2923,7 @@ sequenceDiagram
     A->>S: situation player=Kira
     S->>G: the bridge's situation verb
     G-->>S: WHERE planet tatooine, CHARACTER, NEARBY
-    S->>D: the canon in force, each entry with its scope
+    S->>D: the lore in force, each entry with its scope
     S->>S: keep what is for everywhere or for tatooine
     S-->>A: the report, then IN FORCE on tatooine
 ```
@@ -2931,10 +2931,10 @@ sequenceDiagram
 - **`situation`**: the planet is the report's `planet:` line; a space zone `space_<planet>` counts as
   the planet. IN FORCE then lists only the themes, events, running arcs and coming arcs for
   everywhere or for that planet, and adds `setting:` lines for the settings written for it (a
-  setting for everywhere stays in `canon`). When the planet is not known (no `planet:` line, or
+  setting for everywhere stays in `lore`). When the planet is not known (no `planet:` line, or
   a zone that is no ground planet), nothing is hidden and every line says where it applies: hiding
   on an unknown would take a guess for a fact.
-- **`canon`**: every line ends with where it applies, `[naboo, rori]`, or nothing for everywhere.
+- **`lore`**: every line ends with where it applies, `[naboo, rori]`, or nothing for everywhere.
   `planet=<planet>` (alone or with `kind=`) keeps what applies there; `id=` says
   `applies on …` or `applies everywhere`.
 - **An arc hidden on a planet still runs, counts and pays** wherever a character takes part
@@ -2942,7 +2942,7 @@ sequenceDiagram
 - A character that answers by itself is told the settings and themes that apply on its planet,
   and only those, as WHAT EVERYONE KNOWS ([what it knows of its world](#what-it-knows-of-its-world)).
   With the planet not known, only what is for everywhere.
-- **The Studio's author** is told to read `canon planet=` when the person names a planet, and to
+- **The Studio's author** is told to read `lore planet=` when the person names a planet, and to
   give the drafts it writes for it `planets`.
 
 **An arc and the cast inside their planets.**
@@ -2967,7 +2967,7 @@ flowchart TD
 | An arc that applies on one planet is that planet's news; on several or everywhere, the one planet of its world changes, else everywhere | `arcPlanet(phases, scope)` (`packages/core/news.ts`) | Every headline of the arc |
 | A draft written from a pattern applies where the pattern does, or else on the planet its slots were filled with; a pattern for everywhere whose world changes lie on other planets writes drafts for everywhere, as before | `draftFromPatterns` (`drivers/swg-source/gm.ts`) | Each draft it writes |
 
-**The forms.** Every planet of the Canon editor is picked from this game's planets, never typed:
+**The forms.** Every planet of the Lore editor is picked from this game's planets, never typed:
 a world change's, the weather's, a phase's `until` ("every planet"), the pattern's ("any planet")
 and a place's (`PlanetSelect`, `apps/web/src/components/planet-picker.tsx`). A value written before
 that the game does not have is shown as such, to be changed. Under "Where it applies" of an arc, a
@@ -3137,7 +3137,7 @@ The review job reads the feedback people left on finished work and drafts what w
 (issue #144, slice 7): a **lesson**, a **prompt version**, or the text of an **issue** for the product.
 Nothing it drafts is live: a person approves or dismisses each draft. It runs in the role
 `reviewer`, whose tools are `guide`, `news`, `feedback` (list, read), `proposal` (draft, list, and
-the live text of a prompt), `canon`, and `ticket` and `story` for read and list only: none changes
+the live text of a prompt), `lore`, and `ticket` and `story` for read and list only: none changes
 the game, and the role acts on nobody.
 
 ```mermaid
@@ -3459,7 +3459,7 @@ is malformed (a coordinate off the map, a line by a character who has not entere
 names something the game does not have: a creature, an item, a relic, an object, a planet with no
 game server. The answer names close matches from the game's own tables. The authoring agent is
 told to fix every item and save again until it passes, and a second draft with the same title is
-refused, so a revision is always the same draft. A place of the canon must be on the map.
+refused, so a revision is always the same draft. A place of the lore must be on the map.
 `catalog kind=place` gives city centres and named spots with their coordinates.
 
 A field the plan does not have, at any depth, is refused with where it belongs, never dropped
@@ -3468,9 +3468,9 @@ check of the rewards with it. A story's rewards are held to the reward table for
 drafted story that names no level is held to the table for level 1, the lowest
 (`unlevelledRewardProblems`), because it could be started for anyone. An approved story is not asked
 that again when it starts: then the table of the character it is started for holds. The `draft`
-tool's answer ends with the saved story's outline read back from the canon, and the Studio shows
-that read-back after the agent's own words, so a person reads what the canon holds and not only
-what the model says it wrote. The other kinds of canon keep their `data` as it was sent: nothing in
+tool's answer ends with the saved story's outline read back from the lore, and the Studio shows
+that read-back after the agent's own words, so a person reads what the lore holds and not only
+what the model says it wrote. The other kinds of lore keep their `data` as it was sent: nothing in
 it is dropped.
 
 ```mermaid
@@ -3508,7 +3508,7 @@ sequenceDiagram
 | The service restarts | Nothing is lost: the run is in the store. A scene whose lines were being said is set up again at the next login, or with `story action=restage` |
 | The player abandons the quest | Everything placed for it is taken out, and the story is closed as abandoned |
 | The character is offline when it is started | It starts at their next login |
-| Can a started story be changed? | No. A run keeps the plan as it was when it started; an edit of the canon changes the next start |
+| Can a started story be changed? | No. A run keeps the plan as it was when it started; an edit of the lore changes the next start |
 | What can a scene not do? | Branch on what the player says. The beats are played in order; anything the player says is answered by the in-game agent, outside the script. A story branches on a `choice`: what the player picks in a window |
 
 #### A choice
@@ -3623,7 +3623,7 @@ stateDiagram-v2
 |---|---|
 | Scenes, narration, situation report, chronicles | Played in game with a character on a live server |
 | Story store, activity log, event intake | Automated tests on SQLite and PostgreSQL; run on a live server |
-| Canon tools, content API | Automated tests; drafts written by the authoring agent on a real model |
+| Lore tools, content API | Automated tests; drafts written by the authoring agent on a real model |
 | Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
 | Web application | Builds; its API is tested; the pages have not had a person's review |
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |

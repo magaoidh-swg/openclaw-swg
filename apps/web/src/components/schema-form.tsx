@@ -1,5 +1,5 @@
 // Forms drawn from a JSON schema, so that nobody types JSON: a tool's arguments on the Tools page, and the details
-// of a canon entry. A list gets rows with Add and Remove, a group gets its own fields, and a group with no fixed
+// of a lore entry. A list gets rows with Add and Remove, a group gets its own fields, and a group with no fixed
 // fields gets rows of a name and a value. Fields that belong to another action or kind are left out.
 import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";

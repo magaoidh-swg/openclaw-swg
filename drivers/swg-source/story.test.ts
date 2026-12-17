@@ -493,34 +493,34 @@ describe("activity", () => {
   });
 });
 
-describe("draft and canon", () => {
+describe("draft and lore", () => {
   const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z", data: { planet: "tatooine" } };
 
-  it("a draft is not canon until a person approves it; then agents see it, and the situation names it", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+  it("a draft is not lore until a person approves it; then agents see it, and the situation names it", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server } = await boot(file);
     const saved = await server.gm.draft(event);
     const id = /draft (\S+) saved \(event, version 1\)/.exec(saved)?.[1] ?? "";
     expect(id).toMatch(/^boonta-eve-races-[a-z0-9]{4}$/);
-    expect(saved).toContain("not canon");
-    expect(await server.gm.canon({})).toContain("(none running or near)");
-    expect(await server.gm.canon({ kind: "event" })).toBe("(no event in the canon)");
-    expect(await server.gm.canon({ kind: "event", drafts: true })).toContain("(DRAFT: not approved)");
-    await expect(server.gm.canon({ id })).rejects.toThrow(/no such content in the canon/);
+    expect(saved).toContain("not approved lore yet");
+    expect(await server.gm.lore({})).toContain("(none running or near)");
+    expect(await server.gm.lore({ kind: "event" })).toBe("(no event in the lore)");
+    expect(await server.gm.lore({ kind: "event", drafts: true })).toContain("(DRAFT: not approved)");
+    await expect(server.gm.lore({ id })).rejects.toThrow(/no such content in the lore/);
 
     expect(await server.gm.draft({ id, title: "Boonta Eve Races", summary: "Three days of racing, bets and sabotage.", text: "Rewritten.", starts: event.starts })).toContain("version 2");
     const store = await sharedStore({ file }, {});
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:30:00.000Z");
-    const canon = await server.gm.canon({});
-    expect(canon).toMatch(new RegExp(`upcoming: ${id}  \\[event\\] Boonta Eve Races \\(2026-12-16T18:00Z\\): Three days of racing, bets and sabotage\\.`));
-    expect(await server.gm.canon({ id })).toContain("Rewritten.");
+    const lore = await server.gm.lore({});
+    expect(lore).toMatch(new RegExp(`upcoming: ${id}  \\[event\\] Boonta Eve Races \\(2026-12-16T18:00Z\\): Three days of racing, bets and sabotage\\.`));
+    expect(await server.gm.lore({ id })).toContain("Rewritten.");
     await expect(server.gm.draft({ id, title: "x", summary: "y", text: "z", starts: event.starts })).rejects.toThrow(/is approved, not a draft/);
     expect(await server.gm.situation({ player: "kira" })).toContain("upcoming event: Boonta Eve Races (2026-12-16T18:00Z)");
     expect((await store.contentHistory(id)).map((h) => h.what)).toEqual(["draft -> approved", "edited", "created"]);
   });
 
-  it("tells an agent what applies on the character's planet (#197): situation by planet, canon planet=, and draft planets=", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+  it("tells an agent what applies on the character's planet (#197): situation by planet, lore planet=, and draft planets=", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server, world } = await boot(file);
     const store = await sharedStore({ file }, {});
     const id = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
@@ -536,7 +536,7 @@ describe("draft and canon", () => {
 
     // on Tatooine: Tatooine's and everywhere's, Naboo's left out, each line with where it applies
     const onTatooine = await server.gm.situation({ player: "kira" });
-    expect(onTatooine).toContain("IN FORCE on tatooine (canon has the rest; what applies only elsewhere is left out)");
+    expect(onTatooine).toContain("IN FORCE on tatooine (lore has the rest; what applies only elsewhere is left out)");
     expect(onTatooine).toContain("setting: The Hutts [tatooine]: The Hutts own Mos Eisley.");
     expect(onTatooine).toContain("theme: Spice shortage [rori, tatooine]: Prices up.");
     expect(onTatooine).toContain("theme: The long peace: Nothing stirs.");
@@ -553,25 +553,25 @@ describe("draft and canon", () => {
     // where is not known: nothing is hidden, and each says where it applies
     world.where.set("kira", "");
     const unknown = await server.gm.situation({ player: "kira" });
-    expect(unknown).toContain("IN FORCE (canon has the rest; the planet is not known, so everything is listed with where it applies)");
+    expect(unknown).toContain("IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)");
     for (const line of ["theme: Spice shortage [rori, tatooine]", "theme: Harvest fair [naboo]", "theme: The long peace: Nothing stirs.", "setting: The Hutts [tatooine]"]) expect(unknown).toContain(line);
 
-    // canon: every line says where; planet= keeps what applies there
-    const all = await server.gm.canon({});
+    // lore: every line says where; planet= keeps what applies there
+    const all = await server.gm.lore({});
     expect(all).toContain(`Spice shortage: Prices up. [rori, tatooine]  (${id(spice)})`);
     expect(all).toContain(`The long peace: Nothing stirs.  (${peace})`);
     expect(all).toContain("The Hutts [tatooine]: Jabba's people run the port.");
-    const naboo = await server.gm.canon({ planet: "naboo" });
+    const naboo = await server.gm.lore({ planet: "naboo" });
     expect(naboo.split("\n")[0]).toBe("ON naboo (and everywhere): what does not apply there is left out");
     expect(naboo).toContain("Harvest fair");
     expect(naboo).toContain("The long peace");
     expect(naboo).not.toContain("Spice shortage");
     expect(naboo).not.toContain("The Hutts");
-    expect(await server.gm.canon({ kind: "theme", planet: "rori" })).toMatch(/\[theme\] Spice shortage \[rori, tatooine\]: Prices up\.\n.*\[theme\] The long peace: Nothing stirs\.$|\[theme\] The long peace: Nothing stirs\.\n.*\[theme\] Spice shortage \[rori, tatooine\]: Prices up\.$/);
-    expect(await server.gm.canon({ kind: "setting", planet: "naboo" })).toBe("(no setting in the canon that applies on naboo)");
-    expect(await server.gm.canon({ id: harvest })).toContain("applies on naboo");
-    expect(await server.gm.canon({ id: peace })).toContain("applies everywhere");
-    await expect(server.gm.canon({ planet: "hoth" })).rejects.toThrow(/planet must be one of tatooine, naboo/);
+    expect(await server.gm.lore({ kind: "theme", planet: "rori" })).toMatch(/\[theme\] Spice shortage \[rori, tatooine\]: Prices up\.\n.*\[theme\] The long peace: Nothing stirs\.$|\[theme\] The long peace: Nothing stirs\.\n.*\[theme\] Spice shortage \[rori, tatooine\]: Prices up\.$/);
+    expect(await server.gm.lore({ kind: "setting", planet: "naboo" })).toBe("(no setting in the lore that applies on naboo)");
+    expect(await server.gm.lore({ id: harvest })).toContain("applies on naboo");
+    expect(await server.gm.lore({ id: peace })).toContain("applies everywhere");
+    await expect(server.gm.lore({ planet: "hoth" })).rejects.toThrow(/planet must be one of tatooine, naboo/);
 
     // a draft rewritten without planets keeps them; planets=[] makes it everywhere
     const again = id(await server.gm.draft({ kind: "theme", title: "Dust storms", summary: "Storms.", text: "Dust.", planets: ["tatooine"] }));
@@ -581,7 +581,7 @@ describe("draft and canon", () => {
   });
 
   it("keeps an arc and the cast inside their planets (#197, slice 3): draft, the world tool, and an arc for one planet is its news", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+    const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server } = await boot(file);
     const store = await sharedStore({ file }, {});
     const at = "2026-12-16T12:10:00.000Z";
@@ -605,17 +605,17 @@ describe("draft and canon", () => {
   });
 
   it("lists the setting, themes and other kinds, and refuses a draft that is not well formed", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+    const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server } = await boot(file);
     const store = await sharedStore({ file }, {});
     const theme = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title: "The Spice Shortage", summary: "Prices up, tempers short.", text: "Spice is scarce on Tatooine." }))?.[1] ?? "";
     const cast = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer who owes Dravis money.", text: "Nervous, proud." }))?.[1] ?? "";
     await store.setContentState(theme, "active", "operator", "2026-12-16T12:10:00.000Z");
     await store.setContentState(cast, "approved", "operator", "2026-12-16T12:10:00.000Z");
-    const canon = await server.gm.canon({});
-    expect(canon).toContain(`The Spice Shortage: Prices up, tempers short.  (${theme})`);
-    expect(canon).toContain("cast: 1");
-    expect(await server.gm.canon({ kind: "cast" })).toContain("[cast] Vess Tarkin: A moisture farmer who owes Dravis money.");
+    const lore = await server.gm.lore({});
+    expect(lore).toContain(`The Spice Shortage: Prices up, tempers short.  (${theme})`);
+    expect(lore).toContain("cast: 1");
+    expect(await server.gm.lore({ kind: "cast" })).toContain("[cast] Vess Tarkin: A moisture farmer who owes Dravis money.");
     await expect(server.gm.draft({ kind: "dragon", title: "x", summary: "y", text: "z" })).rejects.toThrow(/kind must be one of/);
     await expect(server.gm.draft({ kind: "event", title: "x", summary: "y", text: "z" })).rejects.toThrow(/needs starts/);
     await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "" })).rejects.toThrow(/text/);
@@ -745,7 +745,7 @@ describe("arc", () => {
     await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).rejects.toThrow(/is draft: a person approves it/);
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
     expect(await server.gm.arc({ action: "list" })).toContain(`${id}  "The Smuggler War"  approved, not started`);
-    expect(await server.gm.canon({})).toContain(`approved, not started: The Smuggler War`);
+    expect(await server.gm.lore({})).toContain(`approved, not started: The Smuggler War`);
     await expect(server.gm.arc({ action: "start", arc: id })).rejects.toThrow(/needs a person's approval/);
     await expect(server.gm.arc({ action: "count", arc: id })).rejects.toThrow(/has not been started/);
 
@@ -753,13 +753,13 @@ describe("arc", () => {
     expect((await store.getContent(id))?.state).toBe("active");
     await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).rejects.toThrow(/already started/);
     expect(await server.gm.arc({ action: "list" })).toContain('phase 1 of 2 "The raids": 0 of 6 raiders defeated by anyone');
-    expect(await server.gm.canon({})).toMatch(/ARCS\nThe Smuggler War, phase 1 of 2 "The raids": 0 of 6 raiders defeated by anyone\. Raider camps appear/);
+    expect(await server.gm.lore({})).toMatch(/ARCS\nThe Smuggler War, phase 1 of 2 "The raids": 0 of 6 raiders defeated by anyone\. Raider camps appear/);
     expect(await server.gm.situation({ player: "kira" })).toContain('arc: The Smuggler War, phase 1 of 2 "The raids"');
 
     expect(await server.gm.arc({ action: "count", arc: id, n: 4, text: "kira's group" })).toBe("counted: 4 of 6 raiders defeated by anyone");
     expect(await server.gm.arc({ action: "suspend", arc: id })).toContain("suspended");
     await expect(server.gm.arc({ action: "count", arc: id })).rejects.toThrow(/is suspended/);
-    expect(await server.gm.canon({})).toContain("SUSPENDED, phase 1 of 2");
+    expect(await server.gm.lore({})).toContain("SUSPENDED, phase 1 of 2");
     expect(await server.gm.arc({ action: "resume", arc: id })).toContain("runs again");
     const moved = await server.gm.arc({ action: "count", arc: id, n: 2 });
     expect(moved).toContain('counted: 6 of 6 raiders defeated by anyone. "The Smuggler War": phase 2 of 2 "The paymaster" began');
@@ -922,7 +922,7 @@ describe("the news", () => {
 
     // an agent that only looks at the situation sees the edition of the planet the character is on, newest first
     const situation = await gm.situation({ player: "kira" });
-    expect(situation).toMatch(/IN FORCE on tatooine \(canon has the rest; what applies only elsewhere is left out\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
+    expect(situation).toMatch(/IN FORCE on tatooine \(lore has the rest; what applies only elsewhere is left out\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
     const read = await gm.news({ action: "read", planet: "tatooine" });
     expect(read).toContain("Tatooine NewsNet: what a player on tatooine reads, newest first");
     expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(arc ${id}; news until 2026-12-\\d\\d\\)`));
@@ -1092,7 +1092,7 @@ describe("a playable story", () => {
     expect(refused).toContain("the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level (level 1 when it names none). Nothing was saved.");
     expect(refused).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
     expect(refused).toContain('the game has no item named "item_made_up".');
-    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    expect(await server.gm.lore({ kind: "story", drafts: true })).toBe("(no story in the lore or in draft)");
     // what the plan itself cannot say is refused before the game is asked
     await expect(server.gm.draft({ ...story, data: { quests: [{ title: "T", text: "x", steps: [{ kind: "go", title: "A", text: "x", planet: "tatooine", x: 12345, z: 67890, place: "Nowhere" }] }] } })).rejects.toThrow(/the story is not complete\. 2 things are wrong:\n1\. quest 1 step 1 x: a whole number from -8000 to 8000/);
 
@@ -1123,19 +1123,19 @@ describe("a playable story", () => {
     // what the model sent on a deployed server: the level inside a second data, and 50,000 credits
     const deep = await server.gm.draft(courier({ by: "Courier", data: { level: 5 }, quests: quests(50_000) })).catch((e: Error) => e.message);
     expect(deep).toContain(`the story's data has a field "data", an object inside the data: its fields belong in the story's data itself, as {"level": 5, "quests": [...]}`);
-    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    expect(await server.gm.lore({ kind: "story", drafts: true })).toBe("(no story in the lore or in draft)");
     // with no level at all, the table for level 1 holds
     await expect(server.gm.draft(courier({ by: "Courier", quests: quests(50_000) }))).rejects.toThrow(/pays 50,000 credits to a character \(level 1\): the game's own quests pay at most 960 there\. The story names no level, so it is held to the table for level 1/);
     // the level where it belongs: that level's table, with its numbers
     await expect(server.gm.draft(courier({ by: "Courier", level: 5, quests: quests(50_000) }))).rejects.toThrow(/pays 50,000 credits to a character \(level 5\): the game's own quests pay at most 1,335 there/);
-    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
-    // fixed: saved, and the reply ends with what the canon holds, read back
+    expect(await server.gm.lore({ kind: "story", drafts: true })).toBe("(no story in the lore or in draft)");
+    // fixed: saved, and the reply ends with what the lore holds, read back
     const saved = await server.gm.draft(courier({ by: "Courier", level: 5, quests: quests(1_000) }));
     const back = saved.slice(saved.indexOf("WHAT WAS SAVED"));
     expect(back.split("\n")[1]).toBe("For level 5: its rewards are inside the reward table there.");
     expect(back).toContain("Pays: 1000 credits");
     const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
-    expect(await server.gm.canon({ id, drafts: true })).toContain('"level":5');
+    expect(await server.gm.lore({ id, drafts: true })).toContain('"level":5');
     // a story that pays inside level 1's table needs no level, and its read-back says it names none
     const plain = await server.gm.draft({ ...courier({ quests: quests(500) }), title: "A Small Errand" });
     expect(plain).toContain("WHAT WAS SAVED");
@@ -1796,7 +1796,7 @@ describe("world", () => {
     }
   });
 
-  it("agents are told what is coming (#191, slice 6): an armed arc five days ahead in situation and canon, with its summary and none of its phases; the roadmap for the author", async () => {
+  it("agents are told what is coming (#191, slice 6): an armed arc five days ahead in situation and lore, with its summary and none of its phases; the roadmap for the author", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-coming-")), "stories.db");
     const { server } = await boot(file);
     const store = await sharedStore({ file }, {});
@@ -1817,9 +1817,9 @@ describe("world", () => {
       expect(situation).toContain(coming);
       expect(situation).not.toContain("THE SECRET OF PHASE ONE");
       expect(situation).not.toContain("The Long Night");
-      const canon = await server.gm.canon({});
-      expect(canon).toContain(coming);
-      expect(canon).not.toContain("THE SECRET OF PHASE ONE");
+      const lore = await server.gm.lore({});
+      expect(lore).toContain(coming);
+      expect(lore).not.toContain("THE SECRET OF PHASE ONE");
       // the roadmap: by date, the follower estimated after the raids and its two days after
       const roadmap = await server.gm.arc({ action: "roadmap" });
       expect(roadmap.split("\n").slice(1, 4)).toEqual([
@@ -1868,7 +1868,7 @@ describe("world", () => {
       const signal = /draft (\S+) saved/.exec(reply)?.[1] ?? "";
       expect(signal).not.toBe("");
       expect((await store.getContent(signal))?.state).toBe("draft");
-      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Canon and Roadmap pages before approving it:");
+      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Lore and Roadmap pages before approving it:");
       expect(reply).toContain(`- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).  (${watch})`);
       expect(reply).toContain("- This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should.");
       expect(reply).toContain(`send the draft again with id=${signal}`);
@@ -1898,13 +1898,13 @@ describe("world", () => {
     expect(await server.gm.arc({ action: "read", arc: id })).toContain("[world] taken out: object/static/structure/general/camp_tent_s01.iff on dantooine at 64 -5104");
   });
 
-  it("places a cast entry of the canon by its creature, under its title", async () => {
+  it("places a cast entry of the lore by its creature, under its title", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-world-")), "stories.db");
     const { server, calls } = await boot(file);
     const store = await sharedStore({ file }, {});
     const cast = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer who owes Dravis money.", text: "Nervous, proud.", data: { mobile: "noble", mood: "npc_sitting_chair" } }))?.[1] ?? "";
     const draft = await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", cast, planet: "naboo", x: 1, z: 2 }));
-    expect(draft).toContain("is not an approved cast entry of the canon");
+    expect(draft).toContain("is not an approved cast entry of the lore");
     await store.setContentState(cast, "approved", "operator", "2026-12-16T12:00:00.000Z");
     expect(await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", cast, planet: "naboo", x: 1, z: 2 }))).toContain("in the game now");
     expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ mobile: "noble", name: "Vess Tarkin", mood: "npc_sitting_chair" });
@@ -2010,7 +2010,7 @@ describe("names checked against the game", () => {
     expect(refused).toContain("the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.");
     expect(refused).toContain('1. the game has no creature named "no_such_creature".');
     expect(refused).toContain('2. the game has no item named "item_made_up".');
-    expect(await server.gm.canon({ kind: "arc", drafts: true })).toBe("(no arc in the canon or in draft)");
+    expect(await server.gm.lore({ kind: "arc", drafts: true })).toBe("(no arc in the lore or in draft)");
   });
 
   it("a cast entry whose creature the game does not have is not put into the world, and the change says why", async () => {
@@ -2245,7 +2245,7 @@ describe("places checked against the game", () => {
     expect(refused).toContain("Use x -5219, z 4169 instead (27 m north-west), which the game finds good.");
     expect(refused).toContain('2. the place of the thing to find "The note" (By the palace wall) is at naboo -4900, 4100, which is inside or against something solid');
     expect(refused).toContain("Use x -4903, z 4100 instead (3 m west), which the game finds good.");
-    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    expect(await server.gm.lore({ kind: "story", drafts: true })).toBe("(no story in the lore or in draft)");
     // both places were asked about in one call, on the planet's own game server; the way to the cantina's door was not
     expect(asked(calls).map((c) => `${c.target} ${c.params.pts}`)).toEqual(["10 -5200,4150;-4900,4100"]);
 
@@ -3573,7 +3573,7 @@ describe("approvals: a risky action waits for a person", () => {
       await end(s.n, { state: "done", reply: "A person is being asked." });
       await approvals.refuse(plan, "operator", "ask again tomorrow");
       await woken(s, plan, "(the plan of ticket 1) in turn");
-      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Canon page
+      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Lore page
       const author = roleNamed("author")?.tools;
       expect(Array.isArray(author) && author.filter((tool: string) => changesSomething(tool, {}) && tool !== "story" && tool !== "arc")).toEqual([]);
     });
@@ -3628,7 +3628,7 @@ describe("approvals: a risky action waits for a person", () => {
       await done(before);
 
       await store.setSetting("mode.policy.support", "autonomous", "operator", now());
-      // a warp to a place of the canon and a quest item given back: approved by the mode's autonomy, nobody asked
+      // a warp to a place of the lore and a quest item given back: approved by the mode's autonomy, nobody asked
       const ok = await planIn("kira", [WARP("kira"), ITEM("kira")]);
       expect(ok.said).toContain("is approved by the support mode's autonomy: nobody was asked");
       const unasked = await store.approvals({ unasked: true });
@@ -3724,7 +3724,7 @@ describe("approvals: a risky action waits for a person", () => {
       const call = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content.map((c) => c.text).join("\n");
       // its tools: reads and drafts, none that changes the game
       const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-      expect(tools).toEqual(["canon", "feedback", "guide", "news", "proposal", "story", "ticket"]);
+      expect(tools).toEqual(["feedback", "guide", "lore", "news", "proposal", "story", "ticket"]);
       for (const t of tools.filter((x) => x !== "ticket" && x !== "story")) expect(changesSomething(t, { action: t === "news" ? "read" : "list" })).toBe(false);
       expect(await call("ticket", { action: "open", player: "kira", text: "x" })).toMatch(/^error: the reviewer role uses ticket with action=read, list only/);
       expect(await call("story", { action: "start", story: "x", player: "kira" })).toMatch(/^error: the reviewer role uses story with action=read, list only/);
@@ -5531,7 +5531,7 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     expect(filled.phases[0]?.world?.[0]).toMatchObject({ planet: "naboo", x: -4100, z: 3900 });
     expect(filled.from).toEqual({ pattern: "rush-pattern", type: "Oxaxis", planet: "naboo" });
     expect(game.calls.filter((c) => c.method === "resource")).toMatchObject([{ target: "10", params: { action: "richest", type: "Oxaxis", scene: "naboo" } }]);
-    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Canon page`);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Lore page`);
     // one draft of a pattern waits at a time, and a type is drafted once
     expect(await game.server.gm.draftFromPatterns()).toEqual([]);
     await store.setContentState(id ?? "", "archived", "operator", new Date(NOW).toISOString());
@@ -5552,7 +5552,7 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
   });
 });
 
-describe("the game's shipped holidays as events of the canon (issue #154)", () => {
+describe("the game's shipped holidays as events of the lore (issue #154)", () => {
   const event = (holiday: string, starts: string, ends: string) => ({ kind: "event", title: `${holiday} on the server`, summary: "The season.", text: "Lanterns everywhere.", starts, ends, data: { holiday } });
   const DAY = 86_400_000;
   const at = (ms: number) => new Date(ms).toISOString();
@@ -5598,7 +5598,7 @@ describe("the game's shipped holidays as events of the canon (issue #154)", () =
     await game.server.gm.syncHolidays();
     expect(holidayCalls(game.calls)).toEqual(["start lifeday"]);
     expect(game.server.gm.journalEntries().at(-1)).toMatchObject({ tool: "holiday", ok: true, detail: expect.stringContaining("Life Day (lifeday) started") });
-    // the event is taken out of the canon: Life Day is stopped
+    // the event is taken out of the lore: Life Day is stopped
     await store.setContentState("life-day", "archived", "operator", at(NOW));
     expect(await game.server.gm.syncHolidays()).toEqual(["Life Day (lifeday) stopped: no event that names it is in force"]);
     expect(game.world.holidays.running).toEqual(["loveday"]);

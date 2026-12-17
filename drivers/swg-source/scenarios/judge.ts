@@ -27,7 +27,7 @@ export interface RunRecord {
   calls: readonly ToolCall[];
   sent: readonly BridgeCall[];
   turn?: TurnSeen;
-  /** The drafts of the canon the run saved, newest first: their kind and data (JSON). */
+  /** The drafts of the lore the run saved, newest first: their kind and data (JSON). */
   drafts?: ReadonlyArray<{ kind: string; title: string; data: string }>;
   /** Why the run could not be judged (the service did not start, no turn ran). */
   problem?: string;

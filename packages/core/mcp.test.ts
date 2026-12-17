@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { callerOf, HEALTH_PATH, MCP_PATH, serveHttp, toolName, type McpOptions } from "./mcp.ts";
+import { callerOf, HEALTH_PATH, MCP_PATH, RENAMED_TOOLS, serveHttp, toolName, type McpOptions } from "./mcp.ts";
 import { textResult, type ToolDefinition } from "./tool.ts";
 
 const TOKEN = "t".repeat(32);
@@ -168,6 +168,14 @@ describe("the activity hook", () => {
     expect(limited).toEqual(["echo", "echo"]);
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["echo", "refuse", "crash"]);
     expect(toolName([{ name: "nge_echo" }, { name: "echo" }], "nge_echo")).toBe("nge_echo");
+  });
+
+  it("answers a renamed tool by its old name, as the tool of today (canon is lore, #331)", () => {
+    expect(RENAMED_TOOLS).toEqual({ canon: "lore" });
+    expect(toolName([{ name: "lore" }], "canon")).toBe("lore");
+    expect(toolName([{ name: "lore" }], "lore")).toBe("lore");
+    // a view without the tool of today does not get it by its old name
+    expect(toolName([{ name: "echo" }], "canon")).toBe("canon");
   });
 
   it("names the caller by its User-Agent when the connection does not say who it is", async () => {

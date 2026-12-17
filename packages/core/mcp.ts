@@ -180,9 +180,18 @@ export function callerOf(userAgent: string | string[] | undefined): string {
  */
 const OLD_PREFIX = /^(?:nge|precu)_/;
 
-/** The name a tool has now, for a name a caller sent: an old prefixed name is read without its prefix. */
+/**
+ * Tools that were renamed, by their old name: a caller that still sends it (an agent with an old
+ * prompt, a program, a call parked before the rename) is answered by the tool of today, and the log
+ * records the new name. `canon` is `lore` since #331, and answers for one more release.
+ */
+export const RENAMED_TOOLS: Readonly<Record<string, string>> = { canon: "lore" };
+
+/** The name a tool has now, for a name a caller sent: an old prefixed name is read without its prefix, a renamed tool by its new name. */
 export function toolName(tools: readonly { name: string }[], sent: string): string {
   if (tools.some((t) => t.name === sent)) return sent;
+  const renamed = RENAMED_TOOLS[sent];
+  if (renamed && tools.some((t) => t.name === renamed)) return renamed;
   const bare = sent.replace(OLD_PREFIX, "");
   return bare !== sent && tools.some((t) => t.name === bare) ? bare : sent;
 }

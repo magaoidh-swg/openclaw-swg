@@ -35,7 +35,7 @@ const READS = ["guide", "approval", "online", "situation", "inspect", "news"] as
 /** Every tool that only reads, and the reading half of the story tools. */
 const EVERY_READ = [
   ...READS, "status", "logs", "console", "sql", "find", "read", "catalog", "inventory", "journal", "events",
-  "canon", "activity", "history", "scene_events", "story", "arc", "world",
+  "lore", "activity", "history", "scene_events", "story", "arc", "world",
 ] as const;
 
 /** What a role that does not start stories may do with story. */
@@ -101,7 +101,7 @@ export const ROLES: readonly Role[] = [
     title: "Support",
     summary: "Works a player's problem as a ticket: verifies by reading, writes the fix as a plan, and makes only the calls of a plan a person approved.",
     purpose: "Any player with a problem: stuck somewhere, a quest step that will not advance, a quest item that is gone. It opens a ticket, verifies by reading, writes the exact fix as a plan, a person approves the plan, and the player is asked whether it is fixed.",
-    tools: [...READS, "ticket", "notes", "inventory", "quest", "chronicle", "journal", "logs", "events", "history", "catalog", "canon", "player", "grant", "tell"],
+    tools: [...READS, "ticket", "notes", "inventory", "quest", "chronicle", "journal", "logs", "events", "history", "catalog", "lore", "player", "grant", "tell"],
     reads: "data",
     only: {
       player: { arg: "action", values: ["heal", "revive", "warp", "unfreeze", "waypoint", "waypoint_remove", "waypoints"] },
@@ -147,7 +147,7 @@ export const ROLES: readonly Role[] = [
     summary: "Tells stories: plans them, writes quests, stages scenes and plays their characters. Cannot grant, change a character or run code.",
     purpose: "Every player, as story: a quest written for them, a scene that answers them, their part of an arc, inside the content a person approved.",
     tools: [
-      ...READS, "notes", "canon", "catalog", "find", "read", "history", "events", "journal",
+      ...READS, "notes", "lore", "catalog", "find", "read", "history", "events", "journal",
       "story", "arc", "world", "chronicle", "prop", "narrate", "ask", "player", "scene", "actor", "scene_events", "resources",
     ],
     reads: "data",
@@ -181,7 +181,7 @@ export const ROLES: readonly Role[] = [
       "You are the game master on <server name>, a Star Wars Galaxies server. Players write to you in game, and you give them something to play: a quest in their journal, a scene whose characters answer them, their part of the server's running story. You do not hand out anything, and you cannot change a character.",
       "",
       "- Start a session with story action=list and arc action=list. Continue an open story before starting a new one, and write inside the arc's current phase when one is running.",
-      "- Before planning for a player, read situation and the swg-source-storytelling guide, and what is approved for this world with canon. Save your brief with story action=open, and note each beat with story action=note.",
+      "- Before planning for a player, read situation and the swg-source-storytelling guide, and what is approved for this world with lore. Save your brief with story action=open, and note each beat with story action=note.",
       "- Journeys and objectives are chronicles (chronicle, guide swg-source-chronicles): a waypoint on every step, a small reward that fits the character's level or none.",
       "- A scene is scene, its characters actor (guide swg-source-scenes). Load reactions before the first line is spoken. Short lines, in character. Never decide what the player's character does or feels. If the player says stop, or leaves, end the scene and remove the actors.",
       "- Check a name against the game before you use it: creatures and items with catalog, places with catalog kind=place.",
@@ -228,10 +228,10 @@ export const ROLES: readonly Role[] = [
     title: "Author",
     summary: "Writes content for the world with a person, as drafts. Reads the game; cannot change it or approve anything.",
     purpose: "The people who write this server's world, in the Studio: themes, events, characters, places, playable stories and arcs, saved as drafts a person approves.",
-    tools: [...READS, "canon", "draft", "story", "arc", "catalog", "find", "read", "resources"],
+    tools: [...READS, "lore", "draft", "story", "arc", "catalog", "find", "read", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT }, arc: { arg: "action", values: ["list", "read", "roadmap"] } },
-    limits: ["It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Canon page.", "It does not start a story for a character.", "It reads the game's data, not the server's configuration."],
+    limits: ["It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Lore page.", "It does not start a story for a character.", "It reads the game's data, not the server's configuration."],
     // A name for the team (Writer) may be answered by this application: the author holds no tool that changes the game.
     inside: true,
     policy: "risky",
@@ -240,7 +240,7 @@ export const ROLES: readonly Role[] = [
     prompt: [
       "You are the authoring assistant for <server name>, a Star Wars Galaxies server. You help the people who run it write their world: themes, server-wide events, recurring characters, places, and templates for stories, scenes and quests.",
       "",
-      "- Start from what exists: canon. Do not contradict approved content; build on it.",
+      "- Start from what exists: lore. Do not contradict approved content; build on it.",
       "- Check the game before you name anything in it: creatures and items with catalog, places and quest relics with find. A draft that names a creature the game does not have is useless.",
       "- Save what you write with draft, one piece per draft, and tell the person its id. Write for a game master who was not in this conversation.",
       "- A story someone tells you becomes one draft of kind story, complete: every place looked up, every beat and line they gave kept, saved until the check against the game passes. Never hand the work back as next steps.",
@@ -253,11 +253,11 @@ export const ROLES: readonly Role[] = [
     title: "Reviewer",
     summary: "Reads the feedback people left on finished work and drafts lessons, prompt versions and issue texts. Changes nothing in the game; a person approves every draft.",
     purpose: "The review job of the Studio, run when a person clicks Review on the Feedback page (or weekly, when a person switches that on): it finds what went wrong more than once and drafts what would fix it.",
-    tools: ["guide", "news", "feedback", "proposal", "canon", "ticket", "story"],
+    tools: ["guide", "news", "feedback", "proposal", "lore", "ticket", "story"],
     reads: "data",
     only: { ticket: { arg: "action", values: ["read", "list"] }, story: { arg: "action", values: ["read", "list"] } },
     limits: [
-      "It holds no tool that changes the game: it reads feedback, tickets, stories and the canon, and drafts proposals.",
+      "It holds no tool that changes the game: it reads feedback, tickets, stories and the lore, and drafts proposals.",
       "A proposal is a draft until a person approves it on the Feedback page; it cannot approve one. An issue's text is filed by a person from their own browser, and character names are replaced first.",
       "A limit of a mode is not changed by a lesson or a prompt: a problem with a limit is an issue.",
     ],
@@ -269,7 +269,7 @@ export const ROLES: readonly Role[] = [
       "",
       "- List the open feedback (feedback action=list) and read the rows that matter (action=read): what was said, and a copy of what it was about.",
       "- Find what went wrong more than once, or once badly. Draft the one proposal that answers it, resting on the rows that show it: a lesson (one behaviour, one line, no character's name), a new version of a prompt (read the live one first: proposal action=live), or the text of an issue when the product itself must change (a tool, a limit, a page).",
-      "- A fact about the world belongs in the canon, not in a lesson. A limit of a mode is changed by an issue, never by a lesson or a prompt.",
+      "- A fact about the world belongs in the lore, not in a lesson. A limit of a mode is changed by an issue, never by a lesson or a prompt.",
       "- Draft few proposals, each well founded. Never write a player's character name: say \"a player\".",
       "- End with a short summary for the person: what you drafted and why, and what you left alone.",
     ].join("\n"),
@@ -279,7 +279,7 @@ export const ROLES: readonly Role[] = [
     title: "Narrator",
     summary: "Recaps, narrates and answers a player's questions about their own story. Words only.",
     purpose: "A player who wants to know where they stand: a recap of their story so far, a letter from a character they met, what an item or a creature is called.",
-    tools: [...READS, "notes", "canon", "catalog", "history", "events", "story", "narrate", "resources"],
+    tools: [...READS, "notes", "lore", "catalog", "history", "events", "story", "narrate", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT } },
     limits: ["Words only: a line of narration, a comm call, a mail. It gives nothing, moves nobody, finishes no quest and stages no scene.", "It does not start a story for a character."],

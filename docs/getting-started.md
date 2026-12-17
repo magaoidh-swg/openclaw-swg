@@ -15,7 +15,7 @@ edited by hand. If one fails for you, that is worth an issue.
 
 | | |
 |---|---|
-| A web application at `http://<host>:8080/` | See what agents did, write and approve the world's canon, chat with an authoring agent, approve what waits |
+| A web application at `http://<host>:8080/` | See what agents did, write and approve the world's lore, chat with an authoring agent, approve what waits |
 | An MCP endpoint at `http://<host>:8080/mcp` | The application's own agents use it; your coding agent can too, with a key that carries its mode |
 | Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
 | Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
@@ -174,7 +174,7 @@ Then open `http://<host>:8080/`:
 | Tools, then `status` | Run it (needs `GM_WEB_ACTIONS=on`). It reports your two containers, whether the cluster is ready, and the last save. A part it cannot read says `unknown` with the reason: a wrong container name shows here |
 | Tools, then `inspect` | With your test character online, give its first name. An answer with level, profession and place has gone through the bridge and back. "Is the GM bridge deployed?" means step 1 is not done |
 | Settings | "Try it" beside Studio chat: the model answers one sentence |
-| Studio | Ask for a short theme for your server. The agent looks at the canon and saves a draft; the Canon page shows it for you to approve |
+| Studio | Ask for a short theme for your server. The agent looks at the lore and saves a draft; the Lore page shows it for you to approve |
 | What the words mean | Every term the pages use |
 
 ### 6. Connect an agent of your own (optional)

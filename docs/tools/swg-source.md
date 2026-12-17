@@ -29,7 +29,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`journal`](#journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before undo with an id, and when reporting what you did. |
 | [`tell`](#tell) | To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else. |
 | [`events`](#events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
-| [`canon`](#canon) | Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from. |
+| [`lore`](#lore) | Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from. |
 | [`draft`](#draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
 | [`activity`](#activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (journal), and not for what the game reported (events). |
 | [`story`](#story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
@@ -196,7 +196,7 @@ Read-only. Search the game's datatables for names to use with grant and spawn (c
 - buff: buff.tab → grant kind=buff name=<name>
 - place: region → a story step's or a world change's planet, x and z: the centre, or any point within the radius
 - relic: collection.tab → chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)
-kind=place also lists the canon's places that match, good spots first: a good spot is a point a person saw working in game ("a good spot: seen in game"), the safest place to put something. 
+kind=place also lists the lore's places that match, good spots first: a good spot is a point a person saw working in game ("a good spot: seen in game"), the safest place to put something. 
 kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).
 kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. "Inside a building" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.
 kind=place with query "beside <character>" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates. The game's line of sight does not see every wall: near a building a point can pass and still be in or behind a wall, and its answer is shared by points in the same 5 m strip for a moment (a point whose sight was not proved says so). There, prefer a good spot (kind=place lists them) or a point beside a character, and look.
@@ -570,9 +570,9 @@ Examples:
 | `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
 | `tail` | integer |  | Last N events. Default 50. |
 
-## canon
+## lore
 
-**The canon**
+**The lore**
 
 ```text
 Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.
@@ -601,7 +601,7 @@ Examples:
 **Write a draft**
 
 ```text
-Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
+Write a piece of content for the lore as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
 Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).
 A STORY (kind=story) is a complete, playable story: once a person approves it, the server starts it for a character and runs every step by rule, with no model. Put the person's telling in text, in full. data.quests is a list of 1 to 5 quests played one after the other; each has title, text, steps (1 to 10, in order) and rewards. A step is one of:
 - message: {kind, title, text, message}: a comm call or window that says message. speaker is a comm relic (catalog kind=relic query=relic_comm) for a face; leave it out for a plain window.
@@ -679,7 +679,7 @@ Your memory of a story, kept by this server so that it outlasts this conversatio
 - brief: replace the brief when the plan changes.
 - close: end a story with its outcome in `text`, and `result`: done (default), failed (it broke down or went wrong) or abandoned (the player walked away).
 - archive: put a closed story away, out of the lists. It is kept. restore=true brings it back.
-- start: start an approved story of the canon (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts at their next login. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
+- start: start an approved story of the lore (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts at their next login. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
 - restage: set the open step of a story the server runs up again (story=<id>), when its characters or the thing to find are gone and the player is stuck.
 Pass story=<id> to scene and chronicle and what they create is logged for you.
 A character can have 5 open stories. No state folder is configured: stories are kept in memory and are lost when this server restarts.
@@ -697,7 +697,7 @@ Examples:
 |---|---|---|---|
 | `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` | yes |  |
 | `player` | string |  | open, start: the character the story is for. list: only this character's stories. |
-| `plan` | string |  | start: the id of an approved story of the canon (canon kind=story). |
+| `plan` | string |  | start: the id of an approved story of the lore (lore kind=story). |
 | `title` | string |  | open: a short name for the story, up to 60 characters. |
 | `brief` | string |  | open, brief: the plan (the brief of the storytelling guide), up to 4000 characters. |
 | `story` | string |  | note, read, brief, close, archive, restage: the story id. |
@@ -711,10 +711,10 @@ Examples:
 **Server-wide story arcs**
 
 ```text
-An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and canon. Actions:
+An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the lore (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and lore. Actions:
 - list: arcs that are running or suspended, and approved arcs waiting to start, with their place on the roadmap. all=true adds the ended ones.
 - read: the premise, every phase with the current one marked, and the arc's log.
-- roadmap: what runs and what is planned between from and to (dates; the next 90 days when both are left out, at most a year and a half ahead), by date (an estimate says so), with what each follows. Before you draft an arc, read it for the dates the draft would occupy (an arc for May next year: from=<that year>-05-01 to=<that year>-05-31), so a new one does not overlap what is planned. A draft whose dates overlap what runs or is planned is saved with a warning that the draft tool's reply and the Canon and Roadmap pages show. An arc on the roadmap that starts within seven days is also announced in situation and canon as a coming: line, with its summary and not its phases: foreshadow it, do not spoil it.
+- roadmap: what runs and what is planned between from and to (dates; the next 90 days when both are left out, at most a year and a half ahead), by date (an estimate says so), with what each follows. Before you draft an arc, read it for the dates the draft would occupy (an arc for May next year: from=<that year>-05-01 to=<that year>-05-31), so a new one does not overlap what is planned. A draft whose dates overlap what runs or is planned is saved with a warning that the draft tool's reply and the Lore and Roadmap pages show. An arc on the roadmap that starts within seven days is also announced in situation and lore as a coming: line, with its summary and not its phases: foreshadow it, do not spoil it.
 - start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 - count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.
 - credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).
@@ -816,7 +816,7 @@ Examples:
 | `yaw` | integer |  | npc, object: which way it faces, in degrees. |
 | `name` | string |  | npc, object: the name shown over it, up to 40 characters. |
 | `mobile` | string |  | npc: the creature (catalog kind=creature). Or give cast. |
-| `cast` | string |  | npc: the id of an approved cast entry of the canon whose structured fields name a creature (mobile). Its title is the name. A cast entry written for some planets is placed only on those. |
+| `cast` | string |  | npc: the id of an approved cast entry of the lore whose structured fields name a creature (mobile). Its title is the name. A cast entry written for some planets is placed only on those. |
 | `count` | integer |  | npc: how many. Default 1. |
 | `radius` | integer |  | npc: metres around the place they are spread over. Default 0. |
 | `level` | integer |  | npc: their level. Default: the creature's own. lair: the level its creatures spawn at (required). |
@@ -843,7 +843,7 @@ Examples:
 The news of this server: short headlines about what happened in its arcs and stories, as a NewsNet bulletin would put it. Players hear it from characters that answer by themselves, agents read it under IN FORCE in situation, and where the game has the script a NewsNet terminal in a starport shows it under Read Headline.
 Most headlines are written by the service, by rule, from what the author wrote: an arc begins, a phase ends (with the outcome given to arc action=advance, so write that outcome as a sentence players may read), a count passes half, a character finishes a playable story. A headline is news for seven days.
 - read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.
-- add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.
+- add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the lore does not hold.
 - remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.
 - login_read, login_set, login_clear: the game's login message, the one red line every player reads when they log in (and with /motd). login_set takes text (up to 500 characters) and reaches everyone, so it waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. login_clear takes it away and the game shows its own welcome line again. login_read shows what the game has now and what this service last set. The game saves this message itself: it is still there after a restart, until it is cleared. Use it for a planned restart or an event everyone should know of; a headline is for what happened. These need bridge 1 in the game.
 In a role other than the game master's and the developer's this tool only reads.
@@ -1379,7 +1379,7 @@ Examples:
 
 ```text
 Draft what people's feedback asks for. A draft changes nothing: a person reads it and approves or dismisses it on the Feedback page. Each draft rests on the feedback rows that show the problem (feedback, the numbers from feedback action=list) and says why.
-- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every Studio job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the canon, not in a lesson.
+- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every Studio job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the lore, not in a lesson.
 - prompt: the whole text of a new version of one prompt (slot: name:<name> or job:<job>), written from the version that is live now (action=live shows it). At most 8000 characters. A person makes it live after reading the difference.
 - issue: a title and a body for the product's repository, when the problem is in the product (a tool, a limit, a page) and no lesson or prompt can fix it. Every character name and the server's name are replaced with placeholders before it is kept. Nothing is sent: a person files it from their own browser.
 - live: the live text of a prompt slot and the active lessons of its scope, to write from.

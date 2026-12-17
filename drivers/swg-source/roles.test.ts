@@ -121,7 +121,7 @@ describe("modes", () => {
 
   it("the game master holds the story tools of the director and the stage manager, and no administrator's tool", () => {
     const gm = toolsOf("gamemaster");
-    for (const tool of ["story", "scene", "actor", "scene_events", "chronicle", "prop", "narrate", "arc", "world", "canon", "catalog", "history", "events"]) expect(gm).toContain(tool);
+    for (const tool of ["story", "scene", "actor", "scene_events", "chronicle", "prop", "narrate", "arc", "world", "lore", "catalog", "history", "events"]) expect(gm).toContain(tool);
     // of the administrator's tools it holds player alone, and of player the waypoint alone
     expect(gm.filter((n) => ADMIN.includes(n))).toEqual(["player"]);
     expect(roleNamed("gamemaster")?.only?.player).toEqual({ arg: "action", values: ["waypoint", "waypoint_remove", "waypoints"] });
@@ -138,7 +138,7 @@ describe("modes", () => {
     expect(holders("scene")).toEqual(["gamemaster"]);
     expect(holders("chronicle")).toEqual(["qa", "support", "gamemaster"]);
     expect(holders("draft")).toEqual(["author"]);
-    expect(holders("canon")).toEqual(["qa", "support", "gamemaster", "author", "reviewer", "narrator"]);
+    expect(holders("lore")).toEqual(["qa", "support", "gamemaster", "author", "reviewer", "narrator"]);
     expect(holders("narrate")).toEqual(["gamemaster", "narrator"]);
     // the author and the narrator hold nothing that changes a character
     expect([...toolsOf("author"), ...toolsOf("narrator")].filter((n) => ADMIN.includes(n))).toEqual([]);

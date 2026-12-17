@@ -53,7 +53,7 @@ class VoiceRequest(BaseModel):
     """What the game master service knows when a player speaks to a character."""
 
     character: str = Field(min_length=1, max_length=80, description="The character's name.")
-    about: str = Field(default="", max_length=6000, description="Who it is: the canon's entry for it.")
+    about: str = Field(default="", max_length=6000, description="Who it is: the lore's entry for it.")
     knows: list[Annotated[str, Field(max_length=FACT_MAX)]] = Field(
         default_factory=list, max_length=KNOWS_MAX, description="What it knows: short facts, one each."
     )

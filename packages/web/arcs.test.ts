@@ -14,7 +14,7 @@ describe("an arc's outcome on its pages", () => {
     expect(endedWords({ state: "ended", endCause: "last_phase", outcome: "held" }, OUTCOMES)).toBe("Ended after its last phase: Anchorhead held");
     expect(endedWords({ state: "ended", endCause: "last_phase" }, [])).toBe("Ended after its last phase");
     expect(endedWords({ state: "ended" }, [])).toBe("Ended");
-    expect(endedWords({ state: "ended", endCause: "out_of_canon" }, [])).toBe("Ended when it was taken out of the canon");
+    expect(endedWords({ state: "ended", endCause: "out_of_canon" }, [])).toBe("Ended when it was taken out of the lore");
     expect(endedWords({ state: "cancelled", endCause: "cancelled" }, OUTCOMES)).toBe("Cancelled");
     expect(endedWords({ state: "ended", endCause: "last_phase", outcome: "gone" }, OUTCOMES)).toBe("Ended after its last phase: gone");
     expect(endedWords({ state: "running" }, OUTCOMES)).toBeUndefined();
@@ -51,7 +51,7 @@ describe("an arc's outcome on its pages", () => {
   });
 });
 
-describe("a phase's until and an arc pattern on the Canon page (#172)", () => {
+describe("a phase's until and an arc pattern on the Lore page (#172)", () => {
   it("a phase's until is made from its fields, and passes the service's check", () => {
     expect(untilFrom("", "gone", undefined, "")).toBeUndefined();
     expect(untilFrom(" Oxaxis ", "gone", 5, "")).toEqual({ kind: "resource", type: "Oxaxis" });

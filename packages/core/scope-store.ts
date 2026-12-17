@@ -1,5 +1,5 @@
 /**
- * Where an arc and the cast apply, checked against the rest of the canon (#197, slice 3): an arc's world changes that
+ * Where an arc and the cast apply, checked against the rest of the lore (#197, slice 3): an arc's world changes that
  * place a character of the cast off that character's planets, and a character whose planets shrink while an approved
  * arc places them elsewhere. The rules are pure (scope.ts); this reads the store for them. Used on save and on
  * approval, by the data API and the agents' draft alike.
@@ -14,7 +14,7 @@ export interface Scoped {
   scope?: Scope;
 }
 
-/** What is wrong with where an arc or a cast entry applies, given the canon as it is; none for other kinds. */
+/** What is wrong with where an arc or a cast entry applies, given the lore as it is; none for other kinds. */
 export async function scopeProblemsIn(store: Store, c: Scoped): Promise<string[]> {
   if (c.kind === "arc") {
     const problems = arcOutside(c.data, c.scope);

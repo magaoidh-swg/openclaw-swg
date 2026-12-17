@@ -1,4 +1,4 @@
-// The game's shipped holidays as events of the canon (holidays.ts). The whole path, with the made-up
+// The game's shipped holidays as events of the lore (holidays.ts). The whole path, with the made-up
 // game and its verb holiday: drivers/swg-source/story.test.ts.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";

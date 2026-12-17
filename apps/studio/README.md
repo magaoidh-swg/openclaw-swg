@@ -19,7 +19,7 @@ TEST_DATABASE_URL=postgres://... uv run pytest
 |---|---|
 | `STUDIO_DATABASE_URL` | The game master's PostgreSQL. The studio keeps its conversations in a schema of its own, `studio` |
 | `STUDIO_CORE_URL` | The game master service. Its `/mcp` is where every tool of the agent comes from; its `/api/me` decides who the operator is |
-| `STUDIO_MCP_TOKEN` | The token of the game master's `author` role: read the game and the canon, write drafts, nothing else |
+| `STUDIO_MCP_TOKEN` | The token of the game master's `author` role: read the game and the lore, write drafts, nothing else |
 | `STUDIO_MODEL_PROVIDER`, `STUDIO_MODEL_ID` | `anthropic` (the default), `xai`, `openai` or `ollama`, and the model. An empty model: each job's recommended model of the provider (`RECOMMENDED` in `models.py`); a local provider has none |
 | `STUDIO_MODEL_API_KEY`, `STUDIO_MODEL_BASE_URL` | The provider's key; the address of an Ollama or OpenAI-compatible server |
 | `STUDIO_SERVER_NAME` | How the agent names the game server |

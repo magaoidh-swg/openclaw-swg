@@ -76,7 +76,7 @@ function behaves(name: string, open: () => Promise<Store>) {
       const s = await get();
       const arc = await approved(s, id("arm"), { starts: T0 + DAY });
       await s.setContentState(arc.id, "draft", "operator", iso(T0));
-      expect(await armProblem(s, (await s.getContent(arc.id))!)).toMatch(/is draft: a person approves it on the Canon page before it can go on the roadmap/);
+      expect(await armProblem(s, (await s.getContent(arc.id))!)).toMatch(/is draft: a person approves it on the Lore page before it can go on the roadmap/);
       await s.setContentState(arc.id, "approved", "operator", iso(T0));
       const back = (await s.getContent(arc.id))!;
       expect(await armArc(s, back, "operator", iso(T0))).toMatchObject({ state: "armed", armedBy: "operator", armedVersion: back.version });
@@ -340,7 +340,7 @@ function behaves(name: string, open: () => Promise<Store>) {
       online = 0;
     });
 
-    it("waits, and says once why, when the arc cannot start: over its budget, or out of the canon", async () => {
+    it("waits, and says once why, when the arc cannot start: over its budget, or out of the lore", async () => {
       const s = await get();
       const t = T0 + 50 * DAY;
       const rich = await approved(s, id("rich"), { data: { phases: [{ title: "Gold", text: "x", days: 2, rewards: [{ kind: "credits", count: 60_000 }] }] } });

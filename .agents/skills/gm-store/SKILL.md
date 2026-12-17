@@ -5,7 +5,7 @@ description: The game master's own store - migrations by number in packages/core
 
 # The store
 
-Everything the game master knows that the game does not: stories, arcs, the canon, the activity
+Everything the game master knows that the game does not: stories, arcs, the lore, the activity
 log, approvals, tickets, gifts, agents, the news, the planets' maps. One store for one game
 server. The game's own database is read on request and never written.
 

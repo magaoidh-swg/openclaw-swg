@@ -139,7 +139,7 @@ function safeParse(text: string): unknown {
   }
 }
 
-/** Whether a piece of canon applies at `now`: an event runs or is near; everything else applies while it is canon. */
+/** Whether a piece of lore applies at `now`: an event runs or is near; everything else applies while it is lore. */
 export function appliesNow(c: Content, now: number): "running" | "upcoming" | "always" | "no" {
   // An arc runs by its phases (arc.ts), not by dates.
   if (c.kind !== "event") return "always";

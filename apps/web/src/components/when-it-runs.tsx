@@ -1,4 +1,4 @@
-// "When it runs": an arc's schedule on the Canon page, in dates, numbers and pickers. The service
+// "When it runs": an arc's schedule on the Lore page, in dates, numbers and pickers. The service
 // checks it when it is saved and again when it is approved; nothing here is JSON a person types.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

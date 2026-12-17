@@ -1,7 +1,7 @@
 /**
  * Arcs: a story for the whole server, in phases, over days or weeks.
  *
- * The arc itself is a piece of the canon (kind `arc`) that a person approved; its phases are in
+ * The arc itself is a piece of the lore (kind `arc`) that a person approved; its phases are in
  * its structured fields. A run is the arc in motion: which phase it is in, since when, and what
  * has been counted. This server is the clock: a phase ends when its days are over or its count is
  * reached, whichever comes first, or when someone advances it. Nothing here touches the game.
@@ -96,7 +96,7 @@ export const ARC_OUTCOME_LABEL_MAX = 60;
 /** An outcome's id: what a following arc names and an agent gives to `advance`. */
 export const ARC_OUTCOME_ID = /^[a-z0-9-]{1,40}$/;
 
-/** How a run ended: its last phase, its date or its event (#191), a cancel, or its content leaving the canon. */
+/** How a run ended: its last phase, its date or its event (#191), a cancel, or its content leaving the lore. */
 export const ARC_END_CAUSES = ["last_phase", "expired", "event", "cancelled", "out_of_canon"] as const;
 export type ArcEndCause = (typeof ARC_END_CAUSES)[number];
 
@@ -420,7 +420,7 @@ export async function queuePayouts(store: Store, arc: Content, run: ArcRun, phas
 
 /**
  * The clock's tick: every running arc whose phase is over moves on. An arc whose content is no
- * longer in the canon (ended or archived by a person, or gone) is ended with it. Returns what moved.
+ * longer in the lore (ended or archived by a person, or gone) is ended with it. Returns what moved.
  */
 export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions, facts?: ResourceFacts): Promise<ArcMove[]> {
   const now = new Date(nowMs).toISOString();
@@ -429,8 +429,8 @@ export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions, 
     const arc = await store.getContent(first.arc);
     if (!arc || arc.kind !== "arc" || arc.state === "ended" || arc.state === "archived" || arc.state === "draft") {
       await store.updateArcRun(first.arc, { state: "ended", ended: now, endCause: "out_of_canon" }, now);
-      await store.addArcLog(first.arc, "ended", "the arc was taken out of the canon, so its run ended", now);
-      moves.push({ arc: first.arc, title: arc?.title ?? first.arc, what: "ended", text: `"${arc?.title ?? first.arc}" ended: it is no longer in the canon` });
+      await store.addArcLog(first.arc, "ended", "the arc was taken out of the lore, so its run ended", now);
+      moves.push({ arc: first.arc, title: arc?.title ?? first.arc, what: "ended", text: `"${arc?.title ?? first.arc}" ended: it is no longer in the lore` });
       continue;
     }
     const phases = phasesOf(arc);

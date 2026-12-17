@@ -6,9 +6,9 @@ description: Running and writing a server-wide story arc on a SWG Source (NGE) s
 # Arcs: a story for the whole server
 
 An arc is a story that everyone on the server lives in for days or weeks. It is written as a piece
-of the canon (kind `arc`) and approved by a person. It runs in **phases**, one at a time. While a
+of the lore (kind `arc`) and approved by a person. It runs in **phases**, one at a time. While a
 phase runs, its text is what is true of the world, and every agent reads it in `situation`
-("IN FORCE") and `canon` ("ARCS"). An arc written for some planets ("where it applies") is told
+("IN FORCE") and `lore` ("ARCS"). An arc written for some planets ("where it applies") is told
 only to agents on those planets; it still runs, counts and pays wherever a character takes part.
 Its world changes must lie on its planets, and a recurring character written for some planets is
 placed only there: the service refuses the rest.
@@ -28,7 +28,7 @@ playable story (`story action=start`) or a story you open for them.
 
 `arc action=roadmap` lists what runs and what is planned in the next 90 days, or between `from`
 and `to` (dates, up to a year and a half ahead). An arc on the
-roadmap that starts within seven days is in `situation` and `canon` as a `coming:` line with
+roadmap that starts within seven days is in `situation` and `lore` as a `coming:` line with
 its title and summary, and nothing of its phases. Foreshadow it (a rumour, a stranger in the
 cantina), never stage what its phases hold before it starts.
 
@@ -103,7 +103,7 @@ Write the phase's text for a game master who was not in the room. A good phase a
 - **Where** it shows: named places, from the game (check with `find`, `catalog`).
 - **What to stage**: two or three kinds of scene or quest that fit, by profession and faction
   ("a combat character is asked to clear a camp; a trader is asked to move medicine past it").
-- **Who appears**: recurring characters from the canon (`canon kind=cast`), by name.
+- **Who appears**: recurring characters from the lore (`lore kind=cast`), by name.
 - **What players can change**, and what that does to the next phase.
 
 Keep to three to five phases: a hook that spreads rumours, an escalation players can push
@@ -136,7 +136,7 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   seen: `a player can stand here` does not prove a point beside a palace is outside its wall.
 - **A character that `listens`** is one character, cannot be fought, and reports what players say
   near it as scene events under its change id (`world action=list` shows the id and the actor).
-  Answer through it with `actor`. This is how a recurring character of the canon lives in a
+  Answer through it with `actor`. This is how a recurring character of the lore lives in a
   town between scenes.
 - **A character that `answers`** speaks for itself: when a player talks to it, the server asks a
   fast model for one line and the character says it, at any hour, with no agent awake. It needs
@@ -193,7 +193,7 @@ person approves it; then the owner starts it.
 **Its dates.** Before you choose them, read `arc action=roadmap` with `from` and `to` around the
 dates the arc would occupy: asked in December for an arc in May, `from=<next year>-05-01
 to=<next year>-05-31`. A draft whose dates overlap an arc that runs or is on the roadmap is saved
-with a warning, in the draft's reply and on the Canon and Roadmap pages: move its dates, or tell
+with a warning, in the draft's reply and on the Lore and Roadmap pages: move its dates, or tell
 the person that those dates are taken.
 
 ## Limits

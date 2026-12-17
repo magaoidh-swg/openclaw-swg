@@ -105,7 +105,7 @@ export async function startProblem(store: Store, arc: Content, budgetArc: number
   if (run) return `arc ${arc.id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`;
   const place = await store.getArcSchedule(arc.id);
   if (place?.state === "missed") return `arc ${arc.id} was missed (${place.status}). An arc runs once, and a missed one is kept as what happened: write it again as a new draft to run it`;
-  if (arc.state !== "approved" && arc.state !== "active") return `arc ${arc.id} is ${arc.state}: a person approves it on the Canon page before it can start`;
+  if (arc.state !== "approved" && arc.state !== "active") return `arc ${arc.id} is ${arc.state}: a person approves it on the Lore page before it can start`;
   const pattern = patternOf(arc);
   if (pattern) return `arc ${arc.id} is a pattern, and a pattern is never started itself: ${patternText(pattern)}, with its slots filled from the resource report. Approve and start that draft instead.`;
   const phases = phasesOf(arc);
@@ -320,9 +320,9 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
         .sort((a, b) => (a.arc?.starts ? Date.parse(a.arc.starts) : 0) - (b.arc?.starts ? Date.parse(b.arc.starts) : 0) || (a.row.armedAt ?? "").localeCompare(b.row.armedAt ?? ""));
       for (const { row: armedRow, arc } of order) {
         let row = armedRow;
-        // Content that left the canon takes its place on the roadmap with it.
+        // Content that left the lore takes its place on the roadmap with it.
         if (!arc || arc.kind !== "arc" || (arc.state !== "approved" && arc.state !== "active")) {
-          const why = arc ? `it is ${arc.state} now, no longer approved` : "it is no longer in the canon";
+          const why = arc ? `it is ${arc.state} now, no longer approved` : "it is no longer in the lore";
           await put(store, row, { state: "disarmed", status: `taken off the roadmap: ${why}` }, now);
           if (arc) await store.addArcLog(arc.id, "schedule", `taken off the roadmap by the clock: ${why}`, now);
           schedule.push({ arc: row.arc, title: arc?.title ?? row.arc, what: "disarmed", text: `"${arc?.title ?? row.arc}" was taken off the roadmap: ${why}` });
@@ -466,7 +466,7 @@ export async function armArc(store: Store, arc: Content, by: string, now: string
 export async function armProblem(store: Store, arc: Content): Promise<string | undefined> {
   const run = await store.getArcRun(arc.id);
   if (run) return `arc ${arc.id} has already started (${run.state}): the roadmap is for arcs that have not run`;
-  if (arc.state !== "approved") return `arc ${arc.id} is ${arc.state}: a person approves it on the Canon page before it can go on the roadmap`;
+  if (arc.state !== "approved") return `arc ${arc.id} is ${arc.state}: a person approves it on the Lore page before it can go on the roadmap`;
   if (patternOf(arc)) return `arc ${arc.id} is a pattern: it is never started, so it has no place on the roadmap. Put the draft it writes there instead`;
   const was = await store.getArcSchedule(arc.id);
   if (was?.state === "armed") return `arc ${arc.id} is already on the roadmap (armed by ${was.armedBy ?? "someone"}, ${dateWords(was.armedAt ?? was.updated)})`;

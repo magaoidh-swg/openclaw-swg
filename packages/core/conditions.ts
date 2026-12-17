@@ -35,7 +35,7 @@ export interface Facts {
   now: number;
   /** Every arc's run, by the arc's id. An arc that never started has none. */
   runs: ReadonlyMap<string, RunFact>;
-  /** The events of the canon in force now. */
+  /** The events of the lore in force now. */
   eventsInForce: ReadonlySet<string>;
   /** How many characters are online; undefined when it is not known. */
   online?: number;
@@ -98,7 +98,7 @@ export function followMatch(run: RunFact | undefined, outcomes: readonly string[
 /** How a followed arc ended, in a few words: "ended with Anchorhead fell", "was cancelled". */
 function endedWords(run: RunFact): string {
   if (run.state === "cancelled" || run.endCause === "cancelled") return "was cancelled";
-  if (run.endCause === "out_of_canon") return "was taken out of the canon";
+  if (run.endCause === "out_of_canon") return "was taken out of the lore";
   if (run.endCause === "expired" || run.endCause === "event") return "expired";
   return run.outcome ? `ended with ${run.outcome}` : "ended";
 }

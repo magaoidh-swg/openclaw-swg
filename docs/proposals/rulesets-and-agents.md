@@ -372,7 +372,7 @@ As built (`placed` in `drivers/swg-source/voice.ts`, the scene's part in `storyr
 |---|---|---|---|
 | Who it is | Its cast entry, or the first line of the world change's `about` | The quest, the scene and its own lines | Unchanged |
 | What it knows | The cast entry's `knows`, further lines of `about`, at most twenty | "You know nothing beyond this scene" | Unchanged; a cast entry may **narrow** what everyone knows with a sentence ("knows nothing of politics"), never widen it |
-| WHAT EVERYONE KNOWS | Nothing | Nothing | The approved `setting` entries and the switched-on themes that apply on its planet ([where an entry applies](../design/game-master.md#where-a-canon-entry-applies)), setting first, capped in length |
+| WHAT EVERYONE KNOWS | Nothing | Nothing | The approved `setting` entries and the switched-on themes that apply on its planet ([where an entry applies](../design/game-master.md#where-a-lore-entry-applies)), setting first, capped in length |
 | What is true now | The running arc's phase; the planet's news ("which you have heard like anyone else") | Nothing: `world: ""` | The same for both: the planet's edition as a NewsNet terminal shows it |
 | WHAT HAPPENED HERE | Nothing | Nothing | The arcs that ended on its planet lately, each with the sentence its outcome ended on; at most three, within ninety days, both settings. Read from the arc runs by rule, no model |
 | The rule | "You know only what is written below" | The same | Two rules: what any ordinary person of this galaxy knows, as WHAT EVERYONE KNOWS says it, it knows in its own voice and station; what happens on this server it knows only from its own blocks, and says so otherwise. The lore, not the model's memory, is the era: nothing later |

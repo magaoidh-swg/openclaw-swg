@@ -533,9 +533,9 @@ export function createGm(d: GmDeps) {
         let { mobile, name, mood } = spec;
         if (spec.cast) {
           const cast = await store.getContent(spec.cast);
-          if (!cast || cast.kind !== "cast" || (cast.state !== "approved" && cast.state !== "active")) throw new Refusal(`${spec.cast} is not an approved cast entry of the canon`);
+          if (!cast || cast.kind !== "cast" || (cast.state !== "approved" && cast.state !== "active")) throw new Refusal(`${spec.cast} is not an approved cast entry of the lore`);
           // a character written for some planets is placed only there (#197, decision 6)
-          if (cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Canon page`);
+          if (cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Lore page`);
           let data: { mobile?: unknown; mood?: unknown } = {};
           try {
             data = JSON.parse(cast.data) as typeof data;
@@ -1479,7 +1479,7 @@ export function createGm(d: GmDeps) {
     guardProtected,
   });
 
-  /** The game's shipped holidays, run from the canon's events (holidays.ts). */
+  /** The game's shipped holidays, run from the lore's events (holidays.ts). */
   const holidays = createHolidays({ bridge: d.bridge, has: verbs.has, need: verbs.need, store: () => stories(), now: () => d.now?.() ?? Date.parse(d.iso()), iso: d.iso, record });
 
   /**
@@ -1646,7 +1646,7 @@ export function createGm(d: GmDeps) {
 
     templateClass,
 
-    /** The places on the planets' own maps, as last read (a support plan's warp must go to one, or to a place of the canon). */
+    /** The places on the planets' own maps, as last read (a support plan's warp must go to one, or to a place of the lore). */
     async mapPlaces(signal?: AbortSignal): Promise<Array<{ planet: string; x: number; z: number }> | undefined> {
       try {
         return (await maps(false, signal)).flatMap((m) => m.places.map((p) => ({ planet: m.planet, x: p.x, z: p.z })));
@@ -1966,8 +1966,8 @@ export function createGm(d: GmDeps) {
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
     },
 
-    /** canon: the approved content that applies now, a kind of it, or one piece in full. Read-only. */
-    async canon(p: Record<string, unknown>): Promise<string> {
+    /** lore: the approved content that applies now, a kind of it, or one piece in full. Read-only. */
+    async lore(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
       const drafts = p.drafts === true;
       // planet=: what applies there, those for everywhere and those for it (#197). Every line says where it applies.
@@ -1975,14 +1975,14 @@ export function createGm(d: GmDeps) {
       const here = (c: Content) => planet === undefined || inScope(c, planet);
       const states = drafts ? (["draft", ...CANON_STATES] as const) : CANON_STATES;
       if (p.id !== undefined && p.id !== null && p.id !== "") {
-        const c = await store.getContent(nameArg(p.id, CONTENT_ID, "id: a content id from canon"));
-        if (!c || !(states as readonly string[]).includes(c.state)) throw new Refusal("no such content in the canon (canon lists it; drafts=true includes drafts)");
+        const c = await store.getContent(nameArg(p.id, CONTENT_ID, "id: a content id from lore"));
+        if (!c || !(states as readonly string[]).includes(c.state)) throw new Refusal("no such content in the lore (lore lists it; drafts=true includes drafts)");
         return formatContentFull(c);
       }
       if (p.kind !== undefined && p.kind !== null && p.kind !== "") {
         const kind = oneOf(p.kind, CONTENT_KINDS, "kind");
         const rows = (await store.listContent({ kind, states })).filter(here);
-        if (!rows.length) return `(no ${kind} in the canon${drafts ? " or in draft" : ""}${planet ? ` that applies on ${planet}` : ""})`;
+        if (!rows.length) return `(no ${kind} in the lore${drafts ? " or in draft" : ""}${planet ? ` that applies on ${planet}` : ""})`;
         return rows.map((c) => `${formatContentLine(c)}${c.state === "draft" ? "  (DRAFT: not approved)" : ""}`).join("\n");
       }
       const now = Date.parse(d.iso());
@@ -2007,7 +2007,7 @@ export function createGm(d: GmDeps) {
       const waiting = of("arc").filter((c) => c.state === "approved" && !running.has(c.id));
       out.push(...waiting.map((c) => labelled(patternOf(c) ? `pattern (never started; drafts are written from it): ${c.title}  (${c.id})` : `approved, not started: ${c.title}: ${c.summary}  (${c.id})`, whereLabel(c))));
       const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
-      out.push("ALSO IN THE CANON (canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
+      out.push("ALSO IN THE LORE (lore kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
       return out.join("\n");
     },
 
@@ -2070,12 +2070,12 @@ export function createGm(d: GmDeps) {
       // an arc's dates against what runs or is on the roadmap (#318): a warning on the draft, never a refusal
       const overlaps = saved.kind === "arc" ? await draftWarnings(store, saved, Date.parse(d.iso())) : [];
       const warned = overlaps.length
-        ? `\nWARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Canon and Roadmap pages before approving it:\n${overlaps.map((x) => `- ${x}`).join("\n")}\nUnless the person asked for these dates, choose others: read arc action=roadmap with from and to around the dates you want, then send the draft again with id=${saved.id}. Otherwise tell the person it overlaps.`
+        ? `\nWARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Lore and Roadmap pages before approving it:\n${overlaps.map((x) => `- ${x}`).join("\n")}\nUnless the person asked for these dates, choose others: read arc action=roadmap with from and to around the dates you want, then send the draft again with id=${saved.id}. Otherwise tell the person it overlaps.`
         : "";
       // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
       const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
-      const kept = stored ? `\nWHAT WAS SAVED (read back from the canon: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
+      const kept = stored ? `\nWHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -2118,7 +2118,7 @@ export function createGm(d: GmDeps) {
         return `story ${story.id} opened for ${player}: "${title}". Pass story=${story.id} to scene and chronicle, and note what happens.`;
       }
       if (action === "start") {
-        const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the canon (canon kind=story)");
+        const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the lore (lore kind=story)");
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         if (player) guardProtected(player, `a story for ${player}`);
         // The story was approved as written, for nobody in particular: what it pays is held to this character's level and day.
@@ -2197,7 +2197,7 @@ export function createGm(d: GmDeps) {
     },
 
     /**
-     * arc: a server-wide story in phases. The arc is canon a person approved; this runs it:
+     * arc: a server-wide story in phases. The arc is lore a person approved; this runs it:
      * start, count, advance, suspend, cancel. It changes nothing in the game by itself.
      */
     async arc(p: Record<string, unknown>): Promise<string> {
@@ -2257,9 +2257,9 @@ export function createGm(d: GmDeps) {
         await store.setSetting(SCHEDULE_HELD_KEY, undefined, callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service", nowIso);
         return `the schedule is released (it was held since ${held.since} by ${held.by}: ${held.why}). Within a minute what was due meanwhile starts, late, if its window is still open, and is missed if not.`;
       }
-      const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list, or canon kind=arc)");
+      const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list, or lore kind=arc)");
       const arc = await store.getContent(id);
-      if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id} (canon kind=arc lists them)`);
+      if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id} (lore kind=arc lists them)`);
       if (action === "schedule" || action === "unschedule") {
         const by = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";
         if (action === "unschedule") {
@@ -2339,7 +2339,7 @@ export function createGm(d: GmDeps) {
         if (row?.state === "armed") await store.putArcSchedule({ ...row, state: "started", status: `started by hand, ${nowIso.slice(0, 16).replace("T", " ")} UTC`, updated: nowIso });
         void api.syncNews();
         void api.syncWorld();
-        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". situation and canon now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (world action=list).` : ""}${pays ? ` ${pays}` : ""}`;
+        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". situation and lore now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (world action=list).` : ""}${pays ? ` ${pays}` : ""}`;
       }
       if (!run) throw new Refusal(`arc ${id} has not been started (action=start)`);
       if (run.state === "ended" || run.state === "cancelled") throw new Refusal(`arc ${id} is ${run.state}`);
@@ -2782,7 +2782,7 @@ export function createGm(d: GmDeps) {
           }
           const saved = await store.saveContent({ ...input, author: "both" }, "resource report", nowIso);
           await store.kvSet(done, saved.id);
-          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Canon page`, nowIso);
+          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page`, nowIso);
           written.push(saved.id);
           break;
         }
@@ -2978,7 +2978,7 @@ export function createGm(d: GmDeps) {
       if (spec.cast) {
         const cast = await store.getContent(spec.cast);
         if (cast?.kind === "cast" && cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) {
-          throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Canon page`);
+          throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Lore page`);
         }
       }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
@@ -3075,14 +3075,14 @@ export function createGm(d: GmDeps) {
       const here = (c: Content) => onPlanet === undefined || inScope(c, onPlanet);
       try {
         const now = Date.parse(d.iso());
-        const canon = (await (await stories()).listContent({ states: CANON_STATES })).filter(here);
-        // a setting for everywhere stays in canon; one written for this planet is told here
-        for (const c of canon.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
-        for (const c of canon.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        const lore = (await (await stories()).listContent({ states: CANON_STATES })).filter(here);
+        // a setting for everywhere stays in lore; one written for this planet is told here
+        for (const c of lore.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        for (const c of lore.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}${whereLabel(c)}: ${c.summary}`);
         world.push(...(await arcLines(await stories(), now, 300, here)).map((l) => `arc: ${l}`));
         // an arc on the roadmap that starts within seven days: foreshadow it, its phases are not given yet (#191)
         world.push(...(await comingFor(await stories(), now, here)));
-        for (const c of canon.filter((c) => c.kind === "event")) {
+        for (const c of lore.filter((c) => c.kind === "event")) {
           const at = appliesNow(c, now);
           if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}${whereLabel(c)}: ${c.summary}`);
         }
@@ -3097,7 +3097,7 @@ export function createGm(d: GmDeps) {
       // Which zones are up: a story is not sent where nothing can be placed now.
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
-      const head = onPlanet ? `IN FORCE on ${onPlanet} (canon has the rest; what applies only elsewhere is left out)` : "IN FORCE (canon has the rest; the planet is not known, so everything is listed with where it applies)";
+      const head = onPlanet ? `IN FORCE on ${onPlanet} (lore has the rest; what applies only elsewhere is left out)` : "IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)";
       return [report, ...(world.length ? [head, ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
@@ -3511,7 +3511,7 @@ export function createGm(d: GmDeps) {
       ].join("\n");
     },
 
-    /** The canon's approved places that match a search, good spots first (catalog kind=place). Never throws. */
+    /** The lore's approved places that match a search, good spots first (catalog kind=place). Never throws. */
     async canonPlaces(query: string): Promise<string[]> {
       try {
         return canonPlaceLines(await (await stories()).listContent({ kind: "place", states: ["approved"] }), query);

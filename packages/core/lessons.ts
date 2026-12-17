@@ -1,7 +1,7 @@
 /**
  * Lessons, the server's memory (issue #144): how this server wants its agents to work, each in one
  * line, given to the next run of its scope after the prompt. A lesson is advice, as a prompt is: it
- * changes nothing the service allows. A fact about the world belongs to the canon, where it is
+ * changes nothing the service allows. A fact about the world belongs to the lore, where it is
  * checked; a lesson that names a character the server knows is refused, because who a name serves is
  * decided by the Names page and the protected list, not by a line given to a model.
  *
@@ -86,7 +86,7 @@ export function checkLesson(text: unknown, scope: unknown, characters: Iterable<
   const named = namesIn(t, characters);
   if (named.length)
     throw new LessonProblem(
-      `it names ${named.join(", ")}, a character this server knows. A lesson is about how to work, never about a character: who a name serves is set on the Names page and in the protected list. Say it of "a player", or write a fact about the world in the canon`,
+      `it names ${named.join(", ")}, a character this server knows. A lesson is about how to work, never about a character: who a name serves is set on the Names page and in the protected list. Say it of "a player", or write a fact about the world in the lore`,
     );
   return { text: t, scope };
 }

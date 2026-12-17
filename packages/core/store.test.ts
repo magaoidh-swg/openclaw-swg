@@ -368,7 +368,7 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.forgetSessions({ session: `support.${who}` })).toBe(1);
     });
 
-    it("keeps where a canon entry applies (#197): null for everywhere, read back as planets, and a change of it in the history", async () => {
+    it("keeps where a lore entry applies (#197): null for everywhere, read back as planets, and a change of it in the history", async () => {
       const s = await get();
       const cid = `spice-${run}`;
       const base = { id: cid, kind: "theme" as const, title: "Spice", summary: "Short.", text: "Prices up.", data: "{}", author: "human" };
@@ -625,6 +625,21 @@ describe("store helpers", () => {
     db.close();
     const again = await openStore({ file: f });
     expect((await again.agents()).map((a) => [a.id, a.name, a.role])).toEqual(expect.arrayContaining([["a-qa", "Tester", "qa"], ["a-mine", "QA", "qa"], ["a-dev", "Developer", "developer"]]));
+    await again.close();
+  }, 30_000);
+
+  it("scopes a lesson for a name's use of canon to lore, and leaves every other scope (migration 40)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "lessons.db");
+    const s = await openStore({ file: f });
+    // as the release before #331 kept them
+    for (const scope of ["name:holocron:canon", "name:canon:story", "name:holocron", "all"]) await s.addLesson({ text: `For ${scope}.`, scope, source: "person", feedback: [], by: "operator" }, "2026-12-01T00:00:00.000Z");
+    await s.close();
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 40");
+    db.close();
+    const again = await openStore({ file: f });
+    expect((await again.listLessons({})).map((l) => l.scope).sort()).toEqual(["all", "name:canon:story", "name:holocron", "name:holocron:lore"]);
     await again.close();
   }, 30_000);
 

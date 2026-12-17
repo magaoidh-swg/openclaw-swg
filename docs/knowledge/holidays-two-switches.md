@@ -44,7 +44,7 @@ controller starts it again after a start.
 - The service starts and stops only the universe-wide event, and only of a holiday whose key is
   on (`packages/core/holidays.ts`). A holiday whose key is off is refused when an event names it:
   its decorations without its gifts, and stopped again by the controller, are not the holiday.
-- It follows the canon every minute. After a game restart the controller turns a keyed holiday on
+- It follows the lore every minute. After a game restart the controller turns a keyed holiday on
   again, and the service turns it off again within a minute if no event is in force. A holiday no
   event names is left to the game.
 - It needs the bridge verb `holiday` (bridge 4, specified on issue #154), not `eval`.

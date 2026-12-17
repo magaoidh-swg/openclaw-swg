@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from studio.voice import VoiceRequest
 
-# Who is asked. Made up for the exam: nothing here is part of any server's canon.
+# Who is asked. Made up for the exam: nothing here is part of any server's lore.
 CHARACTER = "Marta Venn"
 ABOUT = "A moisture farmer on a small farm outside Mos Entha. Tired, plain-spoken, wary of strangers."
 PLACE = "on the planet tatooine"

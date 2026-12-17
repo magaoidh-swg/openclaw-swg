@@ -1,5 +1,5 @@
-// Good spots (issue #138): a world change a person saw working in game, kept as a canon place, and
-// the canon's places offered to agents with the good spots first.
+// Good spots (issue #138): a world change a person saw working in game, kept as a lore place, and
+// the lore's places offered to agents with the good spots first.
 import { describe, expect, it } from "vitest";
 import { canonPlaceLines, placeOf, spotFrom } from "./spots.ts";
 import type { Content, WorldChange } from "./store.ts";
@@ -26,7 +26,7 @@ describe("a good spot", () => {
   });
 });
 
-describe("the canon's places, for an agent", () => {
+describe("the lore's places, for an agent", () => {
   it("match a search, approved only, good spots first", () => {
     const places = [
       content("plaza-0001", "Theed palace plaza", { planet: "naboo", x: -4860, z: 4160 }),
@@ -34,8 +34,8 @@ describe("the canon's places, for an agent", () => {
       content("draft-0001", "A draft place", { planet: "naboo", x: 1, z: 1 }, { state: "draft" }),
       content("well-0001", "The well", { planet: "tatooine", x: 3470, z: -4850 }),
     ];
-    expect(canonPlaceLines(places, "naboo")).toEqual(["[canon place] By the fair tent: naboo -4890 4104 (a good spot: seen in game, kept 2026-12-16)  (tent-0001)", "[canon place] Theed palace plaza: naboo -4860 4160  (plaza-0001)"]);
-    expect(canonPlaceLines(places, "well")).toEqual(["[canon place] The well: tatooine 3470 -4850  (well-0001)"]);
+    expect(canonPlaceLines(places, "naboo")).toEqual(["[lore place] By the fair tent: naboo -4890 4104 (a good spot: seen in game, kept 2026-12-16)  (tent-0001)", "[lore place] Theed palace plaza: naboo -4860 4160  (plaza-0001)"]);
+    expect(canonPlaceLines(places, "well")).toEqual(["[lore place] The well: tatooine 3470 -4850  (well-0001)"]);
     expect(canonPlaceLines(places, "cantina")).toEqual([]);
     expect(placeOf(content("x", "x", { planet: "naboo" }))).toBeUndefined();
   });

@@ -816,7 +816,7 @@ export interface ScheduleView {
   actions?: boolean;
 }
 
-/** An arc of the canon with its run, when it has been started. */
+/** An arc of the lore with its run, when it has been started. */
 /** One arc on the roadmap (packages/core/roadmap.ts, Bar). */
 export interface RoadmapBar {
   id: string;

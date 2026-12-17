@@ -48,10 +48,10 @@ export function bearingWords(from: Spot, to: Spot, who: string): string {
   return `${b.metres} m ${b.direction} of ${who}`;
 }
 
-/** A place's planet and coordinates in a line of the place lookup (the game's tables, the planets' maps, the canon's places, a checked point). */
+/** A place's planet and coordinates in a line of the place lookup (the game's tables, the planets' maps, the lore's places, a checked point). */
 const PLACE_IN_LINE: readonly RegExp[] = [
   /planet ([a-z0-9_]+), x (-?\d+(?:\.\d+)?), z (-?\d+(?:\.\d+)?)/,
-  /^\s*\[canon place\] [^\n]*?: ([a-z0-9_]+) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)(?:\s|$)/,
+  /^\s*\[lore place\] [^\n]*?: ([a-z0-9_]+) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)(?:\s|$)/,
   /^\s*\[place\] ([a-z0-9_]+) (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?):/,
 ];
 

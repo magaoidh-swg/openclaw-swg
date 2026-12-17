@@ -317,7 +317,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
 
 /**
  * The game's shipped holidays (issue #154): which this game was started with the keys for, which run
- * now, and the events of the canon that name each. Read from the game; nothing is set here.
+ * now, and the events of the lore that name each. Read from the game; nothing is set here.
  */
 function HolidaysSection() {
   const view = useLoad(() => api.get<HolidaysView>("holidays"), []);
@@ -325,7 +325,7 @@ function HolidaysSection() {
   return (
     <Section title="Holidays">
       <p className="text-sm text-muted-foreground">
-        The game ships its holidays complete: decorations, vendors, quests and gifts. A holiday can run only on a game started with its key in the game&apos;s configuration ([GameServer], set before the start). An event of the canon that names one starts it on its start and stops it on its end; a holiday no event names is left to the game, whose own controller starts it about ten minutes after a start when its key is on.
+        The game ships its holidays complete: decorations, vendors, quests and gifts. A holiday can run only on a game started with its key in the game&apos;s configuration ([GameServer], set before the start). An event of the lore that names one starts it on its start and stops it on its end; a holiday no event names is left to the game, whose own controller starts it about ten minutes after a start when its key is on.
       </p>
       {view.error ? <Empty>The holidays could not be read: {view.error}</Empty> : null}
       {v ? (
@@ -357,7 +357,7 @@ function HolidaysSection() {
                         <ul>
                           {r.events.map((e) => (
                             <li key={e.id}>
-                              <Link className="underline" to={`/canon/${e.id}`}>
+                              <Link className="underline" to={`/lore/${e.id}`}>
                                 {e.title}
                               </Link>
                               {e.inForce ? " (in force)" : ""}

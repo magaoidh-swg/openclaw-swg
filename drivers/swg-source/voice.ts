@@ -281,8 +281,8 @@ export function createVoice(d: VoiceDeps): Voice {
   async function common(planet: string | undefined): Promise<{ everyone: string; past: string; news: string }> {
     const store = await d.store();
     const everyone = await (async () => {
-      const canon = [...(await store.listContent({ kind: "setting", states: CANON_STATES })), ...(await store.listContent({ kind: "theme", states: CANON_STATES }))];
-      return everyoneKnows(canon, planet);
+      const lore = [...(await store.listContent({ kind: "setting", states: CANON_STATES })), ...(await store.listContent({ kind: "theme", states: CANON_STATES }))];
+      return everyoneKnows(lore, planet);
     })().catch(() => "");
     const past = await (async () => {
       const kept = pastOf(await store.kvGet(PAST_KEY));

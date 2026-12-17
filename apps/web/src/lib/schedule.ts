@@ -1,4 +1,4 @@
-// The "When it runs" fields of an arc on the Canon page, without React: reading the schedule out of
+// The "When it runs" fields of an arc on the Lore page, without React: reading the schedule out of
 // an arc's structured fields and writing a change back, with nothing empty kept. No imports, so it
 // is tested as it is (packages/web/schedule-form.test.ts).
 

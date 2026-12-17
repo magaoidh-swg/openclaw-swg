@@ -1548,6 +1548,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`update agent set name = 'Tester' where defined = 'qa' and name = 'QA'`],
     postgres: [`update agent set name = 'Tester' where defined = 'qa' and name = 'QA'`],
   },
+  // 40: the tool canon is offered as lore (issue #331). A lesson for one name's use of it is given to a turn only while the
+  // name's mode holds a tool of that name (lessonsForName), so its scope follows the tool; the content's kinds and tables keep theirs.
+  {
+    id: 40,
+    sqlite: [`update lesson set scope = substr(scope, 1, length(scope) - 5) || 'lore' where scope like 'name:%:canon'`],
+    postgres: [`update lesson set scope = substr(scope, 1, length(scope) - 5) || 'lore' where scope like 'name:%:canon'`],
+  },
 ];
 
 /** A row of the table content as the database returns it. */

@@ -56,7 +56,7 @@ what the driver adds.
   calls wait on the Approvals page, `needsApproval` and `needsPerson` as in any driver) and staff
   (typed tools only, for the one who asked, in a turn of the runner). No tool takes
   `confirmed_by_owner`. The store holds the activity log, the approvals, the modes' settings,
-  the agents and the gifts; no canon, no stories
+  the agents and the gifts; no lore, no stories
   ([core3.md](../../../docs/core3.md#modes-and-approvals-on-a-core3-server)).
 - **A typed tool writes its own Lua** over the fork's game master module (`drivers/core3/staff.ts`,
   through `act` in `drivers/core3/gm.ts`): the model gives checked arguments, never code. A
@@ -79,7 +79,7 @@ what the driver adds.
 
 Chronicles (player-made quests), collections, and a war score by region do not exist before the
 NGE; Core3 has a score per planet, which Lua reads (`getControllingFaction`, `getImperialScore`,
-`getRebelScore`) and cannot push. The canon, the Studio, stories and arcs are the service's own and
+`getRebelScore`) and cannot push. The lore, the Studio, stories and arcs are the service's own and
 need no Chronicles: what Core3 lacks is the game-facing end, a quest the game runs and the events
 that count it ([gap-analysis-core3.md](../../../docs/proposals/gap-analysis-core3.md), sections 4
 and 6). On Core3 an event is Lua (a screenplay). Say so in an issue that asks for parity, and ask

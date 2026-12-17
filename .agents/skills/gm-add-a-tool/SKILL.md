@@ -11,9 +11,10 @@ Go down this list in order.
 A tool's name says what it does (`grant`, `world`, `scene_events`) and carries no prefix for the
 driver or the era: one instance offers one driver's tools, and an MCP host names them
 `<server name>__<tool>` by itself. Both drivers may have a tool of the same name (`status`,
-`eval`). A name is in prompts, roles, ticket plans and the activity log, so renaming one later
-needs a store migration and an alias in `runTool` (`packages/core/mcp.ts`, `toolName`): choose it
-once. `tests/eras.test.ts` refuses a prefixed name.
+`eval`). A name is in prompts, roles, ticket plans, parked approvals, lessons (`name:<name>:<tool>`)
+and the activity log, so renaming one later needs its old name in `RENAMED_TOOLS`
+(`packages/core/mcp.ts`, read by `toolName`, so an old caller is answered) and a store migration for
+what is stored by tool name (migration 40 moved the lessons of `canon` to `lore`): choose it once. `tests/eras.test.ts` refuses a prefixed name.
 
 ## 1. Ask first
 
@@ -78,6 +79,6 @@ The Tools page of the web application draws a tool's form from its schema
 `drivers/core3/tools.ts` (or `drivers/core3/staff.ts` for a typed tool a turn may hold) and
 `drivers/core3/tool-docs.ts` follow steps 1 to 3; then `drivers/core3/roles.ts` (`STAFF.tools`, and
 `changesSomething` for a tool that only reads), `needsApproval` or `needsPerson` for a risky
-action, and the gift keeper (`packages/core/gifts.ts`) for anything given. Core3 has no canon,
+action, and the gift keeper (`packages/core/gifts.ts`) for anything given. Core3 has no lore,
 stories, tickets or arcs. Two drivers give a tool the same name only when it behaves the same
 ([architecture](../../../docs/design/architecture.md)).

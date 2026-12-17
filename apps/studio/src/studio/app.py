@@ -788,7 +788,7 @@ def read_back(results: Sequence[str]) -> str:
     """What the service says it saved, for each story a turn saved: shown after the agent's words (issue #314).
 
     The agent's own account of a draft is a model's words: it once said a story was "marked for level 5" when the
-    saved draft held no level. What the service read back from the canon is told to the person as the service's.
+    saved draft held no level. What the service read back from the lore is told to the person as the service's.
     """
     kept: dict[str, str] = {}
     for result in results:
@@ -799,7 +799,7 @@ def read_back(results: Sequence[str]) -> str:
             kept[found.group(1)] = f"Draft {found.group(1)}, version {found.group(3)}:\n{outline.strip()}"
     if not kept:
         return ""
-    return "\n\n(What the service saved, read back from the canon:)\n" + "\n\n".join(kept.values())
+    return "\n\n(What the service saved, read back from the lore:)\n" + "\n\n".join(kept.values())
 
 
 def remembered(text: str, parts: Sequence[JsonValue]) -> str:
@@ -817,7 +817,7 @@ def closing_words(parts: Sequence[JsonValue]) -> str:
         return (
             "The authoring agent finished without describing its work. It saved: "
             + "; ".join(saved)
-            + ". Open it on the Canon page to read it."
+            + ". Open it on the Lore page to read it."
         )
     last = next((p for p in reversed(parts) if isinstance(p, dict) and p.get("type") == "tool-result"), None)
     if isinstance(last, dict):

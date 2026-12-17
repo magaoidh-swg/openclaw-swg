@@ -223,7 +223,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
-  canon: {
+  lore: {
     when: "Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.",
     examples: [
       { ask: "What is going on in this world right now?", args: {} },

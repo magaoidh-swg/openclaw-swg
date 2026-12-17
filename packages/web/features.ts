@@ -5,7 +5,7 @@
  */
 
 /** Every feature a page can need. The web application has the same list (apps/web/src/lib/features.ts); a test holds them together. */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns"] as const;
+export const FEATURES = ["studio", "lore", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is read from. */
@@ -32,9 +32,9 @@ export interface Has {
 export function featuresOf(has: Has): Feature[] {
   const tool = (name: string) => has.tools.includes(name);
   const there: Record<Feature, boolean> = {
-    // The authoring agent reads the canon and saves drafts: without both there is nothing for it to do.
-    studio: tool("canon") && tool("draft"),
-    canon: tool("canon"),
+    // The authoring agent reads the lore and saves drafts: without both there is nothing for it to do.
+    studio: tool("lore") && tool("draft"),
+    lore: tool("lore"),
     arcs: tool("arc"),
     approvals: tool("approval"),
     tickets: tool("ticket"),
