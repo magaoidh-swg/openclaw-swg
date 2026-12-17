@@ -6,6 +6,56 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.43.0
+
+A ruleset for the server, Official, Relaxed or Custom, and a Rules page (#322), held by the service:
+Official gives nobody what they did not earn (#323), and says who may use the Sandbox, which the
+staff mode is now called (#324). The narrator is folded into the Game Master (#326); one Writer, in
+the web application only, and reviewing feedback is a button (#327); canon is renamed Lore (#331);
+QA and the Developer are keys on Connect a coding agent (#332). A draft story can be rehearsed in game
+(#334); a character that answers by itself knows the world it lives in (#335); an event counts its
+attendance and pays everyone who came the same token (#325); the owner's audit report (#333); Support
+finds which item a quest gives (#339); an arc for May next year reads May (#318). No game change: any
+GM bridge from 8 works as with 0.42.0.
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **Back up the game master's database first.** The service applies **store migrations 35 to 41** at
+  its first start: the ruleset of a running server (35, #322), a name's `starts` and the narrator's
+  names folded into the Game Master (36, #326), the Writer's names switched off (37, #327), the staff
+  mode's agent renamed "Sandbox" (38, #324), the qa mode's agent renamed "Tester" (39, #332), lessons
+  of the tool `canon` scoped to `lore` (40, #331), and the tables `event_run` and `attendance` (41,
+  #325). No Studio migration.
+- **Nothing changes by upgrading in what the server allows** (#322): a store that holds anything gets
+  the ruleset **Custom**, every switch as it behaved (the Sandbox for the team, gifts when asked,
+  a person's grant free, the admin level counts, anything an agent's tools give, code on, rehearsals
+  off, the test list as any setting), saved by `upgrade`. Official and Relaxed are a person's choice
+  on the new **Rules** page; a fresh store reads as Official. An open web application cannot loosen it
+  from the page (`SWG_MCP_RULESET` and "Use the configuration").
+- **Names change as the decision document says** (#326, #327, #324): a name bound to the narrator is
+  the Game Master's, *words only*, with the same tools; a name bound to the Writer in game is
+  **switched off** and kept ("Writer is not available right now."), the Writer is in the Studio; the
+  name "GM" stays bound to the Sandbox (the staff mode) and is not moved. The Agents page lists the
+  Game master, Support, the Sandbox and the Writer; the Reviewer is the **Review feedback** button on
+  the Feedback page; QA and the Developer are keys on **Connect a coding agent**, and every key made
+  before, `SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_QA` keep working.
+- **`grant` takes `kind=badge`**, and **a holiday's coin counts 100 in the budgets** instead of 1,000
+  (#325); every other object still counts 1,000. An event that counts attendance reads the game's
+  `players` table (read only) and is not opened without `databaseContainer` and `dbConnect`.
+- **A new tool, `audit`** (the Developer key's alone), and the **Audit** page under Records, which asks
+  for the web password **every time** and is refused on an open deployment (#333). It reads `players`
+  and `market_auctions` (read only) and the game's two log configuration files.
+- **The tool `canon` is offered as `lore`** (#331); a caller that still sends `canon` is answered by
+  `lore` for one more release. The page is Lore, at `/lore`; `/canon` opens it.
+- **Support gives back fewer items** (#339): only what a quest task puts into the inventory or asks to
+  hand in; a quest's reward is refused, also in a plan already waiting.
+- **With an approved setting every voice line is longer** (#335), its stable part cached on Anthropic;
+  a story scene's character now hears the planet's news.
+- **The Sandbox holds `story action=rehearsal`** for the asker's own rehearsal, and the rehearsal switch
+  is held (off on an upgraded server) (#334).
+- A live prompt of the arc job written from the old built-in text still reads the roadmap without a
+  window (#318): the Prompts page says so.
+
 ### The owner's audit report (#333)
 
 **Read this before you update a running server.** No store migration and no change to the game.
