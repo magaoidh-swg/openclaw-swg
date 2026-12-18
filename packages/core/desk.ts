@@ -29,6 +29,7 @@ import {
   dayStart,
   endNotice,
   eventHeader,
+  keptGiven,
   laneOf,
   limitsOf,
   newTurnToken,
@@ -414,6 +415,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         ...(tickets ? { tickets } : {}),
         notes: notesBlock(t.player, notes),
       });
+      // What this turn was told for itself is kept with it (#436), so a person can read on the Turns page what the model
+      // was given for this answer: the open tickets, the notes, where the player stood. No key or token is in it.
+      await store.keepTurnGiven(t.n, keptGiven(parts.turn)).catch(() => undefined);
       return {
         n: t.n,
         kind: t.kind,

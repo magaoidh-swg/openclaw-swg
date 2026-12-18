@@ -190,6 +190,8 @@ export interface TurnDetail {
   turn: Turn;
   /** The calls the service recorded for this turn, newest first. */
   calls: ToolCall[];
+  /** What the turn was given for itself, its own part of the prompt (#436); absent when none was kept. */
+  given?: string;
 }
 
 /** The ruleset's switches about names. */
