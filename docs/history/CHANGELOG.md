@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The draft tool's example of a character names its creature where the check reads it (#487)
+
+- The `draft` tool's example of a recurring character wrote the creature as `data.creature`, a field nothing reads:
+  the check of names reads `data.mobile`, so an agent that followed the example saved a character whose creature
+  was checked by nothing and that appeared as nothing. The example now writes `mobile`, `mood` and `knows`, and where
+  it applies as `planets`. The example of a server event no longer carries a made-up `city`. A test holds every
+  example's details to the fields the tool describes.
+
 ### The Writer's words under Describe what you want (#478)
 
 - Under **Describe what you want**, "The Writer:" now shows only what the Writer wrote after its last tool call:
