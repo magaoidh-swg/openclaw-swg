@@ -153,6 +153,28 @@ one can be taken back without losing what was typed elsewhere. No store migratio
   from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
   rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
 
+## Server 0.51.0
+
+**The service image now runs on Bun** (#444): `oven/bun:1.4.5-alpine`, started with `bun /app/<driver>-mcp.mjs`. Nothing
+to set: the compose file, the port, `/state`, the settings, the keys and the health check are as they were, and a
+command of your own that says `node /app/…` still works (the image's `node` is Bun). The web and Studio images are
+built as before. **No store migration** (the store stays at 44, the Studio at 6), no game change: any GM bridge from 8
+works as with 0.50.0. Also in it: a name of the game's picked from a list in every lore, story and arc form (#432,
+`GET /api/catalog`), the Writer filling in the new lore entry form (#433, steps 1 to 3; `POST /api/content/check`,
+`STUDIO_FORM_WAIT_S`), and a character's line the game would not say kept with why (#446).
+
+**Update the three images together** (the web pages call `/api/catalog` and `/api/content/check`, which only this
+service answers). **To go back**, pin the 0.50.0 images again and recreate the three game master containers: with no
+migration in this release, 0.50.0 reads the store as 0.51.0 leaves it.
+
+**Seen on a test stack against a running game** (the `sha-` image of this release's commit, beside the 0.50.0 image on
+the same stack): the bridge (status, inspect, the console, read-only queries, the resource report and its refresh, an
+eval, a world change placed and removed) gave the same answers at the same speed; two tells, the service stopped and
+started between them, were each taken once and answered by one turn, and the inbox's read position survived; the
+minute's clock and the readings of the resource report ran on time over the 40 minutes watched, with no error in the log;
+`docker stop` ended the service in under a second with exit code 0. The service's memory stayed in the range Node's
+does (87 to 111 MB resident over the 40 minutes, with no rise). What was measured: #444.
+
 ### The Writer fills in the form you have open: the first part (#433)
 
 - **Describe what you want.** On the new lore entry form, on a server that has the Studio, a box takes a
