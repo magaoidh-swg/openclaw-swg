@@ -245,7 +245,7 @@ function Draft({ p, actions, reload }: { p: Proposal; actions: boolean; reload: 
     if (p.kind === "prompt" && !p.base && p.scope.startsWith("job:")) {
       base = (await studio.prompts().catch(() => [])).find((b) => b.slot === p.scope)?.hash;
     }
-    const done = p.kind === "lesson" ? "Approved: the lesson is given from the next run of its scope." : p.kind === "prompt" ? "Approved: a new version of the prompt, on its agent's card of the Team page (the review job's beside Review feedback). Make it live there after reading the difference." : "Approved: open it on GitHub and file it from your browser.";
+    const done = p.kind === "lesson" ? "Approved: the lesson is given from the next run of its scope." : p.kind === "prompt" ? "Approved: a new version of the prompt, on its agent's tab of the Agents page (the review job's beside Review feedback). Make it live there after reading the difference." : "Approved: open it on GitHub and file it from your browser.";
     await act("approve", base ? { base } : {}, done);
   };
   return (

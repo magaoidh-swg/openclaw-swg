@@ -50,8 +50,8 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "In the game",
     about: "What is in the game now, and who is playing what.",
     items: [
-      { to: "/arcs", needs: "arcs", label: "Arcs", about: "Stories for many players at once, in phases. Start one, watch it, steer it." },
-      { to: "/stories", needs: "stories", label: "Stories", about: "One character's story as it is being played: the plan for them and what has happened so far." },
+      { to: "/arcs", needs: "arcs", label: "Arcs", about: "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself." },
+      { to: "/stories", needs: "stories", label: "Stories", about: "Stories being played, one character each: the plan for that character and what has happened so far." },
       { to: "/world", needs: "world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each." },
       { to: "/news", needs: "news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
       { to: "/resources", needs: "resources", label: "Resources", about: "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named." },
@@ -63,7 +63,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     about: "What is written for this server's world, by you and by the Writer.",
     items: [
       { to: "/author", needs: "studio", label: "Studio", about: "Tell the Writer what you want written. It saves drafts for you to approve." },
-      { to: "/lore", needs: "lore", label: "Lore", about: "Everything written about this server's world: its setting, characters, places, events, stories and arcs. Not a record of what happened." },
+      { to: "/lore", needs: "lore", label: "Lore", about: "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems." },
       { to: "/roadmap", needs: "arcs", label: "Roadmap", about: "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year." },
     ],
   },
@@ -71,7 +71,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "Team",
     about: "Who works on this server, and what the server allows at all.",
     items: [
-      { to: "/team", needs: "agents", label: "Team", about: "This server's agents, one card each: what each is for, its names in game and who may use them, what it may do alone and what waits for you, its limits, its model, its prompts and lessons, and its switch." },
+      { to: "/agents", needs: "agents", label: "Agents", about: "This server's agents, a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons." },
       { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows at all, for everyone: Official, Relaxed or Custom, each switch with what it does and what a person sees when it refuses, and the test list." },
     ],
   },
@@ -86,7 +86,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     items: [
       { to: "/settings", label: "Settings", about: "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup." },
       { to: "/connect", needs: "agents", label: "Connect a coding agent", about: "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it." },
-      { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
+      { to: "/words", label: "Glossary", about: "This application's words, each explained with an example." },
     ],
   },
 ];
@@ -108,7 +108,7 @@ const TAB_WORDS: Readonly<Record<string, string>> = {
 const listed = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
 
 /**
- * The sentence of a page in the menu and on "What the words mean", for this server (#388): a page that lists what it
+ * The sentence of a page in the menu and in the Glossary, for this server (#388): a page that lists what it
  * holds names only what this server has. `there`: whether the server has a feature (`has` in features.ts). `tester`:
  * whether a Tester key can be made here (the qa mode, with its test list); undefined while that is not known, and then
  * nothing is left out. Derived from what the instance has, never from its driver's name.
@@ -135,17 +135,25 @@ export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => b
   return item.about;
 }
 
-/** Where an old address opens now (#329): a page that became a part of another. Undefined for every other address. */
+/** The address of the Agents page (`AGENTS_PAGE` in team.ts; this file imports nothing of the application's but types). */
+const AGENTS = "/agents";
+
+/**
+ * Where an old address opens now (#329, #425): a page that became a part of another, or that has another address.
+ * Undefined for every other address.
+ */
 export function movedTo(path: string, hash: string): string | undefined {
   const anchor = decodeURIComponent(hash.replace(/^#/, ""));
   if (path === "/records") return "/activity";
-  if (path === "/memory") return "/team";
+  // the Agents page was at /team: the same agent, the same name
+  if (path === "/team") return `${AGENTS}${hash && hash !== "#" ? (hash.startsWith("#") ? hash : `#${hash}`) : ""}`;
+  if (path === "/memory") return AGENTS;
   if (path === "/prompts") {
     // a name's prompt card was #name-<name>; a Studio job's was #<job>
-    if (anchor.startsWith("name-")) return `/team#${anchor}`;
+    if (anchor.startsWith("name-")) return `${AGENTS}#${anchor}`;
     if (anchor === "review") return "/feedback";
-    if (["chat", "story", "arc"].includes(anchor)) return "/team#author";
-    return "/team";
+    if (["chat", "story", "arc"].includes(anchor)) return `${AGENTS}#author`;
+    return AGENTS;
   }
   return undefined;
 }

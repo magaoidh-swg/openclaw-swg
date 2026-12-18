@@ -1,6 +1,6 @@
 /**
  * Autonomy: what a mode may do with nobody asked, when a person chose the approval policy
- * `autonomous` for it on the Team page.
+ * `autonomous` for it on the Agents page.
  *
  * A mode's list (`autonomy` on its role, drivers/swg-source/roles.ts) names the calls whose risky
  * reason (`needsApproval`) it may pass by itself, and counts that hold how many in a UTC day. A held
@@ -16,7 +16,7 @@ import type { Approval, StoredSetting } from "./store.js";
 export interface AutonomyItem {
   tool: string;
   action?: string;
-  /** What it is, for people: the Team page shows it. */
+  /** What it is, for people: the Agents page shows it. */
   words: string;
 }
 
@@ -33,7 +33,7 @@ export interface AutonomyCount {
 export interface Autonomy {
   may: readonly AutonomyItem[];
   counts: readonly AutonomyCount[];
-  /** Extra rules for people, shown on the Team page under the list (a whole plan or nothing, per player). */
+  /** Extra rules for people, shown on the Agents page under the list (a whole plan or nothing, per player). */
   rules?: string;
   /** Only a person choosing `autonomous` turns it on: a saved `none` is read as `risky`, not as `autonomous` (support). */
   chosenOnly?: true;
@@ -110,7 +110,7 @@ export function decide(o: {
 }): AutonomyDecision {
   if (!o.autonomy) return { ok: false, why: `the ${o.mode} mode has no list of what it may do alone` };
   if (!o.autonomy.may.some((m) => matches(m, o.tool, o.args))) return { ok: false, why: `this is not on the list of what the ${o.mode} mode may do alone` };
-  if (o.pause) return { ok: false, why: `the ${o.mode} mode's autonomy is paused (by ${o.pause.by}, ${o.pause.at}${o.pause.why ? `: ${o.pause.why}` : ""}); a person resumes it on the Team page` };
+  if (o.pause) return { ok: false, why: `the ${o.mode} mode's autonomy is paused (by ${o.pause.by}, ${o.pause.at}${o.pause.why ? `: ${o.pause.why}` : ""}); a person resumes it on the Agents page` };
   for (const c of o.autonomy.counts) {
     if (!matches(c, o.tool, o.args)) continue;
     const used = usedOf(c, o.rows);

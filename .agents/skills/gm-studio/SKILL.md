@@ -79,7 +79,7 @@ source for how Strands is used, and this skill does not repeat it.
   then the live version's text or `builtin_prompt`, then the time (`system_prompt` in `agent.py`).
   The versions live in the game master's store; a run reads the live one with `live_prompt`
   (`prompts.py`, `GET /runner/prompt/job/<job>` with the Studio's key) and records what it used in
-  `model_call.prompt`. A change to the built-in text changes its hash: the Team page then tells a
+  `model_call.prompt`. A change to the built-in text changes its hash: the Agents page then tells a
   person whose live version was written from the old one. A new editable job goes into `EDITABLE`
   there and `PROMPT_SLOTS` in `packages/core/prompts.ts`. The same route gives the job's active
   lessons (`packages/core/lessons.ts`); `system_prompt` puts them after the text under

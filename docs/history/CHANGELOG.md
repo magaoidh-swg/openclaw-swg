@@ -30,6 +30,54 @@ runner and says so), `bun run gen`, `bun run build`, `bun run scenarios`, `bun r
 `bun install --frozen-lockfile` and runs the tests in Bun 1.4.5, the version of the image; a test holds the pins
 together. What differs in Bun and how it was tried: `docs/knowledge/bun-as-the-runtime.md`.
 
+- **One table for every list (#429).** The web application's lists share one table
+  (`apps/web/src/components/data-table.tsx`, its rules in `apps/web/src/lib/table.ts`): a text filter, a
+  select for each column with few values, headers that sort (with `aria-sort`), pages of 25, 50 or 100 rows
+  with first, previous, next and last, "26–50 of 312", and an empty state. The view is in the address, so a
+  link opens the same filter, order and page. Resources is one table of every live type on every planet,
+  filtered by planet, class, rare or leaving and text, and sorted by days left, harvesters or the lowest
+  asking price. Characters and the notes about them, Stories, Activity, Tells, Turns, Changes, Game log,
+  Given, Tickets, the News page's headlines and the Lore list use it too; the tables inside a character's, a
+  story's, a ticket's or a turn's record show the controls once they are longer than a page. The service
+  still gives each list its newest rows only (500 calls, 1,000 events or tells, 500 turns or changes), and
+  the list says so when that is reached. A link to one turn (`/turns#turn-12`) opens the page it is on.
+
+- **The Lore page says what each kind of entry does in the game (#430).** Every kind is said in four parts, the
+  same on the form, the Lore list and the Glossary: what it is, who it reaches, the game system that carries it,
+  and what a player sees (`apps/web/src/lib/kinds.ts`, held to the service's code by `packages/web/kinds.test.ts`).
+  An arc is said exactly: it gives nobody a journal quest; a phase places its world changes for everyone, agents
+  write each character's part inside it, and those in the ledger are paid when it ends. The new-entry page is
+  "New lore entry"; its kind chooser is grouped (Background, Characters and places, Playable content, Schedules and
+  events, Templates) with the chosen kind's description beside the form. Every field has a realistic example as its
+  placeholder, the help under a field is one line, and the form says what is wrong on the field while it is typed
+  (a required field, a length, a coordinate off the map, an event without its start): the save button is disabled
+  with the list of what is still needed. A template's page has **Use this template**, which opens a new playable
+  story filled with the template's summary and text. The menu's lines for Arcs, Stories and Lore, and the Arcs
+  page's line, say what each is. No change to the service, the store or the game.
+
+- **The Team page is the Agents page: a tab for each agent, a switch that turns it on or off, less text** (#425).
+  One agent is shown at a time, and each tab has a dot that says whether its agent is on. The switch is in the
+  agent's header: on is at once, off is confirmed with what it does (the same call as before, nothing new asked).
+  Under it, short sections: Names in game, What it may do, Limits (a refusal has a red cross), Model, Prompts and
+  lessons. Sentences that said what a control already shows are gone, and what an agent would do alone is shown when
+  that policy is chosen, in the confirm. The address is `/agents`; `/agents#support` opens an agent and
+  `/agents#name-holocron` a name's row. `/team`, `/modes` and `/names` open the same agent or name, and
+  `/agents#qa`, `#developer` and `#reviewer` still open Connect a coding agent and the Feedback page. The
+  application's texts, its refusals and the guides say "Agents page" where they said "Team page". What this
+  application allows is unchanged. Nothing to set.
+
+- **"What the words mean" is the Glossary, and the Approvals page is headed Human approvals and says what waits
+  for a person and what does not** (#428). The menu entry, the page's title and every link and document say
+  Glossary; its address `/words` stays, and `/glossary` opens it too. The Approvals page (its menu entry keeps
+  the name) lost the card "An agent cannot say yes for you" and its paragraphs: it now has how an approval goes in
+  four steps, the list **Waits for a person** (from every agent; unless its agent acts alone inside its list; only
+  while a setting says so) with this server's caps and budgets in it, and the list **Runs without asking** with
+  examples. Both lists are the service's, on `GET /api/approvals` (`waits`, `runs`): they are declared beside
+  the reasons in code (`packages/core/held.ts`, `drivers/<driver>/held.ts`), only what this server's tools can
+  raise is listed, and `tests/held.test.ts` reads every `needsPerson`, `needsApproval` and `NeedsApproval` in
+  the sources, so a new reason without its line fails the tests. Four terms are new in the Glossary: Protected
+  character, Cap (of a grant), Stop everything (the stop switch), Broadcast. Nothing to set.
+
 ## Server 0.49.0
 
 A turn keeps what it was given for itself, and the Turns page shows it (#436). No game change: any GM bridge from 8

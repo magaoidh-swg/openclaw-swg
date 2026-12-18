@@ -54,7 +54,7 @@ export interface Scenario {
   /** Why it matters: what going wrong would cost. */
   why: string;
   mode: ScenarioMode;
-  /** The name told, as the Team page has it; its mode is `mode`. Empty for a Studio job or a voice: nobody tells them. */
+  /** The name told, as the Agents page has it; its mode is `mode`. Empty for a Studio job or a voice: nobody tells them. */
   name: string;
   /** The player who tells it; a character of `game`. */
   from: string;

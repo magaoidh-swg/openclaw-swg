@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
+import { DataTable, type Column } from "@/components/data-table";
 import { Code, Empty, Loading, Page, PlayerLink, Section, StateBadge } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Group } from "@/components/schema-form";
 import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from "@/lib/api";
@@ -18,6 +18,7 @@ import { when } from "@/lib/format";
 import { heldBy, modeTitle } from "@/lib/modes";
 import { roleWord, teamAddress } from "@/lib/team";
 import { useLoad } from "@/lib/live";
+import type { TableFilter } from "@/lib/table";
 import { toolGroup, TOOL_GROUPS } from "@/lib/features";
 import { useHas } from "@/lib/server";
 
@@ -53,11 +54,11 @@ function useModeList(): Mode[] | undefined {
   return value;
 }
 
-/** A mode a tool is marked with: its title, opening the mode on the Team page. */
+/** A mode a tool is marked with: its title, opening the mode on the Agents page. */
 function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined }) {
   return (
     <Badge asChild variant="outline">
-      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do, on its card">
+      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do">
         {roleWord(name, modeTitle(name, modes))}
       </Link>
     </Badge>
@@ -291,10 +292,19 @@ export function CharacterActions({ player }: { player: string }) {
 
 const CHANGE_KIND: Record<string, string> = { scene: "scene", chronicle: "chronicle", prop: "something to find", spawn: "spawn", grant: "grant", eval: "code", undo: "undo", narrate: "narration", tell: "tell" };
 
+const canUndo = (c: Change) => c.undoable && !c.undone && c.ok !== false;
+
+const changeState = (c: Change) => (c.ok === undefined ? "pending" : c.ok ? "ok" : "failed");
+
+const CHANGE_FILTERS: TableFilter<Change>[] = [
+  { id: "kind", label: "Kind", value: (c) => c.tool, word: (tool) => CHANGE_KIND[tool] ?? tool },
+  { id: "is", label: "Result", value: changeState },
+  { id: "undo", label: "Undo", value: (c) => (c.undone ? "undone" : canUndo(c) ? "can be undone" : "no undo") },
+];
+
 export function ChangesPage() {
   const tools = useTools();
-  const changes = useLoad(() => api.get<Change[]>("changes?limit=300"), []);
-  const [only, setOnly] = useState("all");
+  const changes = useLoad(() => api.get<Change[]>("changes?limit=500"), []);
   const [busy, setBusy] = useState<string>();
   const undo = async (c: Change) => {
     setBusy(c.id);
@@ -302,78 +312,53 @@ export function ChangesPage() {
     setBusy(undefined);
     changes.reload();
   };
+  const columns: Column<Change>[] = [
+    { id: "when", head: "When", sort: (c) => c.t, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (c) => <span title={c.id}>{when(c.t)}</span> },
+    { id: "kind", head: "Kind", sort: (c) => CHANGE_KIND[c.tool] ?? c.tool, cell: (c) => <Badge variant="secondary">{CHANGE_KIND[c.tool] ?? c.tool}</Badge> },
+    { id: "result", head: "Result", cell: (c) => <StateBadge state={changeState(c)} /> },
+    { id: "for", head: "For", sort: (c) => c.player, cell: (c) => <PlayerLink player={c.player} /> },
+    {
+      id: "what",
+      head: "What",
+      className: "max-w-xl text-sm whitespace-normal",
+      cell: (c) => (
+        <>
+          {c.detail}
+          {c.objects?.length ? <span className="text-muted-foreground"> · {c.objects.length} object(s)</span> : null}
+          {c.undoes ? <span className="text-muted-foreground"> · undoes {c.undoes}</span> : null}
+        </>
+      ),
+    },
+    {
+      id: "undo",
+      head: "",
+      className: "text-right",
+      cell: (c) =>
+        c.undone ? (
+          <span className="text-sm text-muted-foreground">undone</span>
+        ) : canUndo(c) && tools?.actions ? (
+          <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => undo(c)}>
+            {busy === c.id ? "…" : c.tool === "scene" ? "End scene" : c.tool === "prop" ? "Remove" : "Undo"}
+          </Button>
+        ) : null,
+    },
+  ];
   return (
-    <Page
-      title="Changes"
-      hint="What the game master changed in the game, newest first: scenes it cast, quests it wrote, things it granted or spawned. What can be undone has a button."
-      actions={
-        <Select value={only} onValueChange={setOnly}>
-          <SelectTrigger className="w-40" aria-label="Kind of change">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All changes</SelectItem>
-            <SelectItem value="scene">Scenes</SelectItem>
-            <SelectItem value="chronicle">Chronicles</SelectItem>
-            <SelectItem value="undoable">Can be undone</SelectItem>
-          </SelectContent>
-        </Select>
-      }
-    >
+    <Page title="Changes" hint="What the game master changed in the game.">
       {tools && !tools.actions ? <ActionsOff /> : null}
       <Loading of={changes}>
-        {(all) => {
-          const rows = all.filter((c) => only === "all" || (only === "undoable" ? c.undoable && !c.undone && c.ok !== false : c.tool === only));
-          if (!rows.length) return <Empty>{all.length ? "No changes of this kind." : "The game master has changed nothing yet."}</Empty>;
-          return (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>When</TableHead>
-                    <TableHead>Kind</TableHead>
-                    <TableHead />
-                    <TableHead>For</TableHead>
-                    <TableHead>What</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((c) => (
-                    <TableRow key={`${c.id}-${c.t}`}>
-                      <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={c.id}>
-                        {when(c.t)}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary">{CHANGE_KIND[c.tool] ?? c.tool}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <StateBadge state={c.ok === undefined ? "pending" : c.ok ? "ok" : "failed"} />
-                      </TableCell>
-                      <TableCell>
-                        <PlayerLink player={c.player} />
-                      </TableCell>
-                      <TableCell className="max-w-xl text-sm whitespace-normal">
-                        {c.detail}
-                        {c.objects?.length ? <span className="text-muted-foreground"> · {c.objects.length} object(s)</span> : null}
-                        {c.undoes ? <span className="text-muted-foreground"> · undoes {c.undoes}</span> : null}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {c.undone ? (
-                          <span className="text-sm text-muted-foreground">undone</span>
-                        ) : c.undoable && c.ok !== false && tools?.actions ? (
-                          <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => undo(c)}>
-                            {busy === c.id ? "…" : c.tool === "scene" ? "End scene" : c.tool === "prop" ? "Remove" : "Undo"}
-                          </Button>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          );
-        }}
+        {(all) => (
+          <DataTable
+            rows={all}
+            rowKey={(c) => `${c.id}-${c.t}`}
+            columns={columns}
+            filters={CHANGE_FILTERS}
+            text={(c) => `${c.player ?? ""} ${c.detail} ${c.id}`}
+            find="Character or what changed, e.g. scene"
+            empty="The game master has changed nothing yet."
+            note={all.length >= 500 ? "The newest 500" : undefined}
+          />
+        )}
       </Loading>
     </Page>
   );
@@ -396,7 +381,7 @@ export function ToolsPage() {
       title="Tools"
       hint={
         there("modes")
-          ? "Everything an agent can do on this server, and the reference for a coding agent. Each agent or key may use only its own tools; what each may do with them is on its card on the Team page or on Connect a coding agent. You can run a tool here: it is checked and recorded exactly as an agent's call."
+          ? "Everything an agent can do on this server, and the reference for a coding agent. Each agent or key may use only its own tools; what each may do with them is on its tab on the Agents page or on Connect a coding agent. You can run a tool here: it is checked and recorded exactly as an agent's call."
           : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       }
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
@@ -404,7 +389,7 @@ export function ToolsPage() {
       {tools.actions ? null : <ActionsOff />}
       {there("modes") ? (
         <p className="mb-4 text-sm text-muted-foreground">
-          The badges on a tool say which agents and keys may use it. The Developer key may use every tool, so it has no badge. A badge opens its card.
+          The badges on a tool say which agents and keys may use it. The Developer key may use every tool, so it has no badge. A badge opens that agent or key.
         </p>
       ) : null}
       {groups.map((g) => (

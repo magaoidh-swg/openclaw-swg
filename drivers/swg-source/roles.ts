@@ -120,7 +120,7 @@ export const ROLES: readonly Role[] = [
       "tell answers the player and is not kept for approval.",
     ],
     policy: "all",
-    // Under `autonomous`, chosen by a person on the Team page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
+    // Under `autonomous`, chosen by a person on the Agents page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
     autonomy: { may: SUPPORT_MAY, counts: [{ tool: "ticket", perDay: SUPPORT_ALONE.perName, words: "plans run without a person under one name" }], rules: SUPPORT_ALONE_RULES, chosenOnly: true },
     free: ["tell"],
     changes: "ticket",

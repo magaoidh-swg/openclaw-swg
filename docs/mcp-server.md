@@ -89,7 +89,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Rules page), `agentChatName`, `chatNames` (every name the game's chat server writes tells for, a list or one comma-separated line; default `agentChatName` alone), `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `resourceMinutes`, `resourceTimeScale` (see The resource report below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `on` keeps every tell, routes it by the Team page and answers it with this application's own agent ([a turn of the runner](design/game-master.md#a-turn-of-the-runner); the runner signs in to `/runner` with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set), and tells a refused sender why, once in ten minutes; default `on`; `record` and `answer-refusals`, its values from before, are read as `on`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Rules page), `agentChatName`, `chatNames` (every name the game's chat server writes tells for, a list or one comma-separated line; default `agentChatName` alone), `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `resourceMinutes`, `resourceTimeScale` (see The resource report below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `on` keeps every tell, routes it by the Agents page and answers it with this application's own agent ([a turn of the runner](design/game-master.md#a-turn-of-the-runner); the runner signs in to `/runner` with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set), and tells a refused sender why, once in ten minutes; default `on`; `record` and `answer-refusals`, its values from before, are read as `on`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### The ruleset
@@ -202,7 +202,7 @@ These are in the server's file until the Settings page holds them (issue #135).
 
 A value that is not valid is left out and the default applies. The operator in the web
 application is a person and is never parked. The file is read at start. A mode's policy can also
-be chosen on the Team page of the web application: that is saved in the store, wins over the
+be chosen on the Agents page of the web application: that is saved in the store, wins over the
 file, and holds from the next call on (`approvalHours` is in the file only). The Core3
 driver reads `approvalPolicy` and `approvalHours` the same way, for its two modes
 ([core3.md](core3.md#modes-and-approvals-on-a-core3-server)).
@@ -249,7 +249,7 @@ log, the Tools page, the settings and the words ([core3.md](core3.md#the-web-app
 | `SWG_MCP_WEB_PROXIES=web,studio` or `none` | Needed with `SWG_MCP_WEB_ALLOW`: this stack's own containers that pass a person's request on (the web container and the Studio, by service name or address). The forwarded address (`X-Forwarded-For`, rightmost) is read from them and from nobody else; a request that carries one from any other peer is refused. `none`: people reach this service's port directly. With a list and neither, the service does not start |
 | `SWG_MCP_VOICE_URL=http://studio:8090/studio/voice` | Where a character that answers by itself gets its line (the Studio service). Unset: no character can answer by itself. The token sent is the runner's (`SWG_MCP_RUNNER_KEY`, else the author mode's), or `SWG_MCP_VOICE_TOKEN` |
 | `SWG_MCP_RUNNER_KEY` (or `_FILE`) | The runner's own key (#283), at least 24 characters: `/runner` (claim a turn and its token, a player's kept conversation, a turn's end, a review) takes it and refuses the author token, and it is the key sent to the Studio's own routes (the Studio's `STUDIO_RUNNER_KEY`). Unset: the author token does both, and the log warns |
-| (the same address) | The Team page's scenarios of a name's prompt version (issue #144) ask the Studio at the address of `SWG_MCP_VOICE_URL` with `/scenarios/turns` for `/voice`, with the same token. Each scenario's sandbox is another process of this service listening on a free port of its own container: the Studio reaches it at the host of its `STUDIO_CORE_URL`, so the two must share a network (the compose stack does); no port is published |
+| (the same address) | The Agents page's scenarios of a name's prompt version (issue #144) ask the Studio at the address of `SWG_MCP_VOICE_URL` with `/scenarios/turns` for `/voice`, with the same token. Each scenario's sandbox is another process of this service listening on a free port of its own container: the Studio reaches it at the host of its `STUDIO_CORE_URL`, so the two must share a network (the compose stack does); no port is published |
 | `SWG_MCP_NEWS_URL=http://studio:8090/studio/news` | Where a model writes a rule-made headline again in a bulletin's voice (the Studio's job "Writing the news"). Unset: the address of `SWG_MCP_VOICE_URL` with `/news` for `/voice`; with neither, the News page has no switch for it. The same token as the voice |
 | `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password or declared private, off when open. Eight controls also ask for the password again, are refused when open, and work when declared private: a Developer or QA key, a policy of "nobody is asked" or "acts alone", a prompt version made live, a looser ruleset, a test character the ruleset holds, a grant by hand the ruleset held, the audit report, a provider's key or address ([stack.md](stack.md#what-asks-for-the-password-again)) |
 
@@ -301,7 +301,7 @@ configuration; the others read the game's data only (`dsrc/`, `serverdata/`).
 **The developer's token asks nobody.** Before this release the main token's risky calls waited for
 a person. They no longer do, because the developer mode is for the owner alone: text from a player
 must never reach an agent that holds it, and no name in game can be bound to it: players reach the
-modes this application answers, through the Team page. Set `"approvalPolicy": { "developer": "risky" }`
+modes this application answers, through the Agents page. Set `"approvalPolicy": { "developer": "risky" }`
 (or choose "Risky actions wait" for the Developer key on Connect a coding agent) to have your own coding agent's
 risky calls wait as well.
 
@@ -311,7 +311,7 @@ risky calls wait as well.
 when the role acts on nobody. A protected character can never be a test character.
 
 **The test characters** (`testCharacters` in the JSON file, a list of first names) and **each
-mode's approval policy** (`approvalPolicy`) are defaults. Both can be changed on the Team page of
+mode's approval policy** (`approvalPolicy`) are defaults. Both can be changed on the Agents page of
 the web application; what is saved there is kept in the store (table `setting`), wins over the
 file, holds from the agent's next call on and survives a restart.
 
@@ -353,7 +353,7 @@ the application connects as one with a key made on Connect a coding agent (or wi
 | When the store cannot be read | A key made here is refused. The tokens of the configuration still work, naming no agent |
 
 `SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_<ROLE>` are the keys of their mode's agent: a call with one is
-recorded under that agent, and refused while it is off. The Team page and Connect a coding agent name them by variable,
+recorded under that agent, and refused while it is off. The Agents page and Connect a coding agent name them by variable,
 never by value, and cannot change them: that is done in the configuration.
 
 ## Connect a client

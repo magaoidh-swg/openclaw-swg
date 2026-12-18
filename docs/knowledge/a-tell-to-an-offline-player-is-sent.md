@@ -8,7 +8,7 @@ and the native returns nothing. What the chat server does with a tell to a chara
 offline (drops it, or keeps it until they log in) is *unverified*: it was not tried in game.
 
 The sender can be any name: `from` is passed to the native as it is, so a tell can come from any
-of the names on the Team page, not only from the chat server's `agentChatName`.
+of the names on the Agents page, not only from the chat server's `agentChatName`.
 
 **How it was found.** Reading `doTell` and `base_class.chatSendInstantMessage(String from, String
 to, ...)`, which calls the native `_chatSendInstantMessage` with the same arguments.

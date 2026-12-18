@@ -1,4 +1,4 @@
-// Where an address's `#name` points (apps/web/src/lib/anchor.ts): the Modes and Team pages scroll
+// Where an address's `#name` points (apps/web/src/lib/anchor.ts): the Modes and Agents pages scroll
 // to that card once their data has drawn it.
 import { describe, expect, it } from "vitest";
 import { anchorOf } from "../../apps/web/src/lib/anchor.ts";

@@ -19,7 +19,7 @@ edited by hand. If one fails for you, that is worth an issue.
 | An MCP endpoint at `http://<host>:8080/mcp` | The application's own agents use it; your coding agent can too, with a key that carries its mode |
 | Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
 | Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
-| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Team page (step 7) |
+| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Agents page (step 7) |
 
 ## What you need
 
@@ -175,7 +175,7 @@ Then open `http://<host>:8080/`:
 | Tools, then `inspect` | With your test character online, give its first name. An answer with level, profession and place has gone through the bridge and back. "Is the GM bridge deployed?" means step 1 is not done |
 | Settings | "Try it" beside Studio chat: the model answers one sentence |
 | Studio | Ask for a short theme for your server. The agent looks at the lore and saves a draft; the Lore page shows it for you to approve |
-| What the words mean | Every term the pages use |
+| Glossary | Every term the pages use |
 
 ### 6. Connect an agent of your own (optional)
 
