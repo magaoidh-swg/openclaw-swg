@@ -276,6 +276,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "One answer of an agent's name to one player: from the tell (or the tells the player wrote while they waited) to the reply. A turn gets a key of its own that opens its agent's tools for that player alone and stops working when the turn ends, so Stop is real: its next tool call is refused. It has limits: seconds, tool calls, tokens and cents for one answer, answers for one player in a day. Example: turn 12, kira to Support, 6 tool calls, answered in 40 seconds.",
       },
       {
+        word: "What a turn was given",
+        means:
+          "The part of a turn's instructions that this application wrote for that turn alone, kept with the turn and shown on its card on the Turns page: who asked, the turn's limits, where the player stood, the player's open tickets (for Support), a rehearsal they have running, and the notes kept about them. The rest is the name's prompt, named by its version. It holds no key, and it is deleted with the turn. Example: turn 14, kira to Support, was given \"kira's open tickets … - 3 raised, waits for you\", so the answer that named ticket 3 had it from the record.",
+      },
+      {
         word: "An event of the game",
         means:
           "What starts a turn that is not a tell: on a Core3 server, the game's own line about a character (a death, a badge, a help ticket, a login while they have something open), for a name that ticked that kind on the Team page and takes a tell from that character. The turn is quiet: its answer is a note on the Turns page. Example: Ann's death starts one turn of Holo; Bob, who is not an admin, starts none for a name of the game's admins.",

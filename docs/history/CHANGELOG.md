@@ -15,7 +15,8 @@ a release gives that heading its version and starts an empty one.
   when asked, a person's grant free, names for the team alone, anything an agent's tools give, rehearsals on, the
   test list as any setting, and the Developer key on test characters only. Developer sets what Relaxed set until
   0.48.
-- **Store migration 43 runs at the first start.** A server whose saved ruleset is `relaxed` has it rewritten to
+- **Store migration 43 runs at the first start**, also on a store that has applied 44 already: each missing number
+  is applied, lowest first. A server whose saved ruleset is `relaxed` has it rewritten to
   `developer`: every switch stays exactly as it was, neither wider nor narrower, and who chose it and when are kept.
   A row `ruleset.was` saved by `upgrade` records that the update renamed it; the Rules page says so until a person
   saves another choice. A store with another ruleset, or none, is not touched.
@@ -38,6 +39,22 @@ What changed for a person:
   Official are stricter and ask nothing.
 - `/api/ruleset` answers each profile's `lines` (and Developer's `holds`), the switches' `group`, `whenRefused` and
   `sets`, and each value's `allowed` and `line`; a switch's `refuses`, `official` and `relaxed` are gone.
+
+A turn keeps what it was given for itself, and the Turns page shows it (#436, #410): the turn's own part of the
+prompt as the service built it when the runner claimed the turn (who asked, the turn's limits, where the player
+stood, a rehearsal they have running, Support's open tickets, the notes about the player). It is on the turn's card
+under "What this turn was given", collapsed, and loaded only when opened. A person can now see whether an answer
+about a ticket came from the record or from the model, and a verifier can see the open-tickets block.
+
+**Read this before you update a running server.**
+
+- **Store migration 44 runs at the first start** (43 is held by #426): it adds a column `given` to `turn`. Nothing
+  is written into existing rows; a turn claimed before it says that nothing was kept. What is kept is cut at 8,000
+  characters with a line that says how much was left out, and it is deleted with the turn (its name's days, at most
+  30). It holds no key: the turn's token is never in the prompt. The fixed part (the service's rules and the name's
+  prompt) is named by its version as before, not copied.
+- Update the service and the web image together: an older web image does not show the block; an older service
+  answers no `given`, and the new page then says nothing was kept.
 
 ## Server 0.48.0
 

@@ -49,6 +49,11 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await claim(`hash-c-${run}`)).toBeUndefined();
       expect(await claim(`hash-c-${run}`, () => false)).toBeUndefined();
       expect((await s.turnByToken(`hash-a-${run}`))?.n).toBe(one.turn.n);
+      // what it was given for this turn (#436): kept with it, read one turn at a time, not in a list
+      expect(await s.turnGiven(one.turn.n)).toBeUndefined();
+      await s.keepTurnGiven(one.turn.n, "THIS TURN\nkira's open tickets: 1 raised");
+      expect(await s.turnGiven(one.turn.n)).toBe("THIS TURN\nkira's open tickets: 1 raised");
+      expect(JSON.stringify(await s.turns({ name }))).not.toContain("open tickets");
       // calls are counted while it runs
       expect(await s.countTurnCall(one.turn.n)).toBe(1);
       expect(await s.countTurnCall(one.turn.n)).toBe(2);
@@ -75,6 +80,8 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.forgetTurns(at(0))).toBe(0);
       expect(await s.forgetTurns("2099-01-01T00:00:00.000Z")).toBeGreaterThanOrEqual(3);
       expect(await s.getTurn(one.turn.n)).toBeUndefined();
+      // and what it was given goes with it
+      expect(await s.turnGiven(one.turn.n)).toBeUndefined();
     });
 
     it("keeps a turn an event started once, merges only a scene's moments, and counts a name's event turns and cost; an approval keeps its turn", async () => {
@@ -581,7 +588,10 @@ if (url) {
           if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
           await s0.close();
           await admin.query(`delete from ${schema}.schema_migration where id = 43`);
+          // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
+          expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
           const s = await openStore({ databaseUrl: at(schema) });
+          expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44) order by id`)).rows.map((r) => Number(r.id))).toEqual([43, 44]);
           if (value === "relaxed") await expectRenamed(s);
           else if (value) await expectNotRenamed(s, value);
           else expect(await s.settings()).toEqual({});
@@ -819,8 +829,13 @@ describe("store helpers", () => {
       await s0.close();
       const db = new sqlite.DatabaseSync(f);
       db.exec("delete from schema_migration where id = 43");
+      // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
+      expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
       db.close();
       const s = await openStore({ file: f });
+      const after = new sqlite.DatabaseSync(f);
+      expect(after.prepare("select id from schema_migration where id in (43, 44) order by id").all().map((r) => Number(r.id))).toEqual([43, 44]);
+      after.close();
       if (value === "relaxed") await expectRenamed(s);
       else if (value) await expectNotRenamed(s, value);
       else expect(await s.settings()).toEqual({});
