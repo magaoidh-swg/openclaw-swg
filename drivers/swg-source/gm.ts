@@ -7,6 +7,7 @@
 // (server.ts) carries the calls.
 
 import { rulesetNow } from "../../packages/core/ruleset-now.js";
+import { capsHeld } from "../../packages/core/ruleset.js";
 import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import { testCharactersNow } from "../../packages/core/modes.js";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -479,7 +480,8 @@ export function createGm(d: GmDeps) {
   /** What is wrong with a story's plan as the game is now: names that do not exist, planets that are not running. */
   async function verifyPlan(plan: Plan): Promise<string[]> {
     // a story that says its level pays inside the reward table there (issue #112)
-    const problems: string[] = [...planRewardProblems(plan)];
+    // (not while the ruleset's reward caps and budgets are off, #426)
+    const problems: string[] = (await capsNow()) ? [...planRewardProblems(plan)] : [];
     const refs = planRefs(plan);
     const view = await zones.look();
     for (const planet of refs.planets) {
@@ -1015,7 +1017,7 @@ export function createGm(d: GmDeps) {
   }
 
   /** A chronicle's rewards, checked by the grant rules they will be paid under. */
-  function chronicleRewards(value: unknown, where: string): ChronicleReward[] {
+  function chronicleRewards(value: unknown, where: string, capped: boolean): ChronicleReward[] {
     if (value === undefined || value === null) return [];
     if (!Array.isArray(value) || value.length > CHRONICLE_REWARDS_MAX) throw new Refusal(`${where}rewards: a list of up to ${CHRONICLE_REWARDS_MAX} rewards, each {kind, name, count}`);
     return value.map((raw, i) => {
@@ -1025,7 +1027,7 @@ export function createGm(d: GmDeps) {
       const kind = oneOf(r.kind, CHRONICLE_REWARD_KINDS, `${n} kind`);
       if (kind === "credits") {
         const count = wholeIn(r.count, `${n} count (the number of credits)`, 1, 2_000_000_000);
-        if (count > s.creditsCap) needsPerson(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
+        if (capped && count > s.creditsCap) needsPerson(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
         return { kind, count };
       }
       if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (catalog)`);
@@ -1033,13 +1035,13 @@ export function createGm(d: GmDeps) {
       if (kind === "xp") return { kind, name, count: wholeIn(r.count, `${n} count (the amount of xp)`, 1, 100_000_000) };
       if (kind === "buff") return { kind, name };
       const count = wholeIn(r.count, `${n} count`, 1, GRANT_ITEM_MAX, 1);
-      if (count > s.bulkCount) needsPerson(`${n} gives ${count} objects, which is a bulk grant (more than ${s.bulkCount})`);
+      if (capped && count > s.bulkCount) needsPerson(`${n} gives ${count} objects, which is a bulk grant (more than ${s.bulkCount})`);
       return { kind, name, count };
     });
   }
 
   /** One chronicle of a chain, checked: its texts and tasks, what it pays, and the quest that follows it. */
-  function chronicleSpec(p: Record<string, unknown>, depth: number): ChronicleSpec {
+  function chronicleSpec(p: Record<string, unknown>, depth: number, capped: boolean): ChronicleSpec {
     const where = depth ? `quest ${depth + 1} of the chain: ` : "";
     const title = oneLine(p.title, `${where}title`, 60);
     const text = block(p.text, `${where}text (the quest description)`, 500);
@@ -1099,12 +1101,12 @@ export function createGm(d: GmDeps) {
       if (together > CHRONICLE_TOGETHER_MAX) throw new Refusal(`${where}task ${i + 1}: at most ${CHRONICLE_TOGETHER_MAX} tasks can be open together`);
       if (journeys > 1) throw new Refusal(`${where}task ${i + 1}: only one travel task among tasks that are open together (two would complete on the same arrival)`);
     });
-    const rewards = chronicleRewards(p.rewards, where);
+    const rewards = chronicleRewards(p.rewards, where, capped);
     let then: ChronicleSpec | undefined;
     if (p.then !== undefined && p.then !== null) {
       if (typeof p.then !== "object" || Array.isArray(p.then)) throw new Refusal(`${where}then: the quest that follows, with the same fields as this one`);
       if (depth + 2 > CHRONICLE_CHAIN_MAX) throw new Refusal(`a chain is at most ${CHRONICLE_CHAIN_MAX} quests`);
-      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1);
+      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1, capped);
     }
     return { title, text, by, tasks, rewards, ...(then ? { then } : {}) };
   }
@@ -1146,6 +1148,10 @@ export function createGm(d: GmDeps) {
 
   // What is given is held to the table and the budgets, and recorded, as every driver does it (packages/core/gifts.ts).
   // the ruleset and the test list as they stand: a grant by hand is held under a ruleset that holds it (#323)
+  /** Are gifts held to the reward caps and the budgets now (the ruleset's switch `caps`, #426)? */
+  const capsNow = async (): Promise<boolean> => capsHeld(await rulesetNow(s));
+  /** The budget of an arc as it is held now: none while the caps and budgets are off. */
+  const arcBudgetNow = async (): Promise<number> => ((await capsNow()) ? budgets.arc : Number.POSITIVE_INFINITY);
   const gifts = createGiftKeeper({ store: stories, budgets, iso: () => d.iso(), levelOf, rules: () => rulesetNow(s), testCharacters: () => testCharactersNow(s) });
   const giver = gifts.giver;
   const holdToBudget = gifts.holdToBudget;
@@ -1798,12 +1804,12 @@ export function createGm(d: GmDeps) {
       let count: number | undefined;
       if (k === "credits") {
         count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
-        if (count > s.creditsCap) needsPerson(`${count} credits to ${player} is above the cap of ${s.creditsCap}`);
+        if (count > s.creditsCap && (await capsNow())) needsPerson(`${count} credits to ${player} is above the cap of ${s.creditsCap}`);
       } else if (k === "xp") {
         count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
       } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
         count = wholeIn(p.count, "count", 1, GRANT_ITEM_MAX, 1);
-        if (count > s.bulkCount) needsPerson(`${count} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
+        if (count > s.bulkCount && (await capsNow())) needsPerson(`${count} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
       }
       guardProtected(player, `a grant to ${player}`);
       const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
@@ -2134,7 +2140,7 @@ export function createGm(d: GmDeps) {
       let checked = "";
       if (input.kind === "story") {
         // a story that names no level is held to the table for level 1 when it is written (#314)
-        const problems = [...unlevelledRewardProblems(JSON.parse(input.data) as Plan), ...(await verifyPlan(JSON.parse(input.data) as Plan))];
+        const problems = [...((await capsNow()) ? unlevelledRewardProblems(JSON.parse(input.data) as Plan) : []), ...(await verifyPlan(JSON.parse(input.data) as Plan))];
         if (problems.length) throw new Refusal(`the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level (level 1 when it names none). Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
         checked = ` Every creature, item, relic and planet in it was checked against the game. So was the place of every scene and thing to find, on a planet that runs.${await notUpNote(planRefs(JSON.parse(input.data) as Plan).planets)}`;
       }
@@ -2391,7 +2397,7 @@ export function createGm(d: GmDeps) {
         if (problems.length) throw new Refusal(scheduleRefusal(arc.title, problems));
         needsPerson(`putting the arc "${arc.title}" on the roadmap lets the service start it by itself, for the whole server, when its schedule allows`);
         await armArc(store, arc, by, nowIso);
-        const problem = await startProblem(store, arc, budgets.arc);
+        const problem = await startProblem(store, arc, await arcBudgetNow());
         const when = await wouldRun(store, arc, now);
         const settings = scheduleSettings(await store.settings());
         return [
@@ -2435,6 +2441,7 @@ export function createGm(d: GmDeps) {
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
             const spent = await store.giftSum({ arc: id });
+            if (!(await capsNow())) return `BUDGET: ${fmt(spent)} credits' worth given or promised by this arc. ${arcBudgetLine(phases, Number.POSITIVE_INFINITY) ?? "Its phases pay nothing."}`;
             return `BUDGET: ${fmt(spent)} of ${fmt(budgets.arc)} credits' worth given or promised by this arc; ${fmt(left(budgets.arc, spent))} left. ${arcBudgetLine(phases, budgets.arc) ?? "Its phases pay nothing."}`;
           })(),
           ...(await store.worldChanges({ arc: id, states: ["wanted"] })).filter((c) => isWaiting(c.result)).map((c) => `WAITING: ${worldText(specOf(c) ?? { kind: "object" })}: ${c.result}. The phase runs; this is placed when the zone is up.`),
@@ -2446,10 +2453,10 @@ export function createGm(d: GmDeps) {
         // It runs once, it is approved, it has phases, it needs no zone a person switched off (asked of
         // the store, not of the game: nothing is sent before a person said yes), and it can pay one
         // character all it promises. The same checks the schedule makes (packages/core/arc-clock.ts).
-        const problem = await startProblem(store, arc, budgets.arc);
+        const problem = await startProblem(store, arc, await arcBudgetNow());
         if (problem) throw new Refusal(problem);
         needsPerson(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
-        const pays = await startArc(store, arc, { now: nowIso, by: "agent", budgetArc: budgets.arc });
+        const pays = await startArc(store, arc, { now: nowIso, by: "agent", budgetArc: await arcBudgetNow() });
         const row = await store.getArcSchedule(id);
         if (row?.state === "armed") await store.putArcSchedule({ ...row, state: "started", status: `started by hand, ${nowIso.slice(0, 16).replace("T", " ")} UTC`, updated: nowIso });
         void api.syncNews();
@@ -2545,7 +2552,7 @@ export function createGm(d: GmDeps) {
       const store = await stories();
       const at = nowMs ?? Date.parse(d.iso());
       const done = await clockArcs(store, at, {
-        budgetArc: budgets.arc,
+        budgetArc: await arcBudgetNow(),
         news: await newsOptions(),
         facts: await arcFacts(),
         // Nothing starts while the game does not answer: there is nobody to tell, and the news could not be set.
@@ -2597,13 +2604,15 @@ export function createGm(d: GmDeps) {
           const log = async (kind: string, text: string) => (event ? undefined : store.addArcLog(due.arc, kind, text, d.iso()));
           // Held to the reward table for this character's level, like any other gift (#268): what is above it is cut,
           // and the record says so. A level that cannot be read is taken as level 1.
+          // Not while the ruleset's reward caps and budgets are off (#426): then it is paid as written, and recorded.
+          const capped = await capsNow();
           const level = rewardTable(await levelOf(due.player, signal));
-          const { pay: rewards, cut } = payoutAt(written, level);
+          const { pay: rewards, cut } = capped ? payoutAt(written, level) : { pay: written, cut: [] as string[] };
           const cutNote = cut.length ? `cut to the reward table for ${level.known ? `level ${level.level}` : "level 1 (the level could not be read)"}: ${cut.join("; ")}` : "";
           // The arc's budget is for all of it: what its phases paid and what the quests written for it pay.
           const worth = totalValue(rewardGifts(rewards));
           const spent = await store.giftSum({ arc: due.arc });
-          if (spent + worth > budgets.arc) {
+          if (capped && spent + worth > budgets.arc) {
             const why = `NOT paid: the ${what}'s budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(worth)}`;
             await store.markPayoutPaid(due.n, why, d.iso());
             await log("budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this ${what} while it would go over; a person can give it by hand (grant), or raise the setting budgetArc`);
@@ -3200,7 +3209,11 @@ export function createGm(d: GmDeps) {
         ...(given.length ? given.map((g) => `${g.ts.slice(0, 16)}Z ${g.state}: ${what(g)}, worth ${fmt(g.value)}, from ${whence(g)}${g.approval !== undefined ? `, approval ${g.approval}` : ""}`) : ["(nothing)"]),
       );
       const today = await store.giftSum({ player, since: dayStart(Date.parse(d.iso())) });
-      out.push(`BUDGET TODAY: ${fmt(today)} of ${fmt(budgets.characterDay)} credits' worth given or promised; ${fmt(left(budgets.characterDay, today))} left. A grant or a quest's rewards beyond that waits for a person's approval.`);
+      out.push(
+        (await capsNow())
+          ? `BUDGET TODAY: ${fmt(today)} of ${fmt(budgets.characterDay)} credits' worth given or promised; ${fmt(left(budgets.characterDay, today))} left. A grant or a quest's rewards beyond that waits for a person's approval.`
+          : `GIVEN TODAY: ${fmt(today)} credits' worth given or promised. This server's ruleset holds no reward cap and no budget; everything given is recorded.`,
+      );
       return out.join("\n");
     },
 
@@ -3366,7 +3379,7 @@ export function createGm(d: GmDeps) {
         const task = action === "advance" && p.task !== undefined && p.task !== null ? wholeIn(p.task, "task (the number of the task to complete)", 1, CHRONICLE_TASKS_MAX) : undefined;
         return asyncVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal);
       }
-      const spec = chronicleSpec(p, 0);
+      const spec = chronicleSpec(p, 0, await capsNow());
       const { title, text, by, tasks } = spec;
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       let forArc: string | undefined;

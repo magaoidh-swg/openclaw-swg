@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
+import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -568,6 +569,41 @@ if (url) {
     }, 30_000);
   });
 
+  describe("migration 43 on PostgreSQL", () => {
+    it("reads a saved Relaxed as Developer, every switch as it was, and leaves every other ruleset alone", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schemas = ["relaxed", "official", "none"].map((n) => `rn_${n}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const at = (schema: string) => {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        return there.toString();
+      };
+      try {
+        for (const [i, schema] of schemas.entries()) {
+          await admin.query(`create schema ${schema}`);
+          const s0 = await openStore({ databaseUrl: at(schema) });
+          const value = ["relaxed", "official", undefined][i];
+          if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
+          await s0.close();
+          await admin.query(`delete from ${schema}.schema_migration where id = 43`);
+          // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
+          expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
+          const s = await openStore({ databaseUrl: at(schema) });
+          expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44) order by id`)).rows.map((r) => Number(r.id))).toEqual([43, 44]);
+          if (value === "relaxed") await expectRenamed(s);
+          else if (value) await expectNotRenamed(s, value);
+          else expect(await s.settings()).toEqual({});
+          await s.close();
+        }
+      } finally {
+        for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
   describe("migration 42 on PostgreSQL", () => {
     it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was", async () => {
       const { default: pg } = await import("pg");
@@ -592,6 +628,26 @@ if (url) {
       }
     }, 30_000);
   });
+}
+
+/** Migration 43 (#426): a saved `relaxed` is `custom` with every switch written out as Relaxed set it and the caps held, who chose it and when kept, and a row that says what it had. */
+async function expectRenamed(s: Store): Promise<void> {
+  const saved = await s.settings();
+  const kept = { by: "operator", updated: "2026-12-01T10:00:00.000Z" };
+  expect(saved.ruleset).toEqual({ value: "custom", ...kept });
+  for (const id of SWITCH_IDS) expect(saved[`ruleset.${id}`]).toEqual({ value: RELAXED_BEFORE[id], ...kept });
+  expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
+  expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  // nothing is looser and nothing narrower than the server was held to, and the page is told what it had
+  expect(rulesetFrom(saved)).toMatchObject({ ruleset: "custom", switches: RELAXED_BEFORE, renamedFrom: "relaxed" });
+  expect(RELAXED_BEFORE.caps).toBe("held");
+}
+
+/** Any other saved ruleset is left as it was by migration 43, and gets no row. */
+async function expectNotRenamed(s: Store, value: string): Promise<void> {
+  const saved = await s.settings();
+  expect(saved.ruleset).toEqual({ value, by: "operator", updated: "2026-12-01T10:00:00.000Z" });
+  expect(saved["ruleset.was"]).toBeUndefined();
 }
 
 /**
@@ -764,6 +820,35 @@ describe("store helpers", () => {
     const s = await openStore({ file: f });
     await expectRaceMended(s, raced);
     await s.close();
+  }, 30_000);
+
+  it("reads a saved Relaxed as Developer, every switch as it was, and leaves every other ruleset alone (migration 43)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    for (const value of ["relaxed", "official", "custom", undefined]) {
+      const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "ruleset.db");
+      const s0 = await openStore({ file: f });
+      // as the release before #426 saved it
+      if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
+      await s0.close();
+      const db = new sqlite.DatabaseSync(f);
+      db.exec("delete from schema_migration where id = 43");
+      // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
+      expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
+      db.close();
+      const s = await openStore({ file: f });
+      const after = new sqlite.DatabaseSync(f);
+      expect(after.prepare("select id from schema_migration where id in (43, 44) order by id").all().map((r) => Number(r.id))).toEqual([43, 44]);
+      after.close();
+      if (value === "relaxed") await expectRenamed(s);
+      else if (value) await expectNotRenamed(s, value);
+      else expect(await s.settings()).toEqual({});
+      // a second start changes nothing: a person who chooses Relaxed after the upgrade keeps Relaxed
+      await s.setSetting("ruleset", "relaxed", "operator", "2026-12-18T10:00:00.000Z");
+      await s.close();
+      const again = await openStore({ file: f });
+      expect((await again.settings()).ruleset).toMatchObject({ value: "relaxed", updated: "2026-12-18T10:00:00.000Z" });
+      await again.close();
+    }
   }, 30_000);
 
   it("shows the product's agent of the staff mode as the Sandbox, and leaves every other agent's name (migration 38)", async () => {

@@ -35,6 +35,6 @@ export const UNASKED: readonly Unasked[] = [
   { what: "A reward inside the reward table for the character's level and inside every budget", tool: "grant", args: { kind: "credits" } },
 ];
 
-/** The lists for this server: what its tools can raise, with its caps and budgets. */
-export const waitsFor = (tools: readonly string[], s: Pick<NgeSettings, "creditsCap" | "bulkCount" | "budgetCharacterDay" | "budgetAgentDay" | "budgetArc">): WaitsView =>
-  waitsView([...CORE_HELD, ...HELD], UNASKED, { tools, numbers: { creditsCap: s.creditsCap, bulkCount: s.bulkCount, characterDay: s.budgetCharacterDay, agentDay: s.budgetAgentDay, arc: s.budgetArc }, changes: changesSomething });
+/** The lists for this server: what its tools can raise, with its caps and budgets; without them while the ruleset holds none (`capped` false). */
+export const waitsFor = (tools: readonly string[], s: Pick<NgeSettings, "creditsCap" | "bulkCount" | "budgetCharacterDay" | "budgetAgentDay" | "budgetArc">, capped = true): WaitsView =>
+  waitsView([...CORE_HELD, ...HELD], UNASKED, { tools, numbers: { creditsCap: s.creditsCap, bulkCount: s.bulkCount, characterDay: s.budgetCharacterDay, agentDay: s.budgetAgentDay, arc: s.budgetArc }, capped, changes: changesSomething });

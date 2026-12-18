@@ -135,15 +135,36 @@ agents, the people who run it and the programs connected to it. That is the **ru
 (`packages/core/ruleset.ts`, issue #322; the design is
 [rulesets-and-agents.md](../proposals/rulesets-and-agents.md#4-the-ruleset)):
 
-- **Official**: nobody gets what they did not earn, the people who run the server included.
-- **Relaxed**: anyone may ask for anything for themselves, inside the caps and the budgets.
+- **Official**: a community server, run as the original official servers were. Nobody gets what they
+  did not earn, the people who run the server included.
+- **Relaxed**: a small private server, or testing. The team may ask the Sandbox for things, gifts are
+  given when asked, a person's grant is free, a draft may be rehearsed; the Sandbox is not for every
+  player, and the Developer key changes test characters only.
+- **Developer**: every switch at its loosest, the reward caps and the budgets included (the owner's
+  decision in #426: a server where nothing is at stake). Everything given is still recorded and can be
+  undone. Two things no profile lifts: an agent asked by a player acts on that player only, and a change
+  to a protected character waits for a person.
 - **Custom**: each switch chosen.
 
-Eight switches: who may use the Sandbox (the `staff` role), gifts given because someone asked, a
-person's grant, names for the team alone (`adminLevel`), what an agent may give, what the Developer
+| Switch | Official | Relaxed | Developer |
+|---|---|---|---|
+| `sandbox` | `nobody` | `team` | `everyone` |
+| `askedGifts` | `never` | `yes` | `yes` |
+| `byHand` | `held` | `free` | `free` |
+| `adminLevel` | `no` | `yes` | `yes` |
+| `agentGives` | `earned` | `anything` | `anything` |
+| `caps` | `held` | `held` | `off` |
+| `code` | `test` | `test` | `on` |
+| `rehearsals` | `off` | `on` | `on` |
+| `testList` | `held` | `free` | `free` |
+
+Nine switches: who may use the Sandbox (the `staff` role), gifts given because someone asked, a
+person's grant, names for the team alone (`adminLevel`), what an agent may give, the reward caps and
+budgets (`caps`), what the Developer
 key may change (`code`), rehearsing a draft in game, and who may be put on the test list. Official sets each
-to its strictest value, Relaxed to its loosest. The Rules page shows each in words, with what it does
-and what a person sees when it refuses.
+to its strictest value, Developer to its loosest. Every value carries one short phrase, what it allows
+or what it refuses (`allows`, `refuses` in `packages/core/ruleset.ts`): the Rules page draws each
+profile's card and each switch's values from them, a tick or a cross, and writes none of its own.
 
 How it is held:
 
@@ -153,7 +174,7 @@ How it is held:
 - **Read on every call that asks** (`rulesetNow` in `packages/core/ruleset-now.ts`). When the store
   cannot be read, Official stands.
 - **Changed by a person only**, on the Rules page, through `POST /api/ruleset`. No tool offers it to
-  an agent. A change that loosens the server (Relaxed, or a switch toward Relaxed's value) asks for
+  an agent. A change that loosens the server (a looser profile, or a switch toward Developer's value) asks for
   the web application's password again (`packages/web/again.ts`); an open deployment refuses it and
   says to set the configuration, then take back what was saved with "Use the configuration", which is
   never asked, as a mode's policy taken back is not. A change toward Official asks nothing. Each
@@ -311,21 +332,44 @@ audit report (#333), not prevented.
   admin level counts, anything an agent's tools give, code on, rehearsals off, the test list as any
   setting. It is written only into a store that holds something already; a fresh store gets no row,
   reads as Official, and a person chooses.
+- **A server that had chosen Relaxed while Relaxed set every switch to its loosest** (store migration
+  43) is Custom with every switch written out as it was, each row with who chose Relaxed and when, and
+  `caps` held: nothing is looser and nothing narrower than before the update. A row `ruleset.was` saved
+  by `upgrade` says what it had; the Rules page reads it ("This server had the old Relaxed...") until a
+  person chooses a profile. A server with nothing saved and nothing configured is as before: the caps
+  held.
+- **`relaxed` in the configuration** names today's Relaxed, which is stricter than what the name meant
+  up to 0.49. The service does not refuse it: it says so in its log at the start, and the Rules page
+  shows the same note while the configuration is the source (`configuredNote`). The profile with
+  everything unlocked is written `developer`.
+- **The reward caps and budgets** (`caps`) are asked by every place that cuts, parks or refuses for a
+  size (`capsHeld`): the gift keeper's reward table and budgets (`holdToBudget`), the cap of credits and
+  of objects in one grant, a plan's reward checks at its draft, an arc's budget at its approval, its
+  start and its payout, and a payout's cut to the reward table. Off, each of them lets the gift through
+  as written and the gift is recorded as any other; the Approvals page lists none of them as waiting.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Unset: a new installation
     [*] --> AsBefore: a running server is upgraded
     Unset --> Official: a person, or the configuration
+    [*] --> Custom: a server that had chosen the Relaxed of before, every switch as it was
     Unset --> Relaxed: a person with the password, or the configuration
+    Unset --> Developer: a person with the password, or the configuration
     Unset --> Custom: a person, or the configuration
     AsBefore --> Custom: it is Custom, every switch as the server behaved
     Official --> Relaxed: a person, password asked again
+    Official --> Developer: a person, password asked again
     Official --> Custom: a person
     Relaxed --> Official: a person
+    Relaxed --> Developer: a person, password asked again
     Relaxed --> Custom: a person
+    Developer --> Official: a person
+    Developer --> Relaxed: a person
+    Developer --> Custom: a person
     Custom --> Official: a person
-    Custom --> Relaxed: a person, password asked again
+    Custom --> Relaxed: a person, password asked again when it loosens a switch
+    Custom --> Developer: a person, password asked again when it loosens a switch
     Custom --> Custom: a switch changed, password asked again when it loosens
 ```
 
@@ -362,7 +406,7 @@ A character's voice (a placed character that answers by itself) is not a mode: i
 no token and no tools, asked for one line.
 
 **Planned:** on the pages, these eight modes give way to a ruleset for the whole server (Official,
-Relaxed, Custom) and four agents (Support, Game Master, Sandbox, Writer); the role ids above stay in
+Relaxed, Developer, Custom) and four agents (Support, Game Master, Sandbox, Writer); the role ids above stay in
 tokens, the log and the approvals. The decision, each switch and where it is held, and the upgrade
 of a running server are in [rulesets-and-agents.md](../proposals/rulesets-and-agents.md).
 
@@ -1665,7 +1709,7 @@ as the **Sandbox**, is bound no wider than the server's ruleset lets it (#324): 
 the Sandbox" `nobody` (Official) `checkName` refuses any Sandbox name and `routeTell` refuses
 every tell to one kept from before, with the reason `ruleset` and a sentence for the sender
 ("GM is not available on this server: its rules let nobody ask for things for themselves.", once in
-ten minutes); under `team` a name for everyone is refused, as before; under `everyone` (Relaxed,
+ten minutes); under `team` a name for everyone is refused, as before; under `everyone` (Developer,
 or Custom, both a person's choice that asks for the password again) a name may be for everyone,
 and its own access may still be narrower. Under "A character's admin level counts" `no`
 (Official), a name of any other agent must be for everyone: one for the team or a list is refused

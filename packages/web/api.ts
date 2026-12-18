@@ -417,7 +417,7 @@ export interface WebOptions {
    * What waits for a person and what runs with nobody asked, for the Approvals page (#428): the lists declared beside
    * the reasons in code (packages/core/held.ts), for this server's tools and numbers. Unset: the page lists neither.
    */
-  waits?: () => WaitsView;
+  waits?: (capped: boolean) => WaitsView;
   /** This server's budgets (its settings). Unset: the defaults. */
   budgets?: () => Budgets;
   /** The game's planets with ground to stand on. Those with no remembered map are reported as not started. */
@@ -585,6 +585,8 @@ export function createWeb(o: WebOptions): WebHandler {
   /** The mode a name's turns run as (#326): its mode, or its words-only role. Its tools and its built-in prompt are that mode's. */
   const runsAs = (n: Pick<TellName, "mode" | "starts">) => o.names?.modes.find((m) => m.name === turnMode(n, o.names?.words ?? {}));
 
+  /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
+  const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
   /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
   const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
@@ -781,7 +783,8 @@ export function createWeb(o: WebOptions): WebHandler {
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
-      if (held.kind === "arc" && body.state === "approved" && arcCost(phasesOf(held)) > budgets().arc) {
+      // Not while the ruleset's reward caps and budgets are off (#426): then no budget holds an arc.
+      if (held.kind === "arc" && body.state === "approved" && (await capsOn()) && arcCost(phasesOf(held)) > budgets().arc) {
         return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(held)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
       }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
@@ -1436,7 +1439,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const rows = await store.approvals({ states, ...(unasked !== undefined ? { unasked } : {}), limit: limit(q, 100, 500) });
       // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
       // With them, what waits for a person on this server and what does not: the page lists it before any call was made (#428).
-      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))), ...(o.waits?.() ?? { waits: [], runs: [] }) });
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))), ...(o.waits?.(await capsOn()) ?? { waits: [], runs: [] }) });
     }
 
     if (path === "/api/tickets") {
@@ -1489,6 +1492,8 @@ export function createWeb(o: WebOptions): WebHandler {
         totals: givenTotals(gifts, now(), days),
         gifts: gifts.slice(0, limit(q, 300, 2000)),
         budgets: b,
+        // false: the ruleset's reward caps and budgets are off, and the budgets above limit nothing
+        capped: await capsOn(),
         today: {
           characters: day.byCharacter.map((c) => ({ player: c.player, spent: c.value, left: left(b.characterDay, c.value) })),
           agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, ...(a.agent ? { agent: a.agent, agentName: a.agentName } : {}), spent: a.value, left: left(b.agentDay, a.value) })),

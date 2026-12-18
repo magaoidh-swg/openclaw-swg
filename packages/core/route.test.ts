@@ -198,8 +198,8 @@ describe("the ruleset and the names (#324)", () => {
     // the team: an admin is answered, a name kept for everyone is refused
     expect(routeTell(ask, [gm], { admin: true }, sandbox()).decision).toBe("routed");
     expect(routeTell({ ...ask, to: "Genie" }, [open], {}, sandbox())).toMatchObject({ reason: "ruleset", note: "Genie is the Sandbox's for everyone, and this server's ruleset (Custom) lets the team alone use the Sandbox" });
-    // Relaxed: everyone, as widely as the name's own access, which may be narrower
-    const relaxed = sandbox({ ruleset: "relaxed", sandbox: "everyone" });
+    // Developer: everyone, as widely as the name's own access, which may be narrower
+    const relaxed = sandbox({ ruleset: "developer", sandbox: "everyone" });
     expect(routeTell({ from: "kira", to: "Genie", text: "give me a speeder" }, [open], {}, relaxed).decision).toBe("routed");
     expect(routeTell({ from: "kira", to: "GM", text: "teleport me" }, [gm], { admin: false }, relaxed)).toMatchObject({ reason: "not_allowed" });
     // with no ruleset given (a test of the routing alone), nothing is held by it

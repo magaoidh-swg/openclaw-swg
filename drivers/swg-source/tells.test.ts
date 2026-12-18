@@ -1,6 +1,6 @@
 // The service's own intake of tells (tells.ts): the made-up game's chat server appends lines to
 // an inbox file, the intake keeps each tell once and records what the names table decides.
-import { AS_BEFORE, OFFICIAL, RELAXED, type Switches } from "../../packages/core/ruleset.ts";
+import { AS_BEFORE, DEVELOPER, OFFICIAL, RELAXED, type Switches } from "../../packages/core/ruleset.ts";
 import { tellRules, type TellRules } from "../../packages/core/route.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,10 +82,10 @@ async function boot(mode: TellIntakeMode = "on", file?: string, g = game(), rule
 
 describe("the intake of tells under the ruleset (#324)", () => {
   const GM: TellName = { name: "GM", mode: "staff", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) };
-  const asRuleset = (ruleset: "official" | "relaxed" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "official" ? OFFICIAL : ruleset === "relaxed" ? RELAXED : AS_BEFORE), ...switches } }, ["staff"]);
+  const asRuleset = (ruleset: "official" | "relaxed" | "developer" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "official" ? OFFICIAL : ruleset === "relaxed" ? RELAXED : ruleset === "developer" ? DEVELOPER : AS_BEFORE), ...switches } }, ["staff"]);
 
-  it("under Official a tell to the Sandbox name is refused with a sentence, also from an admin; under Relaxed and as before it is answered", async () => {
-    for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["relaxed", "routed"], ["custom", "routed"]] as const) {
+  it("under Official a tell to the Sandbox name is refused with a sentence, also from an admin; under Relaxed, Developer and as before it is answered", async () => {
+    for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["relaxed", "routed"], ["developer", "routed"], ["custom", "routed"]] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
       await store.saveTellName(GM, "operator", iso(NOW));
@@ -99,9 +99,9 @@ describe("the intake of tells under the ruleset (#324)", () => {
     }
   });
 
-  it("under Relaxed a player who is not an admin reaches a Sandbox name for everyone; under Custom for the team that name is refused", async () => {
+  it("under Developer a player who is not an admin reaches a Sandbox name for everyone; under Relaxed and under Custom for the team that name is refused", async () => {
     const open: TellName = { ...GM, name: "Genie", access: "everyone" };
-    for (const [ruleset, expected] of [["relaxed", "routed"], ["custom", "refused (ruleset)"]] as const) {
+    for (const [ruleset, expected] of [["developer", "routed"], ["relaxed", "refused (ruleset)"], ["custom", "refused (ruleset)"]] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
       await store.saveTellName(open, "operator", iso(NOW));

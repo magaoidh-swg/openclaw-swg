@@ -260,6 +260,8 @@ export function payoutAt<R extends RewardLine>(rewards: readonly R[], limit: Rew
 export function arcBudgetLine(phases: Parameters<typeof arcCost>[0], budget: number): string | undefined {
   const cost = arcCost(phases);
   if (!cost) return undefined;
+  // no budget holds it: the ruleset's reward caps and budgets are off (packages/core/ruleset.ts, `caps`)
+  if (!Number.isFinite(budget)) return `Its phases pay ${fmt(cost)} credits' worth to a character who takes part in all of them. This server's ruleset holds no budget and no reward cap: every payout is paid as written, and recorded.`;
   return `Its phases pay ${fmt(cost)} credits' worth to a character who takes part in all of them; the budget of an arc (${fmt(budget)}) covers ${Math.floor(budget / cost)} such character(s). A payout beyond it is not paid.`;
 }
 

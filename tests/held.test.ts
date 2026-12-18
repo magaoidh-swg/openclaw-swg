@@ -157,4 +157,14 @@ describe("the lists a server shows (#428)", () => {
       "A Developer key's change that names no character, while the ruleset lets it change test characters only",
     ]);
   });
+
+  it("lists no cap and no budget while the ruleset holds none (the switch caps is off), and everything else as before", () => {
+    const server = { tools: ["grant", "arc"], numbers, changes: () => true };
+    const held = waitsView(CORE_HELD, [], server).waits.map((w) => w.what);
+    const off = waitsView(CORE_HELD, [], { ...server, capped: false }).waits.map((w) => w.what);
+    expect(held.filter((w) => !off.includes(w))).toEqual(CORE_HELD.filter((h) => h.caps).map((h) => h.what.replace(/\{([A-Za-z]+)\}/g, (_, n: string) => (numbers as Record<string, number>)[n]!.toLocaleString("en-US"))));
+    expect(CORE_HELD.filter((h) => h.caps)).toHaveLength(6);
+    expect(off).toContain(PROTECTED_WAITS);
+    expect(off).toContain("Your own grant to a character who is not on the test list, while the ruleset holds a grant by hand");
+  });
 });

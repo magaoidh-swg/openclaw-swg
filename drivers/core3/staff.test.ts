@@ -141,6 +141,16 @@ describe("the staff mode in a turn", () => {
     expect((await official.inTurn("ann", "player", { action: "revive", player: "Ann" })).text).not.toContain("ruleset");
   });
 
+  it("holds a grant above the cap for a person, and under Developer (reward caps and budgets off) gives it; a protected character waits under both (#426)", async () => {
+    const held = await boot(undefined, { ruleset: "relaxed", creditsCap: 1000 });
+    expect((await held.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 5000 })).text).toMatch(/waiting for approval \d+[\s\S]*above the cap of 1000/);
+    expect(held.game.online.get("Ann")!.cash).toBe(500);
+    const developer = await boot((g) => g.online.set("Owner", { zone: "tatooine", x: 0, y: 0, cash: 0, items: [] }), { ruleset: "developer", creditsCap: 1000 });
+    expect((await developer.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 5000 })).text).not.toMatch(/waiting for approval|^error/);
+    expect(developer.game.online.get("Ann")!.cash).toBe(5500);
+    expect((await developer.inTurn("owner", "player", { action: "revive", player: "Owner" })).text).toMatch(/waiting for approval/);
+  });
+
   it("anything for a protected character waits for a person", async () => {
     const { game, inTurn } = await boot((g) => g.online.set("Owner", { zone: "tatooine", x: 0, y: 0, cash: 0, items: [] }));
     expect((await inTurn("owner", "player", { action: "revive", player: "Owner" })).text).toMatch(/waiting for approval/);

@@ -197,6 +197,11 @@ export function GivenPage() {
             <Section title="Budgets, today">
               <Card>
                 <CardHeader>
+                  {g.capped === false ? (
+                    <p className="text-sm text-amber-600 dark:text-amber-400" role="note">
+                      Not held now: this server's <Link to="/rules">rules</Link> turn the reward caps and budgets off. Everything given is still recorded here.
+                    </p>
+                  ) : null}
                   <CardDescription>
                     A gift that would go over one of these is not made by an agent: its call waits on the <Link to="/approvals">Approvals</Link> page with the numbers. What you do yourself runs and is recorded. The budgets are settings of the server: {num(g.budgets.characterDay)} for one character in a day, {num(g.budgets.agentDay)} for one agent in a day, {num(g.budgets.arc)} for one arc in all. A day is a UTC day.
                   </CardDescription>

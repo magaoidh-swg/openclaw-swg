@@ -49,6 +49,13 @@ server. The game's own database is read on request and never written.
    `where` which stores it is for (35: only one that holds something already; a fresh store gets no row).
    Test it as an upgrade: open a store, delete its number from `schema_migration`, put a row in, and open it
    again (`packages/core/store.test.ts`, "migration 35"), on SQLite and on PostgreSQL.
+   **A migration for a choice whose meaning changes** (43: the ruleset `relaxed`, when Relaxed was given
+   narrower values) writes the choice out as what it was: `custom`, a row for every switch with the old
+   value, each with who saved the choice and when, and a row saved by `upgrade` that says what the server
+   had, which the page reads and the next profile chosen takes away. It moves the server to no other
+   profile: nothing looser, nothing narrower. One SQL list serves both backends (`relaxedUpgrade`); only
+   the expression for the time differs. The same name in the configuration cannot be migrated: the service
+   says in its log and on the page what the name means now (`configuredNote` in `packages/core/ruleset.ts`).
 6. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
    of every other file. **A column is read back where it is listed**: a reader names its columns
    (`select c.n, c.ts, …`) and maps each row by hand, so a new column written but not added to the
