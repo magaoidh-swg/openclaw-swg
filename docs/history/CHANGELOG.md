@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Asks from a form are not among the Studio's conversations (#480)
+
+- **Fill in the form** and **Suggest** no longer leave an entry in the Studio page's list of conversations. The
+  list holds what a person started there, and a conversation with at least one message typed on the Studio page.
+- The Studio keeps a box's asks for a day after the last one, so that a second ask in the same box knows the
+  first, and removes them when the next ask from a form comes. Every ask stays counted on the **Model use** page.
+- Nothing new is stored for it but a mark on the message of an ask that came with a form (the Studio's migration
+  7 changes no table). On a server that ran 0.52.0, the migration marks the asks already stored: a box's
+  conversation in which the Writer called a form tool leaves the list at the update and is removed a day after its
+  last ask. One in which it called none (the ask failed before it set anything) stays listed: delete it there.
+
 ### Testing on a stack: what a check makes on a deployed server (documents only)
 
 - `gm-in-game-test` has one more rule that was broken once: what a check makes on a deployed server is removed by
