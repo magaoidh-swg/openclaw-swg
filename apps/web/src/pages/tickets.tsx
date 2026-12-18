@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, type ClosedAs, type Ticket, type TicketDetail, type TicketEntry, type TicketList } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import type { TableFilter } from "@/lib/table";
 import { byState, callStandings, CLOSED_AS, lastEntry, reportsOf, saidBy, stateLabel, type AttachedReport, type CallStanding } from "@/lib/tickets";
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
@@ -266,6 +267,19 @@ function entryText(e: TicketEntry): string {
   return e.text;
 }
 
+/** A ticket's timeline (#489): every line of its record, in order, with a select for the kind and for who. */
+const ENTRY_COLUMNS: Column<TicketEntry>[] = [
+  { id: "when", head: "When", sort: (e) => e.n, className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (e) => <span title={e.ts}>{when(e.ts)}</span> },
+  { id: "kind", head: "Kind", sort: (e) => KIND[e.kind] ?? e.kind, cell: (e) => <Badge variant={e.kind === "unverified" || e.kind === "refused" ? "destructive" : "secondary"}>{KIND[e.kind] ?? e.kind}</Badge> },
+  { id: "who", head: "Who", sort: (e) => e.who, className: "text-muted-foreground", cell: (e) => e.who },
+  { id: "what", head: "What", className: "max-w-2xl whitespace-pre-wrap break-words", cell: (e) => entryText(e) },
+];
+
+const ENTRY_FILTERS: TableFilter<TicketEntry>[] = [
+  { id: "kind", label: "Kind", value: (e) => e.kind, word: (k) => KIND[k] ?? k },
+  { id: "who", label: "Who", value: (e) => e.who },
+];
+
 /**
  * A player's /report: the chat lines the game attached, as the game wrote them, the reported player's marked. Nothing is
  * done to the reported player by an agent: a person decides (issue #210).
@@ -438,23 +452,18 @@ export function TicketPage() {
             <Section title="Your feedback">
               <FeedbackBox kind="ticket" subject={String(t.id)} />
             </Section>
-            <Section title={`Timeline (${d.entries.length})`}>
-              <Card>
-                <CardContent className="flex flex-col divide-y">
-                  {d.entries.map((e) => (
-                    <div key={e.n} className="grid gap-1 py-2 text-sm md:grid-cols-[11rem_7rem_7rem_1fr] md:gap-3">
-                      <span className="text-muted-foreground tabular-nums" title={e.ts}>
-                        {when(e.ts)}
-                      </span>
-                      <span>
-                        <Badge variant={e.kind === "unverified" || e.kind === "refused" ? "destructive" : "secondary"}>{KIND[e.kind] ?? e.kind}</Badge>
-                      </span>
-                      <span className="text-muted-foreground">{e.who}</span>
-                      <div className="min-w-0 whitespace-pre-wrap break-words">{entryText(e)}</div>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+            <Section title="Timeline">
+              <DataTable
+                inner
+                rows={d.entries}
+                rowKey={(e) => e.n}
+                columns={ENTRY_COLUMNS}
+                filters={ENTRY_FILTERS}
+                sort={{ by: "when", dir: "asc" }}
+                text={(e) => `${KIND[e.kind] ?? e.kind} ${e.who} ${entryText(e)}`}
+                find="What happened, e.g. plan"
+                empty="Nothing is recorded for this ticket yet."
+              />
             </Section>
             <Section title={`In the agent activity (${d.calls.length})`}>
               <p className="text-sm text-muted-foreground">Every tool call that belongs to this ticket: what the agent read, its calls to the ticket, and the calls of the plan.</p>
