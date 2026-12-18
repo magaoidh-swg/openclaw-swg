@@ -233,6 +233,10 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `preventDefault` keeps the field's focus and cursor.
 - The web application's type check is `bun x tsc -b` in `apps/web`. `npx tsc` there installs a
   package of that name that is not the compiler.
+- **Two things in one list never share an id.** An id made from two kinds of name (`<prefix>-<heading>` and
+  `<prefix>-<tool>`) collides when a tool is named like its heading (the tool `world` under the heading
+  `world`): the label then points at the wrong element, and a browser test finds two. Put the kind into the id
+  (`…-heading-<id>`, `…-tool-<name>`), as `apps/web/src/pages/rules-tools.tsx` does (#427).
 
 ## Trying it in a browser
 
