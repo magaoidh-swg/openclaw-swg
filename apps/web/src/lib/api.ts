@@ -534,7 +534,7 @@ export interface WorldChange {
   updated: string;
   text: string;
   /** A character that answers by itself: the last lines said with it. */
-  said?: Array<{ t: number; who: string; text: string }>;
+  said?: Array<{ t: number; who: string; text: string; /** The game would not say it (#446): why. */ unsaid?: string }>;
   /** A change with a place on the planetary map: whether the game had it at the last look (null: it did not answer), and when. */
   map?: { on: boolean | null; at: string };
 }

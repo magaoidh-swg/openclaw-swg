@@ -1,4 +1,5 @@
 import type { ContentKind } from "@/lib/api";
+import { wouldHaveSaid } from "@/lib/voice-lines";
 import { KINDS } from "@/lib/words";
 export function when(ts: string | undefined): string {
   if (!ts) return "";
@@ -51,6 +52,9 @@ export function eventText(raw: string, hasScene: boolean): string {
       if (v[k] === undefined || (k === "scene" && hasScene)) continue;
       parts.push(k === "kind" || k === "text" || k === "detail" ? String(v[k]) : `${k}=${String(v[k])}`);
     }
+    // a character's line the game would not say (#446): kept with the event, shown after why
+    const kept = wouldHaveSaid(v.line);
+    if (kept) parts.push(kept);
     if (v.ok === false) parts.push("FAILED");
     return parts.join(" · ");
   } catch {
