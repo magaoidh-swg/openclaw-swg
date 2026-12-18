@@ -70,5 +70,16 @@ export const GOD_MINUTE = [
   "",
 ].join("\n");
 
+/**
+ * The Chronicles' own lines about Mara's quest (#416), in the form of pgc_quests.java:2133: `player=(<oid>,<name>,
+ * <station id>)`, the id signed as the database holds it. Mara is on neither list; the report shows her lines because
+ * CURRENT shows her using an admin power.
+ */
+export const CHRONICLES = [
+  "20261217121300:SwgGameServer:4242:CustomerService:chronicles_progression: player=(301,Mara Quell,-1987650001) Shared Chronicles Holocron quest=(9101,301,Mara Quell,A test of nerve) questWeight=3 (from 301)",
+  "20261217121400:SwgGameServer:4242:CustomerService:chronicles_quest: player=(301,Mara Quell,-1987650001) Shared Chronicles Holocron quest=(9101,301,Mara Quell,A test of nerve) Quest Abandoned after 120 seconds (from 301)",
+  "",
+].join("\n");
+
 /** What a report must never show of these files. */
-export const SECRETS = ["kirasecret", "vexsecret", "10.20.30.4", "2233733295", "2061234001", "5002", "7007", "7008", "9009", "Vex", "Rhen"];
+export const SECRETS = ["kirasecret", "vexsecret", "10.20.30.4", "2233733295", "2061234001", "5002", "7007", "7008", "9009", "1987650001", "2307317295", "Vex", "Rhen"];

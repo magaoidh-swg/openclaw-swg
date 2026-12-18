@@ -36,11 +36,11 @@ async function start(o: { password?: string } = {}) {
   const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   let cookie = "";
   if (o.password) {
-    const r = await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: o.password }) });
+    const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: o.password }) });
     cookie = (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   }
   const get = async (path: string) => json(await fetch(`${base}${path}`, { headers: { cookie } }));
-  const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+  const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
   return { store, get, post };
 }
 

@@ -27,6 +27,7 @@ class Scripted:
         choice: ModelChoice,
         instructions: str | None = None,
         lessons: Sequence[str] = (),
+        page: object = None,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, instructions, lessons
         self.chosen.append(choice)

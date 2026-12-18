@@ -955,7 +955,7 @@ flowchart TD
 with the titles of the chosen side), Standing (rows: faction picker, at least), Levels from/to
 (two numbers), Professions (nine checkboxes), Has completed / has not completed (a quest picker,
 the same as the `quest` tool's names), Has badges (a badge picker), Guilds (a picker that finds a
-guild in the game). "What the words mean" gains each term.
+guild in the game). The Glossary gains each term.
 
 **Size.** Large (service, web, one bridge change for the new `inspect` keys). New game image:
 yes, for the `inspect` keys. **Risk:** low; it only narrows. A character's faction is not

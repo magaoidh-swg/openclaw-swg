@@ -1,6 +1,6 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Set the server's version in every file that carries it. Run from the repository root:
-//   node scripts/bump-version.mjs 0.24.0
+//   bun scripts/bump-version.mjs 0.24.0
 //
 // Each file is changed at its own version line only. Replacing the old version string everywhere
 // is wrong: a lock file also holds other packages' ranges, and "^20.19.0" contains "0.19.0".
@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const next = process.argv[2] ?? "";
 if (!/^\d+\.\d+\.\d+$/.test(next)) {
-  console.error("usage: node scripts/bump-version.mjs <major.minor.patch>");
+  console.error("usage: bun scripts/bump-version.mjs <major.minor.patch>");
   process.exit(2);
 }
 const now = JSON.parse(readFileSync("package.json", "utf8")).version;
@@ -20,8 +20,6 @@ if (now === next) {
 /** [file, the exact text that carries the version now, the same text with the new one] */
 const places = [
   ["package.json", `"version": "${now}"`, `"version": "${next}"`],
-  ["package-lock.json", `"name": "swg-gamemaster",\n  "version": "${now}"`, `"name": "swg-gamemaster",\n  "version": "${next}"`],
-  ["package-lock.json", `"name": "swg-gamemaster",\n      "version": "${now}"`, `"name": "swg-gamemaster",\n      "version": "${next}"`],
   ["drivers/swg-source/main.ts", `export const VERSION = "${now}";`, `export const VERSION = "${next}";`],
   ["drivers/core3/main.ts", `export const VERSION = "${now}";`, `export const VERSION = "${next}";`],
   ["apps/web/package.json", `"version": "${now}"`, `"version": "${next}"`],

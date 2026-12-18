@@ -7,6 +7,7 @@ import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
 import { TURN_LIMITS_DEFAULT, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
+import { CORE_HELD, waitsView } from "../core/held.ts";
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
@@ -42,7 +43,7 @@ async function start(): Promise<{ base: string; store: Store }> {
 }
 
 async function signIn(base: string): Promise<string> {
-  const r = await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: PASSWORD }) });
+  const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
   expect(r.status).toBe(200);
   return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
@@ -115,7 +116,7 @@ describe("web application", () => {
     expect((await fetch(`${base}/api/places/check?planet=naboo&x=90000&z=4`)).status).toBe(400);
 
     const arc = (x: number) => ({ kind: "arc", title: "The Quiet Siege", summary: "Theed is watched.", text: "Someone has set up in the city.", data: JSON.stringify({ phases: [{ title: "The watchers", text: "A tent appears.", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x, z: 4150 }] }] }) });
-    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const refused = await save(arc(-5200));
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { error: string }).error).toMatch(/^The arc names something this game does not have, or puts something where no player can stand\. 1\. world change 1 of phase 1 "The watchers" is at naboo -5200, 4150, which is inside a building\. Use x -5212, z 4158 instead\.$/);
@@ -123,7 +124,7 @@ describe("web application", () => {
     const saved = (await (await save(arc(-5212))).json()) as { id: string };
     // a draft written before the building stood there is asked about again when it is approved
     await store.saveContent({ id: "old-arc-0000", ...arc(-5200), kind: "arc", author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
-    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) });
+    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
     const held = await approve("old-arc-0000");
     expect(held.status).toBe(400);
     expect(((await held.json()) as { error: string }).error).toContain("so it was not approved");
@@ -145,7 +146,7 @@ describe("web application", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const theme = { kind: "theme", title: "Spice shortage", summary: "Spice is short.", text: "Prices are up." };
     const scoped = (await (await save({ ...theme, id: "spice-0000", scope: { planets: ["tatooine", "rori"] } })).json()) as { id: string; scope: unknown };
     expect(scoped.scope).toEqual({ planets: ["rori", "tatooine"] });
@@ -172,13 +173,13 @@ describe("web application", () => {
 
     // checked again on approval: the driver's list may have changed since it was saved
     ground = ["tatooine", "naboo"];
-    const held = await fetch(`${base}/api/content/${scoped.id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) });
+    const held = await fetch(`${base}/api/content/${scoped.id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
     expect(held.status).toBe(400);
     expect(((await held.json()) as { error: string }).error).toMatch(/^It was not approved: where it applies: rori is not a planet of this game/);
     ground = ["tatooine", "naboo", "rori"];
-    expect((await fetch(`${base}/api/content/${scoped.id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) })).status).toBe(200);
+    expect((await fetch(`${base}/api/content/${scoped.id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) })).status).toBe(200);
     // a copy keeps it
-    const copy = (await (await fetch(`${base}/api/content/${scoped.id}/copy`, { method: "POST", body: "{}" })).json()) as { scope: unknown };
+    const copy = (await (await fetch(`${base}/api/content/${scoped.id}/copy`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json()) as { scope: unknown };
     expect(copy.scope).toEqual({ planets: ["rori", "tatooine"] });
   });
 
@@ -189,8 +190,8 @@ describe("web application", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
-    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) });
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
     const error = async (r: Response) => ((await r.json()) as { error: string }).error;
     const arc = (world: unknown[]) => ({ kind: "arc", title: "Dust", summary: "Storms.", text: "Dust everywhere.", data: { phases: [{ title: "Storm", text: "It blows.", world }] }, scope: { planets: ["tatooine"] } });
 
@@ -229,19 +230,19 @@ describe("web application", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: true, auth: false, access: "open" });
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: true, auth: false, access: "open", reach: { allow: null } });
     expect((await fetch(`${base}/api/overview`)).status).toBe(200);
-    expect((await fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify({ kind: "theme", title: "T", summary: "S", text: "X" }) })).status).toBe(200);
+    expect((await fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "theme", title: "T", summary: "S", text: "X" }) })).status).toBe(200);
     // the MCP endpoint still needs its token
-    expect((await fetch(`${base}/mcp`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
   });
 
   it("answers nothing from the store without signing in, and refuses a wrong password", async () => {
     const { base } = await start();
     for (const path of ["overview", "stories", "stories/the-well-0000", "calls", "events", "characters", "stream"]) expect((await fetch(`${base}/api/${path}`)).status, path).toBe(401);
-    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false, auth: true, access: "password" });
-    expect((await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: "wrong horse battery" }) })).status).toBe(401);
-    expect((await fetch(`${base}/api/login`, { method: "POST", body: "not json" })).status).toBe(401);
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false, auth: true, access: "password", reach: { allow: null } });
+    expect((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "wrong horse battery" }) })).status).toBe(401);
+    expect((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: "not json" })).status).toBe(401);
     expect((await fetch(`${base}/api/overview`, { headers: { cookie: "gm_session=forged" } })).status).toBe(401);
   });
 
@@ -251,7 +252,7 @@ describe("web application", () => {
     expect(cookie).toMatch(/^gm_session=[0-9a-f]{64}$/);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
-    expect(await get("me")).toEqual({ signedIn: true, auth: true, access: "password" });
+    expect(await get("me")).toEqual({ signedIn: true, auth: true, access: "password", reach: { allow: null } });
     const overview = await get("overview");
     expect(overview).toMatchObject({ version: "9.9.9", tools: 3, store: { kind: "memory" }, last24h: { openStories: 1, calls: 2, failedCalls: 1, events: 2 } });
     expect((await get("stories?status=open")).map((s: { id: string }) => s.id)).toEqual(["the-well-0000"]);
@@ -274,10 +275,10 @@ describe("web application", () => {
   it("is read-only, says so for unknown paths, and forgets a session on sign-out", async () => {
     const { base } = await start();
     const cookie = await signIn(base);
-    expect((await fetch(`${base}/api/stories`, { method: "POST", headers: { cookie } })).status).toBe(405);
+    expect((await fetch(`${base}/api/stories`, { method: "POST", headers: { cookie, "content-type": "application/json" } })).status).toBe(405);
     expect((await fetch(`${base}/api/nothing`, { headers: { cookie } })).status).toBe(404);
     expect((await fetch(`${base}/api/stories/missing-0000`, { headers: { cookie } })).status).toBe(404);
-    expect((await fetch(`${base}/api/logout`, { method: "POST", headers: { cookie } })).status).toBe(200);
+    expect((await fetch(`${base}/api/logout`, { method: "POST", headers: { cookie, "content-type": "application/json" } })).status).toBe(200);
     expect((await fetch(`${base}/api/overview`, { headers: { cookie } })).status).toBe(401);
   });
 
@@ -332,7 +333,7 @@ describe("the operator's actions", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    const run = (name: string, args: unknown) => fetch(`${base}/api/tools/${name}`, { method: "POST", body: JSON.stringify({ args }) });
+    const run = (name: string, args: unknown) => fetch(`${base}/api/tools/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ args }) });
     return { base, run, store };
   }
 
@@ -366,6 +367,118 @@ describe("the operator's actions", () => {
     expect(said.driver).toBe("test-driver");
     expect(said.features).toEqual(["studio", "lore", "stories", "characters", "changes", "modes", "usage"]);
     expect(said.actions).toBe(false);
+  });
+
+  it("lists the game's resource classes and war regions for the arc form, and says why when it has none", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const serve = async (o: Partial<Parameters<typeof createWeb>[0]>) => {
+      const web = createWeb({ store: async () => store, info: async () => ({}), tools: () => [], ...o });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const get = async (base: string, path: string) => (await fetch(`${base}${path}`)).json();
+    const classes = [{ name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine"] }];
+    const regions = [
+      { name: "gcw_region_tatooine_9", planet: "tatooine", region: true, label: "Tatooine Bestine" },
+      { name: "gcw_region_tatooine_12", planet: "tatooine", region: true },
+    ];
+    const base = await serve({ resources: { on: async () => true, view: async () => ({}), classes: async () => classes }, warRegions: async () => regions });
+    expect(await get(base, "/api/resources/classes")).toEqual({ classes });
+    expect(await get(base, "/api/war-regions")).toEqual({ regions });
+    // the game's tables cannot be read now: an empty list with the reason, never a made-up one
+    const unread = await serve({ resources: { on: async () => true, view: async () => ({}), classes: async () => [] }, warRegions: async () => Promise.reject(new Error("no container")) });
+    expect(await get(unread, "/api/resources/classes")).toEqual({ classes: [], problem: "the game's resource tables could not be read" });
+    expect(await get(unread, "/api/war-regions")).toEqual({ regions: [], problem: "the game's war score table could not be read" });
+    const none = await serve({});
+    expect(await get(none, "/api/resources/classes")).toEqual({ classes: [], problem: "this server has no game whose resource classes it can read" });
+    expect(await get(none, "/api/war-regions")).toEqual({ regions: [], problem: "this server has no game whose war regions it can read" });
+    // a push on the war score in the list of world changes names its region as the game does, where the server knows the name
+    for (const [n, region] of ["gcw_region_tatooine_9", "gcw_region_tatooine_12"].entries()) {
+      await store.addWorldChange({ id: `w-bbbb000${n}`, key: `w-bbbb000${n}`, kind: "gcw", spec: JSON.stringify({ kind: "gcw", side: "rebel", points: 5000, region }) }, `2026-12-16T12:4${n}:00.000Z`);
+    }
+    const texts = async (from: string) => ((await get(from, "/api/world")) as Array<{ text: string }>).map((c) => c.text);
+    expect(await texts(base)).toEqual(["5000 war points for the Rebellion in Tatooine Bestine (gcw_region_tatooine_9)", "5000 war points for the Rebellion in gcw_region_tatooine_12"]);
+    // names that cannot be read, or a server with no game: the id, as it is saved
+    const byId = ["5000 war points for the Rebellion in gcw_region_tatooine_9", "5000 war points for the Rebellion in gcw_region_tatooine_12"];
+    expect(await texts(unread)).toEqual(byId);
+    expect(await texts(none)).toEqual(byId);
+  });
+
+  it("serves the game's names by kind for a form's select, checks every query value, and says plainly when the game is not answering", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const serve = async (o: Partial<Parameters<typeof createWeb>[0]>) => {
+      const web = createWeb({ store: async () => store, info: async () => ({}), tools: () => [], ...o });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const get = async (base: string, path: string) => {
+      const r = await fetch(`${base}${path}`);
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    const asked: Array<[string, string, number]> = [];
+    const raider = { id: "tusken_raider", label: "Tusken raider", detail: "level 22 · tatooine · tusken" };
+    const base = await serve({
+      catalog: {
+        search: async (kind, text, limit) => {
+          asked.push([kind, text, limit]);
+          return kind === "lair" ? { rows: [], more: false, problem: "The game is not answering, so its lair types cannot be listed now." } : { rows: [raider], more: true };
+        },
+        one: async (kind, id) => (id === "tusken_raider" ? { state: "known", row: raider } : id === "tusken_raidr" ? { state: "unknown", close: ["tusken_raider"] } : { state: "unchecked", why: `the ${kind} table could not be read` }),
+      },
+    });
+    // rows of { id, label, detail }: the id is what a form saves
+    expect(await get(base, "/api/catalog?kind=creature&q=tusken%20raider&limit=5")).toEqual({ status: 200, body: { kind: "creature", rows: [raider], more: true } });
+    expect(asked).toEqual([["creature", "tusken raider", 5]]);
+    // no text lists the first rows; the limit has a default and a most; a fixed list is asked for whole
+    await get(base, "/api/catalog?kind=item");
+    await get(base, "/api/catalog?kind=item&limit=100000");
+    await get(base, "/api/catalog?kind=item&limit=-3");
+    await get(base, "/api/catalog?kind=xp");
+    expect(asked.slice(1)).toEqual([["item", "", 20], ["item", "", 200], ["item", "", 20], ["xp", "", 200]]);
+    // the game is not answering: no rows, and the sentence the field shows
+    expect(await get(base, "/api/catalog?kind=lair&q=bantha")).toEqual({ status: 200, body: { kind: "lair", rows: [], more: false, problem: "The game is not answering, so its lair types cannot be listed now." } });
+    // every query value is checked by pattern before anything is asked
+    const before = asked.length;
+    for (const bad of ["/api/catalog", "/api/catalog?kind=ship", "/api/catalog?kind=__proto__", "/api/catalog?kind=creature;rm", "/api/catalog?kind=place"]) {
+      const said = await get(base, bad);
+      expect(said.status, bad).toBe(400);
+      expect(said.body.error, bad).toBe("kind: one of creature, item, buff, skill, relic, xp, template, prop, lair, quest, mood");
+    }
+    for (const bad of ["q=a%5Cb", "q=a*b", "q=%24(reboot)", "q=a%0Ab", `q=${"x".repeat(61)}`]) {
+      const said = await get(base, `/api/catalog?kind=creature&${bad}`);
+      expect(said.status, bad).toBe(400);
+      expect(String(said.body.error), bad).toMatch(/^q: the text to look for/);
+    }
+    for (const bad of ["id=", "id=a%20b", "id=a%3Bb", `id=${"x".repeat(201)}`]) {
+      const said = await get(base, `/api/catalog?kind=creature&${bad}`);
+      expect(said.status, bad).toBe(400);
+      expect(String(said.body.error), bad).toMatch(/^id: one name of the game's/);
+    }
+    expect(asked).toHaveLength(before);
+    // one name, with nothing saved: known with its row, unknown with close names, or not checked with the reason
+    expect((await get(base, "/api/catalog?kind=creature&id=tusken_raider")).body).toEqual({ kind: "creature", id: "tusken_raider", state: "known", rows: [raider] });
+    expect((await get(base, "/api/catalog?kind=creature&id=tusken_raidr")).body).toEqual({ kind: "creature", id: "tusken_raidr", state: "unknown", rows: [], close: ["tusken_raider"] });
+    expect((await get(base, "/api/catalog?kind=creature&id=bantha")).body).toEqual({ kind: "creature", id: "bantha", state: "unchecked", rows: [], problem: "Not checked: the creature table could not be read." });
+    expect(await store.listContent({})).toEqual([]);
+
+    // a lookup that throws is a sentence, never a 500
+    const broken = await serve({ catalog: { search: () => Promise.reject(new Error("no container")), one: () => Promise.reject(new Error("no container")) } });
+    expect((await get(broken, "/api/catalog?kind=creature&q=tusken")).body).toEqual({ kind: "creature", rows: [], more: false, problem: "The game is not answering, so its creatures cannot be listed now (no container). A name typed here is saved as it is and checked when the game is back." });
+    expect((await get(broken, "/api/catalog?kind=creature&id=bantha")).body).toMatchObject({ state: "unchecked", problem: "Not checked: no container." });
+
+    // a server with no game: nothing to list, said so; the lists the service ships are still offered
+    const none = await serve({});
+    expect((await get(none, "/api/catalog?kind=creature&q=tusken")).body).toEqual({ kind: "creature", rows: [], more: false, problem: "This server has no game to read, so its creatures cannot be listed. A name typed here is saved as it is and not checked." });
+    const xp = (await get(none, "/api/catalog?kind=xp&q=quest")).body as { rows: Array<{ id: string }>; shipped?: boolean; problem?: string };
+    expect(xp.shipped).toBe(true);
+    expect(xp.problem).toBeUndefined();
+    expect(xp.rows.map((r) => r.id)).toContain("quest_combat");
+    expect(((await get(none, "/api/catalog?kind=mood")).body.rows as Array<{ id: string }>).map((r) => r.id)).toContain("npc_sitting_chair");
+    expect((await get(none, "/api/catalog?kind=creature&id=bantha")).body).toMatchObject({ state: "unchecked", problem: "Not checked: this server has no game to ask." });
   });
 
   it("serves the resource report, and has the feature only while there is a report to show", async () => {
@@ -429,7 +542,7 @@ describe("the operator's actions", () => {
     };
     const base = await serve(PASSWORD);
     const cookie = await signIn(base);
-    const post = (body: unknown, at = base, headers: Record<string, string> = { cookie }) => fetch(`${at}/api/audit`, { method: "POST", headers, body: JSON.stringify(body) });
+    const post = (body: unknown, at = base, headers: Record<string, string> = { cookie }) => fetch(`${at}/api/audit`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
     // signed in is not enough: the password is asked for again, and a wrong one is refused
     const first = await post({ days: 7 });
     expect(first.status).toBe(403);
@@ -464,11 +577,11 @@ describe("the operator's actions", () => {
     const on = await serve(true);
     expect(await (await fetch(`${on}/api/events/the-gathering/attendance`)).json()).toEqual({ attendance: { event: "the-gathering", state: "open", attendees: [{ character: "kira", minutes: 4 }] }, canClose: true });
     expect(await (await fetch(`${on}/api/events/no-such/attendance`)).json()).toEqual({ attendance: null, canClose: true });
-    expect(await (await fetch(`${on}/api/events/the-gathering/close`, { method: "POST" })).json()).toEqual({ text: "the-gathering closed" });
-    expect((await fetch(`${on}/api/events/no-such/close`, { method: "POST" })).status).toBe(404);
+    expect(await (await fetch(`${on}/api/events/the-gathering/close`, { method: "POST", headers: { "content-type": "application/json" } })).json()).toEqual({ text: "the-gathering closed" });
+    expect((await fetch(`${on}/api/events/no-such/close`, { method: "POST", headers: { "content-type": "application/json" } })).status).toBe(404);
     const off = await serve(false);
     expect(((await (await fetch(`${off}/api/events/the-gathering/attendance`)).json()) as { canClose: boolean }).canClose).toBe(false);
-    expect((await fetch(`${off}/api/events/the-gathering/close`, { method: "POST" })).status).toBe(403);
+    expect((await fetch(`${off}/api/events/the-gathering/close`, { method: "POST", headers: { "content-type": "application/json" } })).status).toBe(403);
     expect(closed).toEqual(["the-gathering"]);
   });
 
@@ -482,12 +595,12 @@ describe("the operator's actions", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (): Promise<any> => (await fetch(`${base}/api/arcs/the-raids-0000`)).json();
     expect(await get()).toMatchObject({ outcomes: [{ id: "held" }, { id: "fell" }], outcomeFixed: false, run: { state: "ended", endCause: "last_phase", outcome: "fell" } });
-    const correct = (outcome: unknown, at = base) => fetch(`${at}/api/arcs/the-raids-0000/outcome`, { method: "POST", body: JSON.stringify({ outcome }) });
+    const correct = (outcome: unknown, at = base) => fetch(`${at}/api/arcs/the-raids-0000/outcome`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ outcome }) });
     expect((await correct("won")).status).toBe(400);
     expect(((await (await correct(5)).json()) as { error: string }).error).toContain("outcome: the id");
     expect(await (await correct("held")).json()).toMatchObject({ outcome: "held" });
     expect((await get()).log.at(-1)).toMatchObject({ kind: "outcome", text: "the outcome was corrected by operator: Anchorhead fell became Anchorhead held" });
-    expect((await fetch(`${base}/api/arcs/no-such-0000/outcome`, { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await fetch(`${base}/api/arcs/no-such-0000/outcome`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(404);
     const off = await startWith(false);
     expect((await correct("held", off.base)).status).toBe(403);
   });
@@ -552,11 +665,11 @@ describe("the operator's actions", () => {
     const one = (await (await fetch(`${base}/api/content/may-signal-0000`)).json()) as any;
     expect(one.content.warnings).toContain(overlap);
     // with one arc at once, the draft would wait; the warning is read again, never kept stale
-    expect((await fetch(`${base}/api/schedule`, { method: "POST", body: JSON.stringify({ atOnce: 1 }) })).status).toBe(200);
+    expect((await fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ atOnce: 1 }) })).status).toBe(200);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(((await (await fetch(`${base}/api/content/may-signal-0000`)).json()) as any).content.warnings.at(-1)).toMatch(/^With it, 2 arcs would run at once; this server runs 1 at once \(Settings\): it would wait/);
     // a person may still approve it: a warning, not a refusal
-    expect((await fetch(`${base}/api/content/may-signal-0000/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) })).status).toBe(200);
+    expect((await fetch(`${base}/api/content/may-signal-0000/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) })).status).toBe(200);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(((await (await fetch(`${base}/api/content/may-signal-0000`)).json()) as any).content.warnings).toBeUndefined();
   });
@@ -574,7 +687,7 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${base}/api/arcs`)).json()) as any[]).find((a) => a.arc.id === "spring-market-0000")).toMatchObject({ place: "scheduled" });
     // the settings: on and two at once unless changed; a person changes them while actions are on
     expect(await (await fetch(`${base}/api/schedule`)).json()).toMatchObject({ on: true, atOnce: 2, armed: 1, running: 0, actions: true });
-    const save = (body: unknown, at = base) => fetch(`${at}/api/schedule`, { method: "POST", body: JSON.stringify(body) });
+    const save = (body: unknown, at = base) => fetch(`${at}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     expect((await save({ atOnce: 0 })).status).toBe(400);
     expect((await save({ on: "no" })).status).toBe(400);
     expect((await save({})).status).toBe(400);
@@ -583,14 +696,14 @@ describe("the operator's actions", () => {
     const off = await startWith(false);
     expect((await save({ on: true }, off.base)).status).toBe(403);
     // sent back to draft: it leaves the roadmap with the lore, and its log says who
-    expect((await fetch(`${base}/api/content/spring-market-0000/state`, { method: "POST", body: JSON.stringify({ state: "draft" }) })).status).toBe(200);
+    expect((await fetch(`${base}/api/content/spring-market-0000/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "draft" }) })).status).toBe(200);
     expect(await one()).toMatchObject({ armed: { state: "disarmed", status: "taken off the roadmap by operator (it is draft now)" } });
     expect((await one()).place).toBeUndefined();
   });
 
   it("keeps a person's feedback with a copy of what it is about, and 'should have asked' pauses the mode that ran without asking", async () => {
     const { base, store } = await startWith(true);
-    const send = async (body: unknown) => fetch(`${base}/api/feedback`, { method: "POST", body: JSON.stringify(body) });
+    const send = async (body: unknown) => fetch(`${base}/api/feedback`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const got = async (r: Response): Promise<any> => r.json();
     const ticket = await store.addTicket({ player: "kira", words: "I lost the datapad.", role: "support", client: "test" }, "2026-12-16T12:00:00.000Z");
@@ -619,7 +732,7 @@ describe("the operator's actions", () => {
     const list = async (q = ""): Promise<any[]> => (await fetch(`${base}/api/feedback${q}`)).json() as Promise<any[]>;
     expect((await list()).map((f) => f.kind)).toEqual(["studio_turn", "approval", "story", "ticket"]);
     expect((await list(`?kind=approval&subject=${unasked.id}`)).map((f) => f.verdict)).toEqual(["should_have_asked"]);
-    const act = (n: number, what: string) => fetch(`${base}/api/feedback/${n}/${what}`, { method: "POST", body: "{}" });
+    const act = (n: number, what: string) => fetch(`${base}/api/feedback/${n}/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect((await got(await act(t.feedback.n, "dismiss"))).feedback.state).toBe("dismissed");
     expect((await list()).map((f) => f.kind)).not.toContain("ticket");
     expect((await list("?state=dismissed")).map((f) => f.kind)).toEqual(["ticket"]);
@@ -638,7 +751,7 @@ describe("the operator's actions", () => {
     const issue = await store.addProposal({ kind: "issue", scope: "product", title: "Warps for Kira", text: "kira was warped into a wall.", why: "Walls.", feedback: [f1.n], by: "Reviewer" }, at);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const got = async (r: Response): Promise<any> => r.json();
-    const act = (n: number, what: string, body: unknown = {}) => fetch(`${base}/api/proposals/${n}/${what}`, { method: "POST", body: JSON.stringify(body) });
+    const act = (n: number, what: string, body: unknown = {}) => fetch(`${base}/api/proposals/${n}/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const listed = await got(await fetch(`${base}/api/proposals`));
     expect(listed).toMatchObject({ actions: true, review: false, weekly: false, runs: [] });
     // shown with every name replaced again, and the address of GitHub's new-issue page
@@ -671,15 +784,15 @@ describe("the operator's actions", () => {
     expect((await act(other.n, "dismiss")).status).toBe(400);
     expect(await got(await act(other.n, "dismiss", { why: "We like long answers." }))).toMatchObject({ state: "dismissed", decidedWhy: "We like long answers." });
     // the weekly review is a setting, off until a person switches it on
-    expect(await got(await fetch(`${base}/api/reviews/weekly`, { method: "POST", body: JSON.stringify({ on: true }) }))).toEqual({ weekly: true });
+    expect(await got(await fetch(`${base}/api/reviews/weekly`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: true }) }))).toEqual({ weekly: true });
     expect((await got(await fetch(`${base}/api/proposals`))).weekly).toBe(true);
-    expect((await fetch(`${base}/api/reviews`, { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await fetch(`${base}/api/reviews`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(404);
   });
 
   it("keeps the server's lessons: a person writes, retires and restores one, inside the limits, and none names a character", async () => {
     const { base, store } = await startWith(true);
     await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "x" }, "2026-12-16T12:00:00.000Z");
-    const add = (body: unknown, at = base) => fetch(`${at}/api/lessons`, { method: "POST", body: JSON.stringify(body) });
+    const add = (body: unknown, at = base) => fetch(`${at}/api/lessons`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const got = async (r: Response): Promise<any> => r.json();
     expect(await got(await fetch(`${base}/api/lessons`))).toEqual({ actions: true, lessons: [] });
@@ -690,7 +803,7 @@ describe("the operator's actions", () => {
     // ten for every job, then no more until one is retired
     for (let i = 0; i < 10; i++) expect((await add({ text: `Lesson ${i}.`, scope: "all" })).status).toBe(200);
     expect((await got(await add({ text: "One more.", scope: "all" }))).error).toBe("every job of the Studio has 10 active lessons, the most it may have: retire one to make room");
-    const act = (n: number, what: string) => fetch(`${base}/api/lessons/${n}/${what}`, { method: "POST", body: "{}" });
+    const act = (n: number, what: string) => fetch(`${base}/api/lessons/${n}/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect(await got(await act(2, "retire"))).toMatchObject({ n: 2, state: "retired", retiredBy: "operator" });
     expect((await add({ text: "One more.", scope: "all" })).status).toBe(200);
     // full again: the retired one cannot come back until there is room
@@ -720,7 +833,7 @@ describe("the operator's actions", () => {
       { role: "assistant", kind: "said", text: "Hello, Captain." },
     ]);
     expect(JSON.stringify(read)).not.toContain("the prompt");
-    const forget = (body: unknown, at = base) => fetch(`${at}/api/sessions/forget`, { method: "POST", body: JSON.stringify(body) });
+    const forget = (body: unknown, at = base) => fetch(`${at}/api/sessions/forget`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     expect((await forget({})).status).toBe(400);
     expect((await forget({ session: "not a session" })).status).toBe(400);
     expect(await got(await forget({ session: "support.kira" }))).toEqual({ forgotten: 1 });
@@ -735,7 +848,7 @@ describe("the operator's actions", () => {
   it("keeps notes about players (#217): a person adds one for a name answered here, changes it and deletes it, inside the limits", async () => {
     const { base, store } = await startWith(true);
     await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
-    const add = (body: unknown, at = base) => fetch(`${at}/api/notes`, { method: "POST", body: JSON.stringify(body) });
+    const add = (body: unknown, at = base) => fetch(`${at}/api/notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const got = async (r: Response): Promise<any> => r.json();
     expect(await got(await fetch(`${base}/api/notes`))).toEqual({ actions: true, names: ["Support"], notes: [] });
@@ -749,9 +862,9 @@ describe("the operator's actions", () => {
     await store.addPlayerNote({ player: "tobin", name: "support", text: "His own.", source: "agent", by: "Support" }, "2026-12-16T12:00:00.000Z");
     expect((await got(await fetch(`${base}/api/notes?player=Kira`))).notes).toHaveLength(20);
     expect((await got(await fetch(`${base}/api/notes`))).notes).toHaveLength(21);
-    expect(await got(await fetch(`${base}/api/notes/${one.n}`, { method: "POST", body: JSON.stringify({ text: "Call her Captain." }) }))).toMatchObject({ n: one.n, text: "Call her Captain.", by: "operator", source: "person" });
-    expect(await got(await fetch(`${base}/api/notes/${one.n}/delete`, { method: "POST", body: "{}" }))).toEqual({ deleted: true });
-    expect((await fetch(`${base}/api/notes/${one.n}/delete`, { method: "POST", body: "{}" })).status).toBe(404);
+    expect(await got(await fetch(`${base}/api/notes/${one.n}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Call her Captain." }) }))).toMatchObject({ n: one.n, text: "Call her Captain.", by: "operator", source: "person" });
+    expect(await got(await fetch(`${base}/api/notes/${one.n}/delete`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }))).toEqual({ deleted: true });
+    expect((await fetch(`${base}/api/notes/${one.n}/delete`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(404);
     const off = await startWith(false);
     expect((await add({ player: "kira", name: "support", text: "x." }, off.base)).status).toBe(403);
   });
@@ -761,7 +874,7 @@ describe("the operator's actions", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const list = async (at = base): Promise<any> => (await fetch(`${at}/api/prompts`)).json();
     expect(await list()).toMatchObject({ actions: true, slots: [{ slot: "job:chat", versions: [] }, { slot: "job:story", versions: [] }, { slot: "job:arc", versions: [] }, { slot: "job:review", versions: [] }] });
-    const save = (path: string, body: unknown, at = base) => fetch(`${at}/api/prompts/job/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const save = (path: string, body: unknown, at = base) => fetch(`${at}/api/prompts/job/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const made = { text: "Write every story as a ballad.", base: "0123456789abcdef", why: "the owner likes songs" };
     expect((await save("voice", made)).status).toBe(404);
     expect(((await (await save("story", { ...made, text: " " })).json()) as { error: string }).error).toContain("cannot be empty");
@@ -803,7 +916,7 @@ describe("arcs in the web API", () => {
     const cookie = await signIn(base);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const post = async (path: string, data: unknown): Promise<{ status: number; body: any }> => {
-      const r = await fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+      const r = await fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
       return { status: r.status, body: await r.json() };
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -862,7 +975,7 @@ describe("arcs in the web API", () => {
   it("lists arcs with where each stands, and one arc with its phases and log", async () => {
     const { base, store } = await start();
     const cookie = await signIn(base);
-    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
     const phases = [
@@ -900,6 +1013,8 @@ describe("arcs in the web API", () => {
     expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0003")).toMatchObject({ map: { on: true, at: "2026-12-16T12:50:00.000Z" } });
     expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0001").map).toBeUndefined();
     await store.updateWorldChange("w-aaaa0003", { state: "removed" }, "2026-12-16T12:51:00.000Z");
+    // what was taken out again, the last taken out first: the World page's list
+    expect((await get("world?removed=1")).map((c: { id: string }) => c.id)).toEqual(["w-aaaa0003", "w-aaaa0002"]);
     expect((await get(`arcs/${made.id}`)).world).toMatchObject([{ id: "w-aaaa0001" }]);
     // told again: a new draft with the same words
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -915,7 +1030,7 @@ describe("arcs in the web API", () => {
     const cookie = await signIn(base);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
-    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
     expect((await fetch(`${base}/api/given`)).status).toBe(401);
     expect(await get("given")).toMatchObject({ days: 7, totals: { total: 0, count: 0 }, gifts: [], budgets: { characterDay: 100_000, agentDay: 300_000, arc: 500_000 }, today: { characters: [], agents: [], arcs: [] } });
 
@@ -961,9 +1076,9 @@ describe("content in the web API", () => {
   it("lets a signed-in operator write, edit, approve and read content, and nobody else", async () => {
     const { base, store } = await start();
     const body = { kind: "theme", title: "The Spice Shortage", summary: "Prices up, tempers short.", text: "Spice is scarce." };
-    expect((await fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) })).status).toBe(401);
+    expect((await fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status).toBe(401);
     const cookie = await signIn(base);
-    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const made: any = await (await post("content", body)).json();
     expect(made).toMatchObject({ kind: "theme", state: "draft", author: "human", version: 1 });
@@ -1032,7 +1147,7 @@ describe("approvals in the data API", () => {
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const cookie = await signIn(base);
     const get = async (path: string) => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json() as Promise<{ actions: boolean; approvals: Array<Record<string, unknown>> }>;
-    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
     // an agent's call, as it arrives over MCP
     const ask = async (count: number) => Number(/waiting for approval (\d+)/.exec((await runTool(view, "give", { count, player: "kira" }, { id: "1", client: "openclaw" })).text)?.[1]);
     return { base, cookie, get, post, ask, given, store };
@@ -1042,8 +1157,8 @@ describe("approvals in the data API", () => {
     const { base, ask, given } = await startWith(true);
     const id = await ask(5000);
     expect((await fetch(`${base}/api/approvals`)).status).toBe(401);
-    expect((await fetch(`${base}/api/approvals/${id}/approve`, { method: "POST", body: "{}" })).status).toBe(401);
-    expect((await fetch(`${base}/api/approvals/${id}/refuse`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/approvals/${id}/approve`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/approvals/${id}/refuse`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
     expect(given).toEqual([]);
   });
 
@@ -1104,6 +1219,37 @@ describe("approvals in the data API", () => {
     expect((await get("approvals?state=waiting")).approvals).toHaveLength(1);
   });
 
+  it("says what waits for a person on this server and what does not, before any call was made (#428)", async () => {
+    // a server that was given no lists shows none
+    const bare = await startWith(true);
+    expect(await bare.get("approvals?state=waiting")).toMatchObject({ approvals: [], waits: [], runs: [] });
+    // the lists come from what the service declares beside its reasons, for the tools and numbers of this server
+    const store = await openStore({});
+    const lists = waitsView(CORE_HELD, [{ what: "Reading a character", tool: "inspect", args: {} }, { what: "A tell to a player", tool: "tell", args: {} }, { what: "A waypoint", tool: "player", args: {} }], {
+      tools: ["grant", "inspect", "tell"],
+      numbers: { creditsCap: 10_000, bulkCount: 5, characterDay: 100_000, agentDay: 300_000, arc: 500_000 },
+      changes: (tool) => tool !== "inspect",
+    });
+    const web = createWeb({ password: PASSWORD, store: async () => store, info: async () => ({}), waits: () => lists, now: () => Date.parse("2026-12-16T13:00:00.000Z") });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    expect((await fetch(`${base}/api/approvals`)).status).toBe(401);
+    const cookie = await signIn(base);
+    for (const state of ["waiting", "decided", "unasked"]) {
+      const answer = (await (await fetch(`${base}/api/approvals?state=${state}`, { headers: { cookie } })).json()) as { waits: Array<{ what: string; kind: string }>; runs: Array<{ what: string; reads: boolean }> };
+      expect(answer.waits[0]).toEqual({ what: "A grant of more than 10,000 credits at once", kind: "held" });
+      expect(answer.waits.map((w) => w.kind)).toEqual(["held", "held", "held", "held", "held", "held", "setting", "setting", "setting"]);
+      // no arc tool here, so nothing about an arc; no placeholder left unfilled
+      expect(answer.waits.map((w) => w.what).join("\n")).not.toMatch(/\barc\b|[{}]/);
+      expect(answer.runs).toEqual([
+        { what: "Reading a character", reads: true },
+        { what: "A tell to a player", reads: false },
+      ]);
+    }
+  });
+
   it("lists what ran without asking apart from what a person decided", async () => {
     const { get, store } = await startWith(true);
     const base = { role: "gamemaster", client: "", tool: "world", args: '{"action":"place"}', reason: "inside the phase", expires: "2026-12-16T12:00:00.000Z" };
@@ -1124,7 +1270,7 @@ describe("approvals in the data API", () => {
 
 describe("modes", () => {
   const MODE: WebMode = {
-    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
+    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], toolsOff: [], everyTool: false, only: [], limits: [{ kind: "refusal", text: "No credits." }], acts: "anyone", actsText: "Any player.",
     policy: "all", policyFrom: "built in", policyBuiltIn: "all", policies: ["risky", "all"], free: [], token: true, agents: 0, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
   };
 
@@ -1151,7 +1297,7 @@ describe("modes", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    const post = (role: string, body: unknown) => fetch(`${base}/api/modes/${role}`, { method: "POST", body: JSON.stringify(body) });
+    const post = (role: string, body: unknown) => fetch(`${base}/api/modes/${role}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { base, post, saved };
   }
 
@@ -1159,7 +1305,7 @@ describe("modes", () => {
     const { base, post, saved } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const listed: any = await (await fetch(`${base}/api/modes`)).json();
-    expect(listed).toMatchObject({ actions: true, modes: [{ name: "support", policy: "all", policyFrom: "built in", limits: ["No credits."], token: true, tools: ["read", "fix"] }] });
+    expect(listed).toMatchObject({ actions: true, modes: [{ name: "support", policy: "all", policyFrom: "built in", limits: [{ kind: "refusal", text: "No credits." }], token: true, tools: ["read", "fix"] }] });
     const done = await post("support", { policy: "risky", other: "ignored" });
     expect(done.status).toBe(200);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1180,7 +1326,7 @@ describe("modes", () => {
     expect(saved).toEqual([]);
     const locked = await start();
     expect((await fetch(`${locked.base}/api/modes`)).status).toBe(401);
-    expect((await fetch(`${locked.base}/api/modes/support`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${locked.base}/api/modes/support`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
     // a server whose driver has no modes says so with an empty list
     expect(await (await fetch(`${locked.base}/api/modes`, { headers: { cookie: await signIn(locked.base) } })).json()).toEqual({ actions: false, modes: [] });
   });
@@ -1206,7 +1352,7 @@ describe("agents in the data API", () => {
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const cookie = await signIn(base);
     const get = (path: string) => fetch(`${base}/api/${path}`, { headers: { cookie } });
-    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
     const listed = async () => (await (await get("agents")).json()) as { actions: boolean; agents: Array<Record<string, unknown> & { id: string; defined?: string }>; fixed: unknown[] };
     return { base, store, agents, get, post, listed };
   }
@@ -1279,8 +1425,8 @@ describe("agents in the data API", () => {
 
     // not signed in: nothing, to read or to change
     expect((await fetch(`${base}/api/agents`)).status).toBe(401);
-    expect((await fetch(`${base}/api/agents/${support}/off`, { method: "POST", body: "{}" })).status).toBe(401);
-    expect((await fetch(`${base}/api/agents/${support}/connect`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/agents/${support}/off`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/agents/${support}/connect`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
 
     // with the operator's actions off, the page only shows them
     const readOnly = await startWith(false);
@@ -1298,9 +1444,9 @@ describe("the news in the web API", () => {
   it("shows each planet's edition and every headline with its source; the operator writes, edits and removes one, and says whether characters are named", async () => {
     const { base, store } = await start();
     expect((await fetch(`${base}/api/news`)).status).toBe(401);
-    expect((await fetch(`${base}/api/news`, { method: "POST", body: JSON.stringify({ text: "No." }) })).status).toBe(401);
+    expect((await fetch(`${base}/api/news`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "No." }) })).status).toBe(401);
     const cookie = await signIn(base);
-    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
     expect(await get("news")).toEqual({ names: true, past: { count: 3, days: 90 }, editions: [{ planet: "", title: "NewsNet", headlines: [], text: "" }], headlines: [] });
@@ -1363,7 +1509,7 @@ describe("names and tells in the data API", () => {
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const get = async (path: string) => (await fetch(`${base}/api/${path}`)).json() as Promise<Record<string, unknown>>;
-    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { store, get, post };
   }
 
@@ -1396,7 +1542,7 @@ describe("names and tells in the data API", () => {
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const get = async (path: string) => (await fetch(`${base}/api/${path}`)).json() as Promise<Record<string, unknown>>;
-    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const list = await get("names");
     expect((list.modes as Array<{ name: string }>).map((m) => m.name)).toEqual(["gamemaster", "support"]);
     expect(list.words).toEqual({ gamemaster: "narrator" });
@@ -1469,7 +1615,7 @@ describe("names and tells in the data API", () => {
     const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
     closers.push(() => new Promise((r) => http.close(r)));
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const got = async (r: Response): Promise<any> => r.json();
     // a name recorded only has no prompt here
@@ -1504,7 +1650,7 @@ describe("names and tells in the data API", () => {
     expect(f.feedback.context).toContain("Ran with prompt v1; lessons 1, 2, 3");
     expect(f.feedback.context).toContain("THE TOOLS IT CALLED\n1. inspect player: kira: kira: online");
     expect(f.feedback.context).toContain("ITS ANSWER\nI have asked a person.");
-    // the Team page lists the turn's run with what it ran with
+    // the Agents page lists the turn's run with what it ran with
     expect((await got(await fetch(`${base}/api/prompts`))).names[0].runs).toEqual([{ at: "2026-12-16T12:00:01.000Z", prompt: "v1; lessons 1, 2, 3", ok: true, turn: turn.n }]);
   });
 
@@ -1534,12 +1680,12 @@ describe("names and tells in the data API", () => {
     expect(await got(await fetch(url))).toEqual({ slot: "name:helpdesk", name: "Helpdesk", mode: "support", estimate: { count: 3, most: 0.25 }, runs: { seen: { slot: "name:helpdesk", versions: [1] } } });
     expect(started).toEqual([]);
     // a version that is not one is refused; one that is runs with its text and the name's lessons
-    expect((await fetch(url, { method: "POST", body: JSON.stringify({ version: 7 }) })).status).toBe(400);
-    expect((await fetch(url, { method: "POST", body: JSON.stringify({ version: 1 }) })).status).toBe(200);
+    expect((await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: 7 }) })).status).toBe(400);
+    expect((await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: 1 }) })).status).toBe(200);
     expect(started).toEqual([{ slot: "name:helpdesk", version: 1, name: "Helpdesk", mode: "support", prompt: { text: "Be brief.", lessons: ["Say the ticket's number."] }, by: "operator" }]);
     // a server whose web application may not act reads them and starts none
     const readOnly = await serve(false);
-    expect((await fetch(readOnly, { method: "POST", body: JSON.stringify({ version: 1 }) })).status).toBe(403);
+    expect((await fetch(readOnly, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: 1 }) })).status).toBe(403);
     expect(started).toHaveLength(1);
   });
 
@@ -1567,6 +1713,11 @@ describe("names and tells in the data API", () => {
     const one = (await get(`turns/${b.turn.n}`)) as { turn: { reply: string }; calls: Array<{ tool: string }> };
     expect(one.turn.reply).toBe("There you go.");
     expect(one.calls.map((c) => c.tool)).toEqual(["inspect"]);
+    // what the turn was given for itself (#436): on the one turn only, absent for a turn that has none kept
+    expect(one).not.toHaveProperty("given");
+    await store.keepTurnGiven(b.turn.n, "THIS TURN (written by the service for this turn)\ntobin's open tickets: - 1 raised");
+    expect(((await get(`turns/${b.turn.n}`)) as { given?: string }).given).toBe("THIS TURN (written by the service for this turn)\ntobin's open tickets: - 1 raised");
+    expect(JSON.stringify(await get("turns"))).not.toContain("open tickets");
     expect((await post("turns/999/stop")).status).toBe(404);
     expect((await post(`turns/${a.turn.n}/stop`)).status).toBe(200);
     expect(stopped).toEqual([a.turn.n]);
@@ -1674,7 +1825,7 @@ describe("the login message in the web API", () => {
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const cookie = await signIn(base);
-    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
     const news = async () => (await (await fetch(`${base}/api/news`, { headers: { cookie } })).json()) as { login?: unknown };
     return { base, post, news, game };
   }
@@ -1698,7 +1849,7 @@ describe("the login message in the web API", () => {
     expect(await (await post("news/login/arc", { on: true })).json()).toMatchObject({ arc: true });
     expect((await post("news/login/arc", { on: "yes" })).status).toBe(400);
     // not signed in: nothing
-    expect((await fetch(`${base}/api/news/login`, { method: "POST", body: JSON.stringify({ text: "x" }) })).status).toBe(401);
+    expect((await fetch(`${base}/api/news/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x" }) })).status).toBe(401);
   });
 
   it("is only shown where the pages may not change the game, and left out by a server that has none", async () => {
@@ -1710,7 +1861,7 @@ describe("the login message in the web API", () => {
     const none = await start();
     const cookie = await signIn(none.base);
     expect(((await (await fetch(`${none.base}/api/news`, { headers: { cookie } })).json()) as { login?: unknown }).login).toBeUndefined();
-    expect((await fetch(`${none.base}/api/news/login`, { method: "POST", headers: { cookie }, body: JSON.stringify({ text: "x" }) })).status).toBe(404);
+    expect((await fetch(`${none.base}/api/news/login`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ text: "x" }) })).status).toBe(404);
   });
 });
 
@@ -1724,7 +1875,7 @@ describe("a model that writes the news, in the web API", () => {
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`)).json();
-    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { store, get, post };
   }
 
@@ -1766,7 +1917,7 @@ describe("a good spot from the World page (issue #138)", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const spec = { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", name: "The fair tent", planet: "naboo", x: -4890, z: 4104 };
     await store.addWorldChange({ id: "wv-tent0001", key: "wv-tent0001", kind: "object", spec: JSON.stringify(spec) }, "2026-12-16T12:00:00.000Z");
     // waiting to be placed: nobody has seen it yet

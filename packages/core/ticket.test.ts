@@ -3,12 +3,12 @@
 // not closed as fixed before the player was asked. The whole path against the made-up game is in
 // drivers/swg-source/story.test.ts.
 import { describe, expect, it } from "vitest";
-import { callLine, checkCalls, CLOSED_AS, entryData, move, nextStep, PLAN_CALLS_MAX, planKept, planOf, stateText, TICKET_STATES, ticketLine, TicketProblem, ticketText, type Ticket, type TicketEntry, type TicketMove } from "./ticket.ts";
+import { callLine, checkCalls, CLOSED_AS, entryData, move, nextStep, openTicketsBlock, PLAN_CALLS_MAX, planKept, planOf, stateText, TICKET_STATES, ticketLine, TicketProblem, ticketText, TURN_TICKETS_MAX, waitsOn, type Ticket, type TicketEntry, type TicketMove } from "./ticket.ts";
 
 const GRANT = { tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
 const WARP = { tool: "player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } };
 
-const ticket = (more: Partial<Ticket> = {}): Ticket => ({ id: 7, opened: "2026-12-16T12:00:00.000Z", updated: "2026-12-16T12:00:00.000Z", player: "kira", words: "I lost my quest datapad", state: "raised", role: "support", client: "openclaw", verified: "no", step: 0, mark: 0, ...more });
+const ticket = (more: Partial<Ticket> = {}): Ticket => ({ id: 7, opened: "2026-12-16T12:00:00.000Z", updated: "2026-12-16T12:00:00.000Z", player: "kira", words: "I lost my quest datapad", state: "raised", role: "support", client: "openclaw", verified: "no", step: 0, mark: 0, version: 0, ...more });
 /** The ticket after a move, as the service writes it. */
 const after = (t: Ticket, m: TicketMove, more: Partial<Ticket> = {}): Ticket => {
   const { plan, approval, asked, fixed, ...change } = move(t, m);
@@ -238,5 +238,41 @@ describe("a ticket as an agent reads it", () => {
     expect(ticketLine(ticket({ state: "done", asked: "x" }))).toBe('7 done (the player was asked), kira, opened 2026-12-16T12:00:00.000Z: "I lost my quest datapad"');
     expect(entryData({ data: "[1]" })).toEqual({});
     expect(entryData({})).toEqual({});
+  });
+});
+
+describe("the open tickets a turn of the mode that works them is given (#410)", () => {
+  it("says nothing when the player has no open ticket", () => {
+    expect(openTicketsBlock("Kira", [])).toBeUndefined();
+    expect(openTicketsBlock("Kira", [ticket({ state: "closed", closedAs: "not_a_fault" })])).toBeUndefined();
+  });
+
+  it("lists each open ticket on one line: its number, state, who it waits on and the player's words, and calls itself the record", () => {
+    const block = openTicketsBlock("Kira", [
+      ticket({ id: 11, state: "planned", approval: 85, words: "The speeder's wiring\n is gone" }),
+      ticket({ id: 8, state: "done", asked: "2026-12-17T11:11:45.000Z", words: "waypoint to the cantina" }),
+      ticket({ id: 5, state: "closed", closedAs: "cannot_fix" }),
+    ]);
+    expect(block).toBe(
+      [
+        "Kira's open tickets, read from this server as this turn started. This is the record: a summary of earlier turns is your memory, and where they differ this is right.",
+        `- 11 planned, waits for a person (approval 85): "The speeder's wiring is gone"`,
+        `- 8 done, waits for the player's answer: "waypoint to the cantina"`,
+      ].join("\n"),
+    );
+  });
+
+  it("keeps each line short and the list to a few tickets", () => {
+    const many = Array.from({ length: TURN_TICKETS_MAX + 3 }, (_, i) => ticket({ id: i + 1, words: "x".repeat(300) }));
+    const lines = (openTicketsBlock("Kira", many) ?? "").split("\n").slice(1);
+    expect(lines).toHaveLength(TURN_TICKETS_MAX);
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThan(120);
+  });
+
+  it("says who each state waits on", () => {
+    const of = (more: Partial<Ticket>) => waitsOn(ticket(more));
+    expect(TICKET_STATES.map((state) => of({ state, approval: 3 }))).toEqual(["waits for you", "waits for you", "waits for a person (approval 3)", "waits for you", "waits for you", "waits for you to ask the player", "the player says not fixed: waits for you", "closed"]);
+    expect(of({ state: "done", asked: "t" })).toBe("waits for the player's answer");
+    expect(of({ state: "confirmed", fixed: true })).toBe("the player says fixed: waits for you to close it");
   });
 });

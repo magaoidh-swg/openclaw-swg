@@ -1,5 +1,5 @@
 /**
- * The settings of the modes that a person changes on the Team page: each role's approval policy,
+ * The settings of the modes that a person changes on the Agents page: each role's approval policy,
  * the pause of what a mode may do alone, and the list of test characters. They are kept in the
  * store (table `setting`), so they survive a restart; until something is saved, the settings
  * file's value stands, and after it the role's built-in one. They are read from the store for
@@ -12,6 +12,8 @@ import { dayStart } from "./budget.js";
 import { namesIn, roleIn, tokenVariable, type Role, type RoleBook, type RoleContext } from "./roles.js";
 import { sharedStore, type Agent, type Store, type StoredSetting } from "./store.js";
 import { rulesetNow, type RulesetSettings } from "./ruleset-now.js";
+import { namesHeld, toolsMode, toolsOff } from "./agent-tools.js";
+import { toolsOffNow } from "./agent-tools-now.js";
 import { ModeProblem, type WebMode } from "../web/api.js";
 
 /** What the modes' settings read of a driver's settings. */
@@ -105,7 +107,7 @@ export function loosens(book: Pick<RoleBook, "modes">, name: string, policy: unk
   return read === "none" || read === "autonomous";
 }
 
-/** The policies a person may choose for a mode on the Team page. */
+/** The policies a person may choose for a mode on the Agents page. */
 export function policiesOffered(role: Role): ApprovalPolicy[] {
   return APPROVAL_POLICIES.filter((p) => (p === "none" ? role.mayAskNobody === true : p === "autonomous" ? role.autonomy !== undefined : true));
 }
@@ -185,11 +187,11 @@ export async function testListChange(settings: ModeSettings, next: unknown): Pro
 
 /** What the roles' limits ask of this server. */
 export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds" | "templateClass"> = {}): RoleContext {
-  return { testCharacters: () => testCharactersNow(settings), rules: () => rulesetNow(settings), questItem, ...game };
+  return { testCharacters: () => testCharactersNow(settings), rules: () => rulesetNow(settings), toolsOff: (mode) => toolsOffNow(settings, mode), questItem, ...game };
 }
 
 /**
- * Every mode as the Team page shows it. `tokens`: the roles a token is set for in the server's
+ * Every mode as the Agents page shows it. `tokens`: the roles a token is set for in the server's
  * configuration, with the old name it was set under, if it was. `agents`: the agents made in the
  * web application; the ones that are not withdrawn are counted for their mode.
  */
@@ -204,6 +206,7 @@ export async function modesView(
   const s = await store(settings);
   const saved = await s.settings();
   const test = savedNames(saved);
+  const config = { ...(settings.ruleset ? { ruleset: settings.ruleset } : {}), ...(settings.rules ? { rules: settings.rules } : {}) };
   const unasked = book.modes.some((r) => r.autonomy) ? await s.approvals({ unasked: true, since: dayStart(nowMs), limit: 500 }) : undefined;
   // the words-only part of another mode is on no page (#326): it is a setting of that mode's names
   return book.modes.filter((role) => !role.folded).map((role: Role) => {
@@ -217,9 +220,10 @@ export async function modesView(
       summary: role.summary,
       purpose: role.purpose,
       tools: role.tools === "all" ? [...allTools] : [...role.tools],
+      toolsOff: toolsOff(role, namesHeld(saved, config, toolsMode(role))),
       everyTool: role.tools === "all",
       only: Object.entries(role.only ?? {}).map(([tool, o]) => ({ tool, arg: o.arg, values: [...o.values] })),
-      limits: [...role.limits],
+      limits: role.limits.map((l) => ({ kind: l.kind, text: l.text })),
       acts: role.acts,
       actsText: role.actsText,
       policy,
@@ -291,7 +295,7 @@ export async function saveMode(
     if (!role.autonomy) throw new ModeProblem(`the ${role.name} mode has no autonomy to pause`);
     if (typeof change.paused !== "boolean") throw new ModeProblem("paused must be true or false");
     if (change.why !== undefined && typeof change.why !== "string") throw new ModeProblem("why must be text");
-    writes.push([pausedKey(role.name), change.paused ? pauseValue(typeof change.why === "string" && change.why.trim() ? change.why : "paused on the Team page") : undefined]);
+    writes.push([pausedKey(role.name), change.paused ? pauseValue(typeof change.why === "string" && change.why.trim() ? change.why : "paused on the Agents page") : undefined]);
   }
   if (!writes.length) throw new ModeProblem("nothing to save: give policy, testCharacters or paused");
   const s = await store(settings);

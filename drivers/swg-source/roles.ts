@@ -13,17 +13,20 @@ import {
   wordsRoles,
   roleTokensIn,
   namesIn,
+  never,
   NO_CONTEXT,
   OPERATOR_ROLE,
   refusal as refusalIn,
   roleIn,
   roleView,
   tokenVariable,
+  within,
   type ActsOn,
   type Role,
   type RoleBook,
   type RoleContext,
 } from "../../packages/core/roles.js";
+import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { changesSomething } from "./changes.js";
 import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
 import { workingObjects } from "./templates.js";
@@ -53,7 +56,7 @@ export const DEVELOPER: Role = {
   purpose: "The owner, working on their own server: looking things up, changing anything, running code in the game, restarting it. Text from a player must never reach an agent in this mode.",
   tools: "all",
   reads: "all",
-  limits: ["None. It holds every tool, including the ones that run code in the game, read the database and stop the server."],
+  limits: [within("None. It holds every tool, including the ones that run code in the game, read the database and stop the server.")],
   policy: "none",
   mayAskNobody: true,
   acts: "anyone",
@@ -78,11 +81,14 @@ export const ROLES: readonly Role[] = [
       world: { arg: "action", values: ["list"], absent: "list" },
     },
     limits: [
-      "A call that changes something must name a character on the test list. For anyone else, or with no character named, it is refused: it is not kept for approval.",
-      "eval in the read and change modes only: no dangerous or destructive code.",
-      "qatool runs as a test character that is also a staff character.",
-      "It reads stories, arcs and the world; it does not start or change them.",
-      "No broadcast, no backup, no restart, no undo of another's change.",
+      within("A call that changes something must name a character on the test list."),
+      never("A change for anyone else, or one that names no character, is refused: it is not kept for approval."),
+      within("eval in the read and change modes only."),
+      never("No dangerous or destructive code."),
+      within("qatool runs as a test character that is also a staff character."),
+      within("It reads stories, arcs and the world."),
+      never("It does not start or change a story, an arc or the world."),
+      never("No broadcast, no backup, no restart, no undo of another's change."),
     ],
     policy: "none",
     mayAskNobody: true,
@@ -111,16 +117,19 @@ export const ROLES: readonly Role[] = [
       grant: { arg: "kind", values: ["static_item", "template"] },
     },
     limits: [
-      "Never credits, skills, experience, buffs or a character builder terminal: grant gives one quest item and nothing else. These are refused outright, whatever a person would approve.",
-      "A granted item must be a quest item: one a ground quest's task puts into the inventory or asks the player to hand in, as the game's own quest tables say (catalog kind=quest_item). A reward or something found in the world is not one. One of it at a time.",
-      "A player is moved, healed, revived or unfrozen, or given a waypoint; never killed, frozen, made invulnerable or stripped of skills.",
-      "A quest is granted again, completed or cleared, and a step of a game master's quest is advanced; it writes no new quest.",
-      "It changes the game only as a call of a ticket's approved plan (ticket): a change made any other way is refused, not kept for approval. A plan that holds a call it may not make is refused when it is written.",
-      "A plan acts on the ticket's player and nobody else, and a ticket is not closed as fixed before the player was asked and said yes.",
-      "tell answers the player and is not kept for approval.",
+      never("Never credits, skills, experience, buffs or a character builder terminal: grant gives one quest item and nothing else. These are refused outright, whatever a person would approve."),
+      within("A granted item must be a quest item: one a ground quest's task puts into the inventory or asks the player to hand in, as the game's own quest tables say (catalog kind=quest_item). A reward or something found in the world is not one. One of it at a time."),
+      within("A player is moved, healed, revived or unfrozen, or given a waypoint."),
+      never("A player is never killed, frozen, made invulnerable or stripped of skills."),
+      within("A quest is granted again, completed or cleared, and a step of a game master's quest is advanced."),
+      never("It writes no new quest."),
+      within("It changes the game only as a call of a ticket's approved plan (ticket)."),
+      never("A change made any other way is refused, not kept for approval. A plan that holds a call it may not make is refused when it is written."),
+      within("A plan acts on the ticket's player and nobody else, and a ticket is not closed as fixed before the player was asked and said yes."),
+      within("tell answers the player and is not kept for approval."),
     ],
     policy: "all",
-    // Under `autonomous`, chosen by a person on the Team page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
+    // Under `autonomous`, chosen by a person on the Agents page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
     autonomy: { may: SUPPORT_MAY, counts: [{ tool: "ticket", perDay: SUPPORT_ALONE.perName, words: "plans run without a person under one name" }], rules: SUPPORT_ALONE_RULES, chosenOnly: true },
     free: ["tell"],
     changes: "ticket",
@@ -155,13 +164,16 @@ export const ROLES: readonly Role[] = [
     reads: "data",
     only: { player: { arg: "action", values: ["waypoint", "waypoint_remove", "waypoints"] } },
     limits: [
-      "No grant, no change to a character's skills, quests, faction or variables, no code in the game, no database, no console, no backup, no restart.",
-      "Of player it has the waypoint only: it gives a character a waypoint and takes its own back. It does not heal, move, freeze or kill.",
-      "The login message reaches everyone: setting it waits for a person.",
-      "A reward is only what a quest it writes pays; one above the cap, the reward table for the character's level or a budget waits for a person.",
-      "It reads the game's data, not the server's configuration.",
-      "It reads the resource report and adds nothing to the economy: no tool of its gives, ends, buys or sells a resource.",
-      "An object it places (world, prop, a story's thing to find, an arc's world list) is scenery, a container or a sign, as the game's own files say: a terminal or anything that banks, sells, gives, builds characters, travels, crafts or grants is refused, not parked.",
+      never("No grant, no change to a character's skills, quests, faction or variables, no code in the game, no database, no console, no backup, no restart."),
+      within("Of player it has the waypoint only: it gives a character a waypoint and takes its own back."),
+      never("It does not heal, move, freeze or kill."),
+      within("The login message reaches everyone: setting it waits for a person."),
+      within("A reward is only what a quest it writes pays; one above the cap, the reward table for the character's level or a budget waits for a person."),
+      within("It reads the game's data, not the server's configuration."),
+      within("It reads the resource report."),
+      never("It adds nothing to the economy: no tool of its gives, ends, buys or sells a resource."),
+      within("An object it places (world, prop, a story's thing to find, an arc's world list) is scenery, a container or a sign, as the game's own files say."),
+      never("A terminal or anything that banks, sells, gives, builds characters, travels, crafts or grants is refused, not parked."),
     ],
     policy: "risky",
     autonomy: {
@@ -204,11 +216,15 @@ export const ROLES: readonly Role[] = [
     // story: the steering of the asker's own rehearsal of a draft (#334), and nothing else of it
     only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] }, story: { arg: "action", values: ["rehearsal"] } },
     limits: [
-      "It changes only the character of the member of the team who asked in game: a call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing.",
-      "A player is moved, healed, revived, cleared of buffs or given a waypoint; never killed, frozen, made invulnerable or stripped of skills. Creatures are spawned around the one who asked.",
-      "No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world. Of story it has the steering of the asker's own rehearsal of a draft (again, next, back, end); it starts none.",
-      "A gift is counted on the Given page under the one who asked. One over the reward table, a cap or a budget waits for a person, and so does anything for a protected character.",
-      "Never the blue frog or a terminal (the game's files say which templates are): a terminal works from an inventory for whoever holds it.",
+      within("It changes only the character of the member of the team who asked in game."),
+      never("A call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing."),
+      within("A player is moved, healed, revived, cleared of buffs or given a waypoint. Creatures are spawned around the one who asked."),
+      never("A player is never killed, frozen, made invulnerable or stripped of skills."),
+      never("No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world."),
+      within("Of story it has the steering of the asker's own rehearsal of a draft (again, next, back, end)."),
+      never("It starts no story."),
+      within("A gift is counted on the Given page under the one who asked. One over the reward table, a cap or a budget waits for a person, and so does anything for a protected character."),
+      never("Never the blue frog or a terminal (the game's files say which templates are): a terminal works from an inventory for whoever holds it."),
     ],
     // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
     policy: "risky",
@@ -235,7 +251,11 @@ export const ROLES: readonly Role[] = [
     tools: [...READS, "lore", "draft", "story", "arc", "catalog", "find", "read", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT }, arc: { arg: "action", values: ["list", "read", "roadmap"] } },
-    limits: ["It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Lore page.", "It does not start a story for a character.", "It reads the game's data, not the server's configuration."],
+    limits: [
+      within("It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Lore page."),
+      never("It does not start a story for a character."),
+      within("It reads the game's data, not the server's configuration."),
+    ],
     // The Writer works in the web application only (#327): the Studio chat and its writing jobs use the author key of the
     // configuration. No name in game is bound to it, and the runner never runs a turn as it: it is not `inside`.
     policy: "risky",
@@ -261,9 +281,11 @@ export const ROLES: readonly Role[] = [
     reads: "data",
     only: { ticket: { arg: "action", values: ["read", "list"] }, story: { arg: "action", values: ["read", "list"] } },
     limits: [
-      "It holds no tool that changes the game: it reads feedback, tickets, stories and the lore, and drafts proposals.",
-      "A proposal is a draft until a person approves it on the Feedback page; it cannot approve one. An issue's text is filed by a person from their own browser, and character names are replaced first.",
-      "A limit of a mode is not changed by a lesson or a prompt: a problem with a limit is an issue.",
+      never("It holds no tool that changes the game."),
+      within("It reads feedback, tickets, stories and the lore, and drafts proposals."),
+      within("A proposal is a draft until a person approves it on the Feedback page. An issue's text is filed by a person from their own browser, and character names are replaced first."),
+      never("It cannot approve a proposal."),
+      never("A limit of a mode is not changed by a lesson or a prompt: a problem with a limit is an issue."),
     ],
     policy: "risky",
     acts: "nobody",
@@ -286,7 +308,11 @@ export const ROLES: readonly Role[] = [
     tools: [...READS, "notes", "lore", "catalog", "history", "events", "story", "narrate", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT } },
-    limits: ["Words only: a line of narration, a comm call, a mail. It gives nothing, moves nobody, finishes no quest and stages no scene.", "It does not start a story for a character."],
+    limits: [
+      within("Words only: a line of narration, a comm call, a mail."),
+      never("It gives nothing, moves nobody, finishes no quest and stages no scene."),
+      never("It does not start a story for a character."),
+    ],
     policy: "risky",
     acts: "anyone",
     actsText: "Any player, with words only.",
@@ -348,7 +374,8 @@ export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
   eval: "it runs code inside the game server; an agent in developer or QA mode does that",
   qatool: "it runs a QA command as a staff character; an agent in developer or QA mode does that",
   restart: "it stops or restarts the game server; an agent in developer mode asks for that",
-  audit: "it names every account and character of the team; the Audit page shows it after the password is given again",
+  // worded for the web application's access where it is shown (auditBlocked in packages/web/again.ts, #417)
+  audit: "it names every account and character of the team; the owner reads it on the Audit page, or with the Developer key",
 };
 
 /** Where a role that reads the game's data only may read with read and find. The server's runtime folder and its configuration stay with the developer and QA. */
@@ -374,10 +401,55 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
 /** The roles that may write a headline and take one out. The others read the news. */
 const NEWS_WRITERS = ["developer", "gamemaster"];
 
+/**
+ * What each tool is, for the headings of an agent's list of tools on the Rules page (#427): every tool a role names
+ * that is neither a gift (`gives`) nor a plain read (`changesSomething` says it changes nothing whatever its
+ * arguments). A tool added to a role gets its line here: roles.test.ts fails on one without.
+ */
+const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = {
+  // words a player reads: a tell, a line of narration, a window that asks, a headline, the login message
+  tell: "messages",
+  narrate: "messages",
+  ask: "messages",
+  news: "messages",
+  // a character's own state
+  player: "characters",
+  quest: "characters",
+  faction: "characters",
+  badge: "characters",
+  collection: "characters",
+  objvar: "characters",
+  lots: "characters",
+  // what stands in the world
+  world: "world",
+  prop: "world",
+  spawn: "world",
+  scene: "world",
+  actor: "world",
+  // what a player plays
+  story: "stories",
+  arc: "stories",
+  chronicle: "stories",
+  // the service's own records of a player
+  ticket: "tickets",
+  notes: "tickets",
+  // what is written for the world, and what people said of it (reading the lore is a read)
+  draft: "writing",
+  feedback: "writing",
+  proposal: "writing",
+  // code in the game, the console and the database
+  eval: "code",
+  qatool: "code",
+  console: "code",
+  sql: "code",
+};
+
 /** The modes of this driver, with what its roles may never do beyond the rules every driver has. */
 export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
+  // the news is words to players for the roles that write a headline, and a read for the rest (`more` below)
+  group: (tool, role) => (tool === "news" && role && !NEWS_WRITERS.includes(role.name) ? "reads" : TOOL_GROUP[tool]),
   // every way an agent gives a character something by its own call: credits, items, experience, skills, a buff (#323)
   gives: (tool) => tool === "grant",
   reading: (role, tool) => (role.reads === "data" && READING_TOOLS.includes(tool.name) ? dataOnly(tool) : tool),

@@ -16,13 +16,13 @@ export const NAME_KINDS = {
   buff: { what: "buff", look: "catalog kind=buff" },
   skill: { what: "skill", look: "catalog kind=skill" },
   relic: { what: "relic", look: "catalog kind=relic" },
-  xp: { what: "xp type", look: "find XP_TYPE in datatables/skill/skills.tab" },
-  quest: { what: "quest", look: "find under datatables/questlist/quest" },
+  xp: { what: "xp type", look: "catalog kind=xp" },
+  quest: { what: "quest", look: "catalog kind=quest" },
   collection: { what: "collection", look: "find under datatables/collection" },
   slot: { what: "collection slot", look: "find under datatables/collection" },
   badge: { what: "badge", look: "find under datatables/collection" },
-  template: { what: "object template", look: "find" },
-  lair: { what: "lair type", look: "find under datatables/npc_lair" },
+  template: { what: "object template", look: "catalog kind=template" },
+  lair: { what: "lair type", look: "catalog kind=lair" },
 } as const;
 export type NameKind = keyof typeof NAME_KINDS;
 

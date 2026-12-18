@@ -161,6 +161,7 @@ export async function expireArc(store: Store, arc: Content, run: ArcRun, cause: 
 
 /** What the clock needs from the driver. */
 export interface ClockDeps {
+  /** The budget of an arc; Infinity while the ruleset's reward caps and budgets are off (`arcBudgetNow`). */
   budgetArc: number;
   news?: NewsOptions;
   /** Is the game answering? Asked once a minute, and only when an armed arc may start. */

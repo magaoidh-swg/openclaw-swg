@@ -1,4 +1,4 @@
-// The Team page's rules, without React: what each approval policy means in plain words, where a
+// The Agents page's rules, without React: what each approval policy means in plain words, where a
 // policy comes from, and how a typed list of names is read. No imports, so it is tested as it is
 // (packages/web/modes.test.ts).
 
@@ -16,10 +16,8 @@ export const POLICY_WORDS: Record<Policy, { label: string; means: string }> = {
   all: { label: "Every change waits", means: "Reading runs at once. Anything that changes the game waits for you on the Approvals page." },
 };
 
-/** The sentence a person confirms before an agent acts alone: its list, in words. */
-export function autonomyConfirm(title: string, may: readonly string[], counts: ReadonlyArray<{ words: string; perDay: number }>): string {
-  return [`${title} will do this with nobody asked:`, ...may.map((m) => `- ${m}`), ...counts.map((c) => `At most ${c.perDay} ${c.words} in a day; more wait for you.`), "Everything held still waits for you. Go on?"].join("\n");
-}
+/** A count of a mode's autonomy as the cap a person confirms before the agent acts alone: "At most 3 world changes placed by hand in a day; more wait for you." */
+export const countCap = (c: { words: string; perDay: number }) => `At most ${c.perDay} ${c.words} in a day; more wait for you.`;
 
 /** A count of a mode's autonomy and today's use, as a line: "1 of 3 world changes placed by hand today". */
 export const countLine = (c: { words: string; perDay: number; used: number }) => `${c.used} of ${c.perDay} ${c.words} today`;
@@ -52,12 +50,12 @@ export function parseNames(text: string): { names: string[]; bad: string[] } {
   return { names: [...names.values()], bad };
 }
 
-/** A tool's plain label for a mode's card: the label the Tools page uses, or the name in words. */
+/** A tool's plain label for an agent's list of tools: the label the Tools page uses, or the name in words. */
 export function toolLabel(name: string, labels: ReadonlyMap<string, string | undefined>): string {
   return labels.get(name) ?? name.replace(/_/g, " ");
 }
 
-/** A mode's title (Game master) from its id (gamemaster), as the Team page names it; the id when the server did not say. */
+/** A mode's title (Game master) from its id (gamemaster), as the Agents page names it; the id when the server did not say. */
 export function modeTitle(name: string, modes: ReadonlyArray<{ name: string; title: string }> | undefined): string {
   return modes?.find((m) => m.name === name)?.title ?? name;
 }

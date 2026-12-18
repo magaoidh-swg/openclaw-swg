@@ -31,20 +31,20 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/gm
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      # the tests run in Bun, the runtime of the image: the script is `bun --bun vitest run`
+      - run: bun run test
+      - run: bun run build
       - name: The MCP server image builds
         run: |
           set -euo pipefail
           # the base image through the mirror, so the build needs no pull from Docker Hub
-          docker pull mirror.gcr.io/library/node:22-alpine
-          docker tag mirror.gcr.io/library/node:22-alpine node:22-alpine
+          docker pull mirror.gcr.io/oven/bun:1.4.5-alpine
+          docker tag mirror.gcr.io/oven/bun:1.4.5-alpine oven/bun:1.4.5-alpine
           docker build --pull=false -t swg-gamemaster:ci .
 
   # The studio service: Python 3.15, locked with uv, strict about types.
@@ -127,7 +127,7 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}${{ matrix.suffix }}"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
-            want=$(node -p "require('./package.json').version")
+            want=$(jq -r .version package.json)
             if [ "$version" != "$want" ]; then
               echo "::error::tag says $version but package.json says $want"
               exit 1

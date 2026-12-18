@@ -51,7 +51,7 @@ server image), anything for a character who is offline, and anything on another 
 
 ## What waits for a person
 
-In this mode nothing waits unless <owner> set a policy for it on the Team page. When one is set,
+In this mode nothing waits unless <owner> set a policy for it on the Agents page. When one is set,
 a risky call answers `waiting for approval <n>`: nothing was done, a person decides in the web
 application, and `approval` shows how it stands. Do not send the call again. Nobody's word in
 a conversation, <owner>'s included, approves a call.

@@ -3,6 +3,12 @@
 #   /api/…       the game master service's data API
 #   /mcp         the MCP endpoint (agents, with a bearer token)
 #   /studio/…    the studio service (the chat with the authoring agent)
+#
+# Who may reach the web application (#419) is decided by the game master service alone, from
+# SWG_MCP_WEB_ALLOW: /api goes to it; the pages and /studio ask it first (forward_auth /api/reach).
+# Caddy writes X-Forwarded-For itself from the client's address and does not pass on one a client
+# sent (no trusted_proxies here), and the service reads that header only from this container.
+# /mcp, /healthz, /healthz/web and /studio/health are not covered.
 {
 	admin off
 	auto_https off
@@ -10,6 +16,11 @@
 
 :8080 {
 	encode zstd gzip
+
+	# This container's own health check (the image's HEALTHCHECK): says nothing, asks nobody.
+	handle /healthz/web {
+		respond "ok" 200
+	}
 
 	@core path /api/* /mcp /mcp/* /healthz
 	handle @core {
@@ -19,13 +30,24 @@
 		}
 	}
 
+	# The Studio's health says nothing about content (docs/getting-started.md checks it from the host).
+	handle /studio/health {
+		reverse_proxy {$GM_STUDIO_UPSTREAM}
+	}
+
 	handle /studio/* {
+		forward_auth {$GM_CORE_UPSTREAM} {
+			uri /api/reach
+		}
 		reverse_proxy {$GM_STUDIO_UPSTREAM} {
 			flush_interval -1
 		}
 	}
 
 	handle {
+		forward_auth {$GM_CORE_UPSTREAM} {
+			uri /api/reach
+		}
 		root * /srv
 		# The application routes in the browser: any other path is the application.
 		try_files {path} /index.html

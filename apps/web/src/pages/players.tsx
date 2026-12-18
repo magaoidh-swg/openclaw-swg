@@ -4,7 +4,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Section } from "@/components/rows";
+import { DataList } from "@/components/data-table";
+import { Loading, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,10 +84,10 @@ function AddNote({ names, actions, player: fixed, onAdded }: { names: string[]; 
     }
     setBusy(false);
   };
-  if (!names.length) return <p className="text-sm text-muted-foreground">No agent has a name in game yet: a note belongs to one of the names on the Team page.</p>;
+  if (!names.length) return <p className="text-sm text-muted-foreground">No agent has a name in game yet: a note belongs to one of the names on the Agents page.</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {fixed === undefined ? <Input className="w-40" aria-label="The character" placeholder="Character" value={player} disabled={!actions} onChange={(e) => setPlayer(e.target.value)} /> : null}
+      {fixed === undefined ? <Input className="w-40" aria-label="The character" placeholder="Character, e.g. kira" value={player} disabled={!actions} onChange={(e) => setPlayer(e.target.value)} /> : null}
       <Select value={name} onValueChange={setName} disabled={!actions}>
         <SelectTrigger className="w-40" aria-label="For the name">
           <SelectValue />
@@ -112,8 +113,7 @@ function AddNote({ names, actions, player: fixed, onAdded }: { names: string[]; 
  * character's page (`player`) that character's only.
  */
 export function PlayersSection({ player }: { player?: string } = {}) {
-  const [find, setFind] = useState("");
-  const looked = player !== undefined ? characterKey(player) : characterKey(find);
+  const looked = player !== undefined ? characterKey(player) : undefined;
   const list = useLoad(() => api.notes(looked), [looked]);
   return (
     <Section title={player !== undefined ? "Notes about this character" : "Notes about characters"}>
@@ -123,11 +123,10 @@ export function PlayersSection({ player }: { player?: string } = {}) {
           : "Notes of one line about a character, each for one of the agents' names in game: the agent keeps them itself, or you write one here. Every conversation of that name with the character starts with them. A note is advice to the agent: it gives nobody a tool or a right."}{" "}
         At most {NOTE_LIMITS.perName} for one character and one name.
       </p>
-      {player !== undefined ? null : <Input className="w-64" aria-label="Find a character" placeholder="Find a character" value={find} onChange={(e) => setFind(e.target.value)} />}
       <Loading of={list}>
         {(d: NoteList) => {
           const groups = byCharacter(d.notes);
-          // a name as the Team page writes it, for a note keyed in lower case
+          // a name as the Agents page writes it, for a note keyed in lower case
           const shown = (key: string) => d.names.find((n) => n.toLowerCase() === key) ?? key;
           return (
             <>
@@ -141,32 +140,41 @@ export function PlayersSection({ player }: { player?: string } = {}) {
                   {!d.actions ? <p className="mt-2 text-sm text-muted-foreground">This server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS): it can be read here.</p> : null}
                 </CardContent>
               </Card>
-              {groups.length ? (
-                groups.map((g) => (
-                  <Card key={g.player}>
-                    <CardHeader>
-                      <CardTitle className="text-base capitalize">{player !== undefined ? g.player : <Link to={`/characters/${encodeURIComponent(g.player)}`}>{g.player}</Link>}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-3">
-                      {g.names.map((nm) => (
-                        <div key={nm.name} className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="outline">{shown(nm.name)}</Badge>
-                            <span className="text-xs text-muted-foreground">{notesLine(nm.notes.length, shown(nm.name))}</span>
+              <DataList
+                rows={groups}
+                rowKey={(g) => g.player}
+                prefix="notes."
+                inner={player !== undefined}
+                text={(g) => `${g.player} ${g.names.map((nm) => `${shown(nm.name)} ${nm.notes.map((x) => x.text).join(" ")}`).join(" ")}`}
+                find="Character or words of a note, e.g. captain"
+                filters={[{ id: "name", label: "Name", value: (g) => g.names.map((nm) => shown(nm.name)) }]}
+                empty={looked ? `No notes about ${looked}.` : "No notes yet."}
+              >
+                {(page) =>
+                  page.map((g) => (
+                    <Card key={g.player}>
+                      <CardHeader>
+                        <CardTitle className="text-base capitalize">{player !== undefined ? g.player : <Link to={`/characters/${encodeURIComponent(g.player)}`}>{g.player}</Link>}</CardTitle>
+                      </CardHeader>
+                      <CardContent className="flex flex-col gap-3">
+                        {g.names.map((nm) => (
+                          <div key={nm.name} className="flex flex-col gap-1">
+                            <div className="flex items-center gap-2">
+                              <Badge variant="outline">{shown(nm.name)}</Badge>
+                              <span className="text-xs text-muted-foreground">{notesLine(nm.notes.length, shown(nm.name))}</span>
+                            </div>
+                            <div className="flex flex-col divide-y rounded-lg border">
+                              {nm.notes.map((x) => (
+                                <NoteRow key={`${x.n}:${x.updated}`} x={x} actions={d.actions} onChanged={() => list.reload()} />
+                              ))}
+                            </div>
                           </div>
-                          <div className="flex flex-col divide-y rounded-lg border">
-                            {nm.notes.map((x) => (
-                              <NoteRow key={`${x.n}:${x.updated}`} x={x} actions={d.actions} onChanged={() => list.reload()} />
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                ))
-              ) : (
-                <Empty>{looked ? `No notes about ${looked}.` : "No notes yet."}</Empty>
-              )}
+                        ))}
+                      </CardContent>
+                    </Card>
+                  ))
+                }
+              </DataList>
             </>
           );
         }}

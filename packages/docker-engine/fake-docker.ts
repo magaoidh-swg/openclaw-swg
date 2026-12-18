@@ -66,6 +66,17 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+/** Whether these bytes are the JSON body of an exec's start call (`{"Detach":false,"Tty":false}`), not stdin. */
+function isStartBody(bytes: Buffer): boolean {
+  if (!bytes.length) return false;
+  try {
+    const body = JSON.parse(bytes.toString("utf8")) as unknown;
+    return typeof body === "object" && body !== null && "Detach" in body;
+  } catch {
+    return false;
+  }
+}
+
 interface StoredExec {
   name: string;
   call: ExecCall;
@@ -256,11 +267,16 @@ export async function startFakeDocker(defaults: FakeDockerDefaults = {}): Promis
     // Read stdin until the client half-closes, like the daemon does. Node
     // emits `upgrade` before the request body, so the start call's JSON body
     // (Content-Length bytes) arrives first on the socket; the daemon reads it
-    // as the body, not as stdin.
+    // as the body, not as stdin. Bun's http server has read the body by then
+    // and the socket carries stdin only (Bun 1.4.5), so the body is taken off
+    // only when it is there.
     const bodyLength = Number(req.headers["content-length"] ?? 0) || 0;
     const chunks: Buffer[] = head.length ? [head] : [];
     socket.on("data", (chunk: Buffer) => chunks.push(chunk));
-    socket.on("end", () => respond(Buffer.concat(chunks).subarray(bodyLength)));
+    socket.on("end", () => {
+      const all = Buffer.concat(chunks);
+      respond(isStartBody(all.subarray(0, bodyLength)) ? all.subarray(bodyLength) : all);
+    });
   });
 
   server.on("clientError", (_err, socket) => {

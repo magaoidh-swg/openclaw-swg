@@ -25,7 +25,7 @@ from strands.models.openai import OpenAIModel
 from studio.config import Settings
 
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
-type JobId = Literal["chat", "story", "arc", "voice", "answer", "news", "review"]
+type JobId = Literal["chat", "story", "arc", "suggest", "voice", "answer", "news", "review"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
 # Whether the model thinks before it answers: on, off, or what the model does when it is not told.
 type Thinking = Literal["default", "on", "off"]
@@ -112,6 +112,13 @@ JOBS: dict[JobId, JobKind] = {
         help="A story for the whole server in phases over days or weeks.",
         max_tokens=16000,
     ),
+    "suggest": JobKind(
+        label="Suggesting a value for one field",
+        help="One value for one field of a form, each time you press Suggest beside it: it is shown beside the"
+        " field and is not in the form until you press Use. Asked often, and you wait for it: use a fast, cheap"
+        " model that calls tools well.",
+        max_tokens=4000,
+    ),
     "voice": JobKind(
         label="A character answering a player",
         help="One spoken line, each time a player speaks to a character that answers by itself: one placed in the"
@@ -123,7 +130,7 @@ JOBS: dict[JobId, JobKind] = {
         label="Answering a player in game",
         help="Every agent's name players write to in game: the model reads the"
         " player's tell, calls the agent's tools and writes the answer while the player waits. An agent given a model"
-        " of its own on the Team page uses that one instead. Use a model that calls tools well; every turn's tokens"
+        " of its own on the Agents page uses that one instead. Use a model that calls tools well; every turn's tokens"
         " count against the name's limits.",
         max_tokens=8000,
     ),
@@ -161,6 +168,7 @@ RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
         "answer": ("claude-haiku-5-5", "low"),
         "voice": ("claude-haiku-5-5", "low"),
         "news": ("claude-haiku-5-5", "low"),
+        "suggest": ("claude-haiku-5-5", "low"),
         "chat": ("claude-sonnet-5-5", "low"),
         "story": ("claude-sonnet-5-5", "low"),
         "arc": ("claude-sonnet-5-5", "low"),
@@ -170,6 +178,7 @@ RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
         "answer": ("grok-4.3", "default"),
         "voice": ("grok-4.3", "default"),
         "news": ("grok-4.3", "default"),
+        "suggest": ("grok-4.3", "default"),
         "chat": ("grok-4.7", "default"),
         "story": ("grok-4.7", "default"),
         "arc": ("grok-4.7", "default"),
@@ -231,7 +240,7 @@ class TooSmall(BaseModel):
 
 
 # The jobs whose model calls tools. A character's line and a headline are words only.
-WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "answer", "review")
+WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "suggest", "answer", "review")
 
 # What was seen (docs/knowledge/small-local-models.md). Add a model here when it fails a job on a real server.
 TOO_SMALL: tuple[TooSmall, ...] = (
@@ -274,6 +283,19 @@ THINKING_NEVER_OFF: tuple[str, ...] = (
 THINKING_BETWEEN_TOOLS: tuple[str, ...] = ("claude-sonnet-5-5",)
 # Off is {"type": "disabled"}, accepted only at effort high or below.
 THINKING_OFF_HIGH_OR_BELOW: tuple[str, ...] = ("claude-haiku-5-5", "claude-opus-5")
+# These think when the request says nothing about thinking (the same documentation); the others think only
+# when told to. Asking one of these for adaptive thinking is what it does anyway.
+THINKS_BY_DEFAULT: tuple[str, ...] = (
+    *THINKING_NEVER_OFF,
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5",
+    "claude-haiku-5-5",
+)
+# Every current Claude model returns its thinking with empty text unless the request asks for a summary
+# (`display` is "omitted" by default). The display changes what comes back, never how much the model thinks
+# or what it costs. The raw chain of thought is returned by no model.
+THINKING_SHOWN: dict[str, str] = {"type": "adaptive", "display": "summarized"}
 DATE_SUFFIX = 8
 
 
@@ -284,6 +306,11 @@ def _family(model: str, families: tuple[str, ...]) -> bool:
         or (name.startswith(f"{f}-") and name[len(f) + 1 :].isdigit() and len(name) - len(f) - 1 == DATE_SUFFIX)
         for f in families
     )
+
+
+def thinks_by_default(model: str) -> bool:
+    """Whether a Claude model thinks when the request says nothing about thinking."""
+    return _family(model, THINKS_BY_DEFAULT)
 
 
 def thinking_off(model: str, effort: Effort) -> dict[str, str]:
@@ -304,12 +331,12 @@ def thinking_off(model: str, effort: Effort) -> dict[str, str]:
 ELSEWHERE: tuple[tuple[str, str], ...] = (
     (
         "A character of a scene the Game Master stages live, or a placed one that only listens",
-        "A turn of the Game Master's name is woken and answers through it, with the Game Master's model on the Team"
+        "A turn of the Game Master's name is woken and answers through it, with the Game Master's model on the Agents"
         ' page, or "Answering a player in game" when it has none.',
     ),
     (
         "Each agent that answers in game",
-        'Its own model and effort, on its card on the Team page; without one, "Answering a player in game".',
+        'Its own model and effort, on its tab on the Agents page; without one, "Answering a player in game".',
     ),
 )
 
@@ -341,7 +368,7 @@ class ModelChoice(BaseModel):
     max_tokens: int = 16000
     thinking: Thinking = "default"
     # Where the choice came from: "settings" (the page), "environment" (the server's variables), "chat" (the
-    # person chose it in the Studio's chat, for one conversation), or "agent" (the agent's own model, on the Team page).
+    # person chose it in the Studio's chat, for one conversation), or "agent" (the agent's own model, the Agents page).
     source: Literal["settings", "environment", "chat", "agent"] = "settings"
 
 
@@ -436,7 +463,7 @@ def choose(
 
 
 class AgentSaved(BaseModel):
-    """The model chosen for one agent on the Team page: a row of `studio.job` under `agent:<role>`."""
+    """The model chosen for one agent on the Agents page: a row of `studio.job` under `agent:<role>`."""
 
     role: str
     provider: ProviderId
@@ -540,10 +567,12 @@ def build_model(choice: ModelChoice) -> Model:
             params: dict[str, Any] = {}
             if choice.effort != "default":
                 params["output_config"] = {"effort": choice.effort}
-            # Nothing is sent for "default": thinking is adaptive on every current Claude model, and the effort
-            # guides it. A thinking budget (budget_tokens) is never sent: these models refuse it.
-            if choice.thinking == "on":
-                params["thinking"] = {"type": "adaptive"}
+            # A thinking budget (budget_tokens) is never sent: these models refuse it. Thinking is adaptive and
+            # the effort guides it. Whenever the model thinks, its summary is asked for, so the chat has
+            # something to show (#470): left at "default" that is said only to a model that thinks by itself,
+            # and a model that thinks only when told is sent nothing, as before.
+            if choice.thinking == "on" or (choice.thinking == "default" and thinks_by_default(choice.model)):
+                params["thinking"] = dict(THINKING_SHOWN)
             elif choice.thinking == "off":
                 params["thinking"] = thinking_off(choice.model, choice.effort)
             # A turn of the authoring agent is many requests with the same long instructions and tool

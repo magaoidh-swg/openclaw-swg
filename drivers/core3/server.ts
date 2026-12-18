@@ -93,8 +93,8 @@ export interface SwgSettings {
   luaInterpreter: string;
   /** Lua API reference directory in the server container (globals.json, index.json, classes/). Optional. */
   luaApiDir?: string;
-  /** Each mode's approval policy from the settings file, and `default` for every mode; a person's choice on the Team page wins. */
-  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
+  /** Each mode's approval policy from the settings file, and `default` for every mode; a person's choice on the Agents page wins. */
+  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, developer, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
   ruleset?: Ruleset;
   /** Under the configuration's Custom: a value for each switch; a switch left out is Official's. */
   rules?: Partial<Record<SwitchId, string>>;
@@ -116,7 +116,7 @@ export interface SwgSettings {
    * default: it needs `chatUrl` and the chat key) or `on`. Nothing else may read that inbox.
    */
   tellIntake: TellIntakeMode;
-  /** The agent's name in game (Core3.AgentChat.Name), for the Team page; the inbox says it too. Default `GM`. */
+  /** The agent's name in game (Core3.AgentChat.Name), for the Agents page; the inbox says it too. Default `GM`. */
   agentChatName: string;
   /** The game's REST server, e.g. https://game:44443. Unset: the inbox is not read. The key is SWG_MCP_CHAT_TOKEN or the file SWG_MCP_CHAT_TOKEN_FILE. */
   chatUrl?: string;

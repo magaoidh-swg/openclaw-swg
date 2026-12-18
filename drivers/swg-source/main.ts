@@ -1,14 +1,14 @@
 /**
  * The MCP server for one SWG Source game server (NGE, or the CU hybrid).
  *
- *   node swg-source-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
- *   node swg-source-mcp.mjs --stdio    stdio, for a client on the same machine
+ *   bun swg-source-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
+ *   bun swg-source-mcp.mjs --stdio    stdio, for a client on the same machine
  *
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts), with SWG_MCP_SERVER_CONTAINER, SWG_MCP_DATABASE_CONTAINER and
  * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal and the story store. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
  * Store: SWG_MCP_DATABASE_URL (PostgreSQL), else stories.db in the state directory.
- *   node swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
+ *   bun swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
  * Data API for the web application, under /api: SWG_MCP_WEB_PASSWORD (or _FILE) switches it on behind a
  * sign-in; SWG_MCP_WEB=open switches it on with none, for a server on a trusted network only.
  * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind
@@ -16,7 +16,7 @@
  * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
  * Support tickets (tickets.ts): kept in the store; a ticket's plan is one approval, decided like any other.
  * Agents (packages/core/agents.ts): one for each mode, made at the start. A person switches one on or off and
- * connects a program as one on the Team page; the service keeps the key's hash. The tokens below are the keys of
+ * connects a program as one on the Agents page; the service keeps the key's hash. The tokens below are the keys of
  * their mode's agent: recorded under it, and refused while it is off.
  * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
  * SWG_MCP_TOKEN_<ROLE>_FILE gives another role (QA, SUPPORT, GAMEMASTER, AUTHOR, NARRATOR) its own.
@@ -26,6 +26,8 @@
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
+import { capsHeld, configuredNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
@@ -42,24 +44,27 @@ import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
-import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
+import { BOOK, DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { onlyLooks } from "./changes.js";
+import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
-import { webStartLines } from "../../packages/web/again.js";
+import { accessOf, auditBlocked, webStartLines } from "../../packages/web/again.js";
+import { createReach } from "../../packages/core/reach.js";
+import { lookup } from "node:dns/promises";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
 import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
-import { createTurnDesk, runnerRoutes, type TurnDesk, studioJobs } from "../../packages/core/desk.js";
+import { createTurnDesk, RUNNER_PATH, runnerRoutes, type TurnDesk, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.46.0";
+export const VERSION = "0.52.0";
 
 /** A rehearsal as the Lore page reads it (/api/rehearsals): running, or ended with how (#379). Its quest is counted from 1. */
 const rehearsalView = (r: RunState & { log: string[] }) => ({ id: r.story, content: r.content, version: r.version, player: r.player, state: r.state, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log });
@@ -86,6 +91,9 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
+  // `relaxed` unlocked everything until 0.49 and names a stricter profile now (#426): said in the log, never refused
+  const renamed = configuredNote(config.ruleset);
+  if (renamed) console.error(`[swg-gamemaster] ${renamed}`);
   // A character that answers by itself asks the Studio service, with the key the two share: the runner's (#283).
   const shared = () => runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8")).key;
   if (env.SWG_MCP_VOICE_URL) {
@@ -212,7 +220,7 @@ async function main(): Promise<void> {
     tokens[role.name] = as ? (tokens[role.name] ?? { as }) : {};
     return { name: role.name, token, options: roleOptions(options, role, context) };
   });
-  // An agent's own key (made on the Team page) opens the view of the agent's role, and names the agent in every record.
+  // An agent's own key (made on the Agents page) opens the view of the agent's role, and names the agent in every record.
   const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
   const viewOf = (name: string): McpOptions | undefined => {
     const role = MODES.find((r) => r.name === name);
@@ -244,6 +252,8 @@ async function main(): Promise<void> {
     online: async (player) => (game ? (await game.onlineNames()).includes(player.toLowerCase()) : undefined),
     where: async (player) => (game ? game.gm.whereNow(player, AbortSignal.timeout(8000)) : undefined),
     aside: async (player, mode) => (game ? game.gm.rehearsalAside(player, mode) : undefined),
+    // the mode whose changes go through tickets (Support) is given the player's open tickets every turn (#410)
+    tickets: (mode) => roleNamed(mode)?.changes === "ticket",
     log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
   });
   turnDesk = desk;
@@ -287,16 +297,17 @@ async function main(): Promise<void> {
     if (!on && agent.defined) await desk.stopAll(OPERATOR_ROLE, `its agent ${agent.name} was switched off`, agent.role).catch(() => 0);
     return agent;
   };
-  // Made at the start, so the Team page and the log have them from the first request.
+  // Made at the start, so the Agents page and the log have them from the first request.
   void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // The web application: the same store, read by a signed-in operator.
-  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
+  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions, allow: webAllow, proxies: webProxies } = webEnv(env, (file) => readFileSync(file, "utf8"));
   let runs = 0;
   const web = webOn
     ? createWeb({
         driver: "swg-source",
         password: webPassword || undefined,
         declaredPrivate: webPrivate,
+        ...(webAllow ? { allow: webAllow.entries } : {}),
         store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
         info: async () => ({
           version: VERSION,
@@ -320,7 +331,7 @@ async function main(): Promise<void> {
             description: t.description,
             parameters: t.parameters,
             roles: ROLES.filter((r) => holds(r, t.name)).map((r) => r.name),
-            blocked: OPERATOR_BLOCKED[t.name],
+            blocked: t.name === "audit" ? auditBlocked(accessOf(webPassword || undefined, webPrivate)) : OPERATOR_BLOCKED[t.name],
           })),
         // The operator is a person: what would wait for one runs at once, recorded as approved by them.
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
@@ -328,7 +339,7 @@ async function main(): Promise<void> {
         reviews,
         // A person's note on a support ticket, and closing one: the same rules hold as for an agent.
         tickets: webActions ? { note: (id, text) => tickets.note(id, text, OPERATOR_ROLE), close: (id, as, summary) => tickets.close(id, as, summary, OPERATOR_ROLE) } : undefined,
-        // The Team page: each role with its tools, limits and policy. Saving is one of the operator's actions.
+        // The Agents page: each role with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
@@ -337,7 +348,14 @@ async function main(): Promise<void> {
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
         ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },
-        // The Team page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
+        // The Rules page under Custom: each agent's tools, switched off and on one by one (#427). Switching one back on asks for the password again.
+        agentTools: {
+          view: () => agentToolsView(BOOK, settings, options.tools),
+          plan: (mode, change) => agentToolsPlan(BOOK, settings, mode, change),
+          heldOff: () => toolsHeldOff(BOOK, settings),
+          ...(webActions ? { save: (mode, change) => saveAgentTools(BOOK, settings, mode, change, OPERATOR_ROLE, new Date().toISOString(), options.tools) } : {}),
+        },
+        // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
           fixed: () => Object.entries(tokens).map(([role, t]) => ({ role, variable: t.as ?? tokenVariable(role) })),
@@ -348,6 +366,8 @@ async function main(): Promise<void> {
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
+        // the check that saves nothing (#433) says which names the game could not be asked about; with no game, all of them
+        confirmNames: async (refs) => (await game?.gm.checkNames(refs)) ?? refs.map(() => ({ state: "unchecked" as const, why: "this server has no game to ask" })),
         rehearsals: async () => (game ? (await game.gm.rehearsals()).map(rehearsalView) : []),
         endedRehearsals: async () => (game ? (await game.gm.endedRehearsals()).map(rehearsalView) : []),
         holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),
@@ -357,6 +377,8 @@ async function main(): Promise<void> {
         attendance: game ? { view: async (id) => game?.gm.eventView(id), ...(webActions ? { close: async (id) => (game ? game.gm.closeEvent(id) : "this server has no game") } : {}) } : undefined,
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
+        // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
+        waits: (capped) => waitsFor(options.tools.map((t) => t.name), settings, capped),
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         // A name's scenarios on a prompt version (issue #144, slice 9): each in a sandbox of this service, its turn run by the Studio.
@@ -383,7 +405,11 @@ async function main(): Promise<void> {
             : {}),
         },
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
-        resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }) },
+        resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }), classes: async () => (await game?.resources.classes()) ?? [] },
+        // The forms' selects of the game's names (#432): searched in the game's own tables, and one name checked with nothing saved.
+        ...(game ? { catalog: { search: async (kind, text, limit) => (await game?.gm.lookup.search(kind, text, limit)) ?? { rows: [], more: false }, one: async (kind, id) => (await game?.gm.lookup.one(kind, id)) ?? { state: "unchecked" as const, why: "this server has no game to ask" } } } : {}),
+        // The arc form's war regions: the rows of the game's own war score table.
+        ...(game ? { warRegions: async () => (await game?.warRegions()) ?? [] } : {}),
         // Which zones are up; a game that is not configured answers that nothing is known.
         zones: async (fresh) => {
           if (!game) throw new Error("This server has no game to ask, so it is not known which zones are up. The switches are kept.");
@@ -404,13 +430,13 @@ async function main(): Promise<void> {
                 // A Game Master name may be set to start words only: its turns run as the narrator's role (#326).
                 words: WORDS_ROLES,
               },
-        // The Turns page: there with the Team page. Stopping one is the operator's action.
+        // The Turns page: there with the Agents page. Stopping one is the operator's action.
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },
       })
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes, keyed: [RUNNER_PATH], ...(web ? { reach: createReach({ allow: webAllow, proxies: webProxies, resolve: async (name) => (await lookup(name, { all: true })).map((a) => a.address), warn: (line) => console.error(`[swg-gamemaster] ${line}`) }) } : {}) });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.
@@ -445,7 +471,7 @@ async function main(): Promise<void> {
         // The arcs: what their schedules expire, the phases that end (a phase that ends on a fact of the game reads
         // the resource report's newest reading), what the schedules start and miss. Without a game nothing is
         // started by a schedule (nothing answers), and the rest runs as always.
-        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: settings.budgetArc, news: { names: settings.newsNames }, gameUp: async () => false });
+        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
       })
       .then(({ moves, schedule }) => {
         clockWarned = false;
@@ -492,7 +518,7 @@ async function main(): Promise<void> {
       .catch(() => undefined);
   void tick();
   setInterval(() => void tick(), 60_000).unref();
-  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions })) console.error(`[swg-gamemaster] ${line}`);
+  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions, ...(webAllow ? { allow: webAllow.entries } : {}), proxies: webProxies })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp; developer (the main token, ${options.tools.length} tools)${roles.length ? `; other roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

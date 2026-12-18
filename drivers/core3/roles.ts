@@ -6,8 +6,9 @@
  * ever answered inside (issue #240: the owner's question, answered by its recommendation).
  */
 import type { McpOptions } from "../../packages/core/mcp.js";
-import { DEVELOPER_NAME, NO_CONTEXT, refusal, roleView, type Role, type RoleBook, type RoleContext } from "../../packages/core/roles.js";
+import { DEVELOPER_NAME, never, NO_CONTEXT, refusal, roleView, within, type Role, type RoleBook, type RoleContext } from "../../packages/core/roles.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
+import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
 
 /** Tools that only read, whatever their arguments. */
@@ -51,8 +52,8 @@ export const DEVELOPER: Role = {
   tools: "all",
   reads: "all",
   limits: [
-    "None of its own. It holds every tool, including the ones that run code in the game, read and write the database and stop the server.",
-    "What waits for a person by default: a dangerous or destructive eval, a change to a protected character, a database write, an override, stopping or restarting the server, a gift over the cap or a budget. The owner may set this mode to ask nobody on the Team page.",
+    within("None of its own. It holds every tool, including the ones that run code in the game, read and write the database and stop the server."),
+    within("What waits for a person by default: a dangerous or destructive eval, a change to a protected character, a database write, an override, stopping or restarting the server, a gift over the cap or a budget. The owner may set this mode to ask nobody on the Agents page."),
   ],
   // Not `none` by default: before approvals these calls needed the owner's yes as an argument, and they wait for a person now.
   policy: "risky",
@@ -67,7 +68,7 @@ export const DEVELOPER: Role = {
  * staff only, and the Sandbox is its one agent in game, so a ruleset that lets nobody use the Sandbox leaves none.
  */
 export const CORE3_RULESET_NOTE =
-  "On this server the Sandbox is the only agent in game, and the game takes tells from its staff only. Under Official, or with the Sandbox for nobody, no agent answers in game at all; under Relaxed it still answers the team alone. Official becomes useful here once Core3 has a Support agent.";
+  "On this server the Sandbox is the only agent in game, and the game takes tells from its staff only. Under Official, or with the Sandbox for nobody, no agent answers in game at all; under Relaxed and under Developer it answers the team alone. Official becomes useful here once Core3 has a Support agent.";
 
 export const STAFF: Role = {
   name: "staff",
@@ -77,11 +78,13 @@ export const STAFF: Role = {
   tools: ["guide", "approval", "status", "find", "read", "journal", "inspect", "player", "grant", "spawn"],
   reads: "data",
   limits: [
-    "It changes only the character of the member of the team who asked in game: a call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing.",
-    "A player is warped on the planet they are on or to another one the server has loaded (asked of the server first, so a server that cannot moves nobody), or revived; never killed, frozen or stripped of anything. Creatures are spawned around the one who asked, outdoors, and cleared with spawn action=clear.",
-    "No Lua, no eval, no console, no database, no script, no override, no backup, no restart, no tell to anyone else.",
-    "A gift is counted on the Given page under the one who asked. One over the credits cap, a bulk grant, or one over the character's or the agent's day waits for a person, and so does anything for a protected character.",
-    "It reads the server's scripts and documents, not its configuration.",
+    within("It changes only the character of the member of the team who asked in game."),
+    never("A call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing."),
+    within("A player is warped on the planet they are on or to another one the server has loaded (asked of the server first, so a server that cannot moves nobody), or revived. Creatures are spawned around the one who asked, outdoors, and cleared with spawn action=clear."),
+    never("A player is never killed, frozen or stripped of anything."),
+    never("No Lua, no eval, no console, no database, no script, no override, no backup, no restart, no tell to anyone else."),
+    within("A gift is counted on the Given page under the one who asked. One over the credits cap, a bulk grant, or one over the character's or the agent's day waits for a person, and so does anything for a protected character."),
+    within("It reads the server's scripts and documents, not its configuration."),
   ],
   // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
   policy: "risky",
@@ -123,10 +126,18 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
   };
 }
 
+/**
+ * What each tool is, for the headings of an agent's list of tools on the Rules page (#427): every tool a role names
+ * that is neither a gift (`gives`) nor a plain read. A tool added to a role gets its line here: staff.test.ts fails
+ * on one without.
+ */
+const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = { player: "characters", spawn: "world" };
+
 /** The modes of this driver. Its roles have no rule beyond those every driver's modes share. */
 export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
+  group: (tool) => TOOL_GROUP[tool],
   // every way an agent gives a character something by its own call: credits, an item (#323)
   gives: (tool) => tool === "grant",
   // `find` searches the scripts only; `read` also reaches conf/, which a data role does not.

@@ -17,6 +17,7 @@ import type { McpOptions } from "./mcp.js";
 import type { ToolDefinition } from "./tool.js";
 import type { TemplateRead } from "./world.js";
 import { rulesetNamed, type RulesetNow } from "./ruleset.js";
+import { switchedOffRefusal, TOOLS_UNREAD_REFUSAL, toolsMode, toolsOff, type ToolGroup } from "./agent-tools.js";
 
 /**
  * Who a role may act on, as a rule the service checks before a tool that names a character runs:
@@ -25,6 +26,46 @@ import { rulesetNamed, type RulesetNow } from "./ruleset.js";
  * (turns.ts), and nothing at all from outside a turn.
  */
 export type ActsOn = "anyone" | "test" | "nobody" | "asker";
+
+/**
+ * One of a role's limits in words, and which of two things it is (#468). A **refusal** is what the agent may never do:
+ * the service refuses the call, whatever a person would approve (`refusal` below, a driver's `more`, a role's `only`).
+ * A **bound** is what it does and how far: who it acts on, what it reads, what waits for a person. A page draws a
+ * cross beside the first and a tick beside the second, and guesses neither from the words.
+ */
+export interface RoleLimit {
+  kind: "refusal" | "bound";
+  /** One or two whole sentences. A refusal says what is never done; a bound says what is done. */
+  text: string;
+}
+/** A limit that is a refusal: what the agent may never do. */
+export const never = (text: string): RoleLimit => ({ kind: "refusal", text });
+/** A limit that is a bound: what the agent does, and how far. */
+export const within = (text: string): RoleLimit => ({ kind: "bound", text });
+/** A role's limits as the agent is told them: every sentence, in the role's order. */
+export const limitsText = (role: Pick<Role, "limits">): string => role.limits.map((l) => l.text).join(" ");
+
+/**
+ * What is wrong with the limits of these roles as they are written, for each driver's tests (#468): a limit that does
+ * not say which it is, one that is not whole sentences, a refusal that does not say what is never done, a bound that
+ * opens with what is never done, and a role that names nothing it may never do (the developer aside, which holds every
+ * tool) or nothing it does. Empty: every limit of every role says which it is.
+ */
+export function limitProblems(roles: readonly Role[]): string[] {
+  const problems: string[] = [];
+  for (const r of roles) {
+    for (const l of r.limits) {
+      const at = `${r.name}: "${l.text}"`;
+      if (l.kind !== "refusal" && l.kind !== "bound") problems.push(`${at} does not say whether it is a refusal or a bound`);
+      if (!l.text.trim() || !l.text.endsWith(".")) problems.push(`${at} is not a whole sentence`);
+      if (l.kind === "refusal" && !/\b(?:no|never|not|nothing|nobody|cannot|refused)\b/i.test(l.text)) problems.push(`${at} is a refusal that does not say what is never done`);
+      if (l.kind === "bound" && /^(?:no|never|nobody|nothing)\b/i.test(l.text)) problems.push(`${at} is a bound that opens with what is never done`);
+    }
+    if (r.tools !== "all" && !r.limits.some((l) => l.kind === "refusal")) problems.push(`${r.name} names nothing it may never do`);
+    if (!r.limits.some((l) => l.kind === "bound")) problems.push(`${r.name} names nothing it does`);
+  }
+  return problems;
+}
 
 export interface Role {
   /** Lower-case; the token variable is SWG_MCP_TOKEN_<NAME in upper case>. */
@@ -44,9 +85,12 @@ export interface Role {
    * the value the tool takes when the argument is left out.
    */
   only?: Readonly<Record<string, { arg: string; values: readonly string[]; absent?: string }>>;
-  /** Its limits in words, for people. Each one is code in the driver's `refusal`, or in `only`. */
-  limits: readonly string[];
-  /** What waits for a person, until the owner sets another on the Team page or in the settings file. */
+  /**
+   * Its limits in words, for people, each saying which it is (`never`, `within`). Each one is code in the driver's
+   * `refusal`, or in `only`.
+   */
+  limits: readonly RoleLimit[];
+  /** What waits for a person, until the owner sets another on the Agents page or in the settings file. */
   policy: ApprovalPolicy;
   /**
    * This mode may be set to ask nobody (`none`): the developer and QA only. For any other mode a
@@ -112,6 +156,12 @@ export interface RoleContext {
   templateClass?(template: string, signal?: AbortSignal): Promise<TemplateRead>;
   /** The ruleset as it stands now (packages/core/ruleset-now.ts). Unset: no switch is held, as before rulesets. */
   rules?(): Promise<RulesetNow> | RulesetNow;
+  /**
+   * The tool names a person switched off for this mode's agent, as the store holds them now (#427,
+   * packages/core/agent-tools-now.ts): empty under every profile but Custom. Unset: none. It throws when the store
+   * cannot be read, and the call is then refused: nothing runs on a guess of what a person took away.
+   */
+  toolsOff?(mode: string): Promise<readonly string[]> | readonly string[];
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
@@ -134,6 +184,13 @@ export interface RoleBook {
   more?(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext, signal?: AbortSignal): Promise<string | undefined> | string | undefined;
   /** The same tool, held to what this role may read (a role that reads the game's data only). Unset: as it is. */
   reading?(role: Role, tool: ToolDefinition): ToolDefinition;
+  /**
+   * What a tool is, for the headings of an agent's list of tools on the Rules page (#427, `groupOf` in
+   * agent-tools.ts): asked for a tool that is not a gift. `role`: the agent whose list it is, for a tool that is
+   * less in one role's hands than in another's (the news, which most roles only read). Undefined: the driver has
+   * not said, and a tool that changes nothing whatever its arguments is then a read.
+   */
+  group?(tool: string, role?: Pick<Role, "name">): ToolGroup | undefined;
 }
 
 /** The role name the activity log gives the operator's own calls. */
@@ -297,7 +354,16 @@ async function givingRefusal(book: RoleBook, role: Role, tool: string, args: Rec
   return undefined;
 }
 
-/** The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is. */
+/**
+ * The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is.
+ *
+ * A tool a person switched off for the role's agent (#427, agent-tools.ts) is read from the store for every request
+ * and every call, through `ctx.toolsOff`, and held twice. `offered` leaves it out of the tools a client lists and
+ * of "Your tools are …", so the agent is never told about it. `limits` refuses a call to it before the approval
+ * policy: a client with an old list, a ticket's plan and an approval parked before the change all come through
+ * there. `tools` itself keeps every tool of the role, so that such a call is answered with the sentence and not
+ * with "unknown tool".
+ */
 export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: RoleContext = NO_CONTEXT): McpOptions {
   if (role.tools === "all") return { ...base, role: role.name };
   const mine = role.tools;
@@ -305,19 +371,43 @@ export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: Role
   const missing = mine.filter((n) => !base.tools.some((t) => t.name === n));
   if (missing.length) throw new Error(`role ${role.name} names tools this server does not have: ${missing.join(", ")}`);
   const prompt = { name: "system_prompt", description: `A starting system prompt for an agent in the ${role.name} role. Replace the <…> parts with your server's names.`, text: role.prompt };
+  /** The tools of this role that are switched off now; it throws when that cannot be read. */
+  const offNow = async (): Promise<readonly string[]> => (ctx.toolsOff ? toolsOff(role, await ctx.toolsOff(toolsMode(role))) : []);
+  // With a tool switched off, the role's own prompt and the guides may still name it: the agent is told that what is
+  // not in its list is not its, without being told which tool a person took away.
+  const instructionsFor = (listed: readonly ToolDefinition[]) =>
+    [
+      `You are connected in the ${role.name} role: ${role.summary}`,
+      listed.length === tools.length
+        ? `Your tools are ${listed.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles and do not exist for you: do not try to call them; say that it is another role's job.`
+        : `Your tools are ${listed.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles, or are switched off on this server, and do not exist for you: do not try to call them; say that it is not yours to do here.`,
+      `Your limits, which this server enforces: ${limitsText(role)} Who you may act on: ${role.actsText}`,
+      "",
+      base.instructions ?? "",
+    ].join("\n");
   return {
     ...base,
     name: `${base.name} [${role.name}]`,
     role: role.name,
     tools,
-    limits: (tool, args, signal, by) => refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker),
-    instructions: [
-      `You are connected in the ${role.name} role: ${role.summary}`,
-      `Your tools are ${tools.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles and do not exist for you: do not try to call them; say that it is another role's job.`,
-      `Your limits, which this server enforces: ${role.limits.join(" ")} Who you may act on: ${role.actsText}`,
-      "",
-      base.instructions ?? "",
-    ].join("\n"),
+    limits: async (tool, args, signal, by) => {
+      let off: readonly string[];
+      try {
+        off = await offNow();
+      } catch {
+        return TOOLS_UNREAD_REFUSAL;
+      }
+      if (off.includes(tool)) return switchedOffRefusal(tool);
+      return refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker);
+    },
+    // What cannot be read is not guessed: the whole list is told, and `limits` refuses every call until it can be.
+    offered: async () => {
+      const off = await offNow().catch(() => [] as readonly string[]);
+      if (!off.length) return undefined;
+      const listed = tools.filter((t) => !off.includes(t.name));
+      return { tools: listed, instructions: instructionsFor(listed) };
+    },
+    instructions: instructionsFor(tools),
     prompts: [prompt],
     resources: (base.resources ?? []).map((r) => (r.uri === "swg://prompts/system" ? { ...r, text: role.prompt, description: prompt.description } : r)),
   };

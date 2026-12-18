@@ -17,8 +17,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { offText, type AgentIdentity } from "./agents.js";
 import { lessonsForName } from "./lessons.js";
-import type { McpOptions, Refused } from "./mcp.js";
+import { offeredNow, type McpOptions, type Offered, type Refused } from "./mcp.js";
 import { notesBlock } from "./notes.js";
+import { openTicketsBlock, TURN_TICKETS_MAX } from "./ticket.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
 import { characterKey } from "./tells.js";
 import { liveText, nameSlot } from "./prompts.js";
@@ -28,6 +29,7 @@ import {
   dayStart,
   endNotice,
   eventHeader,
+  keptGiven,
   laneOf,
   limitsOf,
   newTurnToken,
@@ -86,6 +88,11 @@ export interface TurnDeskDeps {
    * rehearsal of a draft they have running, to a mode that steers it (#357). Undefined: nothing to say. Unset: not asked.
    */
   aside?: (player: string, mode: string) => Promise<string | undefined>;
+  /**
+   * Whether a turn of this mode is given the player's open tickets from the store (#410): the mode that works tickets,
+   * so that a summary of earlier turns is never its only source of what is open. Unset: no mode is.
+   */
+  tickets?: (mode: string) => boolean;
   /** The working notices: after `ackAfterMs` with nothing sent, "On it"; then every `stillWorkingMs`, at most five. */
   notices?: { ackAfterMs: number; stillWorkingMs: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void };
   now?: () => number;
@@ -220,7 +227,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
     }
     let lessons: Awaited<ReturnType<typeof lessonsForName>> = { general: [], tools: {} };
     try {
-      lessons = await lessonsForName(store, t.name, (deps.view(t.mode)?.tools ?? []).map((tool) => tool.name));
+      lessons = await lessonsForName(store, t.name, (await offeredOf(deps.view(t.mode))).tools.map((tool) => tool.name));
     } catch {
       // no lessons rather than no turn
     }
@@ -236,6 +243,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       tools: Object.fromEntries(Object.entries(lessons.tools).map(([tool, ls]) => [tool, ls.map((l) => l.text)])),
     };
   }
+
+  /** What a mode's agent is offered now: its view without the tools a person switched off for it (#427). */
+  const offeredOf = async (view: McpOptions | undefined): Promise<Offered> => (view ? offeredNow(view) : { tools: [], instructions: "" });
 
   function quiet(n: number): void {
     notices.get(n)?.();
@@ -393,7 +403,10 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const aside = t.kind === "tell" && deps.aside ? await deps.aside(t.player, t.mode).catch(() => undefined) : undefined;
       // What this name keeps about the player (issue #217): given every turn, so the model need not call notes to read them.
       const notes = await store.playerNotes({ player: t.player.toLowerCase(), name: t.name.toLowerCase() }).catch(() => []);
-      const view = deps.view(t.mode);
+      // The player's open tickets, from the store, for the mode that works them (#410): nothing when they have none.
+      const tickets = deps.tickets?.(t.mode) ? openTicketsBlock(t.player, await store.tickets({ open: true, player: t.player.toLowerCase(), limit: TURN_TICKETS_MAX }).catch(() => [])) : undefined;
+      // What the turn is told of its tools is what its agent is offered now: a tool switched off is in none of it (#427).
+      const view = deps.view(t.mode) ? await offeredOf(deps.view(t.mode)) : undefined;
       // The fixed part first, the same for every player of the name; this turn's own part after it (issue #286).
       const parts = turnParts({
         header:
@@ -403,8 +416,12 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         instructions: view?.instructions,
         prompt: ran.text,
         lessons: ran.general,
+        ...(tickets ? { tickets } : {}),
         notes: notesBlock(t.player, notes),
       });
+      // What this turn was told for itself is kept with it (#436), so a person can read on the Turns page what the model
+      // was given for this answer: the open tickets, the notes, where the player stood. No key or token is in it.
+      await store.keepTurnGiven(t.n, keptGiven(parts.turn)).catch(() => undefined);
       return {
         n: t.n,
         kind: t.kind,
@@ -547,17 +564,18 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
 export const RUNNER_PATH = "/runner";
 
 /** The Studio's jobs, by the id its Settings page uses (apps/studio/src/studio/models.py, JOBS). */
-export const STUDIO_JOBS = ["chat", "story", "arc", "voice", "answer", "news", "review"] as const;
+export const STUDIO_JOBS = ["chat", "story", "arc", "suggest", "voice", "answer", "news", "review"] as const;
 export type StudioJob = (typeof STUDIO_JOBS)[number];
 
 /**
- * Which of the Studio's jobs this instance has, from the parts it has (issue #297): the authoring jobs need a mode
- * named author, the review job one named reviewer, a character's voice and the news the service's address for each,
- * and answering a player only the turn desk, which every instance has. Never from the driver's name.
+ * Which of the Studio's jobs this instance has, from the parts it has (issue #297): the authoring jobs (the chat, a
+ * story, an arc, and a suggestion for one field of a form) need a mode named author, the review job one named
+ * reviewer, a character's voice and the news the service's address for each, and answering a player only the turn
+ * desk, which every instance has. Never from the driver's name.
  */
 export function studioJobs(parts: { modes: readonly string[]; voice: boolean; news: boolean }): StudioJob[] {
   const author = parts.modes.includes("author");
-  return STUDIO_JOBS.filter((job) => (job === "chat" || job === "story" || job === "arc" ? author : job === "review" ? parts.modes.includes("reviewer") : job === "voice" ? parts.voice : job === "news" ? parts.news : true));
+  return STUDIO_JOBS.filter((job) => (job === "chat" || job === "story" || job === "arc" || job === "suggest" ? author : job === "review" ? parts.modes.includes("reviewer") : job === "voice" ? parts.voice : job === "news" ? parts.news : true));
 }
 const BODY_MAX = 64 * 1024;
 

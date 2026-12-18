@@ -123,14 +123,22 @@ export interface VoiceDeps {
   news?: (planet: string | undefined) => Promise<string>;
   /** What the resource report says of a planet's ground and market, as lines, with the types a player named in `asked`. Unset: the character is told nothing of it. */
   resources?: (planet: string, asked: string) => Promise<string[]>;
-  /** Have the character say the line to whoever spoke. False when the character is gone. */
-  say: (actor: string, text: string, player: string) => Promise<boolean>;
+  /** Have the character say the line to whoever spoke. Not ok, with why in a person's words, when the game would not say it. */
+  say: (actor: string, text: string, player: string) => Promise<{ ok: true } | { ok: false; why: string }>;
 }
 
 interface Said {
   t: number;
   who: string;
   text: string;
+  /** A line the model wrote that the game would not say (#446): why, in a person's words. Never given to the model as said. */
+  unsaid?: string;
+}
+
+/** Why the game would not say a character's line, for a person: the bridge's refusal of `actor do=say`. */
+export function unsaidWhy(message: string, player: string): string {
+  if (/target is not an online player/.test(message)) return `${player} is not online`;
+  return `the game refused it: ${message.replace(/^the bridge refused actor:\s*/, "").slice(0, 200)}`;
 }
 
 /** The cast entry's own details ("owes: a smuggler"), as lines. The creature and its bearing are not about who it is. */
@@ -235,10 +243,10 @@ export function createVoice(d: VoiceDeps): Voice {
   }
 
   /** `save`: false for a rehearsal (#334): the conversation is held in memory for the rehearsal and never written. */
-  async function remember(change: string, who: string, text: string, save = true): Promise<void> {
+  async function remember(change: string, who: string, text: string, save = true, unsaid?: string): Promise<void> {
     const lines = await history(change);
     const now = d.now();
-    lines.push({ t: now, who, text });
+    lines.push({ t: now, who, text, ...(unsaid ? { unsaid } : {}) });
     // in place: every caller holds this same list
     const kept = lines.filter((l) => l.t > now - VOICE_HISTORY_MS).slice(-VOICE_HISTORY_MAX * 2);
     lines.length = 0;
@@ -250,10 +258,11 @@ export function createVoice(d: VoiceDeps): Voice {
    * The answer is stored with the game's events, so it shows wherever the heard line does. A rehearsal's (#334) is of
    * kind `rehearsal`, with what it would have been: marked so in the game log, and left out of its counts.
    */
-  async function record(ev: AgentEvent, kind: "answered" | "unanswered", text: string, rehearsal = false): Promise<void> {
+  async function record(ev: AgentEvent, kind: "answered" | "unanswered", text: string, rehearsal = false, line?: string): Promise<void> {
     const ts = new Date(d.now()).toISOString();
     const stored = rehearsal ? "rehearsal" : kind;
-    const raw = JSON.stringify({ ts, type: "scene", scene: ev.scene, actor: ev.actor, kind: stored, ...(rehearsal ? { rehearsal: kind } : {}), who: ev.who, text });
+    // `line`: what the model wrote and the game would not say (#446), kept so a person can read it
+    const raw = JSON.stringify({ ts, type: "scene", scene: ev.scene, actor: ev.actor, kind: stored, ...(rehearsal ? { rehearsal: kind } : {}), who: ev.who, text, ...(line ? { line } : {}) });
     await (await d.store()).addEvents([{ ts, type: "scene", player: ev.who?.toLowerCase(), scene: ev.scene, actor: ev.actor, kind: stored, raw }]).catch(() => undefined);
   }
 
@@ -331,7 +340,8 @@ export function createVoice(d: VoiceDeps): Voice {
     const lines = await history(change);
     // everything said lately but the line being answered (the last one this player said): what came after it too
     const upTo = lines.map((l) => l.who === ev.who && l.text === ev.text).lastIndexOf(true);
-    const said = lines.filter((_, i) => i !== upTo).slice(-VOICE_HISTORY_MAX).map((l) => ({ who: l.who, text: l.text }));
+    // a line the game would not say was never heard: the model is not told it said it
+    const said = lines.filter((l, i) => i !== upTo && !l.unsaid).slice(-VOICE_HISTORY_MAX).map((l) => ({ who: l.who, text: l.text }));
 
     const { everyone, past, news } = await common(part.planet);
     // what anyone there might have heard: the edition of the planet it stands on, for a placed character and a scene's alike
@@ -352,10 +362,18 @@ export function createVoice(d: VoiceDeps): Voice {
       await record(ev, "unanswered", "it took the words as not meant for it and said nothing", rehearsal);
       return;
     }
-    if (!(await d.say(ev.actor as string, line, ev.who as string))) return; // it is gone from the game
+    const by = `(${[reply.model, `${reply.seconds} s`].filter(Boolean).join(", ")})`;
+    const told = await d.say(ev.actor as string, line, ev.who as string);
+    if (!told.ok) {
+      // #446: kept with why, where a person looks (the Game log, the World page), and never said later: a player who
+      // comes back hears an answer to what they say then, not a stale one. It does not count towards the hourly ceiling.
+      await remember(change, character, line, !rehearsal, told.why);
+      await record(ev, "unanswered", `not said: ${told.why}`, rehearsal, `${line} ${by}`);
+      return;
+    }
     lately.push(d.now());
     await remember(change, character, line, !rehearsal);
-    await record(ev, "answered", `${line} (${[reply.model, `${reply.seconds} s`].filter(Boolean).join(", ")})`, rehearsal);
+    await record(ev, "answered", `${line} ${by}`, rehearsal);
   }
 
   const heardFor = (given?: VoicePart) =>

@@ -21,7 +21,22 @@ server. The game's own database is read on request and never written.
   the order of the numbers, at the first start. On PostgreSQL under an advisory lock
   (`MIGRATION_LOCK`), so several processes starting together apply each once.
 - `SCHEMA_VERSION` is the highest number; the data API reports it.
+- **A write decided from a read checks the read in the same statement**: `decideApproval` writes `where state =
+  'waiting'`, `updateTicket` `where version = ?` when it is given the version it read (`was`), and each answers
+  whether it wrote. A model sends several calls in one message and they run side by side: a close and a verify of
+  one ticket both read it, and the later write left it "verified" and "closed" at once (#410). Read, check, write
+  with no check in the write is that race.
 - Queries are written once with `?` placeholders; `numbered` turns them into PostgreSQL's `$1`.
+- **A list the pages read to its end is paged here** (#455): `callsPage`, `eventsPage`, `turnsPage`, `tellsPage`,
+  `giftsPage`, `approvalsPage` (#465), each on `pageOf`, with `…Choices` for the selects. The row's own number is the last key of every
+  order, so rows that sort alike are never repeated or skipped between pages; a row with no value sorts last in
+  both directions (`(expr is null), expr, n desc`), the same on both backends. `scope` is what the page asked
+  for, `narrow` the table's own filters: `total` counts the first, `matched` both. The text filter is
+  `lower(coalesce(col, '')) like ? escape '!'` for each word (`lower` folds only a to z on SQLite). None of it
+  has an index of its own: a text filter, a count and a sort other than by number read the table. An index is
+  a migration; take a number for it only with a measurement from a store with real volume.
+  The methods the tools read (`calls`, `events`, `tells`, `turns`, `gifts`) are built from the same conditions
+  and answer as they did: never change one to suit a page.
 - Small, loose state goes in the key-value table (`kvGet`, `kvSet`): a story's run, a planet's
   map. A thing people list, filter or count gets a table.
 - **The Studio has its own schema**, `studio`, in the same PostgreSQL, with its own numbered
@@ -44,6 +59,13 @@ server. The game's own database is read on request and never written.
    `where` which stores it is for (35: only one that holds something already; a fresh store gets no row).
    Test it as an upgrade: open a store, delete its number from `schema_migration`, put a row in, and open it
    again (`packages/core/store.test.ts`, "migration 35"), on SQLite and on PostgreSQL.
+   **A migration for a choice whose meaning changes** (43: the ruleset `relaxed`, when Relaxed was given
+   narrower values) writes the choice out as what it was: `custom`, a row for every switch with the old
+   value, each with who saved the choice and when, and a row saved by `upgrade` that says what the server
+   had, which the page reads and the next profile chosen takes away. It moves the server to no other
+   profile: nothing looser, nothing narrower. One SQL list serves both backends (`relaxedUpgrade`); only
+   the expression for the time differs. The same name in the configuration cannot be migrated: the service
+   says in its log and on the page what the name means now (`configuredNote` in `packages/core/ruleset.ts`).
 6. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
    of every other file. **A column is read back where it is listed**: a reader names its columns
    (`select c.n, c.ts, …`) and maps each row by hand, so a new column written but not added to the
@@ -59,6 +81,11 @@ server. The game's own database is read on request and never written.
 
 - `packages/core/store.test.ts` runs one set of tests (`behaves`) on a SQLite file, in memory, and
   on PostgreSQL when `TEST_DATABASE_URL` is set. Add your cases there, so that all three run them.
+- **The tests of `behaves` share one store for each backend**, and the PostgreSQL database keeps its rows
+  from one run to the next. A new case never closes the store it was given (every case after it fails),
+  never expects an empty table, and makes its own rows findable by a value only it has: a role or an id
+  built from `run`, and the ids the writes returned. A locally aborted run leaves rows behind: a failure in
+  a case you did not touch is first answered by emptying your throwaway database.
 - **Without `TEST_DATABASE_URL` the PostgreSQL run is skipped** and the summary still looks green.
   CI sets it. Locally, start a throwaway `postgres:17-alpine` and set the variable (skill
   `gm-checks`). A statement that SQLite accepts and PostgreSQL refuses is the usual failure.

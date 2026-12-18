@@ -1,10 +1,9 @@
-// Approvals: the calls of agents that wait for a person. A risky action (a large grant, a change to a
-// protected character, a broadcast to a planet, starting an arc, a change to the world, stopping the
-// server) is not run when an agent asks for it: the service keeps it, and it runs when someone here
-// says yes, with exactly the arguments shown. A support ticket's plan is one approval for all its calls:
-// approving it runs nothing by itself; the ticket's agent then makes those calls, and no others.
+// Human approvals: the calls of agents that wait for a person, what of an agent's work waits and what does not (the
+// service's own lists, GET /api/approvals), and what was decided. An approved call runs with exactly the arguments
+// shown; a support ticket's plan is one approval for all its calls.
 import { useAgain } from "@/components/password-again";
 import { useState } from "react";
+import { Check, Hourglass } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Arguments, PlanCalls, Verified } from "@/components/plan";
@@ -13,21 +12,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, type Column } from "@/components/data-table";
 import { api, type Approval, type ApprovalList } from "@/lib/api";
+import { HOW_IT_WORKS, runsGroups, waitsGroups } from "@/lib/approvals";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { argSummary } from "@/lib/readable";
-import { useHas } from "@/lib/server";
+import { serveOf } from "@/lib/serve";
+import { SERVED } from "@/lib/served";
+import type { TableFilter } from "@/lib/table";
 import { roleWord } from "@/lib/team";
-import type { Feature } from "@/lib/features";
-
-/** What else always waits, as far as this server has it: news, arcs and world changes are not on every server. */
-const heldExamples = (there: (f: Feature) => boolean): string =>
-  [there("news") ? "a broadcast, a headline, the login message" : "", there("arcs") ? "starting or cancelling an arc, the stop switch" : "", there("world") ? "a change to the world outside a running arc's phase" : ""]
-    .filter(Boolean)
-    .map((s) => `${s}, `)
-    .join("");
+import { whoWord } from "@/lib/who";
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
 
@@ -142,7 +137,7 @@ function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?
             <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => decide("refuse")}>
               Refuse
             </Button>
-            <Input className="w-full md:w-80" aria-label="Why it is refused" placeholder="Why it is refused (the agent reads this)" maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} />
+            <Input className="w-full md:w-80" aria-label="Why it is refused: the agent reads this" placeholder="Why: the player already has this item" maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} />
           </div>
         ) : null}
       </CardContent>
@@ -150,98 +145,135 @@ function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?
   );
 }
 
-function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: Map<string, string | undefined>; unasked?: boolean }) {
-  if (!rows.length) return <Empty>{unasked ? "Nothing has run without asking. When an agent may act alone (Team page), what it did shows here." : "Nothing has been decided yet."}</Empty>;
+/** How a decided call ended, as its badge says it. A plan's approval runs nothing: "done" means it was approved. */
+const endWord = (a: Pick<Approval, "state" | "how" | "ticket">): string => (a.how === "autonomy" ? (a.state === "done" ? "done" : "failed") : a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label);
+
+/**
+ * What was decided, or what ran without asking (`unasked`). Both grow with the game's traffic, so the service pages
+ * them (#465): the filters and the sorting look at every one of them.
+ */
+function Decided({ labels, unasked = false, again }: { labels: Map<string, string | undefined>; unasked?: boolean; again: number }) {
+  const columns: Column<Approval>[] = [
+    { id: "no", head: "No.", sort: (a) => a.id, first: "desc", className: "tabular-nums", cell: (a) => a.id },
+    { id: "ended", head: "How it ended", cell: (a) => <Badge variant={STATE[a.state].variant}>{endWord(a)}</Badge> },
+    { id: "who", head: unasked ? "Made by" : "Asked by", cell: (a) => <Asker a={a} /> },
+    {
+      id: "by",
+      head: unasked ? "Let through by" : "Decided by",
+      cell: (a) => (a.how === "autonomy" ? `${roleWord(a.role)}, acting alone` : a.decidedBy === "operator" ? "a person here" : (a.decidedBy ?? <span className="text-muted-foreground">nobody</span>)),
+    },
+    {
+      id: "when",
+      head: "When",
+      sort: (a) => a.decidedAt ?? a.updated,
+      first: "desc",
+      className: "text-muted-foreground tabular-nums whitespace-nowrap",
+      cell: (a) => <span title={a.decidedAt ?? a.updated}>{when(a.decidedAt ?? a.updated)}</span>,
+    },
+    {
+      id: "what",
+      head: "What",
+      headClassName: "w-1/2",
+      className: "whitespace-normal",
+      cell: (a) => (
+        <Expand
+          summary={
+            <span>
+              {a.ticket !== undefined ? (
+                <span className="text-foreground">
+                  The plan of ticket {a.ticket}
+                  {a.plan ? ` for ${a.plan.ticket.player}: ${a.plan.calls.length} call${a.plan.calls.length === 1 ? "" : "s"}` : ""}
+                </span>
+              ) : (
+                <>
+                  <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
+                </>
+              )}
+            </span>
+          }
+        >
+          <p className="text-sm">
+            <span className="font-medium">{a.how === "autonomy" ? "What would have made it wait:" : "Why it needed a person:"}</span> {ended(a.reason)}
+          </p>
+          {a.plan ? (
+            <>
+              <p className="text-sm">
+                <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${a.ticket}`}>
+                  Ticket {a.ticket}
+                </Link>{" "}
+                shows what was verified and what was done.
+              </p>
+              <PlanCalls calls={a.plan.calls} labels={labels} />
+            </>
+          ) : (
+            <Arguments args={a.args} />
+          )}
+          {a.result ? <Code>{a.result}</Code> : null}
+          <FeedbackBox kind="approval" subject={String(a.id)} unasked={a.how === "autonomy"} />
+        </Expand>
+      ),
+    },
+  ];
+  const filters: TableFilter<Approval>[] = [
+    { id: "ended", label: "How it ended", word: (state) => (unasked ? state : (STATE[state as Approval["state"]]?.label ?? state)) },
+    { id: "who", label: unasked ? "Made by" : "Asked by", word: whoWord },
+    { id: "tool", label: "Tool", word: (tool) => labels.get(tool) ?? tool },
+  ];
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>No.</TableHead>
-            <TableHead>How it ended</TableHead>
-            <TableHead>{unasked ? "Made by" : "Asked by"}</TableHead>
-            <TableHead>{unasked ? "Let through by" : "Decided by"}</TableHead>
-            <TableHead>When</TableHead>
-            <TableHead className="w-1/2">What</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((a) => (
-            <TableRow key={a.id} className="align-top">
-              <TableCell className="tabular-nums">{a.id}</TableCell>
-              <TableCell>
-                {/* a plan's approval runs nothing: "done" means it was approved */}
-                <Badge variant={STATE[a.state].variant}>{a.how === "autonomy" ? (a.state === "done" ? "done" : "failed") : a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label}</Badge>
-              </TableCell>
-              <TableCell>
-                <Asker a={a} />
-              </TableCell>
-              <TableCell>{a.how === "autonomy" ? `${roleWord(a.role)}, acting alone` : a.decidedBy === "operator" ? "a person here" : (a.decidedBy ?? <span className="text-muted-foreground">nobody</span>)}</TableCell>
-              <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={a.decidedAt ?? a.updated}>
-                {when(a.decidedAt ?? a.updated)}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <Expand
-                  summary={
-                    <span>
-                      {a.ticket !== undefined ? (
-                        <span className="text-foreground">
-                          The plan of ticket {a.ticket}
-                          {a.plan ? ` for ${a.plan.ticket.player}: ${a.plan.calls.length} call${a.plan.calls.length === 1 ? "" : "s"}` : ""}
-                        </span>
-                      ) : (
-                        <>
-                          <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
-                        </>
-                      )}
-                    </span>
-                  }
-                >
-                  <p className="text-sm">
-                    <span className="font-medium">{a.how === "autonomy" ? "What would have made it wait:" : "Why it needed a person:"}</span> {ended(a.reason)}
-                  </p>
-                  {a.plan ? (
-                    <>
-                      <p className="text-sm">
-                        <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${a.ticket}`}>
-                          Ticket {a.ticket}
-                        </Link>{" "}
-                        shows what was verified and what was done.
-                      </p>
-                      <PlanCalls calls={a.plan.calls} labels={labels} />
-                    </>
-                  ) : (
-                    <Arguments args={a.args} />
-                  )}
-                  {a.result ? <Code>{a.result}</Code> : null}
-                  <FeedbackBox kind="approval" subject={String(a.id)} unasked={a.how === "autonomy"} />
-                </Expand>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable<Approval>
+      serve={{ ...serveOf<Approval>(SERVED.approvals, `state=${unasked ? "unasked" : "decided"}`), again }}
+      prefix={unasked ? "unasked." : "decided."}
+      rowKey={(a) => a.id}
+      columns={columns}
+      rowClassName={() => "align-top"}
+      filters={filters}
+      text
+      find="Tool or character, e.g. grant"
+      empty={unasked ? "Nothing has run without asking." : "Nothing has been decided yet."}
+    />
+  );
+}
+
+/** One list of the service's: each group under its heading, each line with its mark. */
+function Marked({ groups, mark }: { groups: Array<{ title: string; items: string[] }>; mark: "waits" | "runs" }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        {groups.map((group) => (
+          <div key={group.title} className="flex flex-col gap-1.5">
+            <h3 className="text-sm font-medium">{group.title}</h3>
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {group.items.map((what) => (
+                <li key={what} className="flex items-start gap-2">
+                  {mark === "runs" ? <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <Hourglass aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600" />}
+                  <span>
+                    <span className="sr-only">{mark === "runs" ? "Runs: " : "Waits: "}</span>
+                    {what}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 
 export function ApprovalsPage() {
-  const there = useHas();
   const waiting = useLoad(() => api.approvals("waiting"), []);
-  const decided = useLoad(() => api.approvals("decided"), []);
-  const unasked = useLoad(() => api.approvals("unasked"), []);
+  // counted up after a decision here: the two lists below are read again
+  const [again, setAgain] = useState(0);
   const tools = useTools();
   const labels = new Map((tools?.tools ?? []).map((t) => [t.name, t.label]));
+  const waits = waitsGroups(waiting.data?.waits ?? []);
+  const runs = runsGroups(waiting.data?.runs ?? []);
   const reload = () => {
     waiting.reload();
-    decided.reload();
-    unasked.reload();
+    setAgain((n) => n + 1);
   };
   return (
-    <Page
-      title="Approvals"
-      hint="What an agent asked for that waits for a person. Nothing here has been done: an approved call runs at once with exactly the arguments shown, a refused one never runs, and one nobody decides expires."
-    >
+    <Page title="Human approvals" hint="What an agent asked for that waits for a person.">
       <Section title="Waiting for you">
         <Loading of={waiting}>
           {(list: ApprovalList) =>
@@ -254,33 +286,50 @@ export function ApprovalsPage() {
                 {list.actions ? null : <ActionsOff />}
               </div>
             ) : (
-              <Empty>Nothing is waiting. When an agent asks for something risky, it shows here and the agent is told to wait.</Empty>
+              <Empty>Nothing is waiting.</Empty>
             )
           }
         </Loading>
       </Section>
       <Section title="How it works">
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">An agent cannot say yes for you</CardTitle>
-            <CardDescription>
-              What touches the economy, a protected character or everyone always waits here when an agent asks for it, even when the agent may act alone: a large grant, a change to a protected character, {heldExamples(there)}stopping or restarting the server, and code run in the game. The agent is told the approval&apos;s number and tells the player that a person is being asked.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
-            {there("tickets") ? <p>A support ticket&apos;s plan waits as one approval for all its calls. Approving it runs nothing by itself: the agent then makes exactly those calls.</p> : null}
-            <p>What you do yourself in this application runs at once and is listed below as decided by a person, except a grant to a character who is not on the test list while the ruleset holds a grant by hand (Rules): that waits here too, and approving it asks for the password again (unless this web application is declared private).</p>
+          <CardContent>
+            <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm">
+              {HOW_IT_WORKS.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
           </CardContent>
         </Card>
       </Section>
+      {waits.length || runs.length ? (
+        <>
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            {waits.length ? (
+              <Section title="Waits for a person">
+                <Marked groups={waits} mark="waits" />
+              </Section>
+            ) : null}
+            {runs.length ? (
+              <Section title="Runs without asking">
+                <Marked groups={runs} mark="runs" />
+              </Section>
+            ) : null}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Each agent&apos;s approval policy changes what waits. It is on the agent&apos;s card:{" "}
+            <Link className="underline underline-offset-4" to="/agents">
+              Agents
+            </Link>
+            .
+          </p>
+        </>
+      ) : null}
       <Section title="Decided">
-        <Loading of={decided}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} />}</Loading>
+        <Decided labels={labels} again={again} />
       </Section>
       <Section title="Ran without asking">
-        <p className="text-sm text-muted-foreground">
-          What an agent did alone because what waits for your approval is &quot;acts alone inside its list&quot; on its card on the <Link to="/team">Team page</Link>: each call would have waited for you under &quot;risky actions wait&quot;. Pause it there to make it ask again.
-        </p>
-        <Loading of={unasked}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} unasked />}</Loading>
+        <Decided labels={labels} again={again} unasked />
       </Section>
     </Page>
   );

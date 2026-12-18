@@ -65,7 +65,7 @@ as to everyone, and its calls appear in the activity log with its role.
 |---|---|---|
 | **React with shadcn/ui** | The owner's choice. Components that are copied into the repository and owned, on Tailwind; the standard the chat library builds on | The plain HTML pages that exist today, which were a first read-only view and are replaced by this |
 | **assistant-ui** for the chat | A ChatGPT-like thread with streaming, tool calls shown as they happen, editing and branching, built on shadcn. It leaves the backend open | Writing a chat interface |
-| **Bun** | One tool for installing, building and running the web application's development server; fast | Node with a separate bundler for the web application. The game master service stays on Node |
+| **Bun** | One tool for installing, building and running the web application's development server; fast | Node with a separate bundler for the web application. The game master service runs on Bun as well |
 | **A Python service for the authoring agent** | The agent SDKs worth using are best in Python, and the chat does not need the speed of the tool path. FastAPI is small and well known | Putting the chat agent into the Node service, which would tie the choice of agent SDK to TypeScript |
 | **An agent SDK, not a hand-written loop** | Tool calling, streaming, handoffs between agents, tracing and guardrails are solved problems | A model client and a while-loop |
 | **The agent reaches the game only through `/mcp`** | One set of tools, one set of guards, one activity log | A second, direct path from Python to the game |

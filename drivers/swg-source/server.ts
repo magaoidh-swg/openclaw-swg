@@ -27,6 +27,8 @@ import {
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { createResources, type Resources } from "./resources.js";
+import { parseWarRegions, type WarRegion } from "../../packages/core/world.js";
+import { parseStf } from "./quest-items.js";
 import { askOver, newsUrlOf, writeOver } from "./voice.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
@@ -105,7 +107,7 @@ export interface NgeSettings {
   agentChatName: string;
   /**
    * Every name the game's chat server writes tells for: the game's `[ChatServer] agentChatName`
-   * once it takes a list (Support, Writer, GM). Default: agentChatName alone. The Team page warns
+   * once it takes a list (Support, Writer, GM). Default: agentChatName alone. The Agents page warns
    * about a name the game does not write tells for.
    */
   chatNames: string[];
@@ -141,11 +143,11 @@ export interface NgeSettings {
   backupSchema: string;
   /** eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
-  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
+  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, developer, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
   ruleset?: Ruleset;
   /** Under the configuration's Custom: a value for each switch; a switch left out is Official's. */
   rules?: Partial<Record<SwitchId, string>>;
-  /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Team page wins over both. */
+  /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Agents page wins over both. */
   approvalPolicy: Record<string, ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. By role name, with `default` for the rest. */
   approvalHours: Record<string, number>;
@@ -258,6 +260,8 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   gm: Gm;
   /** The resource report: read from the game's database on a timer, kept in the store (resources.ts). */
   resources: Resources;
+  /** The game's war score categories, from its own table; empty when it cannot be read. Never throws. */
+  warRegions(signal?: AbortSignal): Promise<WarRegion[]>;
 }
 
 function clip(text: string, max = 1500): string {
@@ -358,6 +362,31 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     // a reading may show a type an approved arc pattern waits for: its draft is written for a person
     afterReading: () => void gm().draftFromPatterns().catch((e: unknown) => console.error(`[swg-gamemaster] arc patterns: ${e instanceof Error ? e.message : String(e)}`)),
   });
+
+  /** The game's war score categories: every row is one a push on the war score may name (the bridge's gcw verb). */
+  const WAR_SCORE_TABLE = "dsrc/sku.0/sys.server/compiled/game/datatables/gcw/gcw_score_category.tab";
+  /** The game's own names for those categories: the string file its scripts read a region's name from (`string_id("gcw_regions", <category>)`). */
+  const WAR_NAMES_FILE = "serverdata/string/en/gcw_regions.stf";
+  /** Both are the game's own files: read once a day, and again after five minutes when the table or the names could not be read. */
+  let warKept: { at: number; rows: WarRegion[]; whole: boolean } | undefined;
+  async function warRegions(signal?: AbortSignal): Promise<WarRegion[]> {
+    if (warKept && clock.now() - warKept.at < (warKept.whole ? 24 * 60 * 60_000 : 5 * 60_000)) return warKept.rows;
+    let rows: WarRegion[] = [];
+    try {
+      if (settings.serverContainer !== undefined) {
+        const r = await run(settings.serverContainer, ["cat", "--", inMain(WAR_SCORE_TABLE)], { signal, allowFail: true });
+        if (r.code === 0) {
+          // a string file is binary: read as base64, like a quest's title (quest-items.ts). Without it the list stands, by id
+          const names = await run(settings.serverContainer, ["base64", "-w0", "--", inMain(WAR_NAMES_FILE)], { signal, allowFail: true }).catch(() => undefined);
+          rows = parseWarRegions(r.stdout, names?.code === 0 ? parseStf(Uint8Array.from(Buffer.from(names.stdout.trim(), "base64"))) : undefined);
+        }
+      }
+    } catch {
+      // the cluster container is not there: no list, and the form says so
+    }
+    warKept = { at: clock.now(), rows, whole: rows.some((r) => r.label !== undefined) };
+    return rows;
+  }
 
   async function online(signal?: AbortSignal): Promise<OnlineReplay> {
     const name = need("serverContainer");
@@ -1086,6 +1115,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     },
 
     resources,
+    warRegions,
   };
   return api;
 }

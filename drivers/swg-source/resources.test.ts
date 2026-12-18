@@ -14,10 +14,15 @@ import { answer, DISTRIBUTION_TAB, GAME_TIME, madeUpGame, OXAXIS, QUADRENE, TREE
 import { sharedStore } from "../../packages/core/store.ts";
 import { changesSomething } from "./changes.ts";
 import { holds, MODES, refusal, roleNamed, roleOptions } from "./roles.ts";
+import { buildStf } from "./quest-items.ts";
 import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
 const START = Date.parse("2026-12-16T12:00:00Z");
+/** The game's war score table, as far as the service reads it. */
+const WAR_TAB = ["CategoryName\tCategoryScoreWeight\tRegionPlanet\tGcwRegionDefender\tNotifyOnPercentileChange\tGcwGroup1\tGcwGroup2", "s\ti[0]\ts\tb[0]\tb[0]\ts\ts", "naboo_pvp\t100000\t\t\t\tgalaxy\tnaboo", "gcw_region_naboo_3\t100000\tnaboo\t1\t\tgalaxy\tnaboo", ""].join("\r\n");
+/** The game's string file gcw_regions, in its real format: a name for each category, and none for naboo_pvp. Made-up names. */
+const WAR_NAMES = Buffer.from(buildStf({ gcw_region_naboo_3: "Naboo Eastern Plains", gcw_region_lok_1: "Lok Westerly" })).toString("base64");
 const MIN = 60_000;
 
 const closers: Array<() => Promise<void>> = [];
@@ -29,7 +34,7 @@ async function boot(opts: { settings?: Record<string, unknown>; storyFile?: stri
   const engine = await startFakeDocker();
   closers.push(() => engine.close());
   let events = Buffer.alloc(0);
-  const state = { now: START, game: madeUpGame() as MadeUpGame, sqlError: "" as string, cut: false, tables: true, inputs: [] as string[], bridge: [] as string[] };
+  const state = { now: START, game: madeUpGame() as MadeUpGame, sqlError: "" as string, cut: false, tables: true, names: WAR_NAMES as string | undefined, inputs: [] as string[], bridge: [] as string[] };
   engine.set("nge", {
     status: "running",
     startedAt: "2026-12-16T06:00:00.000000000Z",
@@ -42,8 +47,11 @@ async function boot(opts: { settings?: Record<string, unknown>; storyFile?: stri
         if (!state.tables) return { code: 1, stderr: "cat: No such file or directory" };
         if (cmd.at(-1)?.endsWith("/resource/resource_tree.tab")) return { code: 0, stdout: TREE_TAB };
         if (cmd.at(-1)?.endsWith("/resource/resource_distribution.tab")) return { code: 0, stdout: DISTRIBUTION_TAB };
+        if (cmd.at(-1)?.endsWith("/gcw/gcw_score_category.tab")) return { code: 0, stdout: WAR_TAB };
         return { code: 1, stderr: "cat: No such file or directory" };
       }
+      // the game's names for its war regions: a binary string file, read as base64
+      if (cmd[0] === "base64" && cmd.at(-1)?.endsWith("/serverdata/string/en/gcw_regions.stf")) return state.names === undefined ? { code: 1, stderr: "base64: No such file or directory" } : { code: 0, stdout: state.names };
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
         const m = /^game any runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
         if (!m) return { code: 0, stdout: "" };
@@ -207,6 +215,49 @@ describe("the report an agent reads", () => {
     const text = await resources.tool({ planet: "naboo" });
     expect(text).toContain("The game did not save between the last two readings: it may be down");
     expect(text).toContain("Oxaxis  Kammris Iron (iron_kammris)  about 6.5 days left");
+  });
+
+  it("lists the classes and the war regions from the game's own tables, and none when they cannot be read", async () => {
+    const { resources, server, state } = await boot();
+    expect(await resources.classes()).toEqual([
+      { name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine", "lok"] },
+      { name: "fiberplast_naboo", label: "Nabooian Fiberplast", planets: ["naboo"] },
+      { name: "petrochem_inert_polymer", label: "Polymer", planets: ["naboo", "tatooine", "lok"] },
+    ]);
+    // each region with the name the game's own string file gives it; a category the file does not name has none
+    expect(await server.warRegions()).toEqual([
+      { name: "naboo_pvp", planet: "naboo", region: false },
+      { name: "gcw_region_naboo_3", planet: "naboo", region: true, label: "Naboo Eastern Plains" },
+    ]);
+    const dark = await boot();
+    dark.state.tables = false;
+    expect(await dark.resources.classes()).toEqual([]);
+    expect(await dark.server.warRegions()).toEqual([]);
+    // a table that could not be read is asked for again five minutes later, not kept for the day
+    dark.state.tables = true;
+    dark.state.now += 6 * MIN;
+    expect(await dark.server.warRegions()).toHaveLength(2);
+    expect(state.tables).toBe(true);
+  });
+
+  it("lists the war regions by id when the game's string file cannot be read or is not one, and asks for the names again", async () => {
+    const byId = [
+      { name: "naboo_pvp", planet: "naboo", region: false },
+      { name: "gcw_region_naboo_3", planet: "naboo", region: true },
+    ];
+    const { server, state } = await boot();
+    state.names = undefined;
+    expect(await server.warRegions()).toEqual(byId);
+    // not kept for the day: five minutes later the file is there, and the names with it
+    state.names = WAR_NAMES;
+    state.now += 4 * MIN;
+    expect(await server.warRegions()).toEqual(byId);
+    state.now += 2 * MIN;
+    expect((await server.warRegions()).map((r) => r.label)).toEqual([undefined, "Naboo Eastern Plains"]);
+    // a file that is not a string file names nothing, and breaks nothing
+    const odd = await boot();
+    odd.state.names = Buffer.from("not a string file").toString("base64");
+    expect(await odd.server.warRegions()).toEqual(byId);
   });
 
   it("stands without the game's resource tables: the class as the database names it, and rare not known", async () => {

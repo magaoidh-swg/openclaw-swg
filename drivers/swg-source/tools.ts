@@ -62,11 +62,13 @@ import {
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
+import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
+import { LOOKUP_QUERY, rowLines, type LookupKind } from "../../packages/core/catalog.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
 import { MAP_CATEGORIES } from "../../packages/core/places.js";
 import { PLAN_STEP_KINDS } from "../../packages/core/plan.js";
 import { ASK_WAIT_DEFAULT_S, ASK_WAIT_MAX_S } from "./verbs.js";
-import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
+import { CONTENT_KINDS, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { A_FEW, CRATE_REFUSAL, LEAVING_DAYS, RESOURCE_CRATE_FOLDER, RESOURCE_FLOOR, RESOURCE_KEEP_DAYS, RESOURCE_MINUTES_DEFAULT, RESOURCE_TIME_SCALE_DEFAULT } from "../../packages/core/resources.js";
 import { RESOURCE_ACTIONS } from "./resources.js";
 import { GROUND_ACTIONS } from "./ground.js";
@@ -465,12 +467,28 @@ const PLAYER = { type: "string", description: "The character's first name (as in
 const BRIDGE_NOTE =
   "Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.";
 
+/**
+ * The kinds of the catalog that are a list of the game's and not a table of rows (packages/core/catalog.ts, #432): each
+ * with what its names are used as. The forms pick from the same lists (GET /api/catalog).
+ */
+const LISTED_KINDS = {
+  xp: "the game's experience types → a reward {kind: xp, name}, grant kind=xp name=<name>",
+  template: "server object templates, every folder (object/…/x.iff) → a find step's thing.template, a comm portrait",
+  prop: "object templates that can be placed, under object/static/ and object/tangible/ → world kind=object template=<name>, prop template=<name>",
+  lair: "lair types, the tables of datatables/npc_lair/ → world kind=lair lair=<name>",
+  quest: "the game's own ground quests → quest name=<name>",
+  mood: "animation moods the game's own tables use (not every mood the client has) → a placed character's mood",
+} as const satisfies Partial<Record<LookupKind, string>>;
+
+/** A reward's name, by its kind: the description says which list each is looked up in, and the form picks from that list. */
+const REWARD_NAME = "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits.";
+
 /** The fields of one step of a playable story, by kind: a quest's steps and the steps of a choice's branch take the same ones. */
 const STEP_FIELDS = {
   title: { type: "string", description: "The objective's title, up to 60 characters." },
   text: { type: "string", description: "What the journal says to do, up to 300 characters." },
   message: { type: "string", description: "message: what is said to the player, up to 500 characters." },
-  speaker: { type: "string", description: "message: a comm relic for the speaker's face (relic_comm_…). Optional." },
+  speaker: { type: "string", description: "message: a comm relic for the speaker's face, relic_comm_… (catalog kind=relic). Optional." },
   planet: { type: "string", description: "go, hunt, find, scene: the planet, such as corellia. One that is not running now is allowed: it starts when the player travels there, and what the step places waits until it is up. One that is switched off on this server is refused." },
   x: { type: "integer", minimum: -8000, maximum: 8000, description: "go, hunt, find, scene: east-west, from catalog kind=place or situation. Never made up." },
   z: { type: "integer", minimum: -8000, maximum: 8000, description: "go, hunt, find, scene: north-south, looked up the same way." },
@@ -489,7 +507,7 @@ const STEP_FIELDS = {
       name: { type: "string", description: "What it is called, up to 40 characters." },
       text: { type: "string", description: "What the player reads when they open it, up to 300 characters." },
       letter: { type: "string", description: "A longer text shown in a window afterwards, up to 1000 characters." },
-      template: { type: "string", description: "A server object template. Default: a crate." },
+      template: { type: "string", description: "A server object template (catalog kind=template). Default: a crate." },
     },
   },
   cast: {
@@ -564,7 +582,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "kind=place with query \"beside <character>\" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates. The game's line of sight does not see every wall: near a building a point can pass and still be in or behind a wall, and its answer is shared by points in the same 5 m strip for a moment (a point whose sight was not proved says so). There, prefer a good spot (kind=place lists them) or a point beside a character, and look.",
           "kind=place in a turn of this server (a tell a name answers here): every place found ends with how far and which way it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand now. Give the player that distance and direction as they are; never work one out from the coordinates yourself.",
           "kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.",
-          "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with find.",
+          ...Object.entries(LISTED_KINDS).map(([k, use]) => `- ${k}: ${use}`),
+          "These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -572,7 +591,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["query"],
           properties: {
             query: { type: "string", description: "Text to find, e.g. rifle, krayt, medic, stimpack." },
-            kind: { type: "string", enum: [...Object.keys(CATALOG_KINDS), "quest_item"], description: "Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named." },
+            kind: { type: "string", enum: [...Object.keys(CATALOG_KINDS), "quest_item", ...Object.keys(LISTED_KINDS)], description: "Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named." },
             max: { type: "integer", minimum: 1, maximum: 200, description: `Most rows to return. Default ${CATALOG_DEFAULT}.` },
           },
         },
@@ -588,6 +607,13 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         if (p.kind === "quest_item") {
           if (typeof p.query !== "string" || !p.query.trim() || p.query.length > 100 || /[\r\n]/.test(p.query)) throw new Refusal("query: the quest's name (quest/speeder_quest) or its journal title (A Speeder For Me)");
           return s.gm.questItemLines(p.query, signal);
+        }
+        // a list the game keeps as files or as a column of another table: an experience type, an object template, a lair type, a quest, a bearing
+        if (typeof p.kind === "string" && Object.hasOwn(LISTED_KINDS, p.kind)) {
+          const kind = p.kind as keyof typeof LISTED_KINDS;
+          if (typeof p.query !== "string" || !LOOKUP_QUERY.test(p.query.trim())) throw new Refusal("query: part of the name (up to 60 letters, digits, spaces and _ . / : ' -), e.g. bantha, crate, combat");
+          if (p.max !== undefined && (typeof p.max !== "number" || !Number.isInteger(p.max) || p.max < 1 || p.max > 200)) throw new Refusal("max must be from 1 to 200");
+          return rowLines(kind, p.query.trim(), await s.gm.lookup.search(kind, p.query.trim(), typeof p.max === "number" ? p.max : CATALOG_DEFAULT, signal), LISTED_KINDS[kind]);
         }
         if (p.kind !== "place" || typeof p.query !== "string") return s.catalog(p.query, p.kind, p.max, signal);
         // a place: the lore's places are offered even when the game's tables cannot be searched
@@ -615,10 +641,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "Give a character something, like the blue frog or QA tool would. Kinds:",
           "- static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).",
-          "- template: name = an object template path (object/tangible/…/x.iff); count = how many.",
+          "- template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.",
           "- credits: count = the amount (to the bank). name not used.",
           "- skill: name = skill name (catalog kind=skill).",
-          "- xp: name = the xp type; count = the amount.",
+          "- xp: name = the xp type (catalog kind=xp); count = the amount.",
           "- buff: name = buff name (catalog kind=buff).",
           "- badge: name = the badge's collection slot (bdg_community_live_event); a badge is held once, so count is 1.",
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
@@ -636,7 +662,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           properties: {
             player: PLAYER,
             kind: { type: "string", enum: [...GRANT_KINDS] },
-            name: { type: "string", description: "What to grant (see kinds)." },
+            name: { type: "string", description: "static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog." },
             count: { type: "integer", minimum: 1, description: "How many objects, or the amount for credits and xp." },
           },
         },
@@ -898,7 +924,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["player", "mobile"],
           properties: {
             player: PLAYER,
-            mobile: { type: "string", description: "Creature name from creatures.tab." },
+            mobile: { type: "string", description: "Creature name from creatures.tab (catalog kind=creature)." },
             count: { type: "integer", minimum: 1, maximum: SPAWN_MAX, description: "Default 1." },
             radius: { type: "integer", minimum: 1, maximum: 200, description: "Metres. Default 15." },
             level: { type: "integer", minimum: 1, maximum: 90 },
@@ -1033,14 +1059,14 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           properties: {
             id: { type: "string", description: "The id of a draft to rewrite. Leave out for a new draft." },
             kind: { type: "string", enum: [...CONTENT_KINDS], description: "Required for a new draft." },
-            title: { type: "string", description: `Up to ${CONTENT_TITLE_MAX} characters.` },
-            summary: { type: "string", description: `One or two sentences, up to ${CONTENT_SUMMARY_MAX} characters.` },
-            text: { type: "string", description: `The content, up to ${CONTENT_TEXT_MAX} characters.` },
+            // an entry's own fields and its structured ones are described once, for this tool and for the pages' forms (packages/core/content-form.ts)
+            ...commonFields(),
             data: {
               type: "object",
-              description: "Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them).",
+              description: "Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance.",
               additionalProperties: true,
               properties: {
+                ...dataFields(),
                 for: { type: "string", description: "A story: the first name of the character it is written for, when it is for one." },
                 by: { type: "string", description: "A story: whose name its quests carry in the journal (letters, 2 to 31 characters)." },
                 level: { type: "integer", minimum: 1, maximum: 90, description: "A story: the level it is written for, here beside quests. Its rewards are held to the reward table for it; with no level, to the table for level 1." },
@@ -1060,7 +1086,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                         type: "array",
                         maxItems: 5,
                         description: "What completing the quest pays.",
-                        items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } } },
+                        items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string", description: REWARD_NAME }, count: { type: "integer", minimum: 1 } } },
                       },
                       steps: {
                         type: "array",
@@ -1144,15 +1170,15 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             count: { type: "integer", minimum: 1, maximum: 8, description: "npc: how many. Default 1." },
             radius: { type: "integer", minimum: 0, maximum: 60, description: "npc: metres around the place they are spread over. Default 0." },
             level: { type: "integer", minimum: 1, maximum: 90, description: "npc: their level. Default: the creature's own. lair: the level its creatures spawn at (required)." },
-            lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (find under datatables/npc_lair). Checked against the game's tables." },
+            lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables." },
             attackable: { type: "boolean", description: "npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked." },
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable." },
             answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
             about: { type: "string", description: "npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It also knows what any ordinary person of the galaxy knows (the approved setting and themes for its planet), its planet's news and how the arcs there ended; of anything else on this server it says it does not know. Example: \"The harbour master. Gruff, fair.\nThe pads close at dusk.\nA freighter from Corellia is two days late.\"" },
-            mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair." },
-            template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (find) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read)." },
+            mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair (catalog kind=mood)." },
+            template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (catalog kind=prop) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read)." },
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },
             side: { type: "string", enum: ["imperial", "rebel"], description: "gcw: who gains." },
             points: { type: "integer", minimum: 1, maximum: 20000, description: "gcw: how many points. 5,000 moved a quiet region to 100% for a side." },
@@ -1176,14 +1202,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                 },
               },
             },
-            starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
-            ends: { type: "string", description: "Events and arcs: when it ends." },
-            planets: {
-              type: "array",
-              maxItems: 12,
-              items: { type: "string", enum: [...CHRONICLE_PLANETS] },
-              description: "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday.",
-            },
+            // when it runs and where it applies are described once too; the planets are this game's
+            ...placingFields(),
+            planets: { ...(placingFields().planets as Record<string, unknown>), items: { type: "string", enum: [...CHRONICLE_PLANETS] } },
           },
         },
       },
@@ -1384,15 +1405,15 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             count: { type: "integer", minimum: 1, maximum: 8, description: "npc: how many. Default 1." },
             radius: { type: "integer", minimum: 0, maximum: 60, description: "npc: metres around the place they are spread over. Default 0." },
             level: { type: "integer", minimum: 1, maximum: 90, description: "npc: their level. Default: the creature's own. lair: the level its creatures spawn at (required)." },
-            lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (find under datatables/npc_lair). Checked against the game's tables." },
+            lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables." },
             attackable: { type: "boolean", description: "npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked." },
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable." },
             answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
             about: { type: "string", description: "npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It also knows what any ordinary person of the galaxy knows (the approved setting and themes for its planet), its planet's news and how the arcs there ended; of anything else on this server it says it does not know. Example: \"The harbour master. Gruff, fair.\nThe pads close at dusk.\nA freighter from Corellia is two days late.\"" },
-            mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair." },
-            template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (find) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read)." },
+            mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair (catalog kind=mood)." },
+            template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (catalog kind=prop) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read)." },
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },
             side: { type: "string", enum: ["imperial", "rebel"], description: "gcw: who gains." },
             points: { type: "integer", minimum: 1, maximum: 20000, description: "gcw: how many points. 5,000 moved a quiet region to 100% for a side." },
@@ -1663,7 +1684,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             how: { type: "string", enum: [...NARRATE_HOW] },
             text: { type: "string", description: "What the player reads." },
             title: { type: "string", description: "box: the window title. mail: the subject. Up to 60 characters." },
-            portrait: { type: "string", description: "comm: server object template of the speaker, e.g. object/mobile/dressed_commoner_tatooine_rodian_male_01.iff (find them with find under object/mobile)." },
+            portrait: { type: "string", description: "comm: server object template of the speaker, e.g. object/mobile/dressed_commoner_tatooine_rodian_male_01.iff (catalog kind=template, query dressed_)." },
             seconds: { type: "integer", minimum: 3, maximum: 60, description: "comm: how long the call stays up. Default 12." },
             from: { type: "string", description: `mail: the sender name shown. Default ${settings.agentChatName}.` },
           },
@@ -1714,7 +1735,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                 required: ["kind"],
                 properties: {
                   kind: { type: "string", enum: [...CHRONICLE_REWARD_KINDS] },
-                  name: { type: "string", description: "static_item: the item (catalog kind=item). xp: the xp type. buff: the buff (catalog kind=buff). Not used for credits." },
+                  name: { type: "string", description: REWARD_NAME },
                   count: { type: "integer", minimum: 1, description: "How many items (default 1), or the amount of credits or xp." },
                 },
               },
@@ -1776,7 +1797,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             player: PLAYER,
             name: { type: "string", description: "What the object is called in the world, up to 40 characters: A dusty crate." },
             text: { type: "string", description: "What the finder is told when they open or use it, up to 300 characters." },
-            template: { type: "string", description: `An object template under object/static/ or object/tangible/, ending in .iff, that does nothing (scenery, a container, a sign). Default ${PROP_TEMPLATE}.` },
+            template: { type: "string", description: `An object template under object/static/ or object/tangible/, ending in .iff (catalog kind=prop), that does nothing (scenery, a container, a sign). Default ${PROP_TEMPLATE}.` },
             x: { type: "integer", minimum: -8000, maximum: 8000, description: "World x on the character's planet. With z. Leave both out to place it next to the character." },
             z: { type: "integer", minimum: -8000, maximum: 8000, description: "World z on the character's planet." },
             chronicle: { type: "string", description: "The object id of the quest (chronicle) whose find task this completes." },

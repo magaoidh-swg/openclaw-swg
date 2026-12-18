@@ -6,7 +6,7 @@
  */
 import { callerNow, isService, NeedsApproval, needsPerson } from "./approvals.js";
 import { DEVELOPER_NAME, OPERATOR_ROLE } from "./roles.js";
-import { rulesetNamed, type RulesetNow } from "./ruleset.js";
+import { capsHeld, rulesetNamed, type RulesetNow } from "./ruleset.js";
 import { aboveTable, creditValue, dayStart, insideFloor, overBudget, rewardTable, totalValue, type Budgets, type GiftItem } from "./budget.js";
 import type { Gift, GiftSource, Store } from "./store.js";
 
@@ -111,6 +111,9 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
       const all = quests.flatMap((q) => q.gifts);
       if (!all.length || isService()) return;
       const c = callerNow();
+      // The ruleset's switch "Reward caps and budgets" (#426): off, nothing is over anything. A grant by hand that the
+      // ruleset holds still waits for its approval below; what is given is recorded as always (recordGift).
+      const capped = capsHeld(d.rules ? await d.rules() : undefined);
       // A grant by hand: the operator's own (or its run once a person approved it), or a program's with the Developer key.
       // Under a ruleset that holds it (#323), one to a character who is not on the test list waits like an agent's, and
       // is held to the reward table and the budgets when it is approved: over them it is refused, not approvable.
@@ -118,13 +121,13 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
         const rules = await d.rules();
         const test = ((await d.testCharacters?.()) ?? []).map((n) => n.toLowerCase());
         if (rules.switches.byHand === "held" && !test.includes(player.trim().toLowerCase())) {
-          const over = await reasonsFor(player, quests, arc, false, signal);
+          const over = capped ? await reasonsFor(player, quests, arc, false, signal) : [];
           if (over.length) throw new Error(`${rulesetNamed(rules)} holds a grant by hand like an agent's, and this one is over: ${over.join("; ")}. It is refused, not kept for approval: a refund above the table is made with the game's own commands, and shows in the audit report`);
           if (c.approval === undefined) throw new NeedsApproval(`under ${rulesetNamed(rules)} a grant by hand to ${player}, who is not on the test list, waits like an agent's, and is held to the reward table for their level`);
           return;
         }
       }
-      const reasons = await reasonsFor(player, quests, arc, true, signal);
+      const reasons = capped ? await reasonsFor(player, quests, arc, true, signal) : [];
       if (reasons.length) needsPerson(reasons.join("; "));
     },
 

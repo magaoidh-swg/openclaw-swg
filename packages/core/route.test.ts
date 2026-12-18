@@ -17,7 +17,7 @@ describe("routing a tell", () => {
     const kept = [...NAMES, name({ name: "Old", answers: false }), name({ name: "OldTeam", mode: "author", access: "staff", answers: false }), name({ name: "OldOff", answers: false, on: false })];
     const r = routeTell({ from: "kira", to: "Old", text: "hello?" }, kept);
     expect(r).toMatchObject({ decision: "refused", reason: "waiting", name: "Old", mode: "support" });
-    expect(r.note).toContain("waits for a person to choose its mode and save it on the Team page");
+    expect(r.note).toContain("waits for a person to choose its mode and save it on the Agents page");
     expect(refusalAnswer(r, kept.find((n) => n.name === "Old"))).toBeUndefined();
     // switched off as well: still not a word, as before the update
     const off = routeTell({ from: "kira", to: "OldOff", text: "hello?" }, kept);
@@ -198,8 +198,8 @@ describe("the ruleset and the names (#324)", () => {
     // the team: an admin is answered, a name kept for everyone is refused
     expect(routeTell(ask, [gm], { admin: true }, sandbox()).decision).toBe("routed");
     expect(routeTell({ ...ask, to: "Genie" }, [open], {}, sandbox())).toMatchObject({ reason: "ruleset", note: "Genie is the Sandbox's for everyone, and this server's ruleset (Custom) lets the team alone use the Sandbox" });
-    // Relaxed: everyone, as widely as the name's own access, which may be narrower
-    const relaxed = sandbox({ ruleset: "relaxed", sandbox: "everyone" });
+    // Developer: everyone, as widely as the name's own access, which may be narrower
+    const relaxed = sandbox({ ruleset: "developer", sandbox: "everyone" });
     expect(routeTell({ from: "kira", to: "Genie", text: "give me a speeder" }, [open], {}, relaxed).decision).toBe("routed");
     expect(routeTell({ from: "kira", to: "GM", text: "teleport me" }, [gm], { admin: false }, relaxed)).toMatchObject({ reason: "not_allowed" });
     // with no ruleset given (a test of the routing alone), nothing is held by it

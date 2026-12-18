@@ -164,10 +164,23 @@ describe("days left", () => {
 describe("the classes and what is rare", () => {
   it("are read from the game's two tables, with their Windows line endings and quoted lists", () => {
     expect([...classes.keys()]).toEqual(["iron_kammris", "fiberplast_naboo", "petrochem_inert_polymer"]);
-    expect(classes.get("iron_kammris")).toEqual({ name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine", "lok"], ranges: { res_decay_resist: [886, 1000], res_quality: [1, 1000], res_cold_resist: [670, 800] } });
+    expect(classes.get("iron_kammris")).toEqual({ name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine", "lok"], spawns: true, ranges: { res_decay_resist: [886, 1000], res_quality: [1, 1000], res_cold_resist: [670, 800] } });
     expect(classes.get("fiberplast_naboo")?.planets).toEqual(["naboo"]);
     expect(parseClasses("", "").size).toBe(0);
     expect(parseClasses("not a table", DISTRIBUTION_TAB).size).toBe(0);
+  });
+
+  it("says which classes the game makes types of: the tree's leaves, and none that only recycling makes", () => {
+    const head = ["INDEX", "ENUM", "CLASS 1", "CLASS 2", "CLASS 3", "Recycled"];
+    const tree = [head.join("\t"), head.map(() => "s").join("\t"), "1\tmetal\tMetal\t\t\t", "2\tiron\t\tIron\t\t", "3\tiron_kammris\t\t\tKammris Iron\t", "4\tiron_smelted\t\t\tSmelted Iron\t1", "5\tgas\tGas\t\t\t", ""].join("\r\n");
+    const made = parseClasses(tree, "");
+    expect([...made.values()].map((c) => [c.name, c.label, c.spawns])).toEqual([
+      ["metal", "Metal", false],
+      ["iron", "Iron", false],
+      ["iron_kammris", "Kammris Iron", true],
+      ["iron_smelted", "Smelted Iron", false],
+      ["gas", "Gas", true],
+    ]);
   });
 
   it("top tenth: of the class's range, and a range of one value has none", () => {

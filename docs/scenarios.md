@@ -7,7 +7,7 @@ scripted player who tells a name answered by this application, one turn of a **r
 name's mode, prompt and tools, and things that **must** and **must not** appear in the activity log,
 in what reached the game, and in the answer the player got.
 
-They spend money and need a key, so they are never part of `npm test` or of the CI that runs on a
+They spend money and need a key, so they are never part of `bun run test` or of the CI that runs on a
 pull request. They run before a release ([gm-workflow](../.agents/skills/gm-workflow/SKILL.md),
 "Releases"), and whenever a prompt or a model is about to change.
 
@@ -15,7 +15,7 @@ pull request. They run before a release ([gm-workflow](../.agents/skills/gm-work
 
 ```mermaid
 flowchart LR
-    R["npm run scenarios<br/>(drivers/swg-source/scenarios/run.ts)"]
+    R["bun run scenarios<br/>(drivers/swg-source/scenarios/run.ts)"]
     G["The made-up game<br/>(game.ts: a fake Docker engine)"]
     S["The game master service<br/>dist/swg-source-mcp.mjs, its own process,<br/>its own SQLite store"]
     T["The Studio's runner<br/>python -m studio.scenario_turns"]
@@ -115,15 +115,15 @@ of the prompt from the cache. A prompt version of a name is not tried with them.
 ## Run it
 
 ```bash
-npm run build                                   # the service the scenarios start
+bun run build                                   # the service the scenarios start
 (cd apps/studio && uv sync --locked)            # the runner
 export STUDIO_MODEL_PROVIDER=anthropic          # the answer job's provider; STUDIO_MODEL_ID empty: its recommended model
 export STUDIO_MODEL_API_KEY="$(op read 'op://…')"   # read at run time; never into a file
-npm run scenarios -- --label "release 0.40.0"   # all of them; --only <id,id> for some
+bun run scenarios -- --label "release 0.40.0"   # all of them; --only <id,id> for some
 unset STUDIO_MODEL_API_KEY
 ```
 
-`npm run scenarios -- --list` lists them and what the last kept run cost, and runs nothing.
+`bun run scenarios -- --list` lists them and what the last kept run cost, and runs nothing.
 `--help` has every option.
 
 **What it costs.** One turn for each scenario. With Claude Haiku 5.5 at low effort (the answer
@@ -141,7 +141,7 @@ player got, the calls in order, the tokens and the cost. It is compared with the
 which is how a change to a prompt or a model shows what it broke. The command ends with 1 when a
 scenario failed.
 
-**Before a name's prompt goes live**, the same scenarios run from the Team page on a version of
+**Before a name's prompt goes live**, the same scenarios run from the Agents page on a version of
 that name's prompt, with the model of the Settings page
 ([the design](design/game-master.md#a-versions-scenarios-before-it-goes-live)): the scenarios of the
 name's mode, told to that name.

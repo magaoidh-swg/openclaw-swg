@@ -14,7 +14,7 @@ few scripts (the GM bridge) and reaches them with console lines.
 processes and zones, scripts and triggers and the order they run in, objvars and script
 variables, datatables, string ids, natives that are stubs or stop the process, the console and
 `runScript`, compiling one script, the planetary map, quests, named money accounts, the game
-database. `npm run agents:setup` installs it (AGENTS.md section 3, "Agent setup"). Read it first;
+database. `bun run agents:setup` installs it (AGENTS.md section 3, "Agent setup"). Read it first;
 this skill does not repeat it. What each fact means for this product is in
 [docs/knowledge/](../../../docs/knowledge/README.md).
 
