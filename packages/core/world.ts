@@ -153,6 +153,44 @@ export function workingRefusal(template: string, verdict: TemplateVerdict): stri
   return `${template} is ${verdict.what}: a working object, which would work for anyone who reaches it, with no gift recorded and no budget counted. Only scenery, containers and signs are placed outside the developer's mode, and no approval changes that`;
 }
 
+/** One row of the game's war score table (datatables/gcw/gcw_score_category.tab). */
+export interface WarRegion {
+  /** The category as the table names it, and as a gcw change's `region` gives it: gcw_region_tatooine_9. */
+  name: string;
+  /** The planet it belongs to: the table's RegionPlanet, or the planet among its groups; undefined when it names none. */
+  planet?: string;
+  /** A region of a planet's ground that a side holds (GcwRegionDefender), not a total such as tatooine_pvp. */
+  region: boolean;
+}
+
+/**
+ * The war score categories, from the game's table as text (Windows line endings): each row's name, its planet and
+ * whether it is a region of a planet. Nothing when it is not that table.
+ */
+export function parseWarRegions(tab: string): WarRegion[] {
+  const rows = tab
+    .split("\n")
+    .map((l) => l.replace(/\r$/, ""))
+    .filter((l) => l.trim() !== "")
+    .map((l) => l.split("\t").map((c) => c.trim()));
+  const head = rows[0] ?? [];
+  const name = head.indexOf("CategoryName");
+  if (name < 0) return [];
+  const planetAt = head.indexOf("RegionPlanet");
+  const defender = head.indexOf("GcwRegionDefender");
+  const groups = head.map((h, i) => (/^GcwGroup\d+$/.test(h) ? i : -1)).filter((i) => i >= 0);
+  const out: WarRegion[] = [];
+  for (const r of rows.slice(2)) {
+    const id = r[name] ?? "";
+    if (!/^[a-z0-9_]{3,64}$/.test(id)) continue;
+    // a group may carry a weight of its own after a colon: tatooine:250000
+    const group = groups.map((i) => (r[i] ?? "").split(":")[0] ?? "").find((g) => g && g !== "galaxy");
+    const planet = (planetAt >= 0 ? r[planetAt] : "") || group;
+    out.push({ name: id, ...(planet && PLANET.test(planet) ? { planet } : {}), region: defender >= 0 && r[defender] === "1" });
+  }
+  return out;
+}
+
 export interface WorldSpec {
   kind: WorldKind;
   /** Where. A gcw change may name its region instead. */

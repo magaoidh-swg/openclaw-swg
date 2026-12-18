@@ -391,7 +391,9 @@ async function main(): Promise<void> {
             : {}),
         },
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
-        resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }) },
+        resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }), classes: async () => (await game?.resources.classes()) ?? [] },
+        // The arc form's war regions: the rows of the game's own war score table.
+        ...(game ? { warRegions: async () => (await game?.warRegions()) ?? [] } : {}),
         // Which zones are up; a game that is not configured answers that nothing is known.
         zones: async (fresh) => {
           if (!game) throw new Error("This server has no game to ask, so it is not known which zones are up. The switches are kept.");
