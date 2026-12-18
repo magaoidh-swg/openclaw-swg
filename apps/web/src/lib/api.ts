@@ -48,7 +48,20 @@ export interface ToolCall {
   agentName?: string;
   /** The support ticket it belongs to. */
   ticket?: number;
+  /** Its number in the activity log. */
+  n?: number;
 }
+
+/** One page of a list the service pages (issue #455): its rows, where they start, how many rows the filters leave, how many there are without them. */
+export interface Paged<T> {
+  rows: T[];
+  offset: number;
+  matched: number;
+  total: number;
+}
+
+/** The choices of a served list's selects, by the select's id, counted over the whole record. */
+export type Choices = Record<string, Array<{ value: string; count: number; word?: string }>>;
 
 /** An agent: a name, a mode, a switch, and whether it has a connection key. The key is never in this. */
 export interface Agent {
@@ -1170,6 +1183,10 @@ export const api = {
   places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
   placeCheck: (planet: string, x: number, z: number) => request<PlaceCheck>(`/api/places/check?planet=${encodeURIComponent(planet)}&x=${x}&z=${z}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
+  /** One page of a list the service pages: `scope` is the page's own parameters, `ask` what the table asks (offset, limit, q, sort, the selects). */
+  paged: <T, More = unknown>(route: string, scope: string, ask: URLSearchParams) => request<Paged<T> & More>(`/api/${route}?${[scope, ask.toString()].filter(Boolean).join("&")}`),
+  /** The choices of that list's selects. */
+  choices: (route: string, scope: string) => request<Choices>(`/api/${route}?${[scope, "choices=1"].filter(Boolean).join("&")}`),
   /** The game's names of one kind that hold a text, for a form's select (#432); `problem` when the game is not answering. */
   catalog: (kind: CatalogKind, text: string, limit?: number) => request<CatalogAnswer>(`/api/catalog?kind=${kind}${text ? `&q=${encodeURIComponent(text)}` : ""}${limit ? `&limit=${limit}` : ""}`),
   /** Whether the game has one name, with its row when it does. Saves nothing. */

@@ -6,6 +6,33 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The long lists are read to their end: the service pages them (#455)
+
+- **Activity, the Game log, Turns, Tells and each gift on Given are paged by the service.** Before, a page read
+  the newest 500 calls or turns, or the newest 1,000 events or tells, and nothing older could be reached. Now
+  the pager reaches the first row ever written, and the text filter, the selects and the sorting look at the
+  whole record, not at the rows of one page. Such a list sorts and filters only by what the service does
+  over the whole record: Activity by when, tool, how long it took and who it was for; the Game log by when,
+  type, character and scene; Tells by when, sender and name; each gift by when, receiver and worth; Turns
+  newest or oldest first.
+- **Activity** has the selects Who, Tool and Result, each with its count, in place of the Agent select, the
+  "Failed only" box and the typed character and story. A link from a character or a story shows what it
+  narrowed to ("Only character kira") with a cross that removes it. An address from before (`?agent=`,
+  `?errors=1`) opens as the same view.
+- **A link to one turn** (`/turns#turn-12`) opens the page that turn is on, however old the turn.
+- **Stories** reads up to 500 stories and says so when that many came back. Before, it showed the 50 with the
+  latest activity and said nothing.
+- **The data API**: `/api/calls`, `/api/events`, `/api/turns`, `/api/tells` and the new `/api/gifts` take
+  `offset` with `limit` (1 to 100), `q`, `sort` (`-when` for the other direction) and the list's own filters,
+  each checked and refused with a sentence, and answer `rows`, `offset`, `matched` and `total`; `choices=1`
+  answers what each select can be set to, counted. A request without `offset` is answered as before. Rows
+  that sort alike (two calls in one millisecond) are neither repeated nor skipped from one page to the next.
+  No store migration and no new index: the text filter and a sort other than by time read the whole table,
+  which has not been tried on a store with real volume. What a tool returns to an agent is unchanged.
+- **Read whole in the browser, as before**: Changes (the journal keeps its newest 500 lines), Characters,
+  notes, Lore, Tickets, the News headlines, and the tables inside a record. The totals on Given are still
+  added up from at most 5,000 gifts of the days chosen.
+
 ### A war region is shown by the game's own name (#459)
 
 - The arc form's region of a push on the war score is picked by the name the game gives it ("Tatooine

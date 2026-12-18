@@ -7,7 +7,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data-table";
-import { Loading, Page, PlayerLink } from "@/components/rows";
+import { serveOf } from "@/lib/serve";
+import { Page, PlayerLink } from "@/components/rows";
+import { scopeOf, SERVED } from "@/lib/served";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -394,19 +396,11 @@ const TELL_COLUMNS: Column<Tell>[] = [
   },
 ];
 
-/** The most tells the service gives: the list says so when it is reached. */
-const TELLS_READ = 1000;
-
 export function TellsPage() {
   const [params, setParams] = useSearchParams();
   const name = params.get("name") ?? "";
   const decision = params.get("decision") ?? "";
-  const query = new URLSearchParams();
-  if (name) query.set("name", name);
-  if (decision) query.set("decision", decision);
-  query.set("limit", String(TELLS_READ));
-  const asked = query.toString();
-  const tells = useLoad(() => api.get<Tell[]>(`tells?${asked}`), [asked]);
+  const scope = scopeOf(params, ["name", "decision"]);
   const names = useLoad(() => api.names().catch(() => undefined), []);
   const pick = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -418,47 +412,42 @@ export function TellsPage() {
   return (
     <Page title="Tells" hint="Every tell a player sent to one of this server's names.">
       {names.data && names.data.intake === "off" ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
-      <Loading of={tells}>
-        {(rows) => (
-          <DataTable
-            rows={rows}
-            rowKey={(t) => t.n}
-            columns={TELL_COLUMNS}
-            text={(t) => `${t.from} ${t.name ?? t.to} ${t.text} ${t.where ?? ""}`}
-            find="Character or words, e.g. stuck"
-            empty={name || decision ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}
-            note={rows.length >= TELLS_READ ? `The newest ${TELLS_READ}` : undefined}
-            before={
-              <>
-                <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
-                  <SelectTrigger className="w-52" aria-label="Name">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ANY}>Name: all</SelectItem>
-                    {(names.data?.names ?? []).map((n) => (
-                      <SelectItem key={n.name} value={n.name}>
-                        {n.name}
-                      </SelectItem>
-                    ))}
-                    {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
-                  </SelectContent>
-                </Select>
-                <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
-                  <SelectTrigger className="w-52" aria-label="Decision">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ANY}>Decision: all</SelectItem>
-                    <SelectItem value="routed">Routed to a name</SelectItem>
-                    <SelectItem value="refused">Refused</SelectItem>
-                  </SelectContent>
-                </Select>
-              </>
-            }
-          />
-        )}
-      </Loading>
+      <DataTable<Tell>
+        serve={serveOf(SERVED.tells, scope)}
+        rowKey={(t) => t.n}
+        columns={TELL_COLUMNS}
+        text
+        find="Character or words, e.g. stuck"
+        empty={scope ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}
+        before={
+          <>
+            <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
+              <SelectTrigger className="w-52" aria-label="Name">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Name: all</SelectItem>
+                {(names.data?.names ?? []).map((n) => (
+                  <SelectItem key={n.name} value={n.name}>
+                    {n.name}
+                  </SelectItem>
+                ))}
+                {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
+              </SelectContent>
+            </Select>
+            <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
+              <SelectTrigger className="w-52" aria-label="Decision">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Decision: all</SelectItem>
+                <SelectItem value="routed">Routed to a name</SelectItem>
+                <SelectItem value="refused">Refused</SelectItem>
+              </SelectContent>
+            </Select>
+          </>
+        }
+      />
     </Page>
   );
 }
