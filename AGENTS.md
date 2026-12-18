@@ -179,8 +179,10 @@ The steps, with their detail, are the skill [`gm-workflow`](.agents/skills/gm-wo
    new flow, and the answers to "what survives a restart"), `docs/stack.md`, an entry under
    "Unreleased" in `docs/history/CHANGELOG.md`, a new term in `apps/web/src/lib/words.ts`.
 7. **What you learned, written down** (section 5).
-8. **A release** is a pull request of its own, made when the owner asks: the version, the
-   changelog heading, then the tag `v<version>`.
+8. **A release** is a pull request of its own, made by the agent without asking whenever `main`
+   holds changes that passed the test stack: the version, the changelog heading, then the tag
+   `v<version>`, and the deploy in the same pass. Pull requests are merged by the agent that made
+   them; the owner files issues and is not asked to merge, release or deploy.
 9. **Verified on a test stack, smoke-checked where it is deployed, then closed.** A change is
    seen working on a **test stack**: a second game and a second game master stack of their own,
    beside the deployed ones and never connected to them, running the version that will be
