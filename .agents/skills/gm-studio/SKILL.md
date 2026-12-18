@@ -235,7 +235,8 @@ No test calls a real model, and none needs a key.
   collected by pytest: everything else is real (the database, the service's tools over MCP, the
   stream). It sets every field the form's tool offers, read from the tool's own schema, so a new
   field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
-  long", "two steps", "only the summary"; on an arc's form "wrong name", on a story's "wrong step").
+  long", "two steps", "only the summary", "as a model writes" for a sentence before each tool call and a
+  closing summary in Markdown; on an arc's form "wrong name", on a story's "wrong step").
   On a story's form it writes a story of two quests with `set_story` (`story`), each step with the
   fields of its kind only. Asked for a suggestion it suggests one value for the field the tool names
   (`suggest_step`); the page writes that request itself, so the trial is steered by the form: "refuse
