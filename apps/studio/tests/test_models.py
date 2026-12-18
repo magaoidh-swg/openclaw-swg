@@ -29,6 +29,7 @@ from studio.models import (
     recommended,
     recommended_agent,
     thinking_off,
+    thinks_by_default,
     too_small,
 )
 
@@ -196,21 +197,37 @@ def test_claude_caches_the_instructions_and_tools_of_a_long_turn_and_not_a_singl
 
 
 def test_thinking_reaches_claude_as_its_own_switch() -> None:
-    def sent(thinking: Any) -> dict[str, Any]:
+    def sent(thinking: Any, name: str = "claude-opus-5-5") -> dict[str, Any]:
         model = build_model(
             ModelChoice(
                 job="chat",
                 provider="anthropic",
-                model="claude-opus-5-5",
+                model=name,
                 thinking=thinking,
                 api_key=SecretStr("k" * 20),
             )
         )
         return cast("Any", model).format_request([{"role": "user", "content": [{"text": "hi"}]}], None, "sys")
 
-    assert sent("on")["thinking"] == {"type": "adaptive"}
-    # left to the model, nothing is sent: thinking is adaptive, guided by the effort, and never a budget
-    assert "thinking" not in sent("default")
+    # whenever the model thinks, its summary is asked for: without it the thinking comes back empty (#470)
+    shown = {"type": "adaptive", "display": "summarized"}
+    assert sent("on")["thinking"] == shown
+    # left to the model: one that thinks by itself is asked for the summary of what it thinks anyway
+    for name in (
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5-5-20261101",
+        "claude-haiku-5-5",
+        "claude-fable-5-2",
+    ):
+        assert thinks_by_default(name)
+        assert sent("default", name)["thinking"] == shown
+    # and one that thinks only when told is sent nothing, so "default" never makes a model think more
+    for name in ("claude-opus-4-8", "claude-sonnet-4-6", "a-model-nobody-knows"):
+        assert not thinks_by_default(name)
+        assert "thinking" not in sent("default", name)
+        assert sent("on", name)["thinking"] == shown
+    # never a budget
     assert "budget_tokens" not in json.dumps(sent("on"))
     # Claude Opus 5.5 always thinks: "off" is refused before anything is sent, not sent and refused by the provider
     with pytest.raises(ValueError, match="always thinks"):

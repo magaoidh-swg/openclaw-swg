@@ -274,6 +274,19 @@ THINKING_NEVER_OFF: tuple[str, ...] = (
 THINKING_BETWEEN_TOOLS: tuple[str, ...] = ("claude-sonnet-5-5",)
 # Off is {"type": "disabled"}, accepted only at effort high or below.
 THINKING_OFF_HIGH_OR_BELOW: tuple[str, ...] = ("claude-haiku-5-5", "claude-opus-5")
+# These think when the request says nothing about thinking (the same documentation); the others think only
+# when told to. Asking one of these for adaptive thinking is what it does anyway.
+THINKS_BY_DEFAULT: tuple[str, ...] = (
+    *THINKING_NEVER_OFF,
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5",
+    "claude-haiku-5-5",
+)
+# Every current Claude model returns its thinking with empty text unless the request asks for a summary
+# (`display` is "omitted" by default). The display changes what comes back, never how much the model thinks
+# or what it costs. The raw chain of thought is returned by no model.
+THINKING_SHOWN: dict[str, str] = {"type": "adaptive", "display": "summarized"}
 DATE_SUFFIX = 8
 
 
@@ -284,6 +297,11 @@ def _family(model: str, families: tuple[str, ...]) -> bool:
         or (name.startswith(f"{f}-") and name[len(f) + 1 :].isdigit() and len(name) - len(f) - 1 == DATE_SUFFIX)
         for f in families
     )
+
+
+def thinks_by_default(model: str) -> bool:
+    """Whether a Claude model thinks when the request says nothing about thinking."""
+    return _family(model, THINKS_BY_DEFAULT)
 
 
 def thinking_off(model: str, effort: Effort) -> dict[str, str]:
@@ -540,10 +558,12 @@ def build_model(choice: ModelChoice) -> Model:
             params: dict[str, Any] = {}
             if choice.effort != "default":
                 params["output_config"] = {"effort": choice.effort}
-            # Nothing is sent for "default": thinking is adaptive on every current Claude model, and the effort
-            # guides it. A thinking budget (budget_tokens) is never sent: these models refuse it.
-            if choice.thinking == "on":
-                params["thinking"] = {"type": "adaptive"}
+            # A thinking budget (budget_tokens) is never sent: these models refuse it. Thinking is adaptive and
+            # the effort guides it. Whenever the model thinks, its summary is asked for, so the chat has
+            # something to show (#470): left at "default" that is said only to a model that thinks by itself,
+            # and a model that thinks only when told is sent nothing, as before.
+            if choice.thinking == "on" or (choice.thinking == "default" and thinks_by_default(choice.model)):
+                params["thinking"] = dict(THINKING_SHOWN)
             elif choice.thinking == "off":
                 params["thinking"] = thinking_off(choice.model, choice.effort)
             # A turn of the authoring agent is many requests with the same long instructions and tool

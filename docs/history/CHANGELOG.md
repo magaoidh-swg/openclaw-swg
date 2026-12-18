@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer's thinking is shown in the Studio chat on a Claude model (#470)
+
+- The Studio chat showed no thinking above the Writer's answer on any current Claude model: those models return
+  their thinking with empty text unless the request asks for a summary, and the Studio did not ask. It asks now
+  (`thinking.display: "summarized"`), so the thinking arrives as it happens and the chat shows it folded shut:
+  one line to open.
+- Nothing changes in how much a model thinks, what a turn costs, or what is stored: the thinking is shown and
+  not kept with the turn, as before. A model left at the default that thinks only when told (an older Claude
+  model) is sent nothing, as before. "Off" is unchanged.
+- No store migration, no setting, no change to the pages.
+
 ### The Agents page: limits as ticks and crosses the service names (#468)
 
 No store migration, no game change. What the service refuses is as before.
