@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, rewardText, type ArcReward, type ArcView } from "@/lib/api";
+import { regionWords, type WarRegion } from "@/lib/arc-form";
 import { byRuleWords, endedWords, factWords, PLACE_WORDS, placeWords } from "@/lib/arcs";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { WorldBadge } from "@/pages/world";
 import { BudgetCard, GiftsTable } from "@/pages/given";
-import { num } from "@/lib/format";
+import { arcBudgetHint } from "@/lib/payout";
 
 const stateOf = (a: ArcView) =>
   a.run
@@ -73,13 +74,13 @@ export function ArcsPage() {
 }
 
 /** A world change of a phase that has not begun, in a few words. The service's own line replaces it once it has. */
-const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number]) =>
+const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number], regions: readonly WarRegion[]) =>
   w.kind === "weather"
     ? `${w.weather ?? "?"} weather on ${w.planet}`
     : w.kind === "lair"
     ? `lair ${w.lair ?? "?"} at level ${w.level ?? "?"} on ${w.planet} at ${w.x} ${w.z}`
     : w.kind === "gcw"
-    ? `${w.points} war points for the ${w.side === "imperial" ? "Empire" : "Rebellion"} in ${w.region ?? `the war region on ${w.planet} at ${w.x} ${w.z}`}`
+    ? `${w.points} war points for the ${w.side === "imperial" ? "Empire" : "Rebellion"} in ${w.region ? regionWords(regions, w.region) : `the war region on ${w.planet} at ${w.x} ${w.z}`}`
     : `${w.kind === "object" ? w.template : `${(w.count ?? 1) > 1 ? `${w.count} x ` : ""}${w.mobile ?? `cast ${w.cast}`}`}${w.name ? ` "${w.name}"` : ""} on ${w.planet} at ${w.x} ${w.z}`;
 
 /** "ends after 7 day(s), or at 30 raiders defeated", or "ends when it is advanced". */
@@ -123,6 +124,9 @@ export function ArcPage() {
     }
   };
   const detail = useLoad(() => api.get<ArcView>(`arcs/${id}`), [id]);
+  // the game's names for the war regions its phases name, asked for only when one does
+  const named = detail.data?.phases.some((p) => p.world?.some((w) => w.region)) ?? false;
+  const regions = useLoad(() => (named ? api.warRegions().then((r) => r.regions, () => [] as WarRegion[]) : Promise.resolve([] as WarRegion[])), [named]);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
@@ -227,7 +231,7 @@ export function ArcPage() {
                               return (
                                 <li key={n} className="flex flex-wrap items-baseline gap-2">
                                   {row ? <WorldBadge state={row.state} result={row.result} /> : <Badge variant="outline">when it begins</Badge>}
-                                  <span>{row?.text ?? worldLine(w)}</span>
+                                  <span>{row?.text ?? worldLine(w, regions.data ?? [])}</span>
                                   {row?.state === "failed" && row.result ? <span className="text-destructive">{row.result}</span> : null}
                                 </li>
                               );
@@ -418,11 +422,7 @@ export function ArcPage() {
                 <BudgetCard
                   title="This arc's budget, from its start to its end"
                   of={a.budget}
-                  hint={
-                    a.budget.cost
-                      ? `Its phases pay ${num(a.budget.cost)} credits' worth to a character who takes part in all of them, so the budget covers ${Math.floor(a.budget.budget / a.budget.cost)} such character(s). A payout that would go over is not paid, and the log below says so. The rewards of quests written for the arc count too.`
-                      : "Its phases pay nothing. The rewards of quests written for the arc count against this budget."
-                  }
+                  hint={arcBudgetHint(a.budget.cost, a.budget.budget, a.budget.capped !== false)}
                 />
               ) : null}
               {a.given?.length ? <GiftsTable gifts={a.given} /> : null}

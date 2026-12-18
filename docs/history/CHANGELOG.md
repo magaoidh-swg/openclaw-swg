@@ -33,6 +33,73 @@ a release gives that heading its version and starts an empty one.
   notes, Lore, Tickets, the News headlines, and the tables inside a record. The totals on Given are still
   added up from at most 5,000 gifts of the days chosen.
 
+### A war region is shown by the game's own name (#459)
+
+- The arc form's region of a push on the war score is picked by the name the game gives it ("Tatooine
+  Bestine"), with its id (`gcw_region_tatooine_9`) as the second line. The id is still what is saved and sent
+  to the game. A line about such a world change, on the World page and an arc's page, reads "Tatooine Bestine
+  (gcw_region_tatooine_9)".
+- The names are the game's own: its string file `gcw_regions`, which the server ships and its scripts read
+  (`serverdata/string/en/gcw_regions.stf`), read in the cluster container beside the war score table.
+  `GET /api/war-regions` gives each region its `label`. A game whose string file cannot be read lists its
+  regions by id, as before.
+- Nothing changes in the game: no bridge verb, no script. No store migration.
+
+### An agent's tools can be switched off one by one: the service's side (#427)
+
+Under the Custom profile of the ruleset, a person can take single tools away from an agent and give them back.
+This change is the service's side and the data API; the Rules page's section follows. Nothing changes for a
+server until a person switches a tool off: no store migration, no game change, no new setting in a file.
+
+- **What is kept is what is taken away**: one row of the `setting` table for each agent
+  (`agent.tools.off.<mode>`), a list of tool names. A tool outside an agent's role is refused when saved and
+  ignored when read, so nothing here can give an agent more than its role. A tool a later version adds to a
+  role is on.
+- **A tool that is off is not offered and is refused when called.** It is in neither the tools an MCP client
+  lists nor a turn's "Your tools are …", from the agent's next request, with no restart. A call to it answers
+  "the tool grant is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for
+  approval": also for a client with an old list, for a call parked before the change and approved after it, and
+  for a support ticket's plan (refused when written; a plan written before stops at that call).
+- **Only under Custom.** Official, Relaxed and Developer give every agent its role's whole list. The rows are
+  kept while another profile is chosen, and hold again under Custom.
+- **Switching a tool back on asks for the web application's password again**; an open web application refuses it
+  and says what to set. Choosing another profile while a tool is off gives it back, so it asks too. Switching
+  off asks nothing. Each change is a line in the activity log (tool `agent_tools`).
+- **What cannot be switched off**: Support's `ticket` and `tell`. The Developer key holds every tool and is not
+  offered the choice; a Game Master name set to start words only follows the Game Master's choice.
+- **If the store cannot be read**, every call of an agent whose tools are chosen is refused until it can.
+- `GET /api/agent-tools` and `POST /api/agent-tools/<mode>` (`{ "off": ["grant"] }`, `{ "on": ["grant"] }`);
+  each mode of `GET /api/modes` has `toolsOff`. Each tool comes with the heading it stands under (Reads,
+  Messages to players, Gifts, …), said by the service.
+- A new tool of a driver gets its heading in the driver's `TOOL_GROUP` (`roles.ts`); the role tests fail on one
+  without.
+
+### The lore form's state is held in one place (#433, step 4)
+
+Nothing a person sees changes. The lore form's fields were the state of one component, and an arc's
+phases, rewards and world changes were rewritten inside each editor. They are now held in a store
+outside React (`apps/web/src/lib/form-store.ts`), and every change is a function that a test calls
+(`form-changes.ts`, `form-state.ts`): a button of the form and a form tool of the Writer's go through
+the same one. What the Writer set is kept as steps, each with the parts of the entry it changed, so
+one can be taken back without losing what was typed elsewhere. No store migration, no game change.
+
+### The arc form asks the switch "Reward caps and budgets" (#456)
+
+- On a server whose rules turn the reward caps and budgets off (the Developer profile, or a Custom one with
+  that switch off), the arc form no longer shows cuts the service does not make. Its table of what each level
+  is paid is one line for every level, paid as written; the two "not paid" lines say what is true; an arc
+  over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
+  nothing is cut on this server and under which profile, with a link to the Rules page.
+- The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- With the caps held, nothing changes. No store migration, no tool, nothing in the game.
+
+### `news action=read` names each headline's source as the News page does (#447)
+
+- A headline made by rule from the resource report was read to an agent as "written by an agent". It now says
+  "made by rule from the resource report, about <type>", and every source uses the News page's words: "made by rule
+  from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
+  rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
+
 ### The Writer fills in the form you have open: the first part (#433)
 
 - **Describe what you want.** On the new lore entry form, on a server that has the Studio, a box takes a

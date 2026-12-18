@@ -4,7 +4,7 @@ import { ACCESS_WORDS, accessOf, OWNER_CONTROLS, reachWords } from "../../apps/w
 
 describe("who can reach this web application, in words", () => {
   it("names each state's variable, and what each lets this page do", () => {
-    expect(OWNER_CONTROLS).toHaveLength(8);
+    expect(OWNER_CONTROLS).toHaveLength(9);
     expect(ACCESS_WORDS.password.change).toContain("SWG_MCP_WEB_PASSWORD");
     expect(ACCESS_WORDS.private.change).toContain("SWG_MCP_WEB=private");
     expect(ACCESS_WORDS.private.change).toContain("No page can set it");

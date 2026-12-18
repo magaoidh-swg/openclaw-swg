@@ -24,6 +24,7 @@ import {
   type RoleBook,
   type RoleContext,
 } from "../../packages/core/roles.js";
+import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { changesSomething } from "./changes.js";
 import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
 import { workingObjects } from "./templates.js";
@@ -375,10 +376,55 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
 /** The roles that may write a headline and take one out. The others read the news. */
 const NEWS_WRITERS = ["developer", "gamemaster"];
 
+/**
+ * What each tool is, for the headings of an agent's list of tools on the Rules page (#427): every tool a role names
+ * that is neither a gift (`gives`) nor a plain read (`changesSomething` says it changes nothing whatever its
+ * arguments). A tool added to a role gets its line here: roles.test.ts fails on one without.
+ */
+const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = {
+  // words a player reads: a tell, a line of narration, a window that asks, a headline, the login message
+  tell: "messages",
+  narrate: "messages",
+  ask: "messages",
+  news: "messages",
+  // a character's own state
+  player: "characters",
+  quest: "characters",
+  faction: "characters",
+  badge: "characters",
+  collection: "characters",
+  objvar: "characters",
+  lots: "characters",
+  // what stands in the world
+  world: "world",
+  prop: "world",
+  spawn: "world",
+  scene: "world",
+  actor: "world",
+  // what a player plays
+  story: "stories",
+  arc: "stories",
+  chronicle: "stories",
+  // the service's own records of a player
+  ticket: "tickets",
+  notes: "tickets",
+  // what is written for the world, and what people said of it (reading the lore is a read)
+  draft: "writing",
+  feedback: "writing",
+  proposal: "writing",
+  // code in the game, the console and the database
+  eval: "code",
+  qatool: "code",
+  console: "code",
+  sql: "code",
+};
+
 /** The modes of this driver, with what its roles may never do beyond the rules every driver has. */
 export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
+  // the news is words to players for the roles that write a headline, and a read for the rest (`more` below)
+  group: (tool, role) => (tool === "news" && role && !NEWS_WRITERS.includes(role.name) ? "reads" : TOOL_GROUP[tool]),
   // every way an agent gives a character something by its own call: credits, items, experience, skills, a buff (#323)
   gives: (tool) => tool === "grant",
   reading: (role, tool) => (role.reads === "data" && READING_TOOLS.includes(tool.name) ? dataOnly(tool) : tool),

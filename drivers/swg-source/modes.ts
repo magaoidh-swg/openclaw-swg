@@ -12,7 +12,7 @@ import type { NgeSettings } from "./server.js";
 
 export { policiesOffered, roleContext, testCharactersNow, testListChange, TEST_CHARACTERS_MAX } from "../../packages/core/modes.js";
 
-export type ModeSettings = Pick<NgeSettings, "approvalPolicy" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile">;
+export type ModeSettings = Pick<NgeSettings, "approvalPolicy" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile" | "ruleset" | "rules">;
 
 const BOOK = { modes: MODES };
 

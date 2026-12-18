@@ -66,6 +66,8 @@ export interface LevelPay {
   cut: boolean;
   /** The lowest level from which everything written is paid: the cap stops cutting here. */
   full?: boolean;
+  /** The line is for every level from `level` to this one: the reward caps are off, so each is paid the same. */
+  to?: number;
 }
 
 /**
@@ -73,12 +75,19 @@ export interface LevelPay {
  * the exact level from which nothing is cut any more (the table dips once, at level 20, so that is the level after the
  * last one that is cut). `asked` is what was written; `fullFrom` is undefined when even the last level is cut. None
  * when the phase pays neither credits nor experience.
+ *
+ * `held` false: the ruleset's reward caps are off (#426), the service cuts nothing (drivers/swg-source/gm.ts, the
+ * payout), and the picture is one line for every level, paid as written.
  */
-export function payoutLevels(rewards: readonly Reward[], table: readonly TableRow[]): { asked: { credits: number; xp: number }; fullFrom?: number; rows: LevelPay[] } | undefined {
+export function payoutLevels(rewards: readonly Reward[], table: readonly TableRow[], held = true): { asked: { credits: number; xp: number }; fullFrom?: number; rows: LevelPay[] } | undefined {
   const sum = (list: readonly Reward[], kind: string) => list.filter((r) => r.kind === kind).reduce((s, r) => s + (r.count ?? 1), 0);
   const asked = { credits: sum(rewards, "credits"), xp: sum(rewards, "xp") };
   if ((!asked.credits && !asked.xp) || !table.length) return undefined;
   const sorted = [...table].sort((a, b) => a.level - b.level);
+  if (!held) {
+    const from = sorted[0]?.level ?? 1;
+    return { asked, fullFrom: from, rows: [{ level: from, to: sorted[sorted.length - 1]?.level ?? from, ...asked, cut: false }] };
+  }
   const all = sorted.map((row): LevelPay => {
     const pay = payoutAt(rewards, row);
     const credits = sum(pay, "credits");
@@ -107,4 +116,49 @@ export function creditsWorth(rewards: readonly Reward[], tokens: Readonly<Record
     if (r.kind === "buff") return s + 100;
     return s + 1000 * Math.round(count);
   }, 0);
+}
+
+/** One line of a list of what is allowed (a tick) and what is refused (a cross). */
+export type PayRule = [allowed: boolean, text: string];
+
+/**
+ * Whether a phase should pay anything, and what is cut: the arc form's list, said once for all the phases. `held`
+ * false: the ruleset's reward caps and budgets are off (#426), so the two lines that cut are the two that do not.
+ * `budget`: the arc's budget in credits' worth, when the server said it.
+ */
+export function rewardRules(held: boolean, budget: number | undefined): PayRule[] {
+  const of = budget === undefined ? "the arc's budget" : `the arc's budget (${n(budget)} credits' worth)`;
+  return [
+    [true, "Leave rewards empty when in doubt: a phase with none pays nothing, and that is a complete arc."],
+    [true, "The game already pays for what players do in a phase. Its missions, quests and kills pay as always, whatever is written here."],
+    [true, "Write a reward only for taking part itself. An arc is not a quest of the game, so the game's own quest rewards do not cover it."],
+    [true, "Items and buffs are paid as written, at every level."],
+    held ? [false, "Credits and experience above the reward table for a character's level are not paid."] : [true, "Credits and experience are paid as written, at every level."],
+    held ? [false, `A payout that would take the arc over ${of} is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100.`] : [true, "No budget stops a payout."],
+  ];
+}
+
+/**
+ * What a running arc's budget means, under its bar on the arc's page. `cost`: what its phases pay one character who
+ * takes part in all of them. `held` false: the budget stops no payout (#426), and the bar only counts.
+ */
+export function arcBudgetHint(cost: number | undefined, budget: number, held: boolean): string {
+  const pays = cost ? `Its phases pay ${n(cost)} credits' worth to a character who takes part in all of them` : "Its phases pay nothing";
+  if (!held) return `${pays}. The budget is not held: this server's rules turn the reward caps and budgets off, and what is paid is still recorded here.`;
+  if (!cost) return `${pays}. The rewards of quests written for the arc count against this budget.`;
+  return `${pays}, so the budget covers ${Math.floor(budget / cost)} such character(s). A payout that would go over is not paid, and the log below says so. The rewards of quests written for the arc count too.`;
+}
+
+/**
+ * What one character who takes part in every phase costs, and what the arc's budget makes of it: none for an arc that
+ * pays nothing. `over`: the service refuses to approve the arc as written (packages/web/api.ts, the state route), which
+ * it does only while the caps are held.
+ */
+export function budgetLine(cost: number, budget: number | undefined, held: boolean): { text: string; over: boolean } | undefined {
+  if (!cost) return undefined;
+  const paid = `A character who takes part in every phase is paid ${n(cost)} credits' worth.`;
+  if (!held || budget === undefined) return { text: paid, over: false };
+  if (cost > budget) return { text: `${paid} That is more than the arc's budget (${n(budget)} credits' worth): the arc cannot be approved until its rewards are lowered or the budget is raised.`, over: true };
+  const many = Math.floor(budget / cost);
+  return { text: `${paid} The budget pays ${many === 1 ? "one such character" : `${n(many)} such characters`}, then nothing more.`, over: false };
 }

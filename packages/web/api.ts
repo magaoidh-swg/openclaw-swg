@@ -11,9 +11,11 @@
  */
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { accessOf, againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
+import { AgentToolsProblem, type ToolsChange, type ToolsPlan } from "../core/agent-tools.js";
+import type { WebAgentTools } from "../core/agent-tools-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
@@ -100,10 +102,10 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
   }
 }
 
-/** A world change with one line a person can read. */
-function worldRow(c: WorldChange): WorldChange & { text: string } {
+/** A world change with one line a person can read. `regionName`: the game's name for a war region, when the server could read it. */
+function worldRow(c: WorldChange, regionName?: (region: string) => string | undefined): WorldChange & { text: string } {
   try {
-    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec))) };
+    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec)), regionName) };
   } catch {
     return { ...c, text: c.kind };
   }
@@ -220,6 +222,8 @@ export interface WebMode {
   /** Who it is for, and what for. */
   purpose: string;
   tools: string[];
+  /** Of `tools`, the ones a person switched off for this agent, as held now: empty under every profile but Custom (#427). */
+  toolsOff: string[];
   /** It holds every tool of the server. */
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
@@ -337,6 +341,18 @@ export interface WebOptions {
     save?: (change: RulesetChange) => Promise<{ view: WebRuleset; line: string }>;
   };
   /**
+   * Each agent's tools, switched off and on one by one under the Custom profile (#427, packages/core/agent-tools.ts).
+   * `plan` checks a change and says which tools it gives back (such a change asks for the password again);
+   * `heldOff`: the tools that are off now, by agent, which leaving Custom gives back; `save` undefined: the Rules
+   * page only shows them (the operator's actions are off).
+   */
+  agentTools?: {
+    view: () => Promise<WebAgentTools>;
+    plan: (mode: string, change: ToolsChange) => Promise<ToolsPlan>;
+    heldOff: () => Promise<Array<{ title: string; tools: string[] }>>;
+    save?: (mode: string, change: ToolsChange) => Promise<{ view: WebAgentTools; line: string }>;
+  };
+  /**
    * The agents of this server: the ones the product defines, one for each mode, and any made by
    * hand (agents.ts). `fixed`: the modes whose key is set in the server's configuration, with the
    * variable: that key is the defined agent's of the mode. The changes are undefined when the
@@ -450,7 +466,7 @@ export interface WebOptions {
    * The game's war score categories (its table datatables/gcw/gcw_score_category.tab): what a push on the war score
    * may name. Unset: this server has no game to read them from.
    */
-  warRegions?: () => Promise<Array<{ name: string; planet?: string; region: boolean }>>;
+  warRegions?: () => Promise<Array<{ name: string; planet?: string; region: boolean; label?: string }>>;
   /** Which zones of the game are up now (packages/core/zones.ts). Unset: this server has no game to ask. */
   zones?: (fresh: boolean) => Promise<ZoneView>;
   /** Called after the operator switched a zone off or on, so that what it changes is done now. */
@@ -590,6 +606,16 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** The mode a name's turns run as (#326): its mode, or its words-only role. Its tools and its built-in prompt are that mode's. */
   const runsAs = (n: Pick<TellName, "mode" | "starts">) => o.names?.modes.find((m) => m.name === turnMode(n, o.names?.words ?? {}));
+
+  /**
+   * How a list of world changes is worded: a push on the war score names its region as the game does (#459). The game's
+   * names are asked for only when a change of the list is such a push; without them the region's id stands.
+   */
+  const namedRows = async (changes: readonly WorldChange[]): Promise<(c: WorldChange) => WorldChange & { text: string }> => {
+    if (!o.warRegions || !changes.some((c) => c.kind === "gcw")) return (c) => worldRow(c);
+    const names = new Map((await o.warRegions().catch(() => [])).flatMap((r) => (r.label ? [[r.name, r.label] as const] : [])));
+    return (c) => worldRow(c, (region) => names.get(region));
+  };
 
   /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
   const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
@@ -1285,7 +1311,10 @@ export function createWeb(o: WebOptions): WebHandler {
       const change: RulesetChange = { ...(body.ruleset !== undefined ? { ruleset: body.ruleset } : {}), ...(body.switches !== undefined ? { switches: body.switches } : {}) };
       try {
         const plan = await o.ruleset.plan(change);
-        const loosens = plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id);
+        // Leaving Custom gives every agent its whole list again: with a tool switched off, that loosens the server as
+        // switching it back on would (#427). Going back to the configuration is never asked, as below.
+        const back = plan.ruleset !== "custom" && !plan.cleared ? ((await o.agentTools?.heldOff()) ?? []) : [];
+        const loosens = [...plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id), ...(back.length ? [`the tools switched off for ${back.map((a) => a.title).join(" and ")}, back on`] : [])];
         // the first choice on a fresh store loosens nothing that was set: it asks for no password again (#329)
         const first = firstChoiceFree({ ...(await setupState()), rulesetFrom: (await o.ruleset.view()).from, password: password !== undefined });
         if (!plan.cleared && loosens.length && !first && !(await asked(req, res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
@@ -1293,6 +1322,25 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
       } catch (e) {
         if (e instanceof RulesetProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
+    // One agent's tools (#427): switching one off asks nothing; switching one back on asks for the password again.
+    const toolsOf = /^\/api\/agent-tools\/([a-z]{1,20})$/.exec(path);
+    if (toolsOf && req.method === "POST") {
+      if (!o.agentTools) return json(res, 404, { error: "this server does not keep a choice of its agents' tools" });
+      if (!o.agentTools.save) return json(res, 403, { error: "this server does not let the web application change an agent's tools (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the change is too long" });
+      const named = toolsOf[1] ?? "";
+      const change: ToolsChange = { ...(body.on !== undefined ? { on: body.on } : {}), ...(body.off !== undefined ? { off: body.off } : {}) };
+      try {
+        const plan = await o.agentTools.plan(named, change);
+        if (plan.switchedOn.length && !(await asked(req, res, body.password, `switch ${plan.switchedOn.join(", ")} back on for ${agentNamed(named)}`, openToolsRefusal(named, plan.switchedOn)))) return true;
+        const saved = await o.agentTools.save(named, change);
+        return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
+      } catch (e) {
+        if (e instanceof AgentToolsProblem) return json(res, e.status, { error: e.message });
         throw e;
       }
     }
@@ -1465,6 +1513,7 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/ruleset") return o.ruleset ? json(res, 200, { actions: o.ruleset.save !== undefined, open: access === "open", access, ...(await o.ruleset.view()) }) : json(res, 404, { error: "this server has no ruleset" });
+    if (path === "/api/agent-tools") return o.agentTools ? json(res, 200, { actions: o.agentTools.save !== undefined, open: access === "open", access, ...(await o.agentTools.view()) }) : json(res, 404, { error: "this server does not keep a choice of its agents' tools" });
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {
@@ -1760,13 +1809,14 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { kind, ...found });
     }
     if (path === "/api/war-regions") {
-      // The game's war score categories, each with its planet: what the arc form's war score region is picked from.
+      // The game's war score categories, each with its planet and the game's own name for it: what the arc form's war score region is picked from.
       const regions = o.warRegions ? await o.warRegions().catch(() => []) : [];
       return json(res, 200, { regions, ...(regions.length ? {} : { problem: o.warRegions ? "the game's war score table could not be read" : "this server has no game whose war regions it can read" }) });
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
-      const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
+      const changes = await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {});
+      const rows = changes.map(await namedRows(changes));
       return json(res, 200, await Promise.all(rows.map(async (row) => withMap(store, await withSaid(store, row)))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
@@ -1902,10 +1952,14 @@ export function createWeb(o: WebOptions): WebHandler {
         payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
-          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases) };
+          // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout
+          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
         given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
-        world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),
+        world: await (async () => {
+          const changes = await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] });
+          return changes.map(await namedRows(changes));
+        })(),
       });
     }
 

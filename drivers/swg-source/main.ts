@@ -26,6 +26,7 @@
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
 import { capsHeld, configuredNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
@@ -43,7 +44,7 @@ import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
-import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
+import { BOOK, DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { onlyLooks } from "./changes.js";
 import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
@@ -347,6 +348,13 @@ async function main(): Promise<void> {
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
         ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },
+        // The Rules page under Custom: each agent's tools, switched off and on one by one (#427). Switching one back on asks for the password again.
+        agentTools: {
+          view: () => agentToolsView(BOOK, settings, options.tools),
+          plan: (mode, change) => agentToolsPlan(BOOK, settings, mode, change),
+          heldOff: () => toolsHeldOff(BOOK, settings),
+          ...(webActions ? { save: (mode, change) => saveAgentTools(BOOK, settings, mode, change, OPERATOR_ROLE, new Date().toISOString(), options.tools) } : {}),
+        },
         // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,

@@ -28,6 +28,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`); who may reach it is `reach` on `/api/me` and
   `/api/setup` (the address list, the address seen), worded by `reachWords` (#419). A test stack with
   `SWG_MCP_WEB_ALLOW` set must list the address your browser is seen from (Settings shows it).
+  A new such control is counted and named in each of these, which say how many there are (nine since #427):
+  the header of `packages/web/again.ts` with its refusal for an open deployment and `openWebLine`,
+  `OWNER_CONTROLS` in `apps/web/src/lib/access.ts` (`packages/web/access.test.ts` counts them), the Glossary
+  words "Password, asked again" and "Declared private" in `words.ts`, the list `controls` in
+  `packages/web/again.test.ts` (one request for each, tried open, private and behind a password), the table
+  "What asks for the password again" in `docs/stack.md`, `SWG_MCP_WEB_ACTIONS` in `docs/mcp-server.md`, and
+  "Who can reach the web application" in `docs/design/game-master.md`.
 - **Every request that changes something is JSON from the page's own origin**, or the router refuses it
   before any route runs, in every access state (#415, `packages/core/same-origin.ts`; the Studio's
   `same_origin.py`). The page's `post` and `send` (`apps/web/src/lib/api.ts`) send the header; a request
@@ -35,6 +42,12 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   (Node's `fetch` sends `text/plain` for a string body). A new route needs nothing more:
   `packages/web/cross-site.test.ts` reads every route of `api.ts` from its source and sends each the
   requests another site could.
+- **A page that words a cap or a budget asks the switch first** (#456): `capsOf(await api.ruleset())`
+  (`apps/web/src/lib/rules.ts`) says whether this server holds gifts to the reward caps and the budgets, as the
+  service's `capsHeld` does, and under which profile. A sentence, a table or a tick and cross that says something
+  is cut, parked or refused for its size has a second wording for a server where it is not, in a rule file with a
+  test for both states (`rewardRules`, `budgetLine`, `payoutLevels` in `apps/web/src/lib/payout.ts`); it says why
+  once (`capsOffLine`) with a link to `/rules`. A ruleset that could not be read is taken as held.
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
 - **What is allowed and refused is a list of ticks and crosses whose lines come from the service**, not a
@@ -192,6 +205,22 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   with its reason beside it, a set value that breaks one is refused whole and the form left as it
   was. What it replaced is kept for one step back. How the Writer reaches the form is in the skill
   `gm-studio` ("Form tools").
+- **The lore form is held in a store outside React** (`apps/web/src/lib/form-store.ts`, zustand's
+  `createStore` from `zustand/vanilla`; the `Editor` of `pages/lore.tsx` makes one for each form and reads
+  it with `useStore`). The store only keeps the state: every change is a function without React and
+  without the store, so a test can call it. `form-changes.ts` is what a control does to the entry's
+  details (a phase changed, a reward's kind, a world change's kind, the outcomes): a button of the form
+  and a form tool call the same function, so write a new change there and not in a component.
+  `form-state.ts` is the entry with the steps the Writer made, each keeping the parts it changed
+  (`title`, `where`, `data.phases`) for an undo, the form as a save is sent it (`entryOf`) and the form
+  read back for the Writer (`readBack`).
+- **A test in `packages/web/` cannot import `zustand`**, nor anything else of `apps/web/package.json`:
+  the root's checks install the root's packages only, so the import fails in CI's `check` job while it
+  works on a machine where `apps/web` was installed. That is why the store is a file of its own that no
+  test imports, and holds no rule.
+- **A type a rules file needs from `apps/web/src/lib/api.ts`** is moved into a file with no `@/` import
+  and exported from `api.ts` again (`arc-fields.ts` holds an arc's phase, reward, world change and
+  outcome): the pages' imports stay as they were.
 - **`ref.current.x = await …` writes to the object the ref held before the wait.** A ref that a
   render replaces with a new object (`ref.current = {...}`) loses that write. Keep what outlives a
   render in a ref of its own.

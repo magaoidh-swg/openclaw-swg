@@ -113,6 +113,13 @@ configuration" on the Rules page: it takes back what was saved there.
 { "ruleset": "custom", "rules": { "sandbox": "team", "askedGifts": "never", "byHand": "free" } }
 ```
 
+Under Custom a person can also switch single tools of an agent off, and on again, on the Rules page (issue #427;
+[design](design/game-master.md#custom-also-chooses-each-agents-tools)). That choice has no setting in the file or
+the environment: it is kept in the store (`agent.tools.off.<mode>` in the `setting` table), held under Custom only,
+and kept while another profile is chosen. A tool that is off is not in the list an MCP client is given, and a call
+to it answers `the tool <name> is switched off for this agent on this server (Rules)`. The Developer key holds
+every tool and is not offered the choice.
+
 ### Approvals
 
 On `swg-source` a risky action waits for a person ([how it works](design/game-master.md#an-approval)).
@@ -251,7 +258,7 @@ log, the Tools page, the settings and the words ([core3.md](core3.md#the-web-app
 | `SWG_MCP_RUNNER_KEY` (or `_FILE`) | The runner's own key (#283), at least 24 characters: `/runner` (claim a turn and its token, a player's kept conversation, a turn's end, a review) takes it and refuses the author token, and it is the key sent to the Studio's own routes (the Studio's `STUDIO_RUNNER_KEY`). Unset: the author token does both, and the log warns |
 | (the same address) | The Agents page's scenarios of a name's prompt version (issue #144) ask the Studio at the address of `SWG_MCP_VOICE_URL` with `/scenarios/turns` for `/voice`, with the same token. Each scenario's sandbox is another process of this service listening on a free port of its own container: the Studio reaches it at the host of its `STUDIO_CORE_URL`, so the two must share a network (the compose stack does); no port is published |
 | `SWG_MCP_NEWS_URL=http://studio:8090/studio/news` | Where a model writes a rule-made headline again in a bulletin's voice (the Studio's job "Writing the news"). Unset: the address of `SWG_MCP_VOICE_URL` with `/news` for `/voice`; with neither, the News page has no switch for it. The same token as the voice |
-| `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password or declared private, off when open. Eight controls also ask for the password again, are refused when open, and work when declared private: a Developer or QA key, a policy of "nobody is asked" or "acts alone", a prompt version made live, a looser ruleset, a test character the ruleset holds, a grant by hand the ruleset held, the audit report, a provider's key or address ([stack.md](stack.md#what-asks-for-the-password-again)) |
+| `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password or declared private, off when open. Nine controls also ask for the password again, are refused when open, and work when declared private: a Developer or QA key, a policy of "nobody is asked" or "acts alone", a prompt version made live, a looser ruleset, a tool switched back on for an agent, a test character the ruleset holds, a grant by hand the ruleset held, the audit report, a provider's key or address ([stack.md](stack.md#what-asks-for-the-password-again)) |
 
 It answers what the store holds: an overview, stories, tool calls, events, characters, the lore,
 the tools, the modes (`GET /api/modes`), the agents (`GET /api/agents`), and the change journal. It
