@@ -80,6 +80,15 @@ logTarget=file:logs/godMode.log{c-!GodMode}
   `Money: cash|bank transfer from … to …, amount <n>, total <n>`, a named account (`betaTest`,
   `customerService`…) named as itself (`object/ServerObject.cpp:4805, 4851, 4897, 4936`). Some lines name the
   account's login name (`Skill: Account <login> CharacterId <oid> …`, `object/CreatureObject.cpp:3665, 3771`).
+- **A station id is printed in many forms, any account's, not only in an account description** (#416):
+  the Chronicles write `<category>: player=(<oid>,<name>,<station id>) …`, the id signed as the database holds
+  it (`script/library/pgc_quests.java:2133`, categories `chronicles_progression`, `chronicles_quest`,
+  `chronicles_reward`); a structure's pack-up writes `station_id (<n>)` and its admin list as `|<n>|<n>|`
+  (`script/structure/permanent_structure.java:964-1042`); the central server writes `stationId <n>`,
+  `station ID <n>`, `account <n>`, `SUID <n>` and a transfer's `[<n>, <galaxy>, <name> (<oid>)]`
+  (`src:server/application/CentralServer/src/shared/CentralServer.cpp:1709`, `LoginServerConnection.cpp:138-279`,
+  `CharacterCreationTracker.cpp:75`, `TransferServerConnection.cpp:78`, `GameServerConnection.cpp:409`). Seen on a
+  running game for the Chronicles form.
 - **Not written:** the server console (how this service reaches the game: `runScript gm.gm_bridge …`) writes no
   `Avatar` line; a change made straight in the database or by code in the game writes nothing.
 
