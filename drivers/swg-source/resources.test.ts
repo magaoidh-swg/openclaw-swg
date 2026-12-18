@@ -18,6 +18,8 @@ import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
 const START = Date.parse("2026-12-16T12:00:00Z");
+/** The game's war score table, as far as the service reads it. */
+const WAR_TAB = ["CategoryName\tCategoryScoreWeight\tRegionPlanet\tGcwRegionDefender\tNotifyOnPercentileChange\tGcwGroup1\tGcwGroup2", "s\ti[0]\ts\tb[0]\tb[0]\ts\ts", "naboo_pvp\t100000\t\t\t\tgalaxy\tnaboo", "gcw_region_naboo_3\t100000\tnaboo\t1\t\tgalaxy\tnaboo", ""].join("\r\n");
 const MIN = 60_000;
 
 const closers: Array<() => Promise<void>> = [];
@@ -42,6 +44,7 @@ async function boot(opts: { settings?: Record<string, unknown>; storyFile?: stri
         if (!state.tables) return { code: 1, stderr: "cat: No such file or directory" };
         if (cmd.at(-1)?.endsWith("/resource/resource_tree.tab")) return { code: 0, stdout: TREE_TAB };
         if (cmd.at(-1)?.endsWith("/resource/resource_distribution.tab")) return { code: 0, stdout: DISTRIBUTION_TAB };
+        if (cmd.at(-1)?.endsWith("/gcw/gcw_score_category.tab")) return { code: 0, stdout: WAR_TAB };
         return { code: 1, stderr: "cat: No such file or directory" };
       }
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
@@ -207,6 +210,28 @@ describe("the report an agent reads", () => {
     const text = await resources.tool({ planet: "naboo" });
     expect(text).toContain("The game did not save between the last two readings: it may be down");
     expect(text).toContain("Oxaxis  Kammris Iron (iron_kammris)  about 6.5 days left");
+  });
+
+  it("lists the classes and the war regions from the game's own tables, and none when they cannot be read", async () => {
+    const { resources, server, state } = await boot();
+    expect(await resources.classes()).toEqual([
+      { name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine", "lok"] },
+      { name: "fiberplast_naboo", label: "Nabooian Fiberplast", planets: ["naboo"] },
+      { name: "petrochem_inert_polymer", label: "Polymer", planets: ["naboo", "tatooine", "lok"] },
+    ]);
+    expect(await server.warRegions()).toEqual([
+      { name: "naboo_pvp", planet: "naboo", region: false },
+      { name: "gcw_region_naboo_3", planet: "naboo", region: true },
+    ]);
+    const dark = await boot();
+    dark.state.tables = false;
+    expect(await dark.resources.classes()).toEqual([]);
+    expect(await dark.server.warRegions()).toEqual([]);
+    // a table that could not be read is asked for again five minutes later, not kept for the day
+    dark.state.tables = true;
+    dark.state.now += 6 * MIN;
+    expect(await dark.server.warRegions()).toHaveLength(2);
+    expect(state.tables).toBe(true);
   });
 
   it("stands without the game's resource tables: the class as the database names it, and rare not known", async () => {

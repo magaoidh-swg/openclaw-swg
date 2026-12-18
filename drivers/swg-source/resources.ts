@@ -254,6 +254,18 @@ export function createResources(d: ResourcesDeps) {
       }
     },
 
+    /**
+     * The classes the game makes types of, from its own resource tree, by the name players see: what a pattern's
+     * class is picked from. Empty when the tables cannot be read. Never throws.
+     */
+    async classes(signal?: AbortSignal): Promise<Array<{ name: string; label: string; planets: string[] }>> {
+      const map = await classMap(signal).catch(() => new Map<string, ResourceClass>());
+      return [...map.values()]
+        .filter((c) => c.spawns)
+        .map((c) => ({ name: c.name, label: c.label, planets: c.planets }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+    },
+
     /** The live types of the newest reading as the tool shows them, with what is rare; none when there is no reading. Never throws. */
     async views(): Promise<TypeView[]> {
       try {

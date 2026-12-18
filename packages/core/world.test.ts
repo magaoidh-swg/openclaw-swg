@@ -1,7 +1,38 @@
 // World changes: what one may say, and how it reads.
 import { MAP_CATEGORIES } from "./places.ts";
 import { describe, expect, it } from "vitest";
-import { checkWorld, checkWorldSpec, townNear, worldId, worldText, WorldProblem } from "./world.ts";
+import { checkWorld, checkWorldSpec, parseWarRegions, townNear, worldId, worldText, WorldProblem } from "./world.ts";
+
+describe("the game's war score table", () => {
+  // the table as the game ships it: a header, a row of types, the categories; CRLF
+  const head = ["CategoryName", "CategoryScoreWeight", "RegionPlanet", "GcwRegionDefender", "NotifyOnPercentileChange", "GcwGroup1", "GcwGroup2", "Comment"];
+  const tab = [
+    head.join("\t"),
+    "s\ti[0]\ts\tb[0]\tb[0]\ts\ts\tc",
+    "tatooine_pvp\t100000\t\t\t\tgalaxy\ttatooine\t",
+    "gcw_region_tatooine_9\t100000\ttatooine\t1\t\tgalaxy\ttatooine\ta comment",
+    "gcw_region_tatooine_12\t100000\t\t1\t\tgalaxy\ttatooine:250000\t",
+    "space_naboo_space_pve\t100000\t\t\t\tgalaxy\t\t",
+    "",
+  ].join("\r\n");
+
+  it("is read as each category's name, its planet and whether it is a region of a planet", () => {
+    expect(parseWarRegions(tab)).toEqual([
+      { name: "tatooine_pvp", planet: "tatooine", region: false },
+      { name: "gcw_region_tatooine_9", planet: "tatooine", region: true },
+      // not on the planetary map, so the table names no RegionPlanet: its planet is the group it counts for
+      { name: "gcw_region_tatooine_12", planet: "tatooine", region: true },
+      { name: "space_naboo_space_pve", region: false },
+    ]);
+    // every name it lists is one a gcw change may give as its region
+    for (const r of parseWarRegions(tab)) expect(checkWorldSpec({ kind: "gcw", side: "rebel", points: 100, region: r.name }).region).toBe(r.name);
+  });
+
+  it("is nothing when the text is not that table", () => {
+    expect(parseWarRegions("")).toEqual([]);
+    expect(parseWarRegions("INDEX\tENUM\r\ni\ts\r\n1\tresource\r\n")).toEqual([]);
+  });
+});
 
 describe("a world change", () => {
   it("is a character kept at a place, an object, or a push on a war score", () => {

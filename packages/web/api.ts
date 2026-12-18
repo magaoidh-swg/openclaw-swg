@@ -433,7 +433,12 @@ export interface WebOptions {
    * The resource report (drivers/swg-source/resources.ts). `on`: there is one to show. `view`: the newest reading by
    * planet, as aggregates that name nobody. Unset: this server has no report.
    */
-  resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>> };
+  resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>>; classes?: () => Promise<Array<{ name: string; label: string; planets: string[] }>> };
+  /**
+   * The game's war score categories (its table datatables/gcw/gcw_score_category.tab): what a push on the war score
+   * may name. Unset: this server has no game to read them from.
+   */
+  warRegions?: () => Promise<Array<{ name: string; planet?: string; region: boolean }>>;
   /** Which zones of the game are up now (packages/core/zones.ts). Unset: this server has no game to ask. */
   zones?: (fresh: boolean) => Promise<ZoneView>;
   /** Called after the operator switched a zone off or on, so that what it changes is done now. */
@@ -1664,6 +1669,16 @@ export function createWeb(o: WebOptions): WebHandler {
       // The newest reading of the game's resources, by planet. Reading again is the tool `resources` (action=refresh), run as the operator.
       if (!o.resources) return json(res, 200, { on: false, why: "this server has no resource report", planets: [], trends: {}, changes: [] });
       return json(res, 200, await o.resources.view());
+    }
+    if (path === "/api/resources/classes") {
+      // The classes the game makes resource types of, by the name players see: what the arc form's class is picked from.
+      const classes = o.resources?.classes ? await o.resources.classes().catch(() => []) : [];
+      return json(res, 200, { classes, ...(classes.length ? {} : { problem: o.resources?.classes ? "the game's resource tables could not be read" : "this server has no game whose resource classes it can read" }) });
+    }
+    if (path === "/api/war-regions") {
+      // The game's war score categories, each with its planet: what the arc form's war score region is picked from.
+      const regions = o.warRegions ? await o.warRegions().catch(() => []) : [];
+      return json(res, 200, { regions, ...(regions.length ? {} : { problem: o.warRegions ? "the game's war score table could not be read" : "this server has no game whose war regions it can read" }) });
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";

@@ -290,6 +290,11 @@ export interface ResourceClass {
   ranges: Record<string, [min: number, max: number]>;
   /** The planets a type of this class may appear on; empty when the distribution table has no row for it. */
   planets: string[];
+  /**
+   * Whether the game makes types of this class: a row of the tree with no class under it, and not one that only
+   * recycling makes (the column Recycled). "Iron" has classes under it and never names a type; "Kammris Iron" does.
+   */
+  spawns: boolean;
 }
 
 function tabRows(tab: string): string[][] {
@@ -316,7 +321,11 @@ export function parseClasses(tree: string, distribution: string): Map<string, Re
   if (index < 0 || name < 0) return out;
   const labels = head.map((h, i) => (/^CLASS \d+$/.test(h) ? i : -1)).filter((i) => i >= 0);
   const byIndex = new Map<string, ResourceClass>();
-  for (const r of rows.slice(2)) {
+  const recycled = col("Recycled");
+  // how deep a row is in the tree: the last CLASS column it fills
+  const depth = (r: string[] | undefined): number => (r ? labels.reduce((d, i, n) => (r[i] ? n + 1 : d), 0) : 0);
+  const body = rows.slice(2).filter((r) => r[name]);
+  for (const [n, r] of body.entries()) {
     const id = r[name];
     if (!id) continue;
     const ranges: Record<string, [number, number]> = {};
@@ -327,7 +336,8 @@ export function parseClasses(tree: string, distribution: string): Map<string, Re
       if (attribute && Number.isFinite(min) && Number.isFinite(max) && r[col(`Att ${n} min`)] !== "") ranges[attribute] = [min, max];
     }
     const label = labels.map((i) => r[i] ?? "").filter(Boolean).pop() ?? id;
-    const cls: ResourceClass = { name: id, label, ranges, planets: [] };
+    const made = recycled >= 0 && r[recycled] !== undefined && r[recycled] !== "" && r[recycled] !== "0";
+    const cls: ResourceClass = { name: id, label, ranges, planets: [], spawns: depth(body[n + 1]) <= depth(r) && !made };
     out.set(id, cls);
     if (r[index]) byIndex.set(r[index] as string, cls);
   }
