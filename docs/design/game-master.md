@@ -1106,7 +1106,7 @@ flowchart LR
 | What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |
 | Who counts? | An agent that saw it happen (`arc action=count`), or a person on the arc's page. The game does not report kills to the arc |
 | What is AI on the fly, and what is written once? | The arc and its phases are written once and approved. Which scene a player meets inside a phase is decided live |
-| Who took part? | The ledger: one line each time a count is made for a character, a quest written for the arc (`chronicle` with `arc`) is completed, or an agent or a person names a character (`action=credit`). `history` reads it |
+| Who took part? | The ledger: one line each time a count is made for a character, a quest written for the arc (`chronicle` with `arc`) is completed, a playable story the running phase names is finished (once for a character and story, #497), or an agent or a person names a character (`action=credit`). `history` reads it |
 | What does taking part pay? | What the phase says (`rewards`: items, credits, experience, a buff), written with the arc and approved with it. When the phase ends, a payout is queued for everyone in its ledger. Each character is paid inside the reward table for their level when it is paid: credits and experience above it are cut (`payoutAt`, `packages/core/budget.ts`), and the payout's record and the arc's log say what was cut. A level that cannot be read is taken as level 1. The arc form shows what the lowest and the highest level receive |
 | When is a player paid? | At once when they are online. Otherwise at their next login: the game reports the login, and the service pays what is owed. The clock pays when a phase ends by time, and looks at what is still owed every ten minutes, so a missed login event costs nobody |
 | Can a payout be paid twice? | No. A payout is one row per character, arc and phase, and it is claimed in the database before anything is granted. If the service stops between the claim and the grant, that payout shows as "being paid" and is not retried: a person settles it by hand |
@@ -2640,6 +2640,50 @@ nobody moves the phase and pays nobody.
 
 What an arc does not do: change what the game's own spawners spawn, or create named regions. It can
 set a planet's weather, as a world change of its phase.
+
+### A phase's playable stories (#497)
+
+A phase may name up to five approved playable stories (`phases[].stories`). Finishing one while
+the phase runs is taking part in it, by rule; a phase that says `countBy: "story"` also counts each
+character's first finished story, and ends on its count with nobody calling `arc action=count`.
+No bridge verb and nothing new in the game: the Chronicle's `complete` event is what the story
+runner already reads.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent or person
+    participant S as Game master service
+    participant D as Store
+    participant G as Game
+    A->>S: situation player=kira
+    S-->>A: the running arc, its phase, and its stories by title and id
+    A->>S: story action=start plan=the-lost-crate player=kira
+    Note over S: the arc is for some sides or levels: asked of the game, refused outside them
+    S->>G: chronicle (the story's first quest)
+    G->>S: event: chronicle complete (the last quest)
+    S->>D: the run is done
+    Note over S: storyFinished: every running arc whose phase names the story
+    S->>D: participation (kira, phase 1, quest, "finished the story ...")
+    S->>D: countBy story, and kira's first story of the phase: count + 1
+    S->>D: the story's record closed, with a line saying what the arcs did
+    Note over S: tickArcs: the count is reached, so the phase ends and its ledger is paid
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/arc-stories.ts` | `storyProblemsIn`: each story a phase names is in the lore, a playable story, approved, and played inside where the arc applies; asked on save (`checkDraft`, the agents' `draft`) and on approval (`POST /api/content/<id>/state`). `storyFinished`: the ledger line and the count. `namedStories`, `storiesGone`, `phaseStories`: what the pages and `situation` tell |
+| The runner | `finished` in `drivers/swg-source/storyrun.ts`, `storyDone` in `drivers/swg-source/gm.ts` | Called once a run is played to its end, never for a rehearsal or an abandoned run, before the story's record is closed: the story's log says what each arc did |
+| Who it is for | `heldToWho` at `story action=start`, `notFor` at the end | A story a running phase names starts only for a character the arc is for. At its end a character outside the arc, or one the game cannot say, takes no line; the arc's log says why, and a person may still `arc action=credit` |
+| Counting by hand | `arc action=count` | Refused for a phase that counts by its stories: the service alone moves that count. Other phases count as before |
+| The pages | The arc form on the Lore page ("Its stories", a box "Its count is moved by its stories"); the arc's page under each phase | The page names a story that is not an approved story of the lore now |
+
+| Question | Answer |
+|---|---|
+| Where is it kept? | The phase's fields in the arc's `data`; the ledger lines in `participation` (`what` = `quest`, the text ending with the story's id, which is how "once for a character and story" is read); the count in the run. No migration |
+| What survives a restart of the service? | Everything written. A run that ended in the moment between being saved as done and telling the arcs is not told again: that character is not in the ledger, and a person may credit them |
+| What survives a restart of the game? | Everything: the runner reads the `complete` event as before |
+| A story is archived while its arc runs? | Runs in play finish and still count. No new run starts (the story is not approved). `arc action=read`, the arc's page and `situation` (which stops offering it) say so, and the arc's approval is refused while it names it |
+| The same character finishes it twice? | Once: the second finish writes no line and counts nothing. Another story of the same phase writes its own line and does not count again |
 
 ### Budgets
 

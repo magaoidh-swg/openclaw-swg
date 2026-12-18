@@ -49,13 +49,19 @@ cantina), never stage what its phases hold before it starts.
 2. `arc action=read arc=<id>` before you plan anything: the premise, every phase, the log.
 3. Write each player's story **inside the current phase**. If the phase says raiders are hitting
    the farms around Anchorhead, a story for a smuggler in Mos Eisley is about that: a farmer who
-   hid her cargo, a raider who wants to talk. Do not stage what a later phase holds.
+   hid her cargo, a raider who wants to talk. Do not stage what a later phase holds. When the
+   phase names its stories (`situation` and `arc action=read` list them, by title and id), start
+   one of those for the player with `story action=start plan=<id> player=<name>` before you write
+   a quest of your own: the server runs it, and a player who finishes it is in the phase's ledger
+   by itself, once for each story. It starts only for a character the arc is for.
 4. When something the phase counts happens, count it:
    `action=count n=<how many> player=<who did it> text=<where>`. Count what you saw in the scene's
    events, not what you hoped for. Naming the player puts them in the phase's **ledger**.
    A player who took part without anything being counted (played the scene, carried the message)
    goes in with `action=credit player=<name> text=<what they did>`. A quest you write for the arc
-   takes `arc=<id>` on `chronicle`: completing it puts the player in the ledger by itself.
+   takes `arc=<id>` on `chronicle`: completing it puts the player in the ledger by itself. A
+   phase that counts by its stories (`arc action=read` says "counted by its stories") refuses
+   `action=count`: the server counts each player's first finished story of the phase.
 5. When something happens that the rest of the server should know, `action=note`.
 6. When an outcome ends the phase before its time (the players exposed the paymaster),
    `action=advance text=<the outcome>`. The owner can do the same from the web application.
@@ -100,7 +106,7 @@ it again.
 | The phase has | It ends |
 |---|---|
 | `days` | When that many days are over. The server is the clock: no agent needs to be connected |
-| `count` and `counts` | When that many have been counted with `action=count` |
+| `count` and `counts` | When that many have been counted with `action=count`; with `countBy: "story"`, when that many players have finished one of its stories |
 | Both | Whichever comes first |
 | Neither | Only when someone advances it: an outcome decides |
 

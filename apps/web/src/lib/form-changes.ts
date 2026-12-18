@@ -85,6 +85,9 @@ export function phaseTidied(phase: ArcPhase): ArcPhase {
     delete merged.onFact;
   }
   if (!merged.onFact) delete merged.onFact;
+  if (!merged.stories?.length) delete merged.stories;
+  // counting by its stories needs a count and stories to count by
+  if (merged.countBy !== "story" || merged.count === undefined || !merged.stories) delete merged.countBy;
   return merged;
 }
 

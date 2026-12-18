@@ -135,6 +135,7 @@ import { draftWarnings, roadmapArcs } from "../../packages/core/roadmap-read.js"
 import { appliesWords, arcOutside, fitsWho, groundOf, inForceHead, inScope, labelled, namesWho, notFor, whereLabel, whoWords, type Who } from "../../packages/core/scope.js";
 import { whoInInspect, whoInSituation } from "./who.js";
 import { scopeProblemsIn } from "../../packages/core/scope-store.js";
+import { arcsNaming, phaseStories, storiesGone, storyFinished, storyProblemsIn } from "../../packages/core/arc-stories.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
 import type { ArcMove } from "../../packages/core/arc.js";
 import { MODES } from "./roles.js";
@@ -886,7 +887,12 @@ export function createGm(d: GmDeps) {
       const phases = phasesOf(arc);
       const text = phases[run.phase]?.text ?? "";
       const audience = audienceOf(arc);
-      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`, whereLabel(arc)));
+      // the playable stories of the phase (#497): an agent starts one of these where it would write a quest of its own
+      const told = await phaseStories(store, phases[run.phase]);
+      const offers = told.length
+        ? ` Its stories: ${told.map((t) => `"${t.title}" (${t.id})`).join(", ")}; story action=start plan=<id> player=<name> starts one, and finishing it puts the character in the ledger${phases[run.phase]?.countBy === "story" ? " and counts" : ""}.`
+        : "";
+      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}  (${arc.id})`, whereLabel(arc)));
     }
     return out;
   }
@@ -1691,7 +1697,39 @@ export function createGm(d: GmDeps) {
       })
     : undefined;
 
+  /**
+   * A run of a playable story was played to its end (#497): the arcs whose running phase names the story take the
+   * character into their ledger, held to who each is for, and a phase that counts by its stories may end on it. One
+   * line for the story's record, or nothing when no running phase names it.
+   */
+  async function storyDone(run: { player: string; content: string }): Promise<string | undefined> {
+    const store = await stories();
+    const content = await store.getContent(run.content);
+    const title = content?.title ?? run.content;
+    const nowIso = d.iso();
+    let who: Pick<Who, "side" | "level"> | undefined;
+    const done = await storyFinished(store, { player: run.player, content: run.content, title }, nowIso, async (arc) => notFor(arc.scope, (who ??= await whoOf(run.player))));
+    if (!done.length) return undefined;
+    const now = Date.parse(nowIso);
+    for (const c of done) {
+      if (c.after === c.before) continue;
+      const arc = await store.getContent(c.arc);
+      const phases = arc ? phasesOf(arc) : [];
+      const phase = phases[c.phase];
+      if (arc && phase?.count && passedHalf(c.before, c.after, phase.count)) await report(store, { what: "count_half", arc: c.arc, title: c.title, index: c.phase, count: c.after, of: phase.count, counts: phase.counts ?? "counted" }, arcPlanet(phases, arc.scope), true);
+    }
+    const moved = done.some((c) => c.after !== c.before) ? await tickArcs(store, now, await newsOptions(), await arcFacts()) : [];
+    if (moved.length) {
+      void api.payPending();
+      void api.syncWorld();
+      void api.syncNews();
+    }
+    const lines = done.map((c) => (c.ledger ? `in the ledger of "${c.title}" for phase ${c.phase + 1}${c.after !== c.before ? `, counted (${c.after})` : ""}` : `not in the ledger of "${c.title}": ${c.why}`));
+    return `${run.player} finished it: ${lines.join("; ")}.${moved.length ? ` ${moved.map((m) => m.text).join(" ")}` : ""}`;
+  }
+
   const runner = createStoryRunner({
+    finished: (run) => storyDone(run),
     speak: voice ? (ev, part) => voice.heardAs(ev, part) : undefined,
     store: () => stories(),
     iso: d.iso,
@@ -2227,6 +2265,9 @@ export function createGm(d: GmDeps) {
       // where it applies (#197): an arc's world changes inside its planets, a character placed only on theirs
       const outside = await scopeProblemsIn(store, input);
       if (outside.length) throw new Refusal(`it is placed outside where it applies. Nothing was saved.\n${outside.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nMove what is outside, or change planets${old ? `, and save again with id=${id}` : ""}.`);
+      // the playable stories an arc's phases name (#497): approved stories of the lore, inside where the arc applies
+      const named = await storyProblemsIn(store, input);
+      if (named.length) throw new Refusal(`a phase names a story that is not an approved playable story of the lore inside where the arc applies. Nothing was saved.\n${named.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nName approved stories (lore kind=story), or leave stories out${old ? `, and save again with id=${id}` : ""}.`);
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
       // an arc's dates against what runs or is on the roadmap (#318): a warning on the draft, never a refusal
       const overlaps = saved.kind === "arc" ? await draftWarnings(store, saved, Date.parse(d.iso())) : [];
@@ -2291,6 +2332,8 @@ export function createGm(d: GmDeps) {
           written = undefined; // a plan that cannot be read is the runner's to refuse
         }
         const whom = player ?? written?.for;
+        // a story a running phase names is held to who its arc is for (#496, #497): it would put the character in the ledger
+        if (whom) for (const named of await arcsNaming(store, plan)) await heldToWho(named.arc, whom, `starting "${content?.title ?? plan}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
         if (content && whom && Array.isArray(written?.quests)) {
           await holdToBudget(whom, everyQuest(written as Plan).map((q) => ({ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards) })), undefined, signal);
         }
@@ -2493,8 +2536,10 @@ export function createGm(d: GmDeps) {
           "PHASES",
           ...phases.map(
             (ph, i) =>
-              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map((w) => worldText(w)).join("; ")}` : ""}`,
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}${ph.countBy === "story" ? " (counted by its stories)" : ""}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map((w) => worldText(w)).join("; ")}` : ""}${ph.stories?.length ? `\n       its stories (finishing one puts the character in the ledger): ${ph.stories.join(", ")}` : ""}`,
           ),
+          // a story a phase names that is no longer approved (#497): runs in play still count, no new one starts
+          ...(await storiesGone(store, arc)).map((g) => `STORY NOT IN THE LORE: phase ${g.phase + 1} "${g.phaseTitle}" names ${g.story}${g.title ? ` ("${g.title}")` : ""}, which is ${g.gone}. Runs of it in play still count; no new one can be started.`),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
             const spent = await store.giftSum({ arc: id });
@@ -2571,6 +2616,8 @@ export function createGm(d: GmDeps) {
       }
       if (action === "count") {
         if (!phase?.count) throw new Refusal(`phase ${run.phase + 1} "${phase?.title}" counts nothing: it ends ${phase?.days ? "by time" : "when advanced"}. To record that a player took part, use action=credit`);
+        // a phase that counts by its stories is counted by the service, when a character finishes one (#497)
+        if (phase.countBy === "story") throw new Refusal(`phase ${run.phase + 1} "${phase.title}" counts by its stories: each character's first finished story of the phase counts one, by rule, and nothing else moves its count. Start one for a character with story action=start plan=<id> (${(phase.stories ?? []).join(", ")}); to put someone in its ledger for something else they did, use action=credit`);
         const n = wholeIn(p.n, "n", 1, 1000, 1);
         const total = run.count + n;
         if (who) await heldToWho(arc, who, `counting for ${who} in`, "Nothing was counted. To count what was done without naming who did it, leave player out.");

@@ -13,6 +13,7 @@
  * exactly when a save would refuse it. Nothing here writes: the store is only read.
  */
 import { checkPhases, type ArcPhase } from "./arc.js";
+import { storyProblemsIn } from "./arc-stories.js";
 import { checkContent, ContentProblem, StrayProblem, type ContentInput } from "./content.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameKind, type NameRef, type NameVerdict } from "./names.js";
 import { everyQuest, planRefs, type Plan } from "./plan.js";
@@ -52,6 +53,9 @@ export type DraftVerdict =
   | { ok: true; input: ContentInput; old: Content | undefined; unconfirmed: Unconfirmed[] }
   /** Refused: each thing that is wrong, and the whole sentence a save answers with. */
   | { ok: false; problems: string[]; refusal: string };
+
+/** The sentence a save or an approval answers with when a phase names a story it cannot (#497). */
+export const storyRefusal = (problems: readonly string[], verdict: string): string => `A phase names a story that is not an approved playable story of the lore inside where the arc applies, so ${verdict}. ${numbered(problems)}`;
 
 const numbered = (problems: readonly string[]) => problems.map((p, i) => `${i + 1}. ${p}`).join(" ");
 const refused = (problems: string[], refusal: string): DraftVerdict => ({ ok: false, problems, refusal });
@@ -155,6 +159,9 @@ async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Conte
   // Where it applies: an arc's world changes inside its planets, a character placed only on theirs (#197)
   const outside = await scopeProblemsIn(store, input);
   if (outside.length) return refused(outside, `It is placed outside where it applies, so nothing was saved. ${numbered(outside)}`);
+  // The playable stories its phases name (#497): approved stories of the lore, inside where the arc applies
+  const stories = await storyProblemsIn(store, input);
+  if (stories.length) return refused(stories, storyRefusal(stories, "nothing was saved"));
   // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
   if (input.kind === "arc") {
     const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);

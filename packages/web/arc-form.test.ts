@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SHAPES, ARC_SIDES, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, fitsPattern, hasPattern, insertAt, missingList, previewSample, problemAt, regionLabel, regionsOf, regionPlanet, regionWords, type ArcInput, type LiveType } from "../../apps/web/src/lib/arc-form.ts";
 import { arcBudgetHint, budgetLine, creditsWorth, payoutLevels, rewardRules, type TableRow } from "../../apps/web/src/lib/payout.ts";
 import { EVENT_TOKEN_OPTIONS } from "../../apps/web/src/lib/attendance.ts";
-import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_KINDS as CORE_REWARD_KINDS, ARC_REWARDS_MAX } from "../core/arc.ts";
+import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_STORIES_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_KINDS as CORE_REWARD_KINDS, ARC_REWARDS_MAX } from "../core/arc.ts";
 import { arcCost, LEVEL_MAX, payoutAt, rewardTable } from "../core/budget.ts";
 import { RESOURCE_DAYS_MAX } from "../core/conditions.ts";
 import { checkContent, CONTENT_DATA_MAX, ContentProblem } from "../core/content.ts";
@@ -46,6 +46,8 @@ const full = (): Data => ({
       count: 30,
       counts: "raiders defeated by anyone",
       atLeastDays: 2,
+      stories: ["the-lost-shipment"],
+      countBy: "story",
       rewards: [
         { kind: "credits", count: 500 },
         { kind: "xp", name: "quest_combat", count: 2000 },
@@ -93,6 +95,7 @@ describe("the arc form's limits", () => {
       count: ARC_COUNT_MAX,
       counts: ARC_COUNTS_MAX,
       rewards: ARC_REWARDS_MAX,
+      phaseStories: ARC_PHASE_STORIES_MAX,
       rewardCount: 2_000_000_000,
       untilDays: RESOURCE_DAYS_MAX,
       outcomesMin: ARC_OUTCOMES_MIN,
@@ -170,6 +173,12 @@ describe("an arc the form takes", () => {
     ["least days with no count", arc(phase({ days: 5, atLeastDays: 2 })), "data.phases.0.atLeastDays"],
     ["least days above its days", arc(phase({ days: 2, count: 3, counts: "raiders", atLeastDays: 3 })), "data.phases.0.atLeastDays"],
     ["least days too many", arc(phase({ count: 3, counts: "raiders", atLeastDays: 61 })), "data.phases.0.atLeastDays"],
+    ["six stories", arc(phase({ stories: ["s-one", "s-two", "s-three", "s-four", "s-five", "s-six"] })), "data.phases.0.stories"],
+    ["a story named twice", arc(phase({ stories: ["the-lost-shipment", "the-lost-shipment"] })), "data.phases.0.stories"],
+    ["a story of no id's shape", arc(phase({ stories: ["The Lost Shipment"] })), "data.phases.0.stories"],
+    ["counted by its stories with no count", arc(phase({ stories: ["the-lost-shipment"], countBy: "story" })), "data.phases.0.countBy"],
+    ["counted by its stories with none named", arc(phase({ count: 2, counts: "finished it", countBy: "story" })), "data.phases.0.countBy"],
+    ["counted by something else", arc(phase({ count: 2, counts: "finished it", stories: ["the-lost-shipment"], countBy: "kills" })), "data.phases.0.countBy"],
     ["six rewards", arc(phase({ rewards: Array.from({ length: 6 }, () => ({ kind: "credits", count: 1 })) })), "data.phases.0.rewards"],
     ["a reward of no kind", arc(phase({ rewards: [{ kind: "skill", name: "x" }] })), "data.phases.0.rewards.0.kind"],
     ["credits with no amount", arc(phase({ rewards: [{ kind: "credits" }] })), "data.phases.0.rewards.0.count"],

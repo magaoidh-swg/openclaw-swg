@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **An arc's phase names its playable stories, and may count by the ones finished (#497).** A phase takes
+  `stories` (up to 5 ids of approved playable stories, each played inside where the arc applies; checked on save
+  and on approval) and `countBy: "story"`. When the story runner plays one of them to its end while that phase
+  runs, the service writes the ledger line `quest` for the character, once for a character and story, never for a
+  rehearsal, and only for a character the arc is for (#496); a phase that counts by its stories counts each
+  character's first finished story and ends on its count with nobody calling `arc action=count`, which is refused
+  for such a phase. `situation` lists the phase's stories by title and id; `story action=start` of one is held to
+  who the arc is for; a story archived while its arc runs still counts for runs in play, starts no new one, and is
+  named on the arc's page and in `arc action=read`. The Lore page's arc form picks a phase's stories; the
+  Writer's phase tools take both fields. No migration, no bridge verb: arcs saved before name no stories and run
+  as they did (`packages/core/arc-stories.ts`).
 - The shared skills repository is now `magaoidh-swg/swg-agent-skills` (it was `swg-server-skills`): it covers
   driving game clients as well as the server engines. The settings, the setup script and the links name the new
   marketplace. A checkout that installed the plugins under the old name runs `bun run agents:setup` again.

@@ -63,6 +63,10 @@ export interface ArcPhase {
   until?: { kind: "resource"; type: string; planet?: string; days?: number };
   /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its until. */
   onFact?: string;
+  /** The approved playable stories of the lore that belong to the phase, by id (#497). */
+  stories?: string[];
+  /** "story": each character's first finished story of the phase counts one, by rule. */
+  countBy?: "story";
 }
 
 /** One way an arc can end. */

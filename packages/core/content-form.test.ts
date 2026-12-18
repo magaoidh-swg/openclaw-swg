@@ -54,6 +54,8 @@ const arc = (): Entry => ({
         count: 30,
         counts: "raiders defeated by anyone",
         atLeastDays: 2,
+        stories: ["the-lost-shipment", "the-long-road"],
+        countBy: "story",
         rewards: [
           { kind: "credits", count: 500 },
           { kind: "static_item", name: "item_stimpack_a_02_01", count: 2 },

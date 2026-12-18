@@ -25,6 +25,7 @@ export const CONTENT_FORM = {
     "count": 100000,
     "counts": 60,
     "rewards": 5,
+    "phaseStories": 5,
     "rewardCount": 2000000000,
     "untilDays": 21,
     "outcomesMin": 2,
@@ -69,6 +70,9 @@ export const CONTENT_FORM = {
       "credits",
       "xp",
       "buff"
+    ],
+    "countBy": [
+      "story"
     ],
     "worldKinds": [
       "npc",
@@ -579,6 +583,24 @@ export const CONTENT_FORM = {
                   }
                 }
               }
+            },
+            "stories": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "description": "The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story.",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{3,60}$",
+                "description": "The id of an approved playable story (lore kind=story)."
+              }
+            },
+            "countBy": {
+              "type": "string",
+              "enum": [
+                "story"
+              ],
+              "description": "story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories."
             },
             "onTime": {
               "type": "string",

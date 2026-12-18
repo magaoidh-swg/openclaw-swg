@@ -37,9 +37,10 @@ import { forceWords, inForce, whenOf, windows } from "../core/when.js";
 import { standingState, standingWords, THEMES_AT_ONCE_KEY, THEMES_AT_ONCE_MAX, themeProblemsIn, themeRefusal, themesAtOnce, themesNow, themeSpans, timeWords, type ThemeStanding } from "../core/themes.js";
 import type { ResourceFacts } from "../core/arc.js";
 import { KIND_WORDS } from "../core/kind-fields.js";
-import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
+import { arcPhases, checkDraft, storyRefusal, type CheckDeps, type NameAsker } from "../core/content-check.js";
 import { checkScope, entryPlanets, matchesScope, matchesSide, namesWho, ScopeProblem, SIDES, whoWords, type SideFilter } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
+import { namedStories, storyProblemsIn } from "../core/arc-stories.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkNewsDraft, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
@@ -903,6 +904,9 @@ export function createWeb(o: WebOptions): WebHandler {
       if (body.state === "approved") {
         const outside = await scopeProblemsIn(store, held);
         if (outside.length) return json(res, 400, { error: `It is placed outside where it applies, so it was not approved. ${outside.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+        // The playable stories an arc's phases name (#497): still approved, and inside where it applies
+        const stories = await storyProblemsIn(store, held);
+        if (stories.length) return json(res, 400, { error: storyRefusal(stories, "it was not approved") });
       }
       // A story is checked again as it is approved: a zone it needs may have been switched off since it was saved.
       if (held.kind === "story" && body.state === "approved" && o.verifyStory) {
@@ -2038,13 +2042,15 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(
         res,
         200,
-        arcs.map((arc) => {
+        await Promise.all(arcs.map(async (arc) => {
           const run = runs.find((r) => r.arc === arc.id);
           const pattern = patternOf(arc);
           const phases = pattern ? patternPhases(arc) : phasesOf(arc);
           const armed = places.find((p) => p.arc === arc.id);
-          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
-        }),
+          // the playable stories its phases name (#497), and which of them the lore no longer holds
+          const stories = phases.some((ph) => ph.stories?.length) ? await namedStories(store, arc) : [];
+          return { arc, run, phases, ...(stories.length ? { stories } : {}), outcomes: outcomesOf(arc), audience: audienceOf(arc), ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
+        })),
       );
     }
     if (path.startsWith("/api/arcs/")) {
@@ -2063,6 +2069,8 @@ export function createWeb(o: WebOptions): WebHandler {
         armed,
         place: roadmapState(armed, arc, now()),
         phases,
+        // the playable stories its phases name (#497), and which of them the lore no longer holds
+        stories: await namedStories(store, arc),
         outcomes: outcomesOf(arc),
         // An arc pattern (#172): never started; a draft is written from it for each new resource type that fits.
         ...(pattern ? { pattern: patternText(pattern) } : {}),

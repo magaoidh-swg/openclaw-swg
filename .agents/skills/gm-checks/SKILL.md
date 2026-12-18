@@ -171,4 +171,7 @@ answers the service's `docker exec` calls, and the test decides what the game sa
 - Test a guard in code. Never ask a live agent to call a destructive tool to see it refuse.
 - A rule a page uses lives in a file without React (`apps/web/src/lib/*.ts`) and is tested from
   `packages/web/*.test.ts`.
+- A playable story a test saves straight into the store (`store.saveContent`, past `checkContent`) needs every
+  quest's `rewards`, even `[]`: without it `planRefs` throws, `entryPlanets` swallows that and reads no planets,
+  and a check of where the story is played passes for the wrong reason (#497).
 - A page is tried in a browser: skill `gm-web-page`.
