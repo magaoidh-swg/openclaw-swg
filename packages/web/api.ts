@@ -116,13 +116,16 @@ function worldRow(c: WorldChange): WorldChange & { text: string } {
   }
 }
 
-/** With a character that answers by itself: the last lines said with it. */
-async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Array<{ t: number; who: string; text: string }> }> {
+/** A line of a character's conversation. `unsaid`: the model wrote it and the game would not say it, with why (#446). */
+type Said = { t: number; who: string; text: string; unsaid?: string };
+
+/** With a character that answers by itself: the last lines said with it, and those the game would not say. */
+async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Said[] }> {
   if (!ANSWERS_ID.test(row.id) || row.state !== "applied") return row;
   try {
     const saved = await store.kvGet(`voice:${row.id}`);
     const list: unknown = saved ? JSON.parse(saved) : [];
-    return { ...row, said: Array.isArray(list) ? (list as Array<{ t: number; who: string; text: string }>).slice(-8) : [] };
+    return { ...row, said: Array.isArray(list) ? (list as Said[]).slice(-8) : [] };
   } catch {
     return row;
   }
