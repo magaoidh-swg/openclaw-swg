@@ -59,7 +59,9 @@ describe("the domain model's field tables", () => {
   it("every field the form describes belongs to a kind, and every field of a kind is in its table", async () => {
     const blocks = await gen.domainFieldBlocks();
     const held = Object.values(KIND_DATA_FIELDS).flatMap((k) => [...k.fields]);
-    expect([...held].sort()).toEqual(Object.keys(dataFields()).sort());
+    expect([...new Set(held)].sort()).toEqual(Object.keys(dataFields()).sort());
+    // a field two kinds share is whole in one of them, and narrowed to its own words in the other (`only`)
+    for (const field of new Set(held.filter((f, i) => held.indexOf(f) !== i))) expect(Object.values(KIND_DATA_FIELDS).filter((k) => k.fields.includes(field) && !k.only?.[field]), field).toHaveLength(1);
     for (const [kind, { fields, service = {} }] of Object.entries(KIND_DATA_FIELDS)) {
       for (const field of fields) expect(blocks[kind], `${kind}.${field}`).toContain(`| \`data.${field}\` |`);
       // a field the service writes itself is in the table as such, and is no field the form describes
@@ -69,6 +71,23 @@ describe("the domain model's field tables", () => {
       expect(rows, kind).toEqual([...fields, ...Object.keys(service)]);
     }
     for (const fields of Object.values(PLAN_FIELDS)) for (const field of fields) expect(blocks.story, field).toContain(`\`${field}\``);
+  });
+
+  it("a server event's schedule is the words of when an event takes, in its table and at a save (#495)", async () => {
+    const blocks = await gen.domainFieldBlocks();
+    expect(KIND_DATA_FIELDS.event.only).toEqual({ schedule: ["repeat"] });
+    expect(blocks.event).toContain("| `data.schedule.repeat` |");
+    expect(blocks.arc).toContain("| `data.schedule.repeat` |");
+    const words = Object.keys((dataFields().schedule as { properties: Record<string, unknown> }).properties);
+    expect(words).toContain("hold");
+    const fete = { kind: "event", title: "The fete", summary: "Lanterns.", text: "Come.", starts: "2026-12-20T00:00:00Z", ends: "2027-01-06T00:00:00Z" };
+    for (const word of words) {
+      const taken = KIND_DATA_FIELDS.event.only?.schedule?.includes(word) ?? false;
+      expect(blocks.event.includes(`\`data.schedule.${word}\``), word).toBe(taken);
+      expect(blocks.arc, word).toContain(`\`data.schedule.${word}\``);
+      if (!taken) expect(() => checkContent({ ...fete, data: { schedule: { [word]: 1 } } }, "the-fete"), word).toThrow(new RegExp(`schedule\\.${word}: a server event does not take it`));
+    }
+    expect(() => checkContent({ ...fete, data: { schedule: { repeat: "yearly" } } }, "the-fete")).not.toThrow();
   });
 
   it("a kind or a field the code gains and the document lacks fails", async () => {

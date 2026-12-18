@@ -150,7 +150,15 @@ export async function domainFieldBlocks() {
       blocks[kind] = `${where}\n\nNo field of its own: a save refuses any field in \`data\`.`;
       continue;
     }
-    const rows = fieldRows(Object.fromEntries(mine.fields.map((f) => [f, data[f]])), mine.required ?? [], shapes, kind === "arc" ? { phases: "A phase" } : {}, "data.");
+    // a field several kinds share, of which this kind takes some of its own fields only (an event's schedule: repeat)
+    const narrowed = (f) => {
+      const only = mine.only?.[f];
+      if (!only) return data[f];
+      const strangers = only.filter((k) => !(k in (data[f].properties ?? {})));
+      if (strangers.length) throw new Error(`packages/core/kind-fields.ts: KIND_DATA_FIELDS.${kind}.only.${f} names ${strangers.join(", ")}, which ${f} does not have`);
+      return { ...data[f], properties: Object.fromEntries(Object.entries(data[f].properties).filter(([k]) => only.includes(k))) };
+    };
+    const rows = fieldRows(Object.fromEntries(mine.fields.map((f) => [f, narrowed(f)])), mine.required ?? [], shapes, kind === "arc" ? { phases: "A phase" } : {}, "data.");
     // what the service writes itself: in no form and no tool's description, and taken as it stands
     rows.push(...service.map(([f, what]) => `| \`data.${f}\` | written by the service | no | taken as it stands | ${cell(what)} |`));
     blocks[kind] = `${where} A save refuses a field of \`data\` that is not in this table.\n\n${fieldTable(rows)}`;

@@ -55,7 +55,8 @@ function Source({ g }: { g: Gift }) {
       <span>{sourceWord(g)}</span>
       {g.text ? <span className="text-muted-foreground">{g.source === "quest" ? `"${g.text}"` : g.text}</span> : null}
       {g.arc && g.source === "event" ? (
-        <Link className={link} to={`/lore/${g.arc}`}>
+        // an event that comes back every year pays under its id and the year (the-fete@2027): the entry is the id
+        <Link className={link} to={`/lore/${g.arc.split("@")[0]}`}>
           {g.arc}
         </Link>
       ) : g.arc ? (

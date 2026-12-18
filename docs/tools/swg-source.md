@@ -645,9 +645,9 @@ Examples:
 | `title` | string | yes | One line of up to 80 characters. |
 | `summary` | string | yes | One or two sentences an agent can skim: one line of up to 300 characters. |
 | `text` | string | yes | The content itself, up to 8000 characters. |
-| `data` | object |  | Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance. A setting, a theme and a template: none, so leave data out. A field the kind does not have is refused by name, with the fields it has: what it would have said goes in one of those or in text. |
-| `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
-| `ends` | string |  | Events and arcs: when it ends. |
+| `data` | object |  | Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance, and schedule with repeat only (yearly: its window comes back each year by itself). A setting, a theme and a template: none, so leave data out. A field the kind does not have is refused by name, with the fields it has: what it would have said goes in one of those or in text. |
+| `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it. |
+| `ends` | string |  | Events and arcs: when it ends. An event that does not repeat is ended by the clock then. |
 | `planets` | array |  | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
 
 ## activity

@@ -5,6 +5,7 @@
  */
 import { ArcProblem, checkAudience, checkOutcomes, checkPhases } from "./arc.js";
 import { checkSchedule } from "./schedule.js";
+import { checkWhen, WhenProblem, type Window } from "./when.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
@@ -17,8 +18,8 @@ import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTE
 export const CONTENT_DATA_MAX = 8000;
 /** A playable story carries every line of its scenes: it may be longer. */
 export const STORY_DATA_MAX = 60000;
-/** How far ahead an approved server event is announced before it starts. */
-export const EVENT_LOOKAHEAD_MS = 14 * 24 * 60 * 60 * 1000;
+// How far ahead an approved server event is announced before it starts: when.ts, where its time is read.
+export { EVENT_LOOKAHEAD_MS } from "./when.js";
 
 /** What each kind is for, as agents and people are told. */
 export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
@@ -109,8 +110,10 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
       // an event that counts attendance (#325): its herald, its rule and the one token every attendee gets
       const attendance = checkAttendance(JSON.parse(data), holiday, ends);
       if (attendance && scope && !scope.planets.includes(attendance.herald.planet ?? "")) throw new ContentProblem(`attendance.herald: the herald stands on ${attendance.herald.planet}, outside where the event applies (${scope.planets.join(", ")})`);
+      // its time, in the words every timed kind shares (when.ts): its dates, and every year. A word it does not take is refused
+      checkWhen("event", JSON.parse(data), starts, ends);
     } catch (e) {
-      if (e instanceof HolidayProblem || e instanceof AttendanceProblem) throw new ContentProblem(e.message);
+      if (e instanceof HolidayProblem || e instanceof AttendanceProblem || e instanceof WhenProblem) throw new ContentProblem(e.message);
       throw e;
     }
   }
@@ -167,26 +170,37 @@ function safeParse(text: string): unknown {
   }
 }
 
-/** Whether a piece of lore applies at `now`: an event runs or is near; everything else applies while it is lore. */
-export function appliesNow(c: Content, now: number): "running" | "upcoming" | "always" | "no" {
-  // An arc runs by its phases (arc.ts), not by dates.
-  if (c.kind !== "event") return "always";
-  const starts = c.starts ? Date.parse(c.starts) : Number.NaN;
-  const ends = c.ends ? Date.parse(c.ends) : Number.NaN;
-  if (!Number.isNaN(ends) && ends < now) return "no";
-  if (Number.isNaN(starts) || starts <= now) return c.state === "active" || !Number.isNaN(starts) ? "running" : "always";
-  return starts - now <= EVENT_LOOKAHEAD_MS ? "upcoming" : "no";
+/**
+ * One line for an entry. `window`: the window of its dates the line is about (when.ts), for an event that comes
+ * back every year, whose own dates are its first year's.
+ */
+export function formatContentLine(c: Content, window?: Window): string {
+  const dates = datesLabel(c, window);
+  return `${c.id}  [${c.kind}] ${c.title}${dates}${whereLabel(c)}: ${c.summary}`;
 }
 
-export function formatContentLine(c: Content): string {
-  const dates = c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : "";
-  return `${c.id}  [${c.kind}] ${c.title}${dates}${whereLabel(c)}: ${c.summary}`;
+/** An entry's dates as a line gives them: " (2026-12-20T18:00Z to 2027-01-06T18:00Z)", with ", every year" when they come back. */
+export function datesLabel(c: Pick<Content, "kind" | "starts" | "ends" | "data">, window?: Window): string {
+  const iso = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString());
+  const starts = iso(window?.from) ?? c.starts;
+  const ends = window ? iso(window.to) : c.ends;
+  if (!starts) return "";
+  return ` (${starts.slice(0, 16)}Z${ends ? ` to ${ends.slice(0, 16)}Z` : ""}${c.kind === "event" && repeats(c) ? ", every year" : ""})`;
+}
+
+/** Whether an entry's schedule says it comes back every year. Unreadable data: no. */
+export function repeats(c: Pick<Content, "data">): boolean {
+  try {
+    return (JSON.parse(c.data || "{}") as { schedule?: { repeat?: unknown } }).schedule?.repeat === "yearly";
+  } catch {
+    return false;
+  }
 }
 
 export function formatContentFull(c: Content): string {
   return [
     `${c.id}  [${c.kind}, ${c.state}, version ${c.version}, written by ${c.author}] ${c.title}`,
-    c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}` : undefined,
+    c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}${c.kind === "event" && repeats(c) ? ", and again every year" : ""}` : undefined,
     `applies ${entryPlanets(c).length ? `on ${entryPlanets(c).join(", ")}` : "everywhere"}`,
     c.summary,
     "",

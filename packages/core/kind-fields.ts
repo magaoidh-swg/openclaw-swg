@@ -10,6 +10,7 @@
  * hands it on, so whoever describes an entry's fields finds it there. Pure: no I/O.
  */
 import type { ContentKind } from "./store.js";
+import { wordsOf } from "./when.js";
 
 export interface KindFields {
   /** The fields a person or an agent writes, in the order of the form. Each is described by `dataFields()` (content-form.ts). */
@@ -21,6 +22,12 @@ export interface KindFields {
    * service made can be edited and saved again; no form offers them and no tool describes them.
    */
   service?: Readonly<Record<string, string>>;
+  /**
+   * A field several kinds share, of which this kind takes some of its own fields and is refused the rest. A server
+   * event's `schedule` holds the words of when an event takes (`WHEN_WORDS`, when.ts): `repeat`. The check of the
+   * words is `checkWhen`; this is what the field tables and the pages say of it.
+   */
+  only?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -31,7 +38,7 @@ export interface KindFields {
 export const KIND_DATA_FIELDS: Readonly<Record<Exclude<ContentKind, "story">, KindFields>> = {
   setting: { fields: [] },
   theme: { fields: [] },
-  event: { fields: ["holiday", "attendance"] },
+  event: { fields: ["holiday", "attendance", "schedule"], only: { schedule: wordsOf("event") } },
   cast: { fields: ["mobile", "mood", "knows"] },
   place: {
     fields: ["planet", "x", "z"],

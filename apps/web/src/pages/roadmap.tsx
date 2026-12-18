@@ -14,7 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, type Content, type RoadmapBar, type RoadmapView } from "@/lib/api";
+import { api, type Content, type RoadmapBar, type RoadmapEvent, type RoadmapView } from "@/lib/api";
 import { useLoad } from "@/lib/live";
 import { at, datesProblem, fieldToIso, isoToField, KIND_WORDS, MONTHS, placeOn, spanWords } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,7 @@ function YearView({ d }: { d: RoadmapView }) {
         {d.events.map((e) => {
           const p = placeOn({ kind: "scheduled", from: e.from, ...(e.to !== undefined ? { to: e.to } : {}) }, d.year);
           return p ? (
-            <span key={e.id} title={e.title} className="absolute top-1 h-4 truncate rounded bg-amber-500/30 px-1 text-[10px] leading-4" style={{ left: `${p.left}%`, width: `${p.width}%` }}>
+            <span key={`${e.id}-${e.from}`} title={`${e.title}: ${eventWords(e)}`} className={cn("absolute top-1 h-4 truncate rounded bg-amber-500/30 px-1 text-[10px] leading-4", e.ended && "opacity-60")} style={{ left: `${p.left}%`, width: `${p.width}%` }}>
               {e.title}
             </span>
           ) : null;
@@ -73,6 +73,36 @@ function YearView({ d }: { d: RoadmapView }) {
         );
       })}
     </div>
+  );
+}
+
+/** A server event's window in words: its dates, whether it comes back, whether it is ended. */
+const eventWords = (e: RoadmapEvent): string => `${spanWords({ kind: "scheduled", from: e.from, ...(e.to !== undefined ? { to: e.to } : {}) })}${e.repeat ? ", every year" : ""}${e.ended ? " (ended)" : ""}`;
+
+/** The server events of the year shown and of the next, on every screen: the year view has them on a lane, a narrow screen has no year view. */
+function Events({ d }: { d: RoadmapView }) {
+  if (!d.events.length && !d.eventsNext.length) return null;
+  const row = (e: RoadmapEvent) => (
+    <li key={`${e.id}-${e.from}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
+      <Link to={`/lore/${e.id}`} className="font-medium underline-offset-4 hover:underline">
+        {e.title}
+      </Link>
+      {e.repeat ? <Badge variant="outline">every year</Badge> : null}
+      {e.ended ? <Badge variant="outline">ended</Badge> : null}
+      <span className="text-sm text-muted-foreground">{spanWords({ kind: "scheduled", from: e.from, ...(e.to !== undefined ? { to: e.to } : {}) })}</span>
+    </li>
+  );
+  return (
+    <Section title="Server events">
+      <p className="text-sm text-muted-foreground">From the lore, by their dates: one that comes back every year has a window in each year. They start and stop by themselves; nothing here is put on the roadmap.</p>
+      {d.events.length ? <ul className="flex flex-col divide-y rounded-lg border">{d.events.map(row)}</ul> : <p className="text-sm text-muted-foreground">None in {d.year}.</p>}
+      {d.eventsNext.length ? (
+        <>
+          <p className="text-sm font-medium">In {d.year + 1}</p>
+          <ul className="flex flex-col divide-y rounded-lg border">{d.eventsNext.map(row)}</ul>
+        </>
+      ) : null}
+    </Section>
   );
 }
 
@@ -392,6 +422,7 @@ export function RoadmapPage() {
                 )}
               </DataList>
             </Section>
+            <Events d={d} />
             <Archive d={d} onDone={() => view.reload()} />
           </>
         )}

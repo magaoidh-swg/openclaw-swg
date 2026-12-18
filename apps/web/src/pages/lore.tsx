@@ -14,7 +14,7 @@ import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
-import { CAST_KNOWS, formProblems, problemOf, stillNeeded, strayDetails, strayWords, used, type FieldProblem } from "@/lib/lore-form";
+import { CAST_KNOWS, formProblems, problemOf, repeatsYearly, stillNeeded, strayDetails, strayWords, used, whenLine, type FieldProblem } from "@/lib/lore-form";
 import { DescribeBox, type Writer } from "@/components/describe-box";
 import { SuggestButton, Suggested, SuggestingFields } from "@/components/suggest";
 import { notSuggestedAnswer, suggestAsk, suggestedAnswer, suggestedFields, suggestField, suggestFieldTool, suggestionUsed, type Suggestion } from "@/lib/suggest";
@@ -25,7 +25,7 @@ import { CONTENT_FORM } from "@/lib/content-form.generated";
 import { arcTool, arcTools } from "@/lib/arc-tools";
 import { setStory, setStoryTool, STORY_FIELDS } from "@/lib/story-tools";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
-import { audienceSet, dataOf, detailSet, detailsOf } from "@/lib/form-changes";
+import { audienceSet, dataOf, detailSet, detailsOf, repeatSet } from "@/lib/form-changes";
 import { EMPTY_DRAFT, entryOf, readBack, toLocal, type LoreDraft } from "@/lib/form-state";
 import { createFormStore } from "@/lib/form-store";
 import { Badge } from "@/components/ui/badge";
@@ -152,7 +152,8 @@ export function LorePage() {
                               <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                 {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
                                 <Badge variant="outline">written by {authorWord(c.author)}</Badge>
-                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
+                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}{c.kind === "event" && repeatsYearly(c.data) ? ", every year" : ""}</span> : null}
+                                {c.when ? <Badge variant="outline">{c.when}</Badge> : null}
                                 {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
                                 <span>updated {ago(c.updated)}</span>
                               </CardContent>
@@ -423,6 +424,7 @@ function EventAttendance({ id }: { id: string }) {
             Counted: {v.rule}. Every account that attended gets {v.reward}, once.{v.herald ? ` The herald: ${v.herald}.` : ""}
             {v.opened ? ` Opened ${when(v.opened)}.` : ""}
             {v.closed ? ` Closed ${when(v.closed)}.` : ""}
+            {v.year !== undefined ? ` This is its ${v.year} run: it is counted and paid anew each year.` : ""}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
@@ -450,6 +452,16 @@ function EventAttendance({ id }: { id: string }) {
               {v.payouts.map((p) => (
                 <p key={p.character}>
                   {p.character}: {p.result ?? "waiting for their next login"}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          {v.earlier?.length ? (
+            <div className="flex flex-col gap-1">
+              <p className="font-medium">Earlier years</p>
+              {v.earlier.map((e) => (
+                <p key={e.year} className="text-muted-foreground">
+                  {e.year}: {resultWords(e.result)}
                 </p>
               ))}
             </div>
@@ -845,6 +857,26 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
                 <Input id="ends" type="datetime-local" aria-invalid={wrong("ends")} value={draft.ends} onChange={(e) => set("ends", e.target.value)} />
                 <Problem of={problemOf(problems, "ends")} />
               </div>
+              {/* the one word of when an event takes beside its dates (packages/core/when.ts): kept as data.schedule.repeat */}
+              <div className="flex flex-col gap-1.5 md:col-span-2">
+                <span className="flex items-baseline gap-2">
+                  <label className="flex items-center gap-2 text-sm font-medium" htmlFor="repeat">
+                    <input
+                      id="repeat"
+                      type="checkbox"
+                      aria-invalid={wrong("repeat")}
+                      checked={repeatsYearly(draft.data)}
+                      onChange={(e) => {
+                        const next = repeatSet(detailsOf(draft.data), e.target.checked);
+                        set("data", Object.keys(next).length ? dataOf(next) : "");
+                      }}
+                    />
+                    Every year
+                  </label>
+                  <WriterMark part="data.schedule" />
+                </span>
+                {problemOf(problems, "repeat") ? <Problem of={problemOf(problems, "repeat")} /> : <p className="max-w-2xl text-xs text-muted-foreground">{whenLine(draft) ?? "Ticked: the time from starts to ends comes back each year by itself, with its holiday and its attendance."}</p>}
+              </div>
             </div>
           ) : null}
           {draft.kind === "arc" ? (
@@ -1144,6 +1176,8 @@ export function LoreItemPage() {
         >
           <p className="text-sm text-muted-foreground">
             {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the lore: in-game agents read it." : "Kept, but not shown to in-game agents."}
+            {c.when ? ` Now: ${c.when}.` : ""}
+            {c.kind === "event" && c.state === "ended" ? " A server event is ended by this application when its end has passed and it does not come back every year (its History says who ended it). To run it again: give it new dates, save, and Switch on again." : ""}
           </p>
           {c.warnings?.length ? (
             <Section title="Its dates overlap what is planned">

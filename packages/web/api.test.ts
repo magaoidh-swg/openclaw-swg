@@ -634,6 +634,60 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${base}/api/roadmap?year=2096`)).json()) as { bars: unknown[] }).bars).toEqual([]);
   });
 
+  it("gives a server event's windows of the year shown and of the next, and says on the Lore page whether it is in force (#495)", async () => {
+    const { base, store } = await startWith(true);
+    const put = async (id: string, title: string, o: { starts: string; ends?: string; yearly?: boolean; state?: "approved" | "draft" | "ended" }) => {
+      const input = checkContent({ kind: "event", title, summary: "S", text: "X", starts: o.starts, ...(o.ends ? { ends: o.ends } : {}), ...(o.yearly ? { data: { schedule: { repeat: "yearly" } } } : {}) }, id);
+      await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+      if (o.state !== "draft") await store.setContentState(id, o.state ?? "approved", "operator", "2026-12-16T12:00:00.000Z");
+    };
+    const at = (iso: string) => Date.parse(iso);
+    await put("the-fete-0000", "The Fete", { starts: "2097-12-20T00:00:00Z", ends: "2098-01-06T00:00:00Z", yearly: true });
+    await put("the-race-0000", "The Race", { starts: "2097-03-01T00:00:00Z", ends: "2097-03-03T00:00:00Z" });
+    await put("the-fair-0000", "The Fair", { starts: "2097-06-01T00:00:00Z" });
+    await put("the-wake-0000", "The Wake", { starts: "2097-02-01T00:00:00Z", ends: "2097-02-02T00:00:00Z", state: "ended" });
+    await put("the-draft-0000", "The Draft", { starts: "2097-04-01T00:00:00Z", state: "draft" });
+    const roadmap = async (year: number) => (await (await fetch(`${base}/api/roadmap?year=${year}`)).json()) as { events: unknown[]; eventsNext: unknown[] };
+    const fete = (year: number) => ({ id: "the-fete-0000", title: "The Fete", from: at(`${year}-12-20T00:00:00Z`), to: at(`${year + 1}-01-06T00:00:00Z`), repeat: true });
+    // the year it is written for: each event once, by its start; a draft is not on it, an ended one says so
+    expect(await roadmap(2097)).toMatchObject({
+      events: [
+        { id: "the-wake-0000", title: "The Wake", from: at("2097-02-01T00:00:00Z"), to: at("2097-02-02T00:00:00Z"), ended: true },
+        { id: "the-race-0000", title: "The Race", from: at("2097-03-01T00:00:00Z"), to: at("2097-03-03T00:00:00Z") },
+        { id: "the-fair-0000", title: "The Fair", from: at("2097-06-01T00:00:00Z") },
+        fete(2097),
+      ],
+      // what comes back the year after: the window over the new year is this year's, and is not said twice
+      eventsNext: [fete(2098)],
+    });
+    expect((await roadmap(2097)).events).toHaveLength(4);
+    // the next year: the window that reaches into it from the year before, and its own; nothing that does not repeat
+    expect(await roadmap(2098)).toEqual(expect.objectContaining({ events: [fete(2097), fete(2098)], eventsNext: [fete(2099)] }));
+    expect((await roadmap(2150)).events).toEqual([fete(2149), fete(2150)]);
+    // the year before its first window: none, and the first as what comes
+    const before = await roadmap(2096);
+    expect(before.events).toEqual([]);
+    expect(before.eventsNext.map((e) => (e as { id: string }).id)).toEqual(["the-wake-0000", "the-race-0000", "the-fair-0000", "the-fete-0000"]);
+
+    // the Lore page: an event in the lore says whether it is in force now; a draft and an ended one say it with their state
+    await put("the-past-0000", "The Past", { starts: "2020-01-01T00:00:00Z", ends: "2020-01-02T00:00:00Z" });
+    await put("the-always-0000", "The Always", { starts: "2020-01-01T00:00:00Z" });
+    await put("the-yule-0000", "The Yule", { starts: "2020-12-20T00:00:00Z", ends: "2021-01-06T00:00:00Z", yearly: true });
+    const list = (await (await fetch(`${base}/api/content?kind=event`)).json()) as Array<{ id: string; when?: string }>;
+    const when = (id: string) => list.find((c) => c.id === id)?.when;
+    expect(when("the-fete-0000")).toBe("begins 2097-12-20");
+    expect(when("the-always-0000")).toBe("in force");
+    expect(when("the-past-0000")).toBe("over: its time ended 2020-01-02 00:00 UTC, and it does not repeat");
+    expect(when("the-yule-0000")).toMatch(/^(in force until \d{4}-01-06|out of its time: comes back \d{4}-12-20)$/);
+    expect(when("the-wake-0000")).toBeUndefined();
+    expect(when("the-draft-0000")).toBeUndefined();
+    expect(((await (await fetch(`${base}/api/content/the-fete-0000`)).json()) as { content: { when?: string } }).content.when).toBe("begins 2097-12-20");
+    // a theme's time is not read here yet
+    await store.saveContent({ ...checkContent({ kind: "theme", title: "A Theme", summary: "S", text: "X" }, "a-theme-0000"), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("a-theme-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(((await (await fetch(`${base}/api/content/a-theme-0000`)).json()) as { content: { when?: string } }).content.when).toBeUndefined();
+  });
+
   it("shows a draft arc whose dates overlap an armed one with a warning on the Lore and Roadmap pages, never a refusal (#318)", async () => {
     const { base, store } = await startWith(true);
     const put = async (id: string, title: string, starts: string, state: "approved" | "draft") => {

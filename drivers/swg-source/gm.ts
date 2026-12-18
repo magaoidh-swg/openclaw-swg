@@ -185,7 +185,9 @@ import { checkAttendance, rewardVerdict, rewardWords } from "../../packages/core
 import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
-import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { checkContent, CONTENT_KIND_HELP, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
+import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -2111,8 +2113,13 @@ export function createGm(d: GmDeps) {
       out.push("THEMES");
       out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}${whereLabel(c)}  (${c.id})`) : ["(none)"]));
       out.push("SERVER EVENTS");
-      const events = of("event").map((c) => ({ c, at: appliesNow(c, now) })).filter((e) => e.at !== "no");
-      out.push(...(events.length ? events.map(({ c, at }) => `${at === "upcoming" ? "upcoming" : "running"}: ${formatContentLine(c)}`) : ["(none running or near)"]));
+      // by its time (when.ts): running in its window, upcoming two weeks before one, each year's for one that comes back
+      const events = of("event").flatMap((c) => {
+        const force = inForce(c, now);
+        const at = toldAs(force, now);
+        return at ? [`${at}: ${formatContentLine(c, windowNow(force))}`] : [];
+      });
+      out.push(...(events.length ? events : ["(none running or near)"]));
       out.push("ARCS");
       const arcs = await arcLines(store, now, 400, here);
       out.push(...(arcs.length ? arcs : ["(none running)"]));
@@ -2554,11 +2561,12 @@ export function createGm(d: GmDeps) {
     },
 
     /**
-     * The arcs' part of the clock, every minute (packages/core/arc-clock.ts): what the schedule
-     * expires, the phases that end, what it starts and what it misses. An arc it starts has its world
-     * changes placed. Throws only when the store cannot be read.
+     * The lore's part of the clock, every minute. The arcs (packages/core/arc-clock.ts): what the schedule
+     * expires, the phases that end, what it starts and what it misses; an arc it starts has its world
+     * changes placed. Then the events (packages/core/when-clock.ts): one whose time cannot come again is
+     * ended. Throws only when the store cannot be read.
      */
-    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[] }> {
+    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[]; lore: LoreMove[] }> {
       const store = await stories();
       const at = nowMs ?? Date.parse(d.iso());
       const done = await clockArcs(store, at, {
@@ -2581,7 +2589,7 @@ export function createGm(d: GmDeps) {
         void api.payPending();
         void api.syncWorld();
       }
-      return done;
+      return { ...done, lore: await endOver(store, at) };
     },
 
     /**
@@ -3250,8 +3258,9 @@ export function createGm(d: GmDeps) {
         // an arc on the roadmap that starts within seven days: foreshadow it, its phases are not given yet (#191)
         world.push(...(await comingFor(await stories(), now, here)));
         for (const c of lore.filter((c) => c.kind === "event")) {
-          const at = appliesNow(c, now);
-          if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}${whereLabel(c)}: ${c.summary}`);
+          const force = inForce(c, now);
+          const at = toldAs(force, now);
+          if (at) world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${datesLabel(c, windowNow(force))}${whereLabel(c)}: ${c.summary}`);
         }
         // The news as a player on this planet reads it; what is news everywhere when the report names no planet.
         for (const h of await editionFor(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1])) world.push(`news: ${h.text}`);

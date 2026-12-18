@@ -109,6 +109,9 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Attendance: "lore",
   Herald: "lore",
   "Event token": "lore",
+  "Every year (a server event)": "lore",
+  "In force (a server event)": "lore",
+  "Ended (a server event)": "lore",
   "Holiday (the game's)": "lore",
   "Arc pattern": "resources",
   "Slot (of an arc pattern)": "resources",
@@ -328,7 +331,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Roadmap",
         means:
-          "The page with the arcs of a year: a bar for each (what ran, what runs, what is on the roadmap with a date, what follows another, drafts, missed arcs), the server's events on their own lane, and below them every arc in a list. On a phone the list is the page. From it a person puts an arc on the roadmap or takes it off, arms a chain, changes an arc's dates, and archives the ended arcs of a year. Example: \"Spring Fair\" on the roadmap from 1 April, and \"After the Fair\" two days after it ends.",
+          "The page with the arcs of a year: a bar for each (what ran, what runs, what is on the roadmap with a date, what follows another, drafts, missed arcs), the server's events on their own lane (one bar for each window of an event that comes back every year), and below them every arc in a list and the server's events of that year and the next. On a phone the list is the page. From it a person puts an arc on the roadmap or takes it off, arms a chain, changes an arc's dates, and archives the ended arcs of a year. Example: \"Spring Fair\" on the roadmap from 1 April, and \"After the Fair\" two days after it ends.",
       },
       {
         word: "Coming (an arc announced)",
@@ -632,6 +635,21 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Attendance", means: "Who came to an event of the Lore that counts it: each character who stayed within 16 m of its herald for the event's minutes (10 by default), or said its word to it. Counted by account, so a player's two characters count once; the account is read from the game's database and never shown. Example: Kira stands at the herald for eleven minutes and her second character says \"present\": one attendance, one token." },
       { word: "Herald", means: "The character an event that counts attendance places at its place, from its start to its end. It listens and cannot be fought; it says nothing by itself. Example: \"The Herald\", a commoner by the Mos Eisley cantina." },
       { word: "Event token", means: "The one thing every account that attended an event gets, once, at its next login: one of the game's live-event badges, or a holiday's currency while that holiday runs. Each has a worth in the budgets: a badge 1,000, a holiday coin 100. The game's gear tokens buy gear with stats: Official refuses them. Example: 20 Galactic Moon Festival coins for everyone who came to a festival night." },
+      {
+        word: "Every year (a server event)",
+        means:
+          "A server event whose time from its start to its end comes back each year by itself, ticked on its form. Agents are told of it again from two weeks before each year's window, its holiday is started and stopped again, and its attendance is counted and paid anew, once for each account each year. It needs a start and an end less than a year apart, and it is never ended. Example: \"Life Day\" from 20 December to 6 January, every year.",
+      },
+      {
+        word: "In force (a server event)",
+        means:
+          "Whether a server event is on now. It is worked out from the event's dates each time it is read and is not a switch: in force (and until when), begins (and when), out of its time (and when it comes back, for an event of every year), over, or not in force with the reason. What cannot be read is never taken for in force. Example: \"in force until 2027-01-06\" beside an event on the Lore page.",
+      },
+      {
+        word: "Ended (a server event)",
+        means:
+          "The state this application gives a server event whose end has passed and that does not come back every year: within a minute, with a line in the Activity by \"clock\" and one in the event's History. Agents are told nothing of it any more; its holiday is stopped and its attendance is closed and paid. To run it again, give it new dates, save, and Switch on again. Example: \"The Boonta Eve races\" is ended the minute after its end on the 14th.",
+      },
       { word: "Holiday (the game's)", means: "One of the four holidays the game ships complete, with decorations, vendors, quests and gifts: the Galactic Moon Festival, Life Day, Love Day, Empire Day. An event in the Lore can name one: this application starts it on the event's start and stops it on its end. It runs only on a game started with its key in the game's configuration; Settings shows which. Example: an event \"Life Day\" from 20 to 31 December that names Life Day." },
       { word: "Arc pattern", means: "An arc approved with slots where a resource type's name, its planet and its richest point will go, because the game makes a type's name up when it spawns one. It is never started itself: each time the resource report shows a new type that fits, this application writes the arc as a draft with the slots filled in, and the draft waits for you on the Lore page. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on naboo\"." },
       { word: "Slot (of an arc pattern)", means: "A word in braces in an arc pattern's title, summary or text that this application replaces when it writes the draft: {type} and {class} for the new resource type and its class, {planet}, and {x}, {z} and {density} for its richest point. The arc form puts one in at the cursor and shows the result. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on Tatooine\"." },

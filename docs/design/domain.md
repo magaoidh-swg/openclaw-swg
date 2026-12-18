@@ -144,8 +144,8 @@ it answers: "what has a person decided is true, and where?"
 | `title` | text | yes | 1 to 80 characters | One line of up to 80 characters. |
 | `summary` | text | yes | 1 to 300 characters | One or two sentences an agent can skim: one line of up to 300 characters. |
 | `text` | text | yes | 1 to 8000 characters | The content itself, up to 8000 characters. |
-| `starts` | text | no | its type only | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
-| `ends` | text | no | its type only | Events and arcs: when it ends. |
+| `starts` | text | no | its type only | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it. |
+| `ends` | text | no | its type only | Events and arcs: when it ends. An event that does not repeat is ended by the clock then. |
 | `planets` | list of text | no | up to 12 of them; each: the shape `planet`: `^[a-z0-9_]{2,32}$` | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
 <!-- /fields:entry -->
 
@@ -194,8 +194,9 @@ stateDiagram-v2
     draft --> draft: edited, a new version
     draft --> approved: a person approves, after the checks
     approved --> draft: a person sends it back
-    approved --> active: an arc only, when its run starts
-    active --> ended: an arc only, when its run ends
+    approved --> active: an arc, when its run starts
+    active --> ended: an arc, when its run ends
+    approved --> ended: a server event, by the clock, when its time is over for good
     approved --> archived: a person
     ended --> archived: a person
     archived --> draft: a person reopens it
@@ -207,9 +208,11 @@ stateDiagram-v2
   its cost against the arc budget.
 - **What moves it with nobody there.** Only an arc: `startArc` sets `active`, `advanceArc` and
   `expireArc` set `ended` (`packages/core/arc-clock.ts`, `arc.ts`), and an agent's
-  `arc action=cancel`, which a person approves, sets `ended` (`drivers/swg-source/gm.ts`). **No
-  code moves a setting, a theme, an event, a cast entry, a place, a story or a template**: an
-  event whose dates have passed stays `approved`.
+  `arc action=cancel`, which a person approves, sets `ended` (`drivers/swg-source/gm.ts`). And a
+  server event: the clock sets one whose time cannot come again to `ended` (`endOver`,
+  `packages/core/when-clock.ts`; 4.3), from `approved` or from `active`, in one statement that
+  moves it only from the state it was read in (`moveContentState`, `store.ts`). **No code moves a
+  setting, a theme, a cast entry, a place, a story or a template.**
 - **In canon** means `approved` or `active` (`CANON_STATES`, `store.ts:231`). Only that is told to
   in-game agents.
 
@@ -263,9 +266,12 @@ Takes `planets` (where it applies).
 No field of its own: a save refuses any field in `data`.
 <!-- /fields:theme -->
 
-3. **Life.** The common one. **It has no time**: `appliesNow` (`content.ts:148`) answers "always"
-   for every kind but an event, and the `starts` and `ends` a theme can hold are read by nothing.
-   An approved theme is told until a person archives it.
+3. **Life.** The common one. **It has no time**: `lore`, `situation` and a character that answers
+   by itself list every approved theme, and the `starts` and `ends` a theme can hold are read by
+   nothing. An approved theme is told until a person archives it. The words of when a theme takes
+   are written and tested (`WHEN_WORDS`, `checkWhen` and `inForce` in `packages/core/when.ts`:
+   `repeat`, `during`, `with`, `follows`, `maxDays`, `until`), and **no save and no read calls
+   them for a theme** (G1): a theme's `data` takes no field, so a `schedule` on one is refused.
 4. **Relations.** None that is checked.
 5. **In the game.** Nothing.
 6. **Told.** `lore`: under THEMES, title, **summary** and id. `situation`: every theme that applies
@@ -279,7 +285,10 @@ No field of its own: a save refuses any field in `data`.
    was there?"
 2. **Fields.** `starts` is needed. With `holiday`: `ends` is needed and `planets` is refused (the
    game's holidays run on every planet). With `attendance`: `ends` is needed and the herald stands
-   inside `planets` (`checkContent`, `content.ts`).
+   inside `planets` (`checkContent`, `content.ts`). Its `schedule` takes one word, `repeat`: with
+   it `ends` is needed and the time from `starts` to `ends` is less than a year. Any other word of
+   a schedule is refused in a sentence that says which kinds take it ("schedule.hold: a server
+   event does not take it; only an arc does"; `checkWhen`, `packages/core/when.ts`).
 
 <!-- fields:event -->
 Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
@@ -304,25 +313,51 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
 | `data.attendance.reward.kind` | one of a list | yes | `badge`, `static_item` | - |
 | `data.attendance.reward.name` | text | yes | its type only | One of the game's tokens an event pays. |
 | `data.attendance.reward.count` | whole number | no | 1 to 50 | How many each attendee gets; 1 for a badge. |
+| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. |
+| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
 <!-- /fields:event -->
 
-3. **Life.** The common one for its state. Beside it, by its dates alone (`appliesNow`): upcoming
-   from 14 days before `starts` (`EVENT_LOOKAHEAD_MS`), running from `starts`, over after `ends`.
-   **It does not repeat**: a holiday of every year is a new entry each year. Its state never
-   changes by itself.
+3. **Life.** The common one for its state. Whether it is in force is computed on each read and
+   kept nowhere (`inForce`, `packages/core/when.ts`): an event in canon is in force from `starts`
+   until `ends`, the end not included. The answer is one of five:
+
+   | Answer | When | What reads it as |
+   |---|---|---|
+   | In force, with its window | From `starts` until `ends`; with no `ends`, for good | Told as running; its holiday runs; its attendance is open |
+   | Coming, and when | Before its first `starts` | Told as upcoming from 14 days before (`EVENT_LOOKAHEAD_MS`, `toldAs`) |
+   | Out of its time, and until when | Between two windows of an event that comes back every year | Told as upcoming from 14 days before the next window, with that window's dates; before that, not told |
+   | Over for good | After `ends`, with no `repeat`; or its state is `ended` | Not told. The clock ends it |
+   | Unknown, and why | It has no `starts`, or its `schedule` cannot be read | Never taken for in force, and never ended by the clock |
+
+   - **Every year.** With `schedule.repeat: "yearly"` the window from `starts` to `ends` comes back
+     on the same day and minute of each later year (UTC; 29 February falls on the 28th,
+     `yearsOn`, `packages/core/yearly.ts`). The first window is the one written: there is none
+     before it. A window over the new year is one window. Such an event is never over: it stays
+     `approved` between its windows.
+   - **The end.** Each minute the clock sets every event in canon that is over for good to `ended`
+     (`endOver`, `packages/core/when-clock.ts`, called by `gm.clock` and, with no game configured,
+     by the tick in `main.ts`), with a line in the activity by "clock" under the tool `lore` and a
+     line in the entry's history. It runs whether or not the arcs' schedule is switched off or
+     held. What ended while the service was down is ended at the first tick.
+   - **Again.** An ended event is run again by a person: new dates, saved, and "Switch on again"
+     (`active`). A save keeps the state, so new dates alone leave it `ended`.
 4. **Relations.** An arc may run `during` it (4.10). Its herald may name a cast entry.
 5. **In the game.**
 
    | What | Game system | Bridge verb | What a player sees | What remains |
    |---|---|---|---|---|
-   | `holiday` | The game's holidays: a universe-wide event that brings the buildout's decorations, vendors and characters (`dsrc/script/event/holiday_controller.java:13-29`), gated by a key of the configuration (`:41-44`) | `holiday` (`dsrc/script/gm/gm_bridge.java:708-761`): `startUniverseWideEvent`, `stopUniverseWideEvent` | The holiday as the game ships it, on every planet | Stopped at `ends`. With the game master off, the game's own controller decides by the key alone ([two switches](../knowledge/holidays-two-switches.md)) |
+   | `holiday` | The game's holidays: a universe-wide event that brings the buildout's decorations, vendors and characters (`dsrc/script/event/holiday_controller.java:13-29`), gated by a key of the configuration (`:41-44`) | `holiday` (`dsrc/script/gm/gm_bridge.java:708-761`): `startUniverseWideEvent`, `stopUniverseWideEvent` | The holiday as the game ships it, on every planet | Started at the start of each window and stopped at its end: each year for an event that comes back. An approved, active or ended event still names its holiday (`holidayEvents`, `packages/core/holidays.ts`), so the holiday is stopped whenever the game is found running it outside a window; an archived event names none, and the game's own controller decides again. With the game master off, that controller decides by the key alone ([two switches](../knowledge/holidays-two-switches.md)) |
    | `attendance.herald` | A placed character that listens (`gm.gm_world`, `gm.gm_actor`) | `world` (`gm_bridge.java:833-854`) | A character at a point; on the map with `onMap` | Taken out when the event closes; game memory only |
    | Who came | The actor's trigger volume of 16 m (`NEAR_RANGE`, `dsrc/script/gm/gm_actor.java:19`): `near` (`:76`), `left` (`:86`), `heard` (`:50-62`) | Events out, no verb | Nothing | An `attendance` row for each character, the account as a keyed hash |
    | `attendance.reward` | A badge (`badge.grantBadge`, `dsrc/script/gm/gm_bridge_player.java:709-730`) or a static item (`doGrant`, `:286`) | `badge`, `grant` | The token, at the close or at their next login | The player keeps it |
 
 6. **Told.** `lore`: under SERVER EVENTS, "running" or "upcoming" with its line. `situation`:
-   "event" or "upcoming event" with title, dates and summary. A character that answers by itself
-   is not told of events.
+   "event" or "upcoming event" with title, dates and summary. An event that comes back every year
+   is told with the dates of the window it is in or that comes next, and ", every year". A
+   character that answers by itself is not told of events. To a person: the Lore list says of an
+   event in canon whether it is in force ("in force until 2027-01-06", "out of its time: comes
+   back 2027-12-20"; `forceWords`), and the Roadmap shows its windows of the year shown and of the
+   next (`windows`), from the same function.
 
 ### 4.4 `cast` (a character)
 
@@ -485,7 +520,7 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
 | `data.outcomes[].id` | text | yes | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | Such as "held". |
 | `data.outcomes[].label` | text | yes | 1 to 60 characters | What the news says: one line of up to 60 characters. |
 | `data.audience` | text | no | 1 to 200 characters | An arc: who it is for, one line of up to 200 characters. |
-| `data.schedule` | fields of its own | no | its own fields, in the rows below | An arc: when it runs. A person still starts it. Not with pattern. |
+| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. |
 | `data.schedule.startBy` | date and time | no | its type only | Not started by then, it is missed. |
 | `data.schedule.maxDays` | whole number | no | 1 to 365 | It ends after that many days at the latest. |
 | `data.schedule.players` | fields of its own | no | its own fields, in the rows below | Characters online: min, max or both. |
@@ -502,7 +537,7 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
 | `data.schedule.hold` | fields of its own | no | its own fields, in the rows below | It stands still while few are online. |
 | `data.schedule.hold.playersBelow` | whole number | yes | 1 to 10000 | Fewer characters online than this. |
 | `data.schedule.hold.minutes` | whole number | no | 0 to 1440 | For that long. |
-| `data.schedule.repeat` | one of a list | no | `yearly` | - |
+| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
 | `data.pattern` | fields of its own | no | its own fields, in the rows below | An arc written once for every new resource type that fits; its words hold the slots {type} {class} {planet} {x} {z} {density}. No schedule and no dates. |
 | `data.pattern.classes` | list of text | yes | 1 to 20 of them; each: the shape `resourceClass`: `^[a-z0-9_]{2,64}$` | - |
 | `data.pattern.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Only types on this planet. |
@@ -722,8 +757,8 @@ stateDiagram-v2
 | | |
 |---|---|
 | For | "Is the event counting now, who has been near its herald for how long, and who was paid?" |
-| Fields | Run: `event`, `state`, `herald` (the world change), `reward` and `rule` as they were when it opened, `opened`, `closed`, `result`. Attendance: `event`, `player`, `oid`, `account` (a keyed hash of the station id, read from the game's table `players`, `src/game/server/database/schema/players.tab:4`), `seconds`, `said`, `paid` |
-| Relations | The event. An event taken out of canon while its run is open closes it and **pays nobody** (`drivers/swg-source/events.ts`) |
+| Fields | Run: `event`, `state`, `herald` (the world change), `reward` and `rule` as they were when it opened, `opened`, `closed`, `result`. **One run for each window**: `event` is the event's id for an event with one window, and `<id>@<year>` for one that comes back every year, the year its window began in (`runKey`, `packages/core/attendance.ts`). The attendance rows, the herald's world change (`event:<run>`), the payouts and the gifts carry the same key, so an account is paid once for each year. Attendance: `event`, `player`, `oid`, `account` (a keyed hash of the station id, read from the game's table `players`, `src/game/server/database/schema/players.tab:4`), `seconds`, `said`, `paid` |
+| Relations | The event. An event sent back to draft, archived, or ended by a person before its end while its run is open closes it and **pays nobody** (`drivers/swg-source/events.ts`). An event the clock ended is over, not taken out: its run closes at the end of its window and pays |
 | In the game | The herald (5.3) and the token (4.3) |
 | Told | Not told to agents |
 
@@ -826,7 +861,7 @@ the numbers are the setting `voice:past`). Told only to a character that answers
 | A pattern's draft | `data.from.pattern` | The pattern | Never | Nothing: the draft stands by itself |
 | A yearly arc's next draft | its id, `<arc>-y<year>` | The arc | Never | Nothing |
 | An arc's run, roadmap entry, world changes, ledger, payouts | `arc` | The arc | Always: they are made from it | The run ends `out_of_canon` at the next tick, its world changes are taken out, it is disarmed. Payouts already queued are still paid |
-| An event's run | `event` | The event | Always | The run closes and nobody is paid |
+| An event's run | `event`: the event's id, or `<id>@<year>` | The event | Always | The run closes and nobody is paid; the same when a person ends the event before its end. Ended by the clock: it closes at its window's end and pays |
 | A story run | `content`, `version` | The story | When it starts: approved | Nothing: the run plays its own copy |
 | A headline | `sourceKind`, `sourceId` | An arc, a story | Never | Nothing: it stays news for its days |
 
@@ -856,14 +891,21 @@ fields name (`entryPlanets`). A space zone counts as its planet (`groundOf`).
 | `story` | `data.for` | One character's first name | Nobody: it is printed ("Written for …") |
 | `story` | `data.level` | A level, 1 to 90 | The service, for the rewards only |
 
-**When** is written four ways:
+**When** has one vocabulary in the code and two kinds that are read by it. The words, the kinds
+that take each, the shared check and the one answer are in `packages/core/when.ts` (`WHEN_WORDS`,
+`checkWhen`, `inForce`); an arc's own words and its check stay in `packages/core/schedule.ts`,
+which calls the shared check first.
 
-| Kind | Fields | Read by |
-|---|---|---|
-| `event` | `starts`, `ends` | `appliesNow`: running, or upcoming 14 days ahead |
-| `arc` | `starts`, `ends`, and `data.schedule`: `startBy`, `maxDays`, `players`, `follows`, `notWith`, `during`, `endsWithEvent`, `hold`, `repeat` | The arc clock, through `Condition` |
-| An arc's phase | `days`, `count`, `atLeastDays`, `until` (a fact of the game: `kind: resource`) | `phaseOver` |
-| `theme` and every other kind | `starts`, `ends` may be saved | Nothing |
+| Kind | Fields | Checked by | Read by |
+|---|---|---|---|
+| `event` | `starts`, `ends`, and `data.schedule`: `repeat` | `checkWhen`, on every save | `inForce`: `lore`, `situation`, the holiday sync, the attendance sync, the clock's end, the Lore list, the Roadmap; an arc's `during` |
+| `arc` | `starts`, `ends`, and `data.schedule`: the shared `repeat`, `during`, `follows`, `maxDays`; its own `endsWithEvent`, `startBy`, `players`, `notWith`, `hold` | `checkSchedule`: `checkWhen`, then its own words | The arc clock, through `Condition` |
+| An arc's phase | `days`, `count`, `atLeastDays`, `until` (a fact of the game: `kind: resource`) | `checkArc` | `phaseOver` |
+| `theme` | `starts`, `ends` may be saved. `checkWhen` and `inForce` take a theme's words (`repeat`, `during`, `with`, `follows`, `maxDays`, `until`) | Nothing: a theme's `data` takes no field, so a `schedule` on one is refused (`KIND_DATA_FIELDS`) | Nothing (G1) |
+| Every other kind | `starts`, `ends` may be saved | Nothing | Nothing: `inForce` answers "in force" while it is in canon |
+
+A condition that cannot be read is never taken for true: `inForce` answers "unknown" with the
+reason, and every caller treats it as not in force.
 
 ## 8. The loop
 
@@ -889,7 +931,7 @@ flowchart LR
 | Arrow | Carried by | Code that runs it | By | Where it is broken or done by hand |
 |---|---|---|---|---|
 | 1 to 2 | A draft entry | `draft` (`gm.ts`), `POST /api/content`, `checkDraft` | A person, the Writer, an agent | Works |
-| 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `appliesNow` | A person approves and arms; then a rule | **A theme has no time (G1). An event does not repeat or end (G2).** An arc waits for a person to arm it: by design |
+| 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | **A theme has no time (G1).** An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
 | 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
 | 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12). Who it is for is free text (G6)** |
 | 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
@@ -907,8 +949,8 @@ flowchart LR
 
 | | Finding | Where it is seen |
 |---|---|---|
-| G1 | **A theme has no time.** It is told from approval until a person archives it; its `starts` and `ends` are read by nothing | `appliesNow`, `content.ts:148` |
-| G2 | **An event does not repeat and does not end.** A yearly holiday is a new entry each year; a past event stays `approved` and is only left out of the reads | `appliesNow`; no caller of `setContentState` for an event |
+| G1 | **A theme has no time.** It is told from approval until a person archives it; its `starts` and `ends` are read by nothing. The check and the answer for a theme's words exist (`checkWhen`, `inForce`), and nothing calls them for a theme | `lore` and `situation` in `gm.ts`; `everyoneKnows`; `KIND_DATA_FIELDS.theme` has no field |
+| G2 | **Closed (#495): an event repeats and ends.** `schedule.repeat` brings its window back each year, and the clock sets a past event to `ended` (4.3) | `inForce`, `packages/core/when.ts`; `endOver`, `packages/core/when-clock.ts` |
 | G3 | **A phase's count is moved only by an agent or a person** (`arc action=count`). `counts` is free words; no event of the game moves it | `gm.ts`, the `count` action |
 | G4 | **A playable story has no tie to an arc.** A phase cannot name the stories that belong to it, and a story run's completion writes no ledger line: only an agent's own `chronicle` with `arc=` does | `storyrun.ts` holds no arc; the `complete` event in `gm.ts` |
 | G5 | **Nothing starts a playable story by rule.** A model or a person calls `story action=start` | `storyrun.ts` |
@@ -1018,6 +1060,12 @@ checked by one function and read by one clock. Six words:
 An arc alone keeps the words that belong to something that starts once and can be missed:
 `startBy`, `players`, `notWith`, `hold`.
 
+**What of it is built (#495).** The words, the split check and the one answer
+(`packages/core/when.ts`), an event's `repeat`, and the clock's `ended` for an event (4.3, section
+7). `inForce` and `checkWhen` take a theme's column of the table, with tests; a theme's save, its
+reads, its switch and its place on the Roadmap are #486, which calls them and writes no second
+check and no second clock.
+
 - **In force is computed, not stored**, for a theme and an event: approved, and its time has come.
   The clock writes one thing: `ended`, when an entry's time cannot come again (its `ends` has
   passed and it does not repeat), with a line in the activity. So the Lore list stops showing a
@@ -1038,8 +1086,8 @@ An arc alone keeps the words that belong to something that starts once and can b
   nothing (G1) and one of which cannot repeat (G2).
 - **Cost.** No store migration: `starts` and `ends` are columns and `schedule` is in `data`. The
   check of a schedule is split into the shared part and an arc's own. A theme's and an event's
-  `data` is then read, so an unknown field in it is refused (D5). `appliesNow` gives way to one
-  function the clock, `lore`, `situation` and the voice all call. The name `schedule` stays, though
+  `data` is then read, so an unknown field in it is refused (D5). One function, `inForce`,
+  is what the clock, `lore`, `situation` and the voice all call. The name `schedule` stays, though
   "when" would read better for a theme: a new name would be a migration of every arc for a word.
 - **For a person writing lore.** One block, "When", with the same rows in the same order on the
   three forms, and under it one sentence of what it will do ("In force each year from 20 December
@@ -1098,7 +1146,7 @@ client or the game's database.
 | | Issue | Change | Decision | Closes | Before or after |
 |---|---|---|---|---|---|
 | 1 | #494 | An unknown field in `data` is refused for every kind. **Built** (section 3) | D5 | G10 | First: it is small, and every later change adds its fields to `KIND_DATA_FIELDS`, or a save refuses them |
-| 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock | D3 | G2, half of G1 | After 1. Before 3 |
+| 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock. **Built** (4.3, 5.6, section 7) | D3 | G2, half of G1 | After 1. Before 3 |
 | 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
 | 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
 | 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
@@ -1134,7 +1182,7 @@ client or the game's database.
 |---|---|
 | Where is the lore kept? | The store, table `content`, every version in `content_history` |
 | Where are the records kept? | The store: `arc_run`, `arc_log`, `arc_schedule`, `world_change`, `participation`, `payout`, `gift`, `event_run`, `attendance`, `news`, `story`, and the key-value rows of a story's run |
-| What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed |
+| What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed. Whether an event is in force is computed from its dates on each read: an event that ended meanwhile is set to `ended` at the first tick, its holiday stopped and its attendance closed at its end |
 | What survives a restart of the game? | Everything in the store. In the game: quests in journals, waypoints, the war score, the login message. Everything placed, the weather, the holiday list, the NewsNet editions and the map entries are put back by the service within a minute of the game being up ([nothing placed is saved](../knowledge/nothing-placed-is-saved.md)) |
 | What is in the client or the game's database? | Nothing of ours |
 | What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, which is a record of that issue's own, as an event's run is (5.6) |

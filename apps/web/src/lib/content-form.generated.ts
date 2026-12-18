@@ -127,8 +127,14 @@ export const CONTENT_FORM = {
     "event": {
       "fields": [
         "holiday",
-        "attendance"
-      ]
+        "attendance",
+        "schedule"
+      ],
+      "only": {
+        "schedule": [
+          "repeat"
+        ]
+      }
     },
     "cast": {
       "fields": [
@@ -201,11 +207,11 @@ export const CONTENT_FORM = {
     "placing": {
       "starts": {
         "type": "string",
-        "description": "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z."
+        "description": "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
       },
       "ends": {
         "type": "string",
-        "description": "Events and arcs: when it ends."
+        "description": "Events and arcs: when it ends. An event that does not repeat is ended by the clock then."
       },
       "planets": {
         "type": "array",
@@ -562,7 +568,7 @@ export const CONTENT_FORM = {
       },
       "schedule": {
         "type": "object",
-        "description": "An arc: when it runs. A person still starts it. Not with pattern.",
+        "description": "When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only.",
         "additionalProperties": false,
         "properties": {
           "startBy": {
@@ -685,7 +691,8 @@ export const CONTENT_FORM = {
             "type": "string",
             "enum": [
               "yearly"
-            ]
+            ],
+            "description": "Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve."
           }
         }
       },

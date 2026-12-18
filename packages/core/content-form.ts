@@ -137,8 +137,8 @@ export function commonFields(): Json {
 /** When an entry runs and where it applies: beside its own fields, not in `data`. */
 export function placingFields(): Json {
   return {
-    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
-    ends: { type: "string", description: "Events and arcs: when it ends." },
+    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it." },
+    ends: { type: "string", description: "Events and arcs: when it ends. An event that does not repeat is ended by the clock then." },
     planets: {
       type: "array",
       maxItems: M.planets,
@@ -257,7 +257,7 @@ export function arcFields(): Json {
     audience: line(L.audience, `An arc: who it is for, one line of up to ${L.audience} characters.`),
     schedule: {
       type: "object",
-      description: "An arc: when it runs. A person still starts it. Not with pattern.",
+      description: "When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only.",
       additionalProperties: false,
       properties: {
         startBy: { type: "string", format: "date-time", description: "Not started by then, it is missed." },
@@ -273,7 +273,7 @@ export function arcFields(): Json {
         during: name(S.contentId, "The id of an event of the lore it runs during."),
         endsWithEvent: { type: "boolean", description: "It ends when that event ends. Needs during." },
         hold: { type: "object", required: ["playersBelow"], additionalProperties: false, description: "It stands still while few are online.", properties: { playersBelow: whole(1, L.schedulePlayers, "Fewer characters online than this."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
-        repeat: { type: "string", enum: ["yearly"] },
+        repeat: { type: "string", enum: ["yearly"], description: "Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve." },
       },
     },
     pattern: {

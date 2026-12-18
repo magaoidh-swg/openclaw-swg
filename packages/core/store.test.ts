@@ -618,6 +618,22 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.contentHistory(cid)).map((h) => h.what)).toEqual(["edited (where: rori, tatooine to everywhere)", "edited", "edited (where: everywhere to rori, tatooine)", "created"]);
     });
 
+    it("moves an entry's state only from the state it was read in, once, and says whether it moved (#495)", async () => {
+      const s = await get();
+      const eid = `fete-${run}`;
+      await s.saveContent({ id: eid, kind: "event", title: "The fete", summary: "Short.", text: "Lanterns.", data: "{}", author: "human", starts: "2026-12-17T10:00:00.000Z", ends: "2026-12-17T11:00:00.000Z" }, "operator", "2026-12-17T09:00:00.000Z");
+      // it is a draft: a move from approved finds nothing to move
+      expect(await s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
+      await s.setContentState(eid, "approved", "operator", "2026-12-17T09:30:00.000Z");
+      // two clocks that read it approved in the same minute: one moves it, and one line is in its history
+      expect(await Promise.all([s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z"), s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")])).toContain(true);
+      expect(await s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:02:00.000Z")).toBe(false);
+      expect(await s.getContent(eid)).toMatchObject({ state: "ended", updated: "2026-12-17T11:01:00.000Z", version: 1 });
+      expect((await s.contentHistory(eid)).map((h) => `${h.who}: ${h.what}`)).toEqual(["clock: approved -> ended", "operator: draft -> approved", "operator: created"]);
+      // an entry that is not there
+      expect(await s.moveContentState(`nobody-${run}`, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
+    });
+
     it("an entry kept from before with a field its kind does not have is read back whole, and is refused at its next save by name (#494)", async () => {
       const s = await get();
       // as an earlier version saved them: a save took any field then. No migration touches them

@@ -32,6 +32,15 @@ export function detailSet(details: Details, key: string, value: unknown): Detail
   return next;
 }
 
+/** A server event that comes back every year, or once: `schedule.repeat` set or taken out, and a schedule left empty with it. */
+export function repeatSet(details: Details, yearly: boolean): Details {
+  const { schedule, ...rest } = details;
+  const held = typeof schedule === "object" && schedule !== null && !Array.isArray(schedule) ? (schedule as Record<string, unknown>) : {};
+  const { repeat: _old, ...more } = held;
+  const next = yearly ? { ...more, repeat: "yearly" } : more;
+  return Object.keys(next).length ? { ...rest, schedule: next } : rest;
+}
+
 /** Who an arc is for; empty for everyone. */
 export function audienceSet(details: Details, audience: string): Details {
   const { audience: _old, ...rest } = details;

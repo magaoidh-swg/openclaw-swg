@@ -74,7 +74,7 @@ describe("a field in data that the kind does not have (#494)", () => {
 
   it("a field of another kind is refused like any other", () => {
     expect(refusal(() => save("place", { ...LEAST.place, mobile: "commoner" }))).toContain("data.mobile is not a field of a place. The data of a place has planet, x and z");
-    expect(refusal(() => save("event", { phases: LEAST.arc.phases }))).toContain("data.phases is not a field of a server event. The data of a server event has holiday and attendance");
+    expect(refusal(() => save("event", { phases: LEAST.arc.phases }))).toContain("data.phases is not a field of a server event. The data of a server event has holiday, attendance and schedule");
     expect(refusal(() => save("arc", { ...LEAST.arc, holiday: "lifeday" }))).toContain("data.holiday is not a field of an arc. The data of an arc has phases, outcomes, audience, schedule and pattern");
   });
 
@@ -151,6 +151,6 @@ describe("the list itself", () => {
     expect(strayFields("place", odd)).toEqual(["constructor", "toString", "__proto__"]);
     expect(refusal(() => save("place", odd))).toMatch(/^data\.constructor, data\.toString and data\.__proto__ are not fields of a place\./);
     expect(refusal(() => save("arc", { ...LEAST.arc, hasOwnProperty: 1 }))).toContain("data.hasOwnProperty is not a field of an arc");
-    expect(strayRefusal("event", ["extra"])).toBe("data.extra is not a field of a server event. The data of a server event has holiday and attendance: take it out, and put what it says in one of those or in the entry's text");
+    expect(strayRefusal("event", ["extra"])).toBe("data.extra is not a field of a server event. The data of a server event has holiday, attendance and schedule: take it out, and put what it says in one of those or in the entry's text");
   });
 });
