@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Lore page says what each kind of entry does in the game (#430).** Every kind is said in four parts, the
+  same on the form, the Lore list and the words page: what it is, who it reaches, the game system that carries it,
+  and what a player sees (`apps/web/src/lib/kinds.ts`, held to the service's code by `packages/web/kinds.test.ts`).
+  An arc is said exactly: it gives nobody a journal quest; a phase places its world changes for everyone, agents
+  write each character's part inside it, and those in the ledger are paid when it ends. The new-entry page is
+  "New lore entry"; its kind chooser is grouped (Background, Characters and places, Playable content, Schedules and
+  events, Templates) with the chosen kind's description beside the form. Every field has a realistic example as its
+  placeholder, the help under a field is one line, and the form says what is wrong on the field while it is typed
+  (a required field, a length, a coordinate off the map, an event without its start): the save button is disabled
+  with the list of what is still needed. A template's page has **Use this template**, which opens a new playable
+  story filled with the template's summary and text. The menu's lines for Arcs, Stories and Lore, and the Arcs
+  page's line, say what each is. No change to the service, the store or the game.
+
 ## Server 0.48.0
 
 A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A
