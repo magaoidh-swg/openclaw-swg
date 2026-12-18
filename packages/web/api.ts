@@ -2113,8 +2113,6 @@ export function createWeb(o: WebOptions): WebHandler {
         ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}),
         standing: run ? standing(run, phases, now()) : undefined,
         log: await store.arcLog(id, 200),
-        ledger: await store.participation({ arc: id, limit: 1000 }),
-        payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
           // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout

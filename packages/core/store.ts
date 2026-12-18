@@ -2737,8 +2737,13 @@ function choicesOf(rows: ReadonlyArray<{ v: Array<string | null>; c: number }>, 
 // that phase. The number of the newest line is the row's own number, so the pages of the list never repeat a row.
 const LEDGER_FROM =
   "(select arc, phase, player, sum(amount) as amount, count(*) as entries, max(n) as n, max(ts) as ts from participation group by arc, phase, player) l left join payout y on y.arc = l.arc and y.phase = l.phase and y.player = l.player";
-const LEDGER_PAID_SQL =
-  "case when y.n is null then 'none' when y.paid is null then 'owed' when y.result like 'NOT paid: the arc''s budget%' then 'over' when y.result like '%NOT paid%' then 'problem' when y.result like '%cut to the reward table%' then 'cut' else 'paid' end";
+// The result is matched case-sensitively on both dialects: SQLite's `like` folds ASCII case and PostgreSQL's does not,
+// and a cut payout's result says "credits not paid" where a payout with a problem says "NOT paid". `substr`, `replace`
+// and `=` compare exactly in both.
+const sqlText = (t: string): string => `'${t.replace(/'/g, "''")}'`;
+const startsWith = (col: string, t: string): string => `substr(${col}, 1, ${t.length}) = ${sqlText(t)}`;
+const contains = (col: string, t: string): string => `replace(${col}, ${sqlText(t)}, '') <> ${col}`;
+const LEDGER_PAID_SQL = `case when y.n is null then 'none' when y.paid is null then 'owed' when ${startsWith("y.result", "NOT paid: the arc's budget")} then 'over' when ${contains("y.result", "NOT paid")} then 'problem' when ${contains("y.result", "cut to the reward table")} then 'cut' else 'paid' end`;
 const LEDGER_COLUMNS = `l.n, l.arc, l.phase, l.player, l.amount, l.entries, l.ts, y.rewards, y.paid, y.result, ${LEDGER_PAID_SQL} as paid_state`;
 type LedgerRow = { n: number | string; arc: string; phase: number | string; player: string; amount: number | string; entries: number | string; ts: string; rewards: string | null; paid: string | null; result: string | null; paid_state: string };
 

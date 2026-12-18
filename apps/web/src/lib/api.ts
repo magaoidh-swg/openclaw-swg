@@ -978,8 +978,6 @@ export interface ArcView {
   armed?: ArcScheduleRow;
   place?: RoadmapPlace;
   log?: Array<{ ts: string; kind: string; text: string }>;
-  ledger?: Participation[];
-  payouts?: Payout[];
   world?: WorldChange[];
   /** The arc's budget for all it gives, and what it has given or promised. */
   budget?: BudgetLeft;

@@ -39,6 +39,11 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       await s.addPayout({ player: `hero0${run}`, arc, phase: 0, rewards: "[]" }, ts);
       await s.addPayout({ player: `hero2${run}`, arc, phase: 0, rewards: "[]" }, ts);
       await s.markPayoutPaid((await s.payouts({ arc, player: `hero2${run}` }))[0]!.n, "NOT paid: the arc's budget is spent", ts);
+      // a cut payout says "not paid" in lower case, which SQLite's `like` would take for a problem's "NOT paid"
+      await s.addPayout({ player: `hero3${run}`, arc, phase: 1, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero3${run}` }))[0]!.n, "1335 credits paid, cut to the reward table for level 5: 18,665 of 20,000 credits not paid: the reward table allows 1,335 at level 5", ts);
+      await s.addPayout({ player: `hero4${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero4${run}` }))[0]!.n, "item_stimpack_a_02_01 NOT paid (the game refused it)", ts);
       const seen = [];
       for (let offset = 0; offset < 12; offset += 5) seen.push(...(await s.ledgerPage({ arc }, {}, { offset, limit: 5, sort: { by: "counted", dir: "desc" } })).rows);
       expect(new Set(seen.map((r) => r.n)).size).toBe(12);
@@ -47,6 +52,8 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.ledgerPage({ arc }, { phase: 1 }, { offset: 0, limit: 25 })).toMatchObject({ matched: 6, total: 12 });
       expect(await s.ledgerPage({ arc }, {}, { offset: 0, limit: 25, q: "pass" })).toMatchObject({ matched: 1, rows: [{ player: `hero5${run}`, phase: 1, notes: ["Held the PASS"] }] });
       expect((await s.ledgerPage({ arc }, { paid: "over" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero2${run}`]);
+      expect((await s.ledgerPage({ arc }, { paid: "cut" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero3${run}`]);
+      expect((await s.ledgerPage({ arc }, { paid: "problem" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero4${run}`]);
       expect((await s.ledgerPage({ arc, player: `HERO0${run}` }, {}, { offset: 0, limit: 25 })).rows).toMatchObject([{ paid: "owed", payout: { rewards: "[]" } }]);
       expect(await s.ledgerChoices({ arc })).toEqual({
         phase: [
@@ -54,9 +61,11 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
           { value: "2", count: 6 },
         ],
         paid: [
-          { value: "none", count: 10 },
+          { value: "none", count: 8 },
+          { value: "cut", count: 1 },
           { value: "over", count: 1 },
           { value: "owed", count: 1 },
+          { value: "problem", count: 1 },
         ],
       });
     });

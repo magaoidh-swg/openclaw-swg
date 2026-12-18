@@ -14,7 +14,8 @@ a release gives that heading its version and starts an empty one.
   `offset`, `limit`, `q`, `sort` = `when`, `character`, `counted`, `phase`, the selects `phase`, counted from 1, and
   `paid` = `none`, `owed`, `paid`, `cut`, `over`, `problem`; `choices=1` counts them). The text filter looks in the
   character's name and in every note of their lines. The arc's **log** is a table inside the record (its newest 200,
-  as before, and it says so when it holds that many). `GET /api/arcs/<id>` still answers `ledger` and `payouts`.
+  as before, and it says so when it holds that many). `GET /api/arcs/<id>` no longer answers `ledger` and `payouts`:
+  nothing read them any more.
 - **Tools**: the cards are the shared list: a text filter, the selects "Group", "Who may use it" and "Run from
   here", a sort, pages; the group headings stay.
 - **A character's conversations**, **a story's timeline** and **a ticket's timeline** are shared tables inside
