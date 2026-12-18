@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Treasure maps, the game's own hunt, through `grant`
+
+- **Treasure maps, the game's own hunt** (#400). `grant kind=static_item name=item_treasure_map_<tier>` gives the
+  map foraging gives, and the game runs the rest (the planet, the waypoint, the guards, the chest). The guide
+  `swg-source-game-master` says how to pick the tier from the character's level, what the player does, and that an
+  undo after the player extracted removes nothing. `grant kind=template` of a treasure map's template is refused:
+  the bare template has no tier and cannot place its treasure.
+
 ### The Studio's choice sits in the composer (#483)
 
 - On the **Studio** page the bar above the conversation is gone. What you are making and the model are in the

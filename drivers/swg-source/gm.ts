@@ -1805,6 +1805,10 @@ export function createGm(d: GmDeps) {
           throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
         }
         name = p.name.trim();
+        // the bare template makes a map with no tier (no min, max or mob): it cannot place its treasure (#400)
+        if (k === "template" && name.toLowerCase().startsWith("object/tangible/treasure_map/")) {
+          throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
+        }
       }
       let count: number | undefined;
       if (k === "credits") {
