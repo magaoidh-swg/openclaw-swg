@@ -588,6 +588,16 @@ Tokens set
 as `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`, `_STORYTELLER` or `_COMPANION` keep working for one release
 as the game master's and the narrator's; the log says so at start.
 
+## The scale to design for
+
+One instance serves one game server. Design for the largest communities of this game: about **500
+players online** at a time and **1,000 to 1,300 different players logging in a day**, and no
+more. That is what the store, the paged lists, the log, the clock and the per-player budgets are
+sized for; nothing is built for a bigger server, and a change that only matters beyond it waits for
+a measurement. The product is in early development with one user (the owner): its store may be
+cleared and reset, and a change keeps no old data for compatibility
+([AGENTS.md](../AGENTS.md), "Where the product stands").
+
 ## Backup
 
 `docker compose exec db pg_dump -U gamemaster gamemaster` is everything the game master knows:

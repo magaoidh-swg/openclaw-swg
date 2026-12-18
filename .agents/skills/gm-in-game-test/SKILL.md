@@ -52,8 +52,8 @@ evidence.
   restart" restarted a live galaxy: a backup had just finished and nobody was online, which were
   the tool's only two conditions ([changelog](../../../docs/history/CHANGELOG.md), server 0.5.2).
   A guard is tested in code.
-- **The game is restarted only with nobody online and after a backup**, and only when a release
-  needs it. A test never needs a restart of a game with players.
+- **The game is restarted only with nobody online** (check first: it is cheap), and only when a
+  release needs it. A test never needs a restart of a game with players.
 - **What a check makes on a deployed server is removed by its own id, and nothing else is
   touched.** When an issue's "done when" asks for a sight on the deployed server that leaves a
   record (one Studio conversation, for the Writer's thinking), count what is there before, make
