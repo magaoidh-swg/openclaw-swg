@@ -4,7 +4,8 @@ Not collected by pytest. Everything else is real: the database, the game master 
 the chat route, the stream. The scripted model reads the lore, then fills in the form with set_fields from what
 the person typed (every field the form's tool offers: a lore entry's, or the News page's headline), then says what
 it did. On an arc's form it goes on with the arc's rows: two phases, a world change, what the second phase pays
-and how the arc can end (``arc_steps``). Words in the request choose what is shown: see ``next_step``.
+and how the arc can end (``arc_steps``). On a story's form it writes the story whole with set_story: its level and
+two quests with their steps (``story_step``). Words in the request choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
@@ -127,6 +128,67 @@ def arc_step(text: str, results: list[dict[str, Any]], fields: dict[str, Any]) -
     return (name, arguments)
 
 
+def story(text: str) -> dict[str, Any]:
+    """A story from one paragraph: its level and two quests, each step with the fields of its kind."""
+    named = [planet for planet in PLANETS if planet in text.lower()]
+    planet = named[0] if named else "tatooine"
+    return {
+        "level": 12,
+        "quests": [
+            {
+                "title": "The letter",
+                "text": "A letter was never sent. Find out why.",
+                "steps": [
+                    {"kind": "message", "title": "A voice on the comm", "text": "Listen.", "message": "Come quickly."},
+                    {
+                        "kind": "go",
+                        "title": "The well",
+                        "text": "Go to the well outside the town.",
+                        "planet": planet,
+                        "x": 3900,
+                        "z": -4600,
+                        "place": "The well",
+                    },
+                ],
+            },
+            {
+                "title": "The debt",
+                "text": "Someone owes, and someone collects.",
+                "rewards": [{"kind": "credits", "count": 300}],
+                "steps": [
+                    {
+                        "kind": "find",
+                        "title": "The letter",
+                        "text": "Find the letter by the well.",
+                        "planet": planet,
+                        "x": 3910,
+                        "z": -4610,
+                        "place": "By the well",
+                        "thing": {"name": "A folded letter", "text": "A letter, never sent."},
+                    },
+                ],
+            },
+        ],
+    }
+
+
+def story_step(text: str, results: list[dict[str, Any]], fields: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
+    """The scripted model's next move on a story's form. "wrong step": a creature on a step that goes, refused once."""
+    answers = [json.dumps(result) for result in results]
+    taken = sum("THE FORM NOW" in answer for answer in answers)
+    refusals = sum("Refused, nothing was set" in answer for answer in answers)
+    if refusals > (1 if "wrong step" in text else 0):
+        return "The form refused what I wrote, so I stopped there. Nothing is saved yet."
+    if not taken:
+        return ("set_fields", fields)
+    if taken > 1:
+        return "I wrote the story into the form: two quests, three steps, for level 12. Nothing is saved yet."
+    written = story(text)
+    if "wrong step" in text and not refusals:
+        written["quests"][0]["steps"][1]["creature"] = "tusken_raider"
+    return ("set_story", written)
+
+
 def properties(spec: dict[str, Any]) -> set[str]:
     """The names of a tool's arguments."""
     return set(spec.get("inputSchema", {}).get("json", {}).get("properties", {}))
@@ -138,6 +200,7 @@ def next_step(text: str, results: list[dict[str, Any]], tools: dict[str, set[str
     Words in the request choose what is shown: "too long" (a title the form refuses, then the right one),
     "two steps" (the title in one call, the rest in another), "only the summary" (one field of a saved entry),
     "unknown creature" (a creature the game does not have, for a character). On an arc's form: "wrong name".
+    On a story's form: "wrong step".
     """
     if "set_fields" not in tools:
         return "This is the scripted model of a trial: it only fills in a form."
@@ -149,6 +212,8 @@ def next_step(text: str, results: list[dict[str, Any]], tools: dict[str, set[str
         return ("lore", {})
     if "add_phase" in tools:
         return arc_step(text, results, fields)
+    if "set_story" in tools:
+        return story_step(text, results, fields)
     sets = [result for result in results if "form" in json.dumps(result).lower()]
     taken = [result for result in sets if result.get("status") != "error"]
     if "too long" in text and not sets:

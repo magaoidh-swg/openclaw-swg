@@ -1,5 +1,5 @@
 // The lore: what people and the Writer have written about the world, and its state.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -17,8 +17,10 @@ import { fromTemplate, isTemplate } from "@/lib/kinds";
 import { CAST_KNOWS, formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
 import { DescribeBox } from "@/components/describe-box";
 import { WriterMark, WriterMarks } from "@/components/writer-mark";
+import { useWriterSet } from "@/lib/writer-marks";
 import { CONTENT_FORM } from "@/lib/content-form.generated";
 import { arcTool, arcTools } from "@/lib/arc-tools";
+import { setStory, setStoryTool, STORY_FIELDS } from "@/lib/story-tools";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
 import { audienceSet, dataOf, detailSet, detailsOf } from "@/lib/form-changes";
 import { EMPTY_DRAFT, entryOf, readBack, toLocal, type LoreDraft } from "@/lib/form-state";
@@ -36,6 +38,7 @@ import { PatternEditor, PhasesEditor, useArcLists, useArcNeeded } from "@/pages/
 import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, type FieldSpec } from "@/lib/schema";
+import { useHas } from "@/lib/server";
 import { useLoad } from "@/lib/live";
 import { capsOf } from "@/lib/rules";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
@@ -524,22 +527,41 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
   );
 }
 
-/** A story's quests and their steps, as the fields the Studio fills in. Closed until asked for: most stories are changed by telling the Studio. */
-function StoryEditor({ id, data, problem, onChange }: { id?: string; data: string; problem?: FieldProblem; onChange: (data: string) => void }) {
-  const tools = useTools();
-  const [open, setOpen] = useState(false);
-  const all = tools?.tools.find((t) => t.name === "draft")?.parameters.properties?.data?.properties;
+/** What the driver's tool `draft` says a story's data holds (/api/tools): the story's form is drawn from it, and set_story is cut from it. */
+function useStoryData(on: boolean): Record<string, FieldSpec> | undefined {
+  const [data, setData] = useState<Record<string, FieldSpec>>();
+  useEffect(() => {
+    if (!on) return;
+    let current = true;
+    api.tools().then(
+      (v) => current && setData(v.tools.find((t) => t.name === "draft")?.parameters.properties?.data?.properties),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [on]);
+  return data;
+}
+
+const STORY_PARTS = STORY_FIELDS.map((name) => `data.${name}`);
+
+/** A story's quests and their steps, as the fields the Writer fills in. Closed until asked for, or until the Writer wrote them: a person reads what it wrote. */
+function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: string; all?: Record<string, FieldSpec>; problem?: FieldProblem; onChange: (data: string) => void }) {
+  const studio = useHas()("studio");
+  const written = useWriterSet(STORY_PARTS);
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? written;
   const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.level ? { level: all.level } : {}), ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">
-        {id ? "To change the quests and steps, tell the Studio what should be different: it revises this same draft." : "The Studio writes a story's quests and steps from your telling."}
-      </p>
+      {studio ? <p className="text-sm text-muted-foreground">The Writer writes the quests and their steps here from what you describe in the box above.</p> : null}
       {spec ? (
-        <div>
-          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(!open)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setChosen(!open)}>
             {open ? "Close the steps" : id ? "Change the steps by hand" : "Write the steps by hand"}
           </Button>
+          <WriterMark part={STORY_PARTS} />
         </div>
       ) : null}
       <Problem of={problem} />
@@ -603,19 +625,24 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const { regions, classes } = useArcLists(isArc);
   const lists = useMemo(() => ({ planets: planets?.map((p) => p.planet), regions: regions.map((r) => r.name), regionLabels: Object.fromEntries(regions.map((r) => [r.name, r.label])), classes: classes.map((c) => c.name) }), [planets, regions, classes]);
   // an arc's form has the tools for its rows beside set_fields (lib/arc-tools.ts)
-  const tools = useMemo(() => [setFieldsTool(draft.kind, lists), ...(isArc ? arcTools(lists) : [])], [draft.kind, isArc, lists]);
+  // and a story's form has set_story, cut from what the driver says a story's data holds
+  const storyData = useStoryData(draft.kind === "story");
+  const tools = useMemo(() => {
+    const story = draft.kind === "story" ? setStoryTool(storyData, lists) : undefined;
+    return [setFieldsTool(draft.kind, lists), ...(isArc ? arcTools(lists) : []), ...(story ? [story] : [])];
+  }, [draft.kind, isArc, lists, storyData]);
   /** The Writer calls a form tool: the form's rules, then the service's check that saves nothing (lib/form-tools.ts). */
   async function writerRuns(tool: string, args: unknown): Promise<string> {
     const done = await applied({
       now: () => store.getState().draft,
-      build: (form) => (tool === "set_fields" ? setFields(form, args, lists) : arcTool(tool, form, args, lists)),
+      build: (form) => (tool === "set_fields" ? setFields(form, args, lists) : tool === "set_story" ? setStory(form, args, storyData, lists) : arcTool(tool, form, args, lists)),
       check: (form) => api.checkContent(standIn(entryOf(form, id))),
     });
     if (!done.ok) {
       store.getState().refuse(refusedLine(done.problems));
       throw new Error(refusedAnswer(done.problems));
     }
-    // a tool of an arc's rows says what it did in its own words; set_fields names the fields it set
+    // a tool of an arc's rows and set_story say what they did in their own words; set_fields names the fields it set
     store.getState().write(done.draft, done.line ?? setLine(done.set));
     return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
   }
@@ -753,7 +780,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
               {isRecord(detailsOf(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
             </>
           ) : draft.kind === "story" ? (
-            <StoryEditor id={id} data={draft.data} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
+            <StoryEditor id={id} data={draft.data} all={storyData} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
           ) : (
             <DetailsEditor kind={draft.kind} data={draft.data} problems={problems} onChange={(data) => set("data", data)} />
           )}

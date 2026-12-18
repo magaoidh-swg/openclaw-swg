@@ -386,11 +386,16 @@ describe("the form read back for the Writer", () => {
   });
 
   it("gives a story's quests, and cuts what is long: the Writer is shown the form, not sent it", () => {
-    const story = readBack(draft({ kind: "story", data: dataOf({ level: 20, quests: [{ title: "The well", text: "x".repeat(900), steps: [] }] }) }));
+    const step = { kind: "message", title: "A voice", text: "Listen.", message: "m".repeat(900) };
+    const story = readBack(draft({ kind: "story", data: dataOf({ level: 20, quests: [{ title: "The well", text: "x".repeat(900), steps: [step] }, { title: "The debt", text: "It comes due.", steps: [], rewards: [{ kind: "credits", count: 300 }] }] }) }));
     expect(story.level).toBe("20");
-    expect(story.quests).toContain('"title":"The well"');
-    expect(story.quests).toContain("… (900 characters)");
-    expect(story.quests?.length).toBeLessThan(400);
+    // by quest and by step, numbered from 1 as a person counts them
+    const lines = story.quests?.split("\n") ?? [];
+    expect(lines[0]).toBe("quest 1: The well");
+    expect(lines[1]).toBe(`  text: ${"x".repeat(240)}… (900 characters)`);
+    expect(lines[2]).toBe("  rewards: (none)");
+    expect(lines[3]).toBe(`  step 1: {"kind":"message","title":"A voice","text":"Listen.","message":"${"m".repeat(240)}… (900 characters)"}`);
+    expect(lines.slice(4)).toEqual(["quest 2: The debt", "  text: It comes due.", '  rewards: [{"kind":"credits","count":300}]', "  steps: (none)"]);
     expect(story).not.toHaveProperty("planets");
     expect(readBack(draft({ kind: "story" })).quests).toBe("(none yet)");
     expect(readBack(draft({ text: "z".repeat(5000) })).text?.length).toBeLessThan(700);

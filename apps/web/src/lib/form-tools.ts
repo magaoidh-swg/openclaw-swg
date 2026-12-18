@@ -269,8 +269,11 @@ export const setAnswer = (draft: LoreDraft, set: readonly string[], check: FormC
 /** The answer of a tool that says what it did in its own words (an arc's tools, lib/arc-tools.ts). */
 export const didAnswer = (draft: LoreDraft, line: string, check: FormCheck | undefined): string => doneAnswer(line, readBackLines(draft), check);
 
+/** A reason as a sentence: the service's own end where it has one, a full stop where it has none. */
+const sentence = (reason: string): string => (/[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`);
+
 /** The tool's answer to the Writer when its values were refused. */
-export const refusedAnswer = (problems: readonly string[]): string => `Refused, nothing was set in the form. ${problems.join(" ")} Fix it and set it again.`;
+export const refusedAnswer = (problems: readonly string[]): string => `Refused, nothing was set in the form. ${problems.map(sentence).join(" ")} Fix it and set it again.`;
 
 /** What the person reads under the box when the Writer's values were set: "Set the title and the summary." */
 export const setLine = (set: readonly string[]): string => `Set ${fieldWords(set)}.`;
@@ -287,7 +290,7 @@ export const labelledBy =
 const LABELS: Record<string, string> = Object.fromEntries(Object.entries(FIELDS).map(([name, field]) => [name, field.label]));
 
 /** What the person reads under the box when the Writer's values were refused: "Refused: Title: 3 over …". */
-export const refusedLine = (problems: readonly string[], labels: Readonly<Record<string, string | undefined>> = LABELS): string => `Refused: ${problems.map(labelledBy(labels)).join(" ")}`;
+export const refusedLine = (problems: readonly string[], labels: Readonly<Record<string, string | undefined>> = LABELS): string => `Refused: ${problems.map(labelledBy(labels)).map(sentence).join(" ")}`;
 
 /** What went wrong with a turn, as a sentence: the Studio's own words where it gave them, never its JSON. */
 export function problemWords(error: unknown): string {

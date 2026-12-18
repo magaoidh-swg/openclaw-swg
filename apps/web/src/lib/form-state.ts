@@ -357,6 +357,17 @@ function phaseLines(phase: ArcPhase, i: number): string[] {
   return lines;
 }
 
+/** A story's quest as the Writer reads it: its words, what it pays, and each step on a line of its own, numbered from 1. */
+function questLines(quest: unknown, i: number): string[] {
+  const { title, text, rewards, steps, ...more } = isRecord(quest) ? quest : {};
+  const lines = [`quest ${i + 1}: ${words(typeof title === "string" ? title : "", BRIEF)}`, `  text: ${words(typeof text === "string" ? text : "", BRIEF)}`];
+  if (Object.keys(more).length) lines.push(`  also: ${exact(more)}`);
+  lines.push(`  rewards: ${Array.isArray(rewards) && rewards.length ? exact(rewards) : "(none)"}`);
+  (Array.isArray(steps) ? steps : []).forEach((step, n) => lines.push(`  step ${n + 1}: ${exact(step)}`));
+  if (!Array.isArray(steps) || !steps.length) lines.push("  steps: (none)");
+  return lines;
+}
+
 /**
  * The form as the Writer reads it: each field by its name with what it holds now, in the order of the form. A list
  * is numbered from 1, as the form tools name its rows. A long text is cut: the Writer is shown the form, not sent it.
@@ -377,7 +388,7 @@ export function readBack(draft: LoreDraft): Record<string, string> {
     if (phases !== undefined) rest.phases = phases;
     if (outcomes !== undefined) rest.outcomes = outcomes;
   }
-  if (draft.kind === "story") out.quests = Array.isArray(quests) && quests.length ? exact(quests) : "(none yet)";
+  if (draft.kind === "story") out.quests = Array.isArray(quests) && quests.length ? quests.flatMap((quest, i) => questLines(quest, i)).join("\n") : "(none yet)";
   else if (quests !== undefined) rest.quests = quests;
   // a detail that carries the name of one of the form's fields is read back under a name of its own
   for (const [key, value] of Object.entries(rest)) out[key in out ? `details.${key}` : key] = typeof value === "string" ? words(value) : exact(value);

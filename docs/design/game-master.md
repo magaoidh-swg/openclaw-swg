@@ -3325,9 +3325,9 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 The other way round from the chat: the person has the form open and stays in it (issue #433). On
 every form of the Lore, for a new entry and for a saved one, and on the News page's form for a
 headline, a box, **Describe what you want**, sends a turn to the Studio with the form as it is now
-and the form's tools, which the page runs itself: `set_fields` on every form, and on an arc's form
-eight more for its rows (the table below). The box is there only on a server that has the Studio,
-and only while it answers.
+and the form's tools, which the page runs itself: `set_fields` on every form, on an arc's form
+eight more for its rows, and on a story's form `set_story` (the table below). The box is there only
+on a server that has the Studio, and only while it answers.
 
 ```mermaid
 sequenceDiagram
@@ -3359,7 +3359,8 @@ sequenceDiagram
 | What a call is refused for | What the call made wrong. A form that is not finished is refused by the check before the call as well (a new arc has no phases yet), so the page asks the check about the form as it is too, and refuses the call only for a problem that was not there before; the rest is reported to the Writer as what the form still lacks. An empty title, summary or text is given a stand-in for the question, because the check stops at the first thing wrong with an entry's shape and an empty title is the first. One gap is left: a shape problem that was there before hides a later one the call made, until the first is fixed. The save checks the entry as it is, in full |
 | What `set_fields` sets | By the kind of entry the form holds: the title, the summary and the text of every kind; where it applies, for the kinds that take it; the dates of an event and of an arc; a place's planet and point; what a character appears as, its bearing and what it knows; an event's holiday and its attendance; who an arc is for. On the News page: the headline, where it is news and for how many days. Its arguments are cut from the one description below, and this server's planets reach the model as the list to choose from |
 | What an arc's tools set | A row each, named by its number in the form read back (1 is the first). `add_phase`, `change_phase`, `remove_phase`: a phase's title, its text and when it ends; `add_phase` takes what the phase pays and puts into the world as well, when the Writer has it whole. `add_world_change`, `change_world_change`, `remove_world_change`: one thing a phase puts into the world. `set_rewards`: what a phase pays, the whole list. `set_arc_plan`: how the arc can end and which outcome its last phase gives, when it runs, and the resource market it starts from; each one given replaces the whole of it. They build the arc with the functions a person's click goes through, so a phase changed by either has the same shape, and only the last phase gives an outcome. Their arguments are cut from the same description; this server's planets and war regions reach the model as the lists to choose from. A world change's place on the planetary map has no control in the form, so no tool sets it |
-| What the person sees of a call | One line in words under the box, never the arguments: "Set the title and the summary.", "Added phase 2: The siege.", "Set what phase 2 pays: 1 reward.", "Refused: the game has no creature …". A field the Writer set carries the mark **Set by the Writer** until the person changes it, takes the call back or saves; in an arc a phase, its rewards, each world change, the outcomes and the schedule are marked by themselves |
+| What a story's tool sets | `set_story`: the story's quests with every step of each, whole (what was there is replaced), the level it is written for, who it is for and whose name its quests carry; what is not given is left as it is. A story's quests are described once, by the driver's tool `draft`, and the page reads that description from `/api/tools`: the story's form is drawn from it and the tool's arguments are cut from it, with this server's planets as the choices of every step's planet. The form's own rules are that description: a choice outside its list, a number outside its range, a list longer than it may be, a field the group does not have, and a field of another kind of step (a creature on a step that only goes somewhere) are refused in words that name the quest and the step. The game's names, a point a player can stand on and the reward table for the story's level are the service's check, as for every form tool |
+| What the person sees of a call | One line in words under the box, never the arguments: "Set the title and the summary.", "Added phase 2: The siege.", "Set what phase 2 pays: 1 reward.", "Wrote the story: 2 quests with 4 steps.", "Refused: the game has no creature …". A field the Writer set carries the mark **Set by the Writer** until the person changes it, takes the call back or saves; in an arc a phase, its rewards, each world change, the outcomes and the schedule are marked by themselves. A story's steps are closed until asked for; once the Writer wrote them they are open, with the mark beside the button that closes them |
 | What the person sees of its thinking | Where the model streams any: one folded line, **Reasoning**, above the lines of the request, closed until it is clicked, as the Studio page's chat shows it. It is shown as it happens and stored nowhere |
 | Where the form is held | In a store outside React (`apps/web/src/lib/form-store.ts`), so a form tool changes it from outside any component. Every change is a function with no React and no store: what a control does to the entry's details (`form-changes.ts`), and what the Writer's change keeps (`form-state.ts`) |
 | What the person can take back | Each change the Writer made is a step that keeps the parts of the entry it changed as they were: a field of the form, one of the entry's details by its name, or in an arc one row (a phase's own fields, its rewards, one world change). **Undo** on a line takes that step back and leaves what was typed elsewhere; a later step that set the same part goes with it. **Undo all** takes back the whole request. A save forgets the steps and the marks |
@@ -3369,16 +3370,18 @@ sequenceDiagram
 | What the Writer is told of the form | The kind of entry, the id of a saved one, and the fields as they are now. For a saved entry: change only what was asked for. For a headline: nothing is published by you |
 | What a restart loses | A Studio restarted while a turn waits for the page loses that turn: the page says so in a sentence. The form is in the browser and is untouched |
 
-A story's quests are not set by any of these: `set_story` is the form tool of the next step of
-issue #433, and a suggestion for one field the one after.
+A suggestion for one field is the next step of issue #433.
 
 The test that an arc can be written this way is in `drivers/swg-source/story.test.ts` ("the Writer
-fills in an arc's form"): against the made-up game, a script of calls as a model makes them, run as
+fills in an arc's form and a story's"): against the made-up game, a script of calls as a model makes them, run as
 the page runs them with the service's real check, builds an arc from one paragraph. A creature, a
 point and an item the game does not have are refused with the game's own reason and set again from
 it, nothing is stored until the save route is called, and the saved arc is what the form held. The
 Studio's half of the loop (the calls reach the page one after another in one turn) is
-`apps/studio/tests/test_forms.py`.
+`apps/studio/tests/test_forms.py`. The same test for a story is beside it: a story of two quests
+from one paragraph, refused for a creature the game does not have, a field of another kind of step,
+a point in a lake, an item the game does not have and a reward above what the game's own quests pay
+at the story's level, then taken, saved through the save route and stored as the form held it.
 
 ### Where a lore entry applies
 

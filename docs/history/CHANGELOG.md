@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer writes a playable story into the form (#433, step 7)
+
+- On a story's form, **Describe what you want** now writes the story itself: its quests with every
+  step of each, the level it is written for, who it is for and whose name its quests carry. It
+  still saves nothing and starts nothing: you read, change and save.
+- **The steps open by themselves** once the Writer wrote them, with the mark **Set by the Writer**
+  beside the button that closes them. One line says what it did, "Wrote the story: 2 quests with 4
+  steps. Set the level it is written for.", with its own **Undo**.
+- **What is refused, and said**: a creature or an item this game does not have, a point where no
+  player can stand, a reward above what the game's own quests pay at the story's level, and what
+  the story's form itself could not hold, such as a creature on a step that only goes somewhere
+  ("Refused: quest 2, step 2: creature is for kind hunt, not for find. Leave it out.").
+- One more form tool for the page, on the Studio's fixed list: `set_story`. Its arguments are cut
+  from the description of a story the form itself is drawn from, with this server's planets as the
+  choices of every step's planet.
+- A reason the service gives without a full stop now ends with one, under the box and in what the
+  Writer reads.
+- No store migration, no new tool of the game master's, nothing in the game.
+
 ### The Writer writes an arc into the form, row by row (#433, step 6)
 
 - On an arc's form, **Describe what you want** now fills in the whole arc: its phases, what each

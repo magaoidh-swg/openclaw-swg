@@ -473,7 +473,9 @@ job the form is for: **Writing a story** on a story's form, **Writing an arc** o
 fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
 never answered. An arc is written in several calls (its words, each phase, each world change, what a
 phase pays, how it can end), each a request of its own in the one turn, so the model for **Writing
-an arc** must call tools well: a small local model is not enough. Where the model streams its
+an arc** must call tools well: a small local model is not enough. A story is written whole in one
+call (`set_story`: every quest with its steps), which a refusal makes the model write again in full,
+so the model for **Writing a story** must hold a long, nested call together. Where the model streams its
 thinking, the box shows it folded, as the Studio page does.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
