@@ -1,7 +1,7 @@
 /**
  * A content entry's fields, described once (#433).
  *
- *   the checks' own constants (store.ts, content.ts, arc.ts, world.ts, pattern.ts, schedule.ts, attendance.ts)
+ *   the checks' own constants (store.ts, content.ts, arc.ts, world.ts, pattern.ts, schedule.ts, attendance.ts, scope.ts, news.ts)
  *     → CONTENT_FORM: every limit, every list of choices and every shape of a name
  *       → contentSchema(): the JSON Schema of an entry, read by the tool `draft` (its parameters)
  *       → apps/web/src/lib/content-form.generated.ts (`bun run gen`): the same two for the pages, which cannot
@@ -17,8 +17,10 @@ import { ATTENDANCE_MINUTES_DEFAULT, ATTENDANCE_MINUTES_MAX, ATTENDANCE_WORD, EV
 import { RESOURCE_DAYS_MAX } from "./conditions.js";
 import { CONTENT_DATA_MAX } from "./content.js";
 import { HOLIDAY_NAMES } from "./holidays.js";
+import { NEWS_DAYS, NEWS_DAYS_MAX, NEWS_PLANET, NEWS_TEXT_MAX } from "./news.js";
 import { PATTERN_CLASS, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "./pattern.js";
 import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "./schedule.js";
+import { SCOPE_PLANETS_MAX } from "./scope.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "./store.js";
 import { LAIR_TYPE, WORLD_ABOUT_MAX, WORLD_CAST, WORLD_CHANGES_MAX, WORLD_COORDINATE_MAX, WORLD_COUNT_MAX, WORLD_KINDS, WORLD_LEVEL_MAX, WORLD_MOBILE, WORLD_MOOD, WORLD_NAME_MAX, WORLD_PLANET, WORLD_POINTS_MAX, WORLD_RADIUS_MAX, WORLD_REGION, WORLD_RESPAWN_MAX, WORLD_RESPAWN_MIN, WORLD_SIDES, WORLD_TEMPLATE, WORLD_WEATHERS, WORLD_YAW_MAX, WORLD_YAW_MIN } from "./world.js";
 
@@ -66,13 +68,19 @@ export const CONTENT_FORM = {
     scheduleFollows: SCHEDULE_FOLLOWS_MAX,
     scheduleNotWith: SCHEDULE_NOT_WITH_MAX,
   },
-  /** The limits of the other kinds' fields: a world change's delay, an event's attendance. */
+  /** The limits of the other kinds' fields: a world change's delay, an event's attendance, where an entry applies, a headline. */
   more: {
+    /** The most planets "where it applies" may name. */
+    planets: SCOPE_PLANETS_MAX,
     respawnMin: WORLD_RESPAWN_MIN,
     respawnMax: WORLD_RESPAWN_MAX,
     attendanceMinutes: ATTENDANCE_MINUTES_MAX,
     attendanceMinutesDefault: ATTENDANCE_MINUTES_DEFAULT,
     eventRewardCount: EVENT_REWARD_COUNT_MAX,
+    /** A headline of the news: its length, and how many days it is news. */
+    newsText: NEWS_TEXT_MAX,
+    newsDays: NEWS_DAYS_MAX,
+    newsDaysDefault: NEWS_DAYS,
   },
   choices: {
     rewardKinds: [...ARC_REWARD_KINDS],
@@ -100,6 +108,7 @@ export const CONTENT_FORM = {
     outcomeId: ARC_OUTCOME_ID.source,
     contentId: CONTENT_ID.source,
     attendanceWord: ATTENDANCE_WORD.source,
+    newsPlanet: NEWS_PLANET.source,
   },
 } as const;
 
@@ -121,6 +130,29 @@ export function commonFields(): Json {
     title: line(L.title, `One line of up to ${L.title} characters.`),
     summary: line(L.summary, `One or two sentences an agent can skim: one line of up to ${L.summary} characters.`),
     text: { type: "string", minLength: 1, maxLength: L.text, description: `The content itself, up to ${L.text} characters.` },
+  };
+}
+
+/** When an entry runs and where it applies: beside its own fields, not in `data`. */
+export function placingFields(): Json {
+  return {
+    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
+    ends: { type: "string", description: "Events and arcs: when it ends." },
+    planets: {
+      type: "array",
+      maxItems: M.planets,
+      items: name(S.planet, "A planet, as the game names it: tatooine."),
+      description: "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday.",
+    },
+  };
+}
+
+/** A headline of the news, as the News page's form and the tool `news` take one. */
+export function newsFields(): Json {
+  return {
+    text: line(M.newsText, `The headline: one or two sentences as a news bulletin would put it, one line of up to ${M.newsText} characters.`),
+    planet: name(S.newsPlanet, "The planet it is news on, as the game names it: naboo. Left out or empty: everywhere."),
+    days: { type: "number", minimum: 1, maximum: M.newsDays, description: `How many days it is news, from 1 to ${M.newsDays} (${M.newsDaysDefault} when left out).` },
   };
 }
 
@@ -309,6 +341,6 @@ export function dataFields(): Json {
 export function formDefinition(): Json {
   return {
     ...CONTENT_FORM,
-    schema: { common: commonFields(), arc: arcFields(), other: otherFields() },
+    schema: { common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), news: newsFields() },
   };
 }

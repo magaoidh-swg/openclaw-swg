@@ -10,6 +10,8 @@ import type { ContentKind } from "./kinds";
 export const LIMITS = { title: CONTENT_FORM.limits.title, summary: CONTENT_FORM.limits.summary, text: CONTENT_FORM.limits.text } as const;
 const MAP = CONTENT_FORM.limits.coordinate;
 const MINUTES = CONTENT_FORM.more.attendanceMinutes;
+/** What a character of the lore knows: how many facts the form takes, and how long one may be. The form's own limit. */
+export const CAST_KNOWS = { rows: 20, length: 300 } as const;
 
 export interface FormDraft {
   kind: ContentKind;
@@ -100,6 +102,10 @@ export function formProblems(draft: FormDraft): FieldProblem[] {
       const value = held[key];
       if (typeof value === "string" && value && !GAME_NAME.test(value)) out.push({ field: `detail-${key}`, label, problem: "The game's name for it: lower-case letters, digits and _.", empty: false });
     }
+    // a typed fact cannot run over (the row stops taking letters); one set by the Writer can
+    const knows = Array.isArray(held.knows) ? held.knows : [];
+    if (knows.length > CAST_KNOWS.rows) out.push({ field: "detail-knows", label: "What it knows", problem: `Up to ${CAST_KNOWS.rows} facts.`, empty: false });
+    else if (knows.some((fact) => typeof fact !== "string" || fact.length > CAST_KNOWS.length)) out.push({ field: "detail-knows", label: "What it knows", problem: `A fact is a short text of up to ${CAST_KNOWS.length} characters.`, empty: false });
   }
   if (draft.kind === "story" && !(Array.isArray(held.quests) && held.quests.length)) out.push({ field: "story", label: "Steps", problem: "A playable story needs at least one quest with a step.", empty: true });
   return out;

@@ -464,10 +464,12 @@ the Now page say so. Two things must be true for a turn to run:
   needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
-**The Writer filling in a form** (issue #433): the box **Describe what you want** on the Lore page's
-new-entry form is a turn of the Studio chat with the model of the job **Studio chat**. The turn waits
-for the page while it sets the fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the
-Studio ends a turn whose page never answered.
+**The Writer filling in a form** (issue #433): the box **Describe what you want** on a lore entry's
+form and on the News page's headline form is a turn of the Studio chat. It runs with the model of the
+job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
+**Studio chat** on every other and on the News page. The turn waits for the page while it sets the
+fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
+never answered.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the

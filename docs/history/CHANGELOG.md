@@ -20,6 +20,25 @@ No store migration, no game change. What the service refuses is as before.
 - **A name's row lists the limits of its turns** in a few short lines (one answer, one player, the name in a
   day, the game's events, a conversation) in place of one long sentence, and not while its form is open.
 
+### The Writer fills in every lore form and the News page's headline (#433, step 5)
+
+- **Describe what you want** is now on every form of the Lore, for a new entry and for a saved one, and
+  on the News page's **Write a headline**. It saves and publishes nothing: you read, change and save.
+- The Writer sets more than the title, the summary and the text: where an entry applies, an event's
+  dates, holiday and attendance, a place's planet and point, what a character appears as, its bearing
+  and what it knows, who an arc is for; on the News page the headline, where it is news and for how
+  many days. This server's planets are given to it as the list to choose from.
+- **One line for each thing it did**, in words: "Set the title and the summary.", or "Refused: …"
+  with the reason. Each line has its own **Undo**, and **Undo all** takes back the whole request.
+- **A field the Writer set is marked** "Set by the Writer" until you change it, take it back or save.
+- A value is now refused when the service's check would refuse what it made of the form, not only
+  when the form's own rule does; the form is then left as it was. What the form lacked before the
+  call (a new entry has no text yet) refuses nothing and is told to the Writer.
+- `POST /api/news/check` answers whether a headline would be published, and publishes nothing.
+- A fact a character knows that runs over 300 characters, or a 21st fact, is now said on the field
+  when something other than typing put it there.
+- No store migration, no new tool of the game master's, nothing in the game.
+
 ### The Rules page: Agents' tools (#427)
 
 The page for the choice the service has held since the entry below. No store migration, no game change.

@@ -62,7 +62,7 @@ import {
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
-import { commonFields, dataFields } from "../../packages/core/content-form.js";
+import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
 import { LOOKUP_QUERY, rowLines, type LookupKind } from "../../packages/core/catalog.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
 import { MAP_CATEGORIES } from "../../packages/core/places.js";
@@ -1202,14 +1202,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                 },
               },
             },
-            starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
-            ends: { type: "string", description: "Events and arcs: when it ends." },
-            planets: {
-              type: "array",
-              maxItems: 12,
-              items: { type: "string", enum: [...CHRONICLE_PLANETS] },
-              description: "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday.",
-            },
+            // when it runs and where it applies are described once too; the planets are this game's
+            ...placingFields(),
+            planets: { ...(placingFields().planets as Record<string, unknown>), items: { type: "string", enum: [...CHRONICLE_PLANETS] } },
           },
         },
       },

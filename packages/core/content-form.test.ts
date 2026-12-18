@@ -3,7 +3,9 @@
 // (checkContent), at the bound and one past it. A field the schema gains needs a sample here, or the last test fails.
 import { describe, expect, it } from "vitest";
 import { checkContent, ContentProblem } from "./content.ts";
-import { arcFields, commonFields, CONTENT_FORM, dataFields, formDefinition, otherFields } from "./content-form.ts";
+import { arcFields, commonFields, CONTENT_FORM, dataFields, formDefinition, newsFields, otherFields, placingFields } from "./content-form.ts";
+import { checkNewsDraft } from "./news.ts";
+import { checkScope } from "./scope.ts";
 
 type Json = Record<string, unknown>;
 type Path = Array<string | number>;
@@ -220,6 +222,46 @@ describe("a content entry's fields, described once", () => {
     }
   });
 
+  it("where an entry applies: as many planets as the save takes, each a planet's name", () => {
+    const planets = (placingFields() as { planets: { maxItems: number; items: { pattern: string } } }).planets;
+    const named = (count: number) => Array.from({ length: count }, (_, i) => `planet_${String.fromCharCode(97 + i)}`);
+    const ground = named(planets.maxItems + 1);
+    const theme = (scope: unknown) => {
+      try {
+        checkScope("theme", scope, ground);
+        return true;
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    expect(theme({ planets: named(planets.maxItems) })).toBe(true);
+    expect(theme({ planets: named(planets.maxItems + 1) })).toMatch(/at most/);
+    expect(theme({ planets: ["Not A Planet"] })).not.toBe(true);
+    expect(new RegExp(planets.items.pattern).test("Not A Planet")).toBe(false);
+    expect(new RegExp(planets.items.pattern).test("planet_a")).toBe(true);
+  });
+
+  it("a headline of the news: its length, its days and its planet are what the News page's save holds", () => {
+    const fields = newsFields() as { text: { maxLength: number }; days: { minimum: number; maximum: number }; planet: { pattern: string } };
+    const takes = (body: Record<string, unknown>) => {
+      try {
+        checkNewsDraft(body);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(takes({ text: "x".repeat(fields.text.maxLength) })).toBe(true);
+    expect(takes({ text: "x".repeat(fields.text.maxLength + 1) })).toBe(false);
+    expect(takes({ text: "" })).toBe(false);
+    expect(takes({ text: "Fine.", days: fields.days.minimum })).toBe(true);
+    expect(takes({ text: "Fine.", days: fields.days.maximum })).toBe(true);
+    expect(takes({ text: "Fine.", days: fields.days.maximum + 1 })).toBe(false);
+    expect(takes({ text: "Fine.", days: fields.days.minimum - 1 })).toBe(false);
+    for (const planet of ["naboo", "yavin4", "kashyyyk_main", "Not A Planet", "x"]) expect([planet, takes({ text: "Fine.", planet })]).toEqual([planet, new RegExp(fields.planet.pattern).test(planet)]);
+    expect(CONTENT_FORM.more.newsDaysDefault).toBe(checkNewsDraft({ text: "Fine." }).days);
+  });
+
   it("no bound of the schema was left untried: a new field needs a sample above", () => {
     const all = stated({ properties: fields }, "", new Set());
     // an onMap of a herald is passed on to the world change's own check, which the arc's sample tries
@@ -228,9 +270,9 @@ describe("a content entry's fields, described once", () => {
   });
 
   it("is what the pages and the tool draft are given: the same numbers and the same schema", () => {
-    const made = formDefinition() as { limits: unknown; schema: { common: unknown; arc: unknown; other: unknown } };
+    const made = formDefinition() as { limits: unknown; schema: Record<string, unknown> };
     expect(made.limits).toEqual(CONTENT_FORM.limits);
-    expect(made.schema).toEqual({ common: commonFields(), arc: arcFields(), other: otherFields() });
+    expect(made.schema).toEqual({ common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), news: newsFields() });
     expect(Object.keys(dataFields())).toEqual([...Object.keys(arcFields()), ...Object.keys(otherFields())]);
   });
 });
