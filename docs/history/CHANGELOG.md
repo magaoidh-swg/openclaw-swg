@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Testing on a stack: what a check makes on a deployed server (documents only)
+
+- `gm-in-game-test` has one more rule that was broken once: what a check makes on a deployed server is removed by
+  its own id, counted before and after, and nothing else is touched. Its rule about restarting the game no longer
+  names the owner: an agent restarts it, with nobody online, after a backup, and only when a release needs it.
+
 ## Server 0.52.0
 
 **The Writer fills in every form, and every list reaches its first row.** On every lore form (#433, steps 4 to 8) the
