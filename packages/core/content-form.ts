@@ -12,7 +12,7 @@
  * numbers and names to whoever fills a form in, a person or an agent, and packages/core/content-form.test.ts holds
  * every one of them to what the checks refuse. Pure: no I/O.
  */
-import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_COUNT_MAX, ARC_REWARD_KINDS, ARC_REWARD_NAME, ARC_REWARDS_MAX, RESOURCE_PLANET, RESOURCE_TYPE } from "./arc.js";
+import { ARC_AUDIENCE_MAX, ARC_COUNT_BY, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_STORIES_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_COUNT_MAX, ARC_REWARD_KINDS, ARC_REWARD_NAME, ARC_REWARDS_MAX, RESOURCE_PLANET, RESOURCE_TYPE } from "./arc.js";
 import { ATTENDANCE_MINUTES_DEFAULT, ATTENDANCE_MINUTES_MAX, ATTENDANCE_WORD, EVENT_REWARD_COUNT_MAX } from "./attendance.js";
 import { RESOURCE_DAYS_MAX } from "./conditions.js";
 import { CONTENT_DATA_MAX } from "./content.js";
@@ -44,6 +44,7 @@ export const CONTENT_FORM = {
     count: ARC_COUNT_MAX,
     counts: ARC_COUNTS_MAX,
     rewards: ARC_REWARDS_MAX,
+    phaseStories: ARC_PHASE_STORIES_MAX,
     rewardCount: ARC_REWARD_COUNT_MAX,
     untilDays: RESOURCE_DAYS_MAX,
     outcomesMin: ARC_OUTCOMES_MIN,
@@ -89,6 +90,8 @@ export const CONTENT_FORM = {
   },
   choices: {
     rewardKinds: [...ARC_REWARD_KINDS],
+    /** What a phase may count by itself (#497). */
+    countBy: [...ARC_COUNT_BY],
     worldKinds: [...WORLD_KINDS],
     sides: [...WORLD_SIDES],
     /** The sides "who and where" may name: a character on leave counts as neutral. */
@@ -256,6 +259,14 @@ export function phaseSchema(): Json {
         },
       },
       world: { type: "array", maxItems: L.worldChanges, description: "What the phase puts into the world while it runs.", items: worldChangeSchema() },
+      stories: {
+        type: "array",
+        maxItems: L.phaseStories,
+        uniqueItems: true,
+        description: "The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story.",
+        items: name(S.contentId, "The id of an approved playable story (lore kind=story)."),
+      },
+      countBy: { type: "string", enum: C.countBy, description: "story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories." },
       onTime: outcome("its days"),
       onCount: outcome("its count"),
       onFact: outcome("its until"),

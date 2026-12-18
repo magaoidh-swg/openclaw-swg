@@ -993,6 +993,104 @@ describe("arc", () => {
   });
 });
 
+// An arc's phase names its playable stories (#497): finishing one puts the character in the ledger by rule, and a phase
+// that counts by them ends on its count with nobody calling arc action=count.
+describe("an arc's phase and its playable stories", () => {
+  const crate = {
+    kind: "story",
+    title: "The Lost Crate",
+    summary: "Dravis lost a crate at the starport.",
+    text: "Dravis wants his crate found.",
+    data: { by: "Dravis", quests: [{ title: "The Lost Crate", text: "Dravis lost a crate.", steps: [{ kind: "go", title: "To the starport", text: "Look at the starport.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" }], rewards: [] }] },
+  };
+  const crates = (stories: string[], more: Record<string, unknown> = {}) => ({
+    kind: "arc",
+    title: "The Missing Crates",
+    summary: "Crates go missing at the starport.",
+    text: "Somebody takes the crates.",
+    data: { phases: [{ title: "The crates", text: "Crates go missing. Start their story for whoever asks.", count: 2, counts: "characters who found a crate", countBy: "story", stories, rewards: [{ kind: "credits", count: 300 }] }, { title: "After", text: "It is quiet.", days: 3 }] },
+    ...more,
+  });
+  const quest = (player: string, oid: string, kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player, oid, kind, title: "The Lost Crate", tasks: 1, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+
+  it("ends the phase when two characters finished its story, with nobody counting; both are in the ledger and paid; the same one twice counts once", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-story-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira", "tobin"], true);
+    world.manyQuests = true;
+    const store = await sharedStore({ file }, {});
+    const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.count ?? ""}`.trim());
+    const story = /draft (\S+) saved/.exec(await server.gm.draft(crate))?.[1] ?? "";
+    // a phase names only an approved playable story of the lore
+    await expect(server.gm.draft(crates([story]))).rejects.toThrow(/names the story .*, which is draft: a person approves it on the Lore page first/);
+    await expect(server.gm.draft(crates(["no-such-story"]))).rejects.toThrow(/names the story no-such-story, which is not in the lore/);
+    await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    // nor one played outside where the arc applies
+    await expect(server.gm.draft(crates([story], { planets: ["naboo"] }))).rejects.toThrow(/which is played on tatooine, outside where the arc applies \(naboo\)/);
+    const arc = /draft (\S+) saved/.exec(await server.gm.draft(crates([story])))?.[1] ?? "";
+    await store.setContentState(arc, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc }));
+
+    // told: an agent starts the phase's story where it would write a quest of its own
+    expect(await server.gm.situation({ player: "kira" })).toContain(`Its stories: "The Lost Crate" (${story}); story action=start plan=<id> player=<name> starts one, and finishing it puts the character in the ledger and counts.`);
+    expect(await server.gm.arc({ action: "read", arc })).toContain(`until 2 characters who found a crate (counted by its stories)`);
+    // its count is the service's: an agent cannot move it
+    await expect(server.gm.arc({ action: "count", arc, player: "kira" })).rejects.toThrow(/counts by its stories: each character's first finished story of the phase counts one/);
+
+    // kira finishes it: in the ledger, counted one
+    await server.gm.story({ action: "start", plan: story, player: "kira" });
+    await server.gm.gameEvents([quest("kira", "700", "task", { task: 1 }), quest("kira", "700", "complete")]);
+    expect(await store.getArcRun(arc)).toMatchObject({ phase: 0, count: 1 });
+    // and again: once for a character and story
+    await server.gm.story({ action: "start", plan: story, player: "kira" });
+    await server.gm.gameEvents([quest("kira", "701", "task", { task: 1 }), quest("kira", "701", "complete")]);
+    expect(await store.getArcRun(arc)).toMatchObject({ phase: 0, count: 1 });
+    // tobin finishes it: the second, and the phase ends by rule
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: story, player: "tobin" }))?.[1] ?? "";
+    await server.gm.gameEvents([quest("tobin", "702", "task", { task: 1 }), quest("tobin", "702", "complete")]);
+    expect(await store.getArcRun(arc)).toMatchObject({ phase: 1, count: 0 });
+    expect(await server.gm.story({ action: "read", story: run })).toContain(`tobin finished it: in the ledger of "The Missing Crates" for phase 1, counted (2). "The Missing Crates": phase 2 of 2 "After" began (2 of 2 characters who found a crate)`);
+    expect((await store.participation({ arc, phase: 0 })).map((r) => `${r.player} ${r.what}`).sort()).toEqual(["kira quest", "tobin quest"]);
+    await server.gm.payPending();
+    expect(grants().sort()).toEqual(["kira: credits 300", "tobin: credits 300"]);
+    expect(await server.gm.playerHistory({ arc })).toContain('phase 1 "The crates": tobin, kira; payouts: 2 settled');
+  });
+
+  it("holds a story of a phase to who the arc is for, at its start and at its end", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-story-")), "stories.db");
+    const { server, world } = await boot(file, ["kira", "tobin"], true);
+    world.manyQuests = true;
+    world.sides.set("kira", "Rebel");
+    world.sides.set("tobin", "Imperial");
+    const store = await sharedStore({ file }, {});
+    const story = /draft (\S+) saved/.exec(await server.gm.draft(crate))?.[1] ?? "";
+    await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const arc = /draft (\S+) saved/.exec(await server.gm.draft(crates([story], { sides: ["rebel"] })))?.[1] ?? "";
+    await store.setContentState(arc, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc }));
+    // tobin is imperial: the story of a phase of an arc for rebels does not start for him
+    await expect(server.gm.story({ action: "start", plan: story, player: "tobin" })).rejects.toThrow(/tobin is imperial, not side rebel: the arc "The Missing Crates" is for side rebel\. The story was not started\./);
+    // a run already in play when he changed sides finishes, and writes no line
+    world.sides.set("tobin", "Rebel");
+    await server.gm.story({ action: "start", plan: story, player: "tobin" });
+    world.sides.set("tobin", "Imperial");
+    await server.gm.gameEvents([quest("tobin", "700", "task", { task: 1 }), quest("tobin", "700", "complete")]);
+    expect(await store.participation({ arc, phase: 0 })).toEqual([]);
+    expect(await store.getArcRun(arc)).toMatchObject({ count: 0 });
+    expect(await server.gm.arc({ action: "read", arc })).toContain("tobin finished the story");
+    // kira is a rebel: in
+    await server.gm.story({ action: "start", plan: story, player: "kira" });
+    await server.gm.gameEvents([quest("kira", "701", "task", { task: 1 }), quest("kira", "701", "complete")]);
+    expect((await store.participation({ arc, phase: 0 })).map((r) => r.player)).toEqual(["kira"]);
+    // the story is archived while the arc runs: the arc's read says so, and it is no longer offered
+    await store.setContentState(story, "archived", "operator", "2026-12-16T12:30:00.000Z");
+    expect(await server.gm.arc({ action: "read", arc })).toContain(`STORY NOT IN THE LORE: phase 1 "The crates" names ${story} ("The Lost Crate"), which is archived, not in the lore.`);
+    expect(await server.gm.situation({ player: "kira" })).not.toContain("Its stories");
+  });
+});
+
 describe("the news", () => {
   const arc = {
     kind: "arc",

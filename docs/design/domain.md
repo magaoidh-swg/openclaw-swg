@@ -525,7 +525,8 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 
 3. **Life.** The common one for the entry. Started, it is a story run (5.9) that holds its own copy
    of the plan: a later edit, or archiving the entry, does not change a story in play.
-4. **Relations.** None to another lore entry. **Nothing ties it to an arc**: section 9, G4.
+4. **Relations.** None to another lore entry. An arc's phase may name it (`phases[].stories`, 4.10):
+   a run of it finished while that phase runs puts the character in the phase's ledger (5.4).
 5. **In the game.**
 
    | Step | Game system | Bridge verb | What a player sees |
@@ -621,7 +622,9 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 <!-- /fields:arc -->
 
    **A phase** (`checkPhases`, `packages/core/arc.ts`). It ends by its `days`, by its `count`, or
-   on its `until`, whichever comes first (`phaseOver`).
+   on its `until`, whichever comes first (`phaseOver`). Its count is moved by `arc action=count`,
+   or, with `countBy: "story"`, only by the service: each character's first finished story of the
+   phase counts one (`storyFinished`, `packages/core/arc-stories.ts`).
 
 <!-- fields:phase -->
 | Field | Type | Needed | Held to | What it is |
@@ -639,6 +642,8 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Gone from this planet; left out, from every planet. |
 | `until.days` | whole number | no | 1 to 21 | Days left or fewer; left out, gone. |
 | `world` | list of fields of its own | no | up to 8 of them | What the phase puts into the world while it runs. Its fields: the table "A world change". |
+| `stories` | list of text | no | up to 5 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story. |
+| `countBy` | one of a list | no | `story` | story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories. |
 | `onTime` | text | no | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | The last phase only: the id of the outcome the arc ends with when the phase ends on its days. |
 | `onCount` | text | no | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | The last phase only: the id of the outcome the arc ends with when the phase ends on its count. |
 | `onFact` | text | no | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | The last phase only: the id of the outcome the arc ends with when the phase ends on its until. |
@@ -692,7 +697,8 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 3. **Life.** The entry: the common one, with `active` and `ended` set by the clock. Its run and its
    place on the roadmap: 5.1 and 5.2.
 4. **Relations.** `schedule.follows` and `schedule.notWith` name arcs; `schedule.during` names an
-   event; a world change's `cast` names a cast entry. A pattern's draft holds
+   event; a world change's `cast` names a cast entry; a phase's `stories` name playable stories
+   (section 6). A pattern's draft holds
    `data.from {pattern, type, planet}`, written by the service only
    (`packages/core/pattern.ts`); a yearly arc's next draft has the id `<arc>-y<year>`
    (`packages/core/yearly.ts`).
@@ -703,7 +709,8 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
    it stands, `[only for: <audience>]` when it keeps such a line, and who and where it is for; an arc on the roadmap that starts within seven days, by
    title and summary and never its phases (`comingFor`, `COMING_DAYS`); approved arcs not started;
    patterns, marked "never started". `situation`: the running arcs that apply on the planet (phase
-   text up to 300 characters) and the coming ones. A character that answers by itself: the phase
+   text up to 300 characters), each with the approved stories its phase names, by title and id, to
+   start with `story action=start`, and the coming ones. A character that answers by itself: the phase
    of the arc that placed it, and what happened here (5.11).
 
 ## 5. Records: what the lore makes when it runs
@@ -802,7 +809,7 @@ stateDiagram-v2
 |---|---|
 | For | "Who took part in this phase, and by what?" |
 | Fields | `ts`, `player`, `arc`, `phase`, `what` (`counted`, `quest`, `credit`), `amount`, `text` |
-| Life | Written once, never changed. `quest`: by rule, when the game reports complete a chronicle that an agent wrote with `arc=` while that arc runs (`gm.ts`, the `complete` event). `counted` and `credit`: by an agent's `arc action=count` and `action=credit`, each of which needs a reason the service can see (`ledgerReason`) or waits for a person |
+| Life | Written once, never changed. `quest`: by rule, when the game reports complete a chronicle that an agent wrote with `arc=` while that arc runs (`gm.ts`, the `complete` event), and when the story runner finishes a run of a playable story that the running phase names (`storyFinished`, `packages/core/arc-stories.ts`; its text `finished the story "<title>" (<id>)`), once for a character and story in the phase, never for a rehearsal, and only for a character the arc is for (#496): one outside it, or one the game cannot say, takes no line and the arc's log says why. `counted` and `credit`: by an agent's `arc action=count` and `action=credit`, each of which needs a reason the service can see (`ledgerReason`) or waits for a person |
 | In the game | Nothing |
 | Told | `arc action=read` lists who is in the phase's ledger |
 
@@ -890,7 +897,7 @@ stateDiagram-v2
 |---|---|
 | For | "Which quest and task is this character's playable story on?" |
 | Fields | `RunState` (`drivers/swg-source/storyrun.ts`): `story`, `content`, `version`, `player`, `plan` (its own copy), `quest`, `task`, `branch`, `chose`, `chronicle`, `state`, `waiting`, and for a rehearsal `rehearsal` |
-| Life | Started by `story action=start`, by an agent or a person, for one character; queued to their next login when they are offline. Moved only by the game's events: `task`, `complete`, `answer`, `prop`, `scene`. No model |
+| Life | Started by `story action=start`, by an agent or a person, for one character; queued to their next login when they are offline. Moved only by the game's events: `task`, `complete`, `answer`, `prop`, `scene`. No model. Played to its end (`done`, never a rehearsal), it tells the arcs whose running phase names its story (5.4) before its record is closed. A start of a story a running phase names is held to who that arc is for (#496) |
 | In the game | 4.6 |
 | Told | Nothing while it runs |
 
@@ -948,6 +955,7 @@ the numbers are the setting `voice:past`). Told only to a character that answers
 | An arc's run, roadmap entry, world changes, ledger, payouts | `arc` | The arc | Always: they are made from it | The run ends `out_of_canon` at the next tick, its world changes are taken out, it is disarmed. Payouts already queued are still paid |
 | An event's run | `event`: the event's id, or `<id>@<year>` | The event | Always | The run closes and nobody is paid; the same when a person ends the event before its end. Ended by the clock: it closes at its window's end and pays |
 | A story run | `content`, `version` | The story | When it starts: approved | Nothing: the run plays its own copy |
+| An arc's phase | `stories` | Playable stories | On save and on approval: each in the lore, a story, approved, and its steps' planets inside where the arc applies (`storyProblemsIn`, `packages/core/arc-stories.ts`). When a run of one starts: held to who the arc is for, while that phase runs | Runs in play finish and still count; no new run starts (the story is not approved); `arc action=read` and the arc's page say which phase names a story that is not in the lore, and the arc's approval is refused while it is so |
 | A headline | `sourceKind`, `sourceId` | An arc, a story, a theme | Never | Nothing: it stays news for its days |
 | A theme | `schedule.during` | An event | On save, when it exists, that it is an event; on approval, that it exists and is not archived (`themeProblemsIn`, `packages/core/themes.ts`) | The event is not in force: neither is the theme. Its approval is refused while it is so |
 | A theme | `schedule.with`, `schedule.follows[].arc` | An arc | The same, that it is an arc, and that a `follows` names its outcomes | The arc does not run: the theme is not in force; once the arc is over, the theme that went with it is ended by the clock |
@@ -1037,7 +1045,7 @@ flowchart LR
 | 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
 | 4 and 6 to 7 | Quests, characters, a herald, the weather, the news | The game | Players | Works |
 | 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
-| 8 to 9 | A story run's step; an attendance row; a ledger line | `storyrun.ts`; `events.ts`; the `complete` event in `gm.ts` | A rule | **A playable story's completion is not in an arc's ledger (G4). A phase's count is moved only by `arc action=count` (G3)** |
+| 8 to 9 | A story run's step; an attendance row; a ledger line | `storyrun.ts`; `events.ts`; the `complete` event in `gm.ts`; `storyFinished` (`arc-stories.ts`) | A rule | Works: a finished story the running phase names is a ledger line, and counts when the phase counts by its stories (#497). `arc action=count` stays for what only a person or an agent can judge |
 | 9 to 10 | The run's phase; payouts; headlines; the outcome | `tickArcs`, `advanceArc`, `queuePayouts`, `payNow`, `report` | A rule | Works once a count is in |
 | 10 to 3 | An outcome that another arc follows; next year's draft | `followersStarted`, the `follows` condition; `yearlyDrafts` | A rule, then a person approves the draft | Works for arcs written and armed before, and for a theme that follows an outcome |
 | 10 to 5 | What happened here | `happenedHere` | A rule | Told only to a character that answers by itself, and of arcs only (G15) |
@@ -1051,8 +1059,8 @@ flowchart LR
 |---|---|---|
 | G1 | **Closed (#486): a theme has a time.** It is in force by its dates, its season each year, an event, an arc or a fact of the game, and a person switches it on and off without archiving it (4.2) | `standings` and `clockThemes`, `packages/core/themes.ts` |
 | G2 | **Closed (#495): an event repeats and ends.** `schedule.repeat` brings its window back each year, and the clock sets a past event to `ended` (4.3) | `inForce`, `packages/core/when.ts`; `endOver`, `packages/core/when-clock.ts` |
-| G3 | **A phase's count is moved only by an agent or a person** (`arc action=count`). `counts` is free words; no event of the game moves it | `gm.ts`, the `count` action |
-| G4 | **A playable story has no tie to an arc.** A phase cannot name the stories that belong to it, and a story run's completion writes no ledger line: only an agent's own `chronicle` with `arc=` does | `storyrun.ts` holds no arc; the `complete` event in `gm.ts` |
+| G3 | **Closed (#497): a phase may count by its stories.** With `countBy: "story"` each character's first finished story of the phase counts one, by rule, and `arc action=count` is refused for it; without, `count` is moved by an agent or a person as before | `storyFinished`, `packages/core/arc-stories.ts`; the `count` action in `gm.ts` |
+| G4 | **Closed (#497): a phase names its playable stories.** `phases[].stories`, checked on save and on approval; a finished run of one is the ledger line `quest`, once for a character and story | `storyProblemsIn`, `storyFinished`, `packages/core/arc-stories.ts`; `finished` in `storyrun.ts` |
 | G5 | **Nothing starts a playable story by rule.** A model or a person calls `story action=start` | `storyrun.ts` |
 | G6 | **Closed (#496): who an entry is for is held by the service.** A theme, an event and an arc say their sides and levels in `scope`, and `situation` and an arc's ledger hold them (section 7). Left of it: an arc saved before with a line of `audience` keeps it, told as written, until a person takes it out | `fitsWho`, `notFor`, `packages/core/scope.ts`; `drivers/swg-source/who.ts`; `gm_bridge_player.java:1249-1254` |
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
@@ -1222,7 +1230,7 @@ check and no second clock.
 | `cast` | Nearly | An unknown field in `data` is refused (G10). A story's scene may name a cast entry by `id`, as a world change does (G7) |
 | `place` | Yes | Nothing. A step and a world change keep their own point: a story in play must not move because a place was edited. The form may fill a point from a place |
 | `story` | Yes, for one character | A phase may name it (below) |
-| `arc` | Nearly | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. Who it is for is its `scope` (D2, built) |
+| `arc` | Yes, since #497 | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. Who it is for is its `scope` (D2, built) |
 
 **The loop after these.** A phase that names stories and counts by them turns by itself once an
 agent or a person has started the stories: arrows 8 to 9 need no hand. What still needs a model or
@@ -1480,7 +1488,7 @@ client or the game's database.
 | 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap rows. **Built** (4.2, 5.12) | D3 | G1 | After 2 |
 | 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more. **Built** (section 7) | D2 | G6 | After 1. Beside 2 and 3 |
 | 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
-| 6 | #497 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
+| 6 | #497 | A phase names its playable stories and counts by them. **Built** (4.10, 5.4, section 6) | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
 | 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
 | 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
 | 9 | #500 | Study: a placed character offers a playable story to whoever says its word | D5 | G5 | After 6. A study first: it decides who may be handed a quest unasked |

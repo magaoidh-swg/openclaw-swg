@@ -916,6 +916,16 @@ export interface RoadmapView {
   themesAtOnce: number;
 }
 
+/** A playable story a phase of an arc names (#497). */
+export interface NamedStory {
+  phase: number;
+  phaseTitle: string;
+  story: string;
+  title?: string;
+  /** Why it is not an approved playable story now: "archived, not in the lore". Unset when it is one. */
+  gone?: string;
+}
+
 export interface ArcView {
   /** A line of who the arc is for, kept from before an entry said its sides and levels: told as written, held by nothing. */
   audience?: string;
@@ -924,6 +934,8 @@ export interface ArcView {
   arc: Content;
   run?: ArcRun;
   phases: ArcPhase[];
+  /** The playable stories its phases name (#497), each with why it is not an approved story of the lore now, when it is not. */
+  stories?: NamedStory[];
   /** The ways it can end; none when it names none. */
   outcomes: ArcOutcome[];
   /** An arc pattern: what it drafts, in a sentence. It is never started itself. */

@@ -255,6 +255,20 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
   });
 }
 
+/** A phase's playable stories and whether it counts by them (#497). Whether each is an approved story inside where the arc applies is the save's check. */
+function storyProblems(p: Rec, at: string, where: string, add: Add, counts: boolean): void {
+  const stories = p.stories;
+  if (given(stories)) {
+    if (!Array.isArray(stories) || stories.length > ARC_LIMITS.phaseStories) add(`${at}.stories`, where, `its stories: up to ${ARC_LIMITS.phaseStories}`);
+    else if (stories.some((s) => typeof s !== "string" || !ARC_SHAPES.contentId.test(s.trim()))) add(`${at}.stories`, where, "its stories: choose stories of the lore");
+    else if (new Set(stories.map((s) => (s as string).trim())).size !== stories.length) add(`${at}.stories`, where, "its stories: each story once");
+  }
+  if (!given(p.countBy)) return;
+  if (p.countBy !== "story") add(`${at}.countBy`, where, "counted by its stories, or by hand");
+  else if (!counts) add(`${at}.countBy`, where, "counted by its stories: give it a count first");
+  else if (!Array.isArray(stories) || !stories.length) add(`${at}.countBy`, where, "counted by its stories: choose at least one story");
+}
+
 function phaseProblems(data: Rec, add: Add, regions: readonly string[] | undefined): void {
   const phases = data.phases;
   if (!Array.isArray(phases) || phases.length < 1 || phases.length > ARC_LIMITS.phases) return add("data.phases", "Phases", `an arc has 1 to ${ARC_LIMITS.phases} phases`);
@@ -280,6 +294,7 @@ function phaseProblems(data: Rec, add: Add, regions: readonly string[] | undefin
       else if (!counts) add(`${at}.atLeastDays`, where, "not before: only with a count to hold back");
       else if (typeof p.days === "number" && (p.atLeastDays as number) > p.days) add(`${at}.atLeastDays`, where, `not before: more than its ${p.days} day(s)`);
     }
+    storyProblems(p, at, where, add, counts);
     rewardProblems(p.rewards, `${at}.rewards`, where, add);
     untilProblems(p.until, `${at}.until`, where, add);
     worldProblems(p.world, `${at}.world`, where, add, regions);

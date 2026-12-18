@@ -97,6 +97,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Starting setting": "lore",
   "Eight questions": "studio",
   Ledger: "arcs",
+  "A phase's stories": "arcs",
   Payout: "arcs",
   Headline: "news",
   "Good spot": "world",
@@ -596,6 +597,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Starting setting", means: "A draft the Lore page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
       { word: "Eight questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts and a setting is asked eight questions: four it can answer (three from its facts, who rules the galaxy from the setting) and four it cannot (three about its own place, one from later in the films). A reply passes when it gives the fact, or says it does not know without making up a name, a number, a place or an event still to come." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
+      { word: "A phase's stories", means: "Up to five approved playable stories that belong to a phase of an arc, picked under Its stories on the arc's form. While the phase runs, the game master is told them and starts them for players; whoever plays one to its end is put in the phase's ledger, once for each story, if the arc is for them. With Its count is moved by its stories, each player's first finished story of the phase counts one, and nothing else moves that count. Example: \"The crates\" counts to 2 by \"The Lost Crate\": when Kira and Tobin have finished it, the phase ends and both are paid. A story archived while its arc runs still counts for those playing it, and the arc's page says so." },
       { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so. While the Rules page's switch \"Reward caps and budgets\" is off, nothing is cut and no budget stops a payout." },
       {
         word: "Budget",

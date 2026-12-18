@@ -237,6 +237,42 @@ describe("web application", () => {
     expect((await save({ id: "vess-1000", kind: "cast", title: "Vess Two", summary: "A farmer.", text: "Proud.", data: { mobile: "commoner" }, scope: { planets: ["naboo", "rori"] } })).status).toBe(200);
   });
 
+  it("refuses an arc whose phase names a story that is not an approved playable story inside it, on save and on approval, and its page says which left the lore (#497)", async () => {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }), groundPlanets: ["tatooine", "naboo"] });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
+    const error = async (r: Response) => ((await r.json()) as { error: string }).error;
+    const plan = { quests: [{ title: "The crate", text: "Find it.", steps: [{ kind: "go", title: "To the crate", text: "Go.", planet: "tatooine", x: 1, z: 2, place: "The dunes" }], rewards: [] }] };
+    await store.saveContent({ id: "crate-0000", kind: "story", title: "The Lost Crate", summary: "S", text: "X", data: JSON.stringify(plan), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    const arc = (more: Record<string, unknown> = {}) => ({ id: "crates-0000", kind: "arc", title: "Crates", summary: "Crates go missing.", text: "Somebody takes them.", data: { phases: [{ title: "The crates", text: "Gone.", count: 2, counts: "finishers", countBy: "story", stories: ["crate-0000"] }] }, ...more });
+
+    // on save: a draft story is refused, naming it; approved, it saves; outside where the arc applies, refused
+    const draft = await save(arc());
+    expect(draft.status).toBe(400);
+    expect(await error(draft)).toBe('A phase names a story that is not an approved playable story of the lore inside where the arc applies, so nothing was saved. 1. phase 1 "The crates" names the story crate-0000 ("The Lost Crate"), which is draft: a person approves it on the Lore page first');
+    await store.setContentState("crate-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(await error(await save(arc({ scope: { planets: ["naboo"] } })))).toContain("which is played on tatooine, outside where the arc applies (naboo)");
+    expect((await save(arc())).status).toBe(200);
+    // on approval: the story was archived since
+    await store.setContentState("crate-0000", "archived", "operator", "2026-12-16T12:00:00.000Z");
+    const held = await approve("crates-0000");
+    expect(held.status).toBe(400);
+    expect(await error(held)).toMatch(/names the story crate-0000 \("The Lost Crate"\), which is archived: a person approves it on the Lore page first$/);
+    expect(await error(await approve("crates-0000"))).toMatch(/^A phase names a story .*, so it was not approved\. 1\. /);
+    // the arc's page: which phase names a story that is not in the lore
+    const page = (await (await fetch(`${base}/api/arcs/crates-0000`)).json()) as { stories: unknown[] };
+    expect(page.stories).toEqual([{ phase: 0, phaseTitle: "The crates", story: "crate-0000", title: "The Lost Crate", gone: "archived, not in the lore" }]);
+    const list = (await (await fetch(`${base}/api/arcs`)).json()) as Array<{ arc: { id: string }; stories?: unknown[] }>;
+    expect(list.find((a) => a.arc.id === "crates-0000")?.stories).toEqual(page.stories);
+    await store.setContentState("crate-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect((await approve("crates-0000")).status).toBe(200);
+  });
+
   it("with no password, everyone who can reach it is the operator", async () => {
     const store = await openStore({});
     const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });

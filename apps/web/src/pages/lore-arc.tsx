@@ -48,9 +48,11 @@ interface Lists {
   live: LiveType[];
   /** The lore's cast members, to place as characters. */
   cast: Array<{ id: string; title: string }>;
+  /** The lore's approved playable stories, which a phase may name (#497), with the planets they are played on. */
+  stories: Array<{ id: string; title: string; planets: string[] }>;
 }
 
-const NO_LISTS: Lists = { classes: [], regions: [], live: [], cast: [] };
+const NO_LISTS: Lists = { classes: [], regions: [], live: [], cast: [], stories: [] };
 
 // One read for every arc editor on a page.
 let listsLoaded: Promise<Lists> | undefined;
@@ -60,7 +62,8 @@ const loadLists = () =>
     api.warRegions().catch((e: unknown) => ({ regions: [], problem: e instanceof Error ? e.message : String(e) })),
     api.get<ResourcesView>("resources").catch(() => undefined),
     api.get<Content[]>("content?kind=cast").catch(() => [] as Content[]),
-  ]).then(([classes, regions, report, cast]) => {
+    api.get<Content[]>("content?kind=story").catch(() => [] as Content[]),
+  ]).then(([classes, regions, report, cast, stories]) => {
     const seen = new Set<string>();
     const live = (report?.planets ?? []).flatMap((p) => p.types).filter((t) => !seen.has(t.name) && seen.add(t.name));
     return {
@@ -70,6 +73,7 @@ const loadLists = () =>
       ...(regions.problem ? { regionsProblem: regions.problem } : {}),
       live: live.sort((a, b) => a.name.localeCompare(b.name)),
       cast: cast.filter((c) => c.state !== "archived").map((c) => ({ id: c.id, title: c.title })),
+      stories: stories.filter((c) => c.state === "approved" || c.state === "active").map((c) => ({ id: c.id, title: c.title, planets: c.planets ?? [] })),
     };
   }));
 
@@ -865,6 +869,63 @@ function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: n
   );
 }
 
+/**
+ * The playable stories of a phase (#497): approved stories of the lore. A character who finishes one while the phase
+ * runs is in its ledger; with "counted by its stories", each character's first finished story counts one.
+ */
+function StoriesEditor({ at, phase, p, onChange }: { at: string; phase: number; p: ArcPhase; onChange: (patch: Partial<ArcPhase>) => void }) {
+  const lists = useArcLists();
+  const stories = p.stories ?? [];
+  const titleOf = (id: string) => lists.stories.find((s) => s.id === id)?.title;
+  const set = (next: string[]) => onChange({ stories: next, ...(next.length ? {} : { countBy: undefined }) });
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <Label>Its stories</Label>
+      <p className="text-xs text-muted-foreground">
+        Optional: up to {ARC_LIMITS.phaseStories} approved playable stories. While the phase runs, agents are told them and start them for players; whoever finishes one is in the phase&apos;s ledger and paid when it ends.
+      </p>
+      <Field path={`${at}.stories`}>
+        {(invalid) =>
+          lists.stories.length ? (
+            <Combobox
+              label={`Phase ${phase + 1} stories`}
+              many
+              invalid={invalid}
+              choices={lists.stories.map((s) => ({ value: s.id, label: s.title, note: s.planets.length ? s.planets.map(planetName).join(", ") : undefined }))}
+              value={stories}
+              placeholder="Add a story"
+              search="Search the approved stories"
+              empty="No approved story has that name."
+              onPick={(id) => set(stories.includes(id) ? stories.filter((s) => s !== id) : [...stories, id])}
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground">{lists.ready ? "The lore has no approved playable story yet." : "Reading the lore's stories."}</p>
+          )
+        }
+      </Field>
+      {stories.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {stories.map((id) => (
+            <Badge key={id} variant={titleOf(id) || !lists.ready ? "secondary" : "destructive"} className="gap-1">
+              {titleOf(id) ?? (lists.ready ? `${id} (not an approved story)` : id)}
+              <button type="button" aria-label={`Remove ${titleOf(id) ?? id}`} className="rounded-sm opacity-70 hover:opacity-100" onClick={() => set(stories.filter((s) => s !== id))}>
+                <XIcon className="size-3" />
+              </button>
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+      <Field path={`${at}.countBy`}>
+        {() => (
+          <Tick label={`Phase ${phase + 1} counted by its stories`} checked={p.countBy === "story"} disabled={!stories.length || p.count === undefined} onChange={(on) => onChange({ countBy: on ? "story" : undefined })}>
+            Its count is moved by its stories: each player&apos;s first finished story of the phase counts one{p.count === undefined ? " (give it a count first)" : ""}
+          </Tick>
+        )}
+      </Field>
+    </div>
+  );
+}
+
 /** The phases of an arc, in order. Each says what is true while it runs, what ends it, what it pays and what it puts into the world. */
 export function PhasesEditor({ data, onChange }: { data: string; onChange: (data: string) => void }) {
   const { rest, phases } = phasesOf(data);
@@ -935,6 +996,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
                 </Row>
                 <UntilFields at={at} phase={i} p={p} pattern={pattern} onChange={(until) => change(i, { until })} />
               </div>
+              <StoriesEditor at={at} phase={i} p={p} onChange={(patch) => change(i, patch)} />
               <RewardsEditor at={at} phase={i} rewards={p.rewards ?? []} table={table.data?.levels ?? []} held={caps.held} onChange={(rewards) => change(i, { rewards })} />
               <WorldEditor at={at} phase={i} world={p.world ?? []} pattern={pattern} onChange={(world) => change(i, { world })} />
             </div>
