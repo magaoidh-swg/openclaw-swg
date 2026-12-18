@@ -186,6 +186,11 @@ Studio's side, headless Edge on the page's).
   `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
   `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
   `agent.py` reads.
+- **One answer is one message of many parts** in the page: the words before a tool call, the calls, the
+  words after. The box shows as the Writer's words only the text after the newest tool call
+  (`lastWords` in `apps/web/src/lib/writer-said.ts`, #478), drawn as Markdown with assistant-ui's
+  `TextMessagePartProvider` around the chat's own `MarkdownText`: that provider is how a plain string
+  is drawn as a reply outside a thread's message.
 - **What the second request carries.** The conversation again, ending in
   `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
   with a result for every tool call of the message, the game master's included: only the ids of this
