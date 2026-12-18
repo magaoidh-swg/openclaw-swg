@@ -281,6 +281,24 @@ export function turnParts(o: { header: string; instructions?: string; prompt: st
   return { fixed, turn: `${TURN_HEADING}\n${turn}` };
 }
 
+/**
+ * Most characters of a turn's own part that are kept with the turn (#436). Its header, the open tickets (at most
+ * `TURN_TICKETS_MAX` short lines) and the notes (at most `NOTES_MAX` of 200 characters) come to a few thousand.
+ */
+export const TURN_GIVEN_MAX = 8000;
+
+/** The line a kept turn's own part ends with when it was longer than `TURN_GIVEN_MAX`: how much was given and not kept. */
+export const givenCut = (left: number): string => `\n… (cut: ${left} more characters were given to the model and not kept)`;
+
+/**
+ * What is kept of a turn's own part of the prompt (#436): the `turn` half of `turnParts` as the runner was given it, so
+ * a person can read what the model was told for this answer (the open tickets, the notes, where the player stood). It
+ * holds no key and no token: the turn's token is a field of its own, never in the prompt. Cut at `TURN_GIVEN_MAX`.
+ */
+export function keptGiven(turn: string): string {
+  return turn.length <= TURN_GIVEN_MAX ? turn : `${turn.slice(0, TURN_GIVEN_MAX)}${givenCut(turn.length - TURN_GIVEN_MAX)}`;
+}
+
 /** The whole system prompt, the two parts together: for a runner that sends one text. */
 export function turnSystem(o: Parameters<typeof turnParts>[0]): string {
   const { fixed, turn } = turnParts(o);
