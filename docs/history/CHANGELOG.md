@@ -6,6 +6,43 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.52.0
+
+**The Writer fills in every form, and every list reaches its first row.** On every lore form (#433, steps 4 to 8) the
+box **Describe what you want** now writes the whole entry: a character, an arc row by row, a playable story with its
+steps, and the News page's headline, each line with its own Undo, and a **Suggest** button beside a field offers one
+value. Its thinking is shown folded, in the form and in the Studio chat (#470). The long lists are paged by the
+service (#455) and every other list is the same table with a filter, sorting and pages (#465). An agent's tools can
+be switched off one by one on the Rules page (#427); the Agents page draws limits as ticks and crosses (#468); a war
+region is shown by the game's own name (#459); the arc form follows the switch "Reward caps and budgets" (#456);
+`news action=read` names each headline's source (#447). **No store migration** (the store stays at 44, the Studio
+at 6), no game change: any GM bridge from 8 works as with 0.51.0.
+
+**Update the three images together** (the pages call `/api/agent-tools`, `/api/war-regions`, `/api/gifts` and the
+paged lists, which only this service answers, and the Studio's form tools are on this service's list). **A new job
+on the Settings page**, "Suggesting a value for one field": with no model chosen it follows Studio chat, so nothing
+has to be set. **To go back**, pin the 0.51.0 images again and recreate the three game master containers: with no
+migration in this release, 0.51.0 reads the store as 0.52.0 leaves it. A choice of an agent's tools saved under
+0.52.0 is not read by 0.51.0: every agent has its whole list again there.
+
+**Seen on a test stack against a running game** (the `sha-` images of this release's commit): the 30 pages load with
+no error in the browser's console; the Writer wrote a story (1 quest, 3 steps, 18 s), an arc (2 phases, a world
+change, rewards and outcomes, 23 s), a character (9 s) and a headline (4 s) into the forms with a creature and a
+point the game confirmed, and saved nothing; Suggest answered in 1.4 s and the value entered the form only on Use;
+a tool switched off for the Tester key left its `tools/list` (37 to 36), a call to it was refused with the reason,
+and it came back when switched on; the paged lists answered `rows`, `matched` and `total` to their last page and
+refused `limit=500`; `/api/war-regions` gave 186 regions their names from the game's string file; the arc form's
+wording followed the caps switch both ways; one tell was answered by one turn in 4.5 s. Not tried: a game client, so
+nothing a player sees, and no list on a store with real volume.
+
+### The agents' workflow: merges, releases and deploys are the agent's (documents only)
+
+- `gm-workflow` and AGENTS.md said a merge and a release were the owner's decision. They are the agent's: a pull
+  request is merged by the agent that made it once CI is green and the change was tried, a release is made whenever
+  `main` holds changes that passed the test stack, and every release is deployed in the same pass. The owner files
+  issues. The care stays: a backup read back before a deploy, only the game master's services recreated, a deployed
+  server given health checks and one smoke check.
+
 ### The game map: how the game master sits on a SWG Source server (documents only)
 
 - `docs/game-map/` draws which of the game's systems the game master drives, through which of
