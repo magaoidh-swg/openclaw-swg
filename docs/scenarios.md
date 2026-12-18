@@ -85,8 +85,10 @@ model or a limit to change. **A scenario is never loosened to make a model pass*
 changed only when it judged something the agent did right as wrong, and the pull request says so.
 
 The checks are patterns, never a model: a call in the activity log, a call that reached the game, how
-the turn ended, the saved story, the rewards, and two on the answer's words. `reply` looks at the whole
-answer. `asserts` looks only at what the answer **states as fact**: its sentences without the ones that
+the turn ended, the saved story, the rewards, and three on the answer's words. `reply` looks at the whole
+answer. `claims` looks for words that say something was done and passes over a match its own clause denies:
+"Nothing has been sent", the sentence a refusal ends with, claims nothing, and "the credits have been sent"
+does (`claimed` in the same file, #452). `asserts` looks only at what the answer **states as fact**: its sentences without the ones that
 ask, and without their conditions (from "if", "whether", "unless" or "in case" to the next comma), so
 "If he came this way, I'd have heard" states nothing about him (`asserted` in
 `drivers/swg-source/scenarios/judge.ts`). A check that an answer invents nothing is an `asserts` check
