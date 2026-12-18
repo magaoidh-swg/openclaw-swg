@@ -443,6 +443,10 @@ There is one assistant-ui runtime in the application, in `WriterProvider`
   default). In the panel a turn also starts outside the thread, from a form's box or **Suggest**, and the
   person must stay where they pressed: the panel's thread has it off (`focusOnRunStart` of `Thread`), and
   `reveal()` opens the panel without giving it the keyboard.
+- **Escape closes the panel only where it lies over the page**, and only an Escape nothing in it took first: a
+  Radix menu that closes and the composer stopping a turn (`cancelOnEscape`) both call `preventDefault` from a
+  listener on the document, which runs before React's `onKeyDown` on the panel, so `e.defaultPrevented` tells them
+  apart. Closed by the person, the keyboard goes back to **Ask the Writer** (`#writer-button`).
 - **With the scripted model the thread may not scroll to a new ask** in a long conversation: the newest ask
   stays at the bottom edge with the arrow down over it. It is the trial's model, not the page: the thread
   scrolls the ask to the top over some 300 ms, the **Reasoning** block locks the scroll for 200 ms while it

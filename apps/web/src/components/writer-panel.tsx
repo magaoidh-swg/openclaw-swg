@@ -8,8 +8,10 @@ import { Link, useLocation } from "react-router";
 import { WriterThread } from "@/components/writer-thread";
 import { Button } from "@/components/ui/button";
 import { useWriter } from "@/lib/writer";
-import { panelOn } from "@/lib/writer-panel";
+import { docked, panelOn } from "@/lib/writer-panel";
 import { cn } from "@/lib/utils";
+
+const BUTTON = "writer-button";
 
 /** In the menu, on every page of a server that has the Studio: opens and closes the panel. */
 export function WriterButton() {
@@ -17,7 +19,7 @@ export function WriterButton() {
   const { pathname } = useLocation();
   if (!has || !panelOn(pathname)) return null;
   return (
-    <Button type="button" variant={open ? "secondary" : "outline"} size="sm" className="justify-start" aria-expanded={open} aria-controls="writer-panel" onClick={() => setOpen(!open)}>
+    <Button id={BUTTON} type="button" variant={open ? "secondary" : "outline"} size="sm" className="justify-start" aria-expanded={open} aria-controls="writer-panel" onClick={() => setOpen(!open)}>
       <MessageSquareTextIcon aria-hidden />
       Ask the Writer
     </Button>
@@ -28,10 +30,22 @@ export function WriterPanel() {
   const { has, open, setOpen, info, conversation, loading, begin, running, focus } = useWriter();
   const { pathname } = useLocation();
   if (!has || !open || !panelOn(pathname)) return null;
+  // Closed by the person, the keyboard goes back to the button that opens it: the panel's own controls are gone.
+  const close = () => {
+    setOpen(false);
+    document.getElementById(BUTTON)?.focus();
+  };
   return (
     <aside
       id="writer-panel"
       aria-label="The Writer"
+      // Over the page the panel is a drawer, and Escape closes it. Not beside the page, where it hides nothing; and
+      // not an Escape something in it took first (a menu that closed, a turn the composer stopped: both prevent it).
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || docked(window.innerWidth)) return;
+        e.preventDefault();
+        close();
+      }}
       className={cn(
         // over the page: the whole screen at a phone's width, a drawer from 640 pixels
         "fixed inset-0 z-40 flex flex-col bg-background sm:left-auto sm:w-[26rem] sm:border-l sm:shadow-xl",
@@ -45,7 +59,7 @@ export function WriterPanel() {
           <SquarePenIcon aria-hidden />
           New conversation
         </Button>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close the Writer's panel" onClick={() => setOpen(false)}>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close the Writer's panel" onClick={close}>
           <XIcon aria-hidden />
         </Button>
       </header>

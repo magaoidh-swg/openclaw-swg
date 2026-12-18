@@ -29,7 +29,7 @@ What a person sees:
   page shows the same one at full width with the list of your others, and the one you open there is the one the
   panel goes on in. **New conversation** in the panel begins another; the Studio makes it with its first ask.
 - From 1280 pixels of width the panel stands beside the page; on a narrower window it lies over the page (the
-  whole screen at a phone's width) until you close it. It is not on the Studio page.
+  whole screen at a phone's width) until you close it or press Escape. It is not on the Studio page.
 - **On a page with a form** of the Lore or the headline's form, the composer reads **This form**: the Writer sees
   that form and fills it in, and a follow-up typed in the panel ("make it three phases") changes the same form.
   A story's form is written by the model of **Writing a story** and an arc's by that of **Writing an arc**, as
