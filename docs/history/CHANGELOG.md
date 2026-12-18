@@ -6,6 +6,57 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A field a lore entry's kind does not have is refused, for every kind (#494)
+
+**Read this before you update a running server.** A save of a lore entry now refuses what it took before.
+No migration, and no entry in the store is changed. What an update does to the entries a server already holds:
+
+- **Every entry is read as before**: listed, opened, told to agents, approved, sent back, archived, copied, and an
+  arc that runs keeps running. Nothing is taken out of any of them.
+- **An entry that holds a field its kind does not have is refused at its next save**, with a sentence that names the
+  field, and nothing is written. On the **Lore** page such an entry opens with a red box above the save button,
+  **Fields this entry cannot keep**: each field, what it holds, and a button **Take out …**. The save button waits
+  until none is left. If what a field says matters, write it into the text (or, for a character, into "What it
+  knows") before you take it out.
+- **To find such entries before the update**, read the lore from the data API (`GET /api/content`) and look at
+  `data` of each entry that is not a playable story: a setting, a theme and the three templates should hold `{}`;
+  an event only `holiday` and `attendance`; a character only `mobile`, `mood` and `knows`; a place only `planet`,
+  `x`, `z` and `seen`; an arc only `phases`, `outcomes`, `audience`, `schedule`, `pattern` and `from`.
+- **A character's free details are no longer taken.** The Lore page's rows "Other details" (a name and a value,
+  such as "faction: hutt") are gone for every kind. For a character they were told to it when it answers players by
+  itself; those an entry already holds are still told, and no new one is saved. What a character knows is "What it
+  knows".
+- **An approved pattern that holds such a field still writes its drafts.** The draft is written without the field,
+  and the pattern's log says which field was left out.
+
+What changed:
+
+- A save refuses a key of `data` that the entry's kind does not have, for a setting, a theme, an event, a
+  character, a place, the three templates and an arc. It names the key, the fields the kind has, and what to do:
+  `data.creature is not a field of a cast entry. The data of a cast entry has mobile, mood and knows: take it out,
+  and put what it says in one of those or in the entry's text`. Before, such a key was kept and read by nothing: a
+  character saved with `data.creature` was taken, and was then looked up and placed as nothing, because the check
+  and the placement read `data.mobile`. A playable story already refused what its plan does not take.
+- One check says it: the web application's save (`POST /api/content`), its check that saves nothing
+  (`POST /api/content/check`), the tool `draft`, and the Writer's form tools.
+- It is asked last, so what is wrong with a field the kind does have is said first. The check that reports goes on
+  without the field and lists what the game refuses as well, so on an entry kept from before, a value the Writer
+  sets is still held to the game.
+- The two fields the service writes itself are still taken, from anyone and with any shape: a place's `seen` (a
+  good spot kept from a world change) and an arc's `from` (the pattern a draft was filled from). An entry the
+  service made is edited and saved as before.
+- The list of each kind's fields is `KIND_DATA_FIELDS`, now in `packages/core/kind-fields.ts`; the field tables of
+  `docs/design/domain.md` are generated from it and show the service's two fields as such, and
+  `tests/generated.test.ts` holds the tables to what a save takes. **A change that adds a field to a kind adds it
+  there, or a save refuses it.**
+- The description of `draft` says it: a setting, a theme and a template take no `data`.
+
+Tried: a service built from `main` saved a character, a theme and an arc with such fields into a SQLite store; the
+service of this change, started on that store, listed and opened each, showed the fields on the Lore page in
+Playwright's headless shell (light and dark, 1280 and 390 wide), refused each save by name, archived and copied
+them as they were, and saved the character as version 2 once its three fields were taken out. With no game and no
+model. Not yet seen on a test stack.
+
 ## Server 0.54.0
 
 **The Studio's choice moves into the composer, and the world's content gets its model on paper.** On the Studio page

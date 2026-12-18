@@ -186,6 +186,7 @@ import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { strayFields } from "../../packages/core/kind-fields.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
 
@@ -2932,7 +2933,10 @@ export function createGm(d: GmDeps) {
           }
           const saved = await store.saveContent({ ...input, author: "both" }, "resource report", nowIso);
           await store.kvSet(done, saved.id);
-          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page`, nowIso);
+          // a field the pattern holds and an arc does not have is not carried into its drafts (fillPattern, #494): the log says which
+          const left = strayFields("arc", JSON.parse(arc.data));
+          const leftOut = left.length ? `. Left out of the draft: ${left.map((key) => `data.${key.slice(0, 40)}`).join(", ")}, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page` : "";
+          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page${leftOut}`, nowIso);
           written.push(saved.id);
           break;
         }

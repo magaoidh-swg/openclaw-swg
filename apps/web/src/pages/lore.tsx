@@ -8,13 +8,13 @@ import { Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
 import { outsidePlanets, planetsBadge, whereOptions } from "@/lib/scope";
-import { Group, Pairs } from "@/components/schema-form";
+import { Group } from "@/components/schema-form";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
-import { CAST_KNOWS, formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
+import { CAST_KNOWS, formProblems, problemOf, stillNeeded, strayDetails, strayWords, used, type FieldProblem } from "@/lib/lore-form";
 import { DescribeBox, type Writer } from "@/components/describe-box";
 import { SuggestButton, Suggested, SuggestingFields } from "@/components/suggest";
 import { notSuggestedAnswer, suggestAsk, suggestedAnswer, suggestedFields, suggestField, suggestFieldTool, suggestionUsed, type Suggestion } from "@/lib/suggest";
@@ -203,7 +203,7 @@ function StartingSetting() {
   );
 }
 
-/** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
+/** The details a kind carries, as fields. It carries no other: the service refuses one (#494), and StrayDetails lists what an older entry holds. */
 const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string; catalog?: CatalogKind; optional?: boolean }>>> = {
   cast: [
     { key: "mobile", label: "Appears as", help: "The creature it is when placed.", placeholder: "noble", catalog: "creature" },
@@ -470,15 +470,9 @@ function EventAttendance({ id }: { id: string }) {
 function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; data: string; problems: readonly FieldProblem[]; onChange: (data: string) => void }) {
   const held = detailsOf(data);
   const lists = LISTS[kind] ?? [];
-  // a list has rows of its own below: it is not one of the "other details"
-  const known = [...(DETAILS[kind] ?? []), ...lists.map((list) => ({ ...list, number: false, list: true }))];
   const fields = DETAILS[kind] ?? [];
   const write = (next: Record<string, unknown>) => onChange(dataOf(next));
   const set = (key: string, value: unknown) => write(detailSet(held, key, value));
-  const own = (key: string) => kind === "event" && (key === "holiday" || key === "attendance");
-  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || own(key)));
-  // an event's holiday and its attendance have their own fields above
-  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key) && !own(key)));
   return (
     <div className="flex flex-col gap-4">
       {kind === "event" ? <HolidayPicker value={typeof held.holiday === "string" ? held.holiday : ""} onChange={(v) => set("holiday", v || undefined)} /> : null}
@@ -523,11 +517,33 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
           </div>
         );
       })}
-      <div className="flex flex-col gap-1.5">
-        <Label>Other details (optional)</Label>
-        <p className="text-xs text-muted-foreground">Facts an agent gets with this entry, each with a name.</p>
-        <Pairs id="detail" value={others} placeholders={{ name: "faction", value: "hutt" }} onChange={(more) => write({ ...fixed, ...more })} />
-      </div>
+    </div>
+  );
+}
+
+/**
+ * The details an entry holds that its kind does not have (#494). The service refuses a save with one, so an entry
+ * kept from before it did is shown with each of them, what it holds, and a button that takes it out. Nothing adds one.
+ */
+function StrayDetails({ kind, data, problem, onChange }: { kind: ContentKind; data: string; problem?: FieldProblem; onChange: (data: string) => void }) {
+  const stray = strayDetails(kind, data);
+  if (!stray.length) return null;
+  const held = detailsOf(data);
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-destructive/50 p-3">
+      <Label>Fields this entry cannot keep</Label>
+      <Problem of={problem} />
+      <ul aria-label="Fields this entry cannot keep" className="flex flex-col gap-1.5">
+        {stray.map((key) => (
+          <li key={key} className="flex flex-wrap items-baseline gap-2 text-sm">
+            <span className="font-medium">{key}</span>
+            <span className="min-w-0 break-words text-muted-foreground">{strayWords(held[key])}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => onChange(dataOf(detailSet(held, key, undefined)))}>
+              Take out {key}
+            </Button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -858,6 +874,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
           ) : (
             <DetailsEditor kind={draft.kind} data={draft.data} problems={problems} onChange={(data) => set("data", data)} />
           )}
+          <StrayDetails kind={draft.kind} data={draft.data} problem={problemOf(problems, "details-stray")} onChange={(data) => set("data", data)} />
           <div className="flex flex-wrap items-center gap-3">
             <Button onClick={save} disabled={saving || needed.length > 0}>
               {id ? "Save a new version" : "Create draft"}

@@ -6,13 +6,14 @@
  *         its shape (checkContent) → the game (a story's plan, an arc's world changes, an event's holiday,
  *         a cast member's creature) → where it applies → when it runs
  *     → refused, with what is wrong; or taken, with the names the game could not be asked about
+ *     a field the kind does not have (#494) is said first and the rest is checked without it: it hides nothing
  *
  * The save route of the web application runs this and then saves; `POST /api/content/check` runs this and
  * stops. So "would this be accepted?" has one answer, and a value is refused before it is in a form
  * exactly when a save would refuse it. Nothing here writes: the store is only read.
  */
 import { checkPhases, type ArcPhase } from "./arc.js";
-import { checkContent, ContentProblem, type ContentInput } from "./content.js";
+import { checkContent, ContentProblem, StrayProblem, type ContentInput } from "./content.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameKind, type NameRef, type NameVerdict } from "./names.js";
 import { everyQuest, planRefs, type Plan } from "./plan.js";
 import { scheduleProblemsIn, scheduleRefusal } from "./schedule.js";
@@ -99,14 +100,32 @@ export async function checkDraft(deps: CheckDeps, body: Record<string, unknown>,
   const { store } = deps;
   let input: ContentInput;
   let old: Content | undefined;
+  // A field the kind does not have (#494) is said, and the rest of the entry is checked without it: an entry kept
+  // from before such a field was refused is then told everything else a change to it made wrong, not that alone.
+  let stray: string | undefined;
   try {
     old = await store.getContent(id);
     // where it applies: as sent, or kept as it was when the request does not name it
-    input = checkContent({ ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope }, id, deps.ground);
+    const raw = { ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope };
+    try {
+      input = checkContent(raw, id, deps.ground);
+    } catch (e) {
+      if (!(e instanceof StrayProblem)) throw e;
+      stray = e.message;
+      input = checkContent({ ...raw, data: e.without }, id, deps.ground);
+    }
   } catch (e) {
     if (e instanceof ContentProblem) return refused([e.message], e.message);
     throw e;
   }
+  const rest = await checkAgainstGame(deps, input, old, id);
+  if (stray === undefined) return rest;
+  return rest.ok ? refused([stray], stray) : refused([stray, ...rest.problems], `${stray}. ${rest.refusal}`);
+}
+
+/** The checks after an entry's shape: the game, the names it holds, where it applies and when it runs. */
+async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Content | undefined, id: string): Promise<DraftVerdict> {
+  const { store } = deps;
   if (input.kind === "story" && deps.verifyStory) {
     const problems = await deps.verifyStory(JSON.parse(input.data) as Plan);
     if (problems.length) return refused(problems, `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${numbered(problems)}`);

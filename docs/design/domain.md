@@ -6,7 +6,7 @@ world move, with each place it is done by hand or not done at all.
 
 **How to read it.** Sections 1 to 9 say what is true of the code now. Sections 10 and 11 are
 proposals: the decisions the design takes and the changes they need, each with its reason and its
-cost. Nothing in 10 or 11 is built until its issue is.
+cost. Nothing in 10 or 11 is built until its issue is; section 11 marks a change that is.
 
 **Sources.** Read from this repository at `c4dd47f` (server 0.53.0) and from the game's sources:
 scripts and tables
@@ -21,9 +21,10 @@ the point. What could not be confirmed in a file is marked *unverified* and list
 `draft` read (`packages/core/content-form.ts`) and from a playable story's own list (`PLAN_FIELDS`,
 `packages/core/plan.ts`). `tests/generated.test.ts` fails when a kind or a field is in the code and
 not here. In those tables "Held to" is what the description itself says of a value; what is looked
-up in the game is in section 6. The tables hold what a form or `draft` may send. Two fields are
-written by the service alone and stand here by hand: a place's `seen` (4.5) and an arc's `from`
-(4.10).
+up in the game is in section 6. The tables hold what a form or `draft` may send, and the two
+fields the service writes itself, marked "written by the service": a place's `seen` (4.5) and an
+arc's `from` (4.10). **A table is the whole list**: a save refuses a field of `data` that its
+kind's table does not have (`KIND_DATA_FIELDS`, `packages/core/kind-fields.ts`; section 3).
 
 ---
 
@@ -154,11 +155,36 @@ Beside those, the store keeps for every entry (`Content`, `packages/core/store.t
 |---|---|---|
 | `id` | text, `^[a-z0-9-]{3,60}$` | Made from the title when it is first saved; never changes |
 | `kind` | one of `CONTENT_KINDS` (`store.ts:225`) | Never changes after the first save (`checkDraft` keeps the old kind) |
-| `data` | JSON text, up to 8,000 characters (60,000 for a story) | The kind's own fields; section 4 |
+| `data` | JSON text, up to 8,000 characters (60,000 for a story) | The kind's own fields and no other; section 4 and "What `data` may hold" below |
 | `state` | `draft`, `approved`, `active`, `ended`, `archived` | Below |
 | `author` | `human`, `ai`, `both` | Who wrote its versions |
 | `scope` | none, or `{"planets":[...]}` | Where it applies; section 7 |
 | `version`, `created`, `updated` | number, two times | Each save is a new version, kept in `content_history` |
+
+**What `data` may hold.** Only the fields of the entry's kind: the tables of section 4, which are
+`KIND_DATA_FIELDS` (`packages/core/kind-fields.ts`) for every kind but a playable story and
+`PLAN_FIELDS` (`packages/core/plan.ts`) for that. A setting, a theme and the three templates have
+none.
+
+- **A save refuses any other key by name**, with the fields the kind has and what to do:
+  `data.creature is not a field of a cast entry. The data of a cast entry has mobile, mood and
+  knows: take it out, and put what it says in one of those or in the entry's text`. It is one
+  check (`checkContent`, `packages/core/content.ts`), so the web application's save and its check
+  that saves nothing, the tool `draft` and the Writer's form tools all say that sentence. It is
+  asked last, so what is wrong with a field the kind does have is said first; and the check that
+  reports (`checkDraft`, `packages/core/content-check.ts`) goes on without the key, so it hides
+  nothing the game would refuse.
+- **The two fields the service writes** (`seen`, `from`) are taken as they stand from anyone: an
+  entry the service made is edited and saved again with them. Their shape is not checked.
+- **An entry saved before a save refused such a key keeps it.** No migration touches the store.
+  The entry is read, listed, told to agents, approved, archived and copied as it is. Its next save
+  is refused with the sentence above, and nothing is written. The Lore page lists each such field
+  with what it holds and a button that takes it out ("Fields this entry cannot keep"), and its
+  save button waits until none is left. Three readers still meet such a field: a character that
+  answers by itself is told its cast entry's (`details`, `drivers/swg-source/voice.ts`); a draft
+  written from a pattern leaves the pattern's out, and the pattern's log says which
+  (`fillPattern`, `packages/core/pattern.ts`); a copy and a yearly arc's next draft carry it, and
+  are refused for it when a person first saves them.
 
 **3. Its life.**
 
@@ -208,7 +234,7 @@ line for each entry (id, kind, title, dates, where, summary: `formatContentLine`
 <!-- fields:setting -->
 Takes `planets` (where it applies).
 
-No field of its own: nothing reads this kind's `data`.
+No field of its own: a save refuses any field in `data`.
 <!-- /fields:setting -->
 
 3. **Life.** The common one. Nothing ends it but a person.
@@ -234,7 +260,7 @@ its own heading, in every `situation`. And a theme with no time behaves as a set
 <!-- fields:theme -->
 Takes `planets` (where it applies).
 
-No field of its own: nothing reads this kind's `data`.
+No field of its own: a save refuses any field in `data`.
 <!-- /fields:theme -->
 
 3. **Life.** The common one. **It has no time**: `appliesNow` (`content.ts:148`) answers "always"
@@ -256,7 +282,7 @@ No field of its own: nothing reads this kind's `data`.
    inside `planets` (`checkContent`, `content.ts`).
 
 <!-- fields:event -->
-Takes `planets` (where it applies).
+Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -305,7 +331,7 @@ Takes `planets` (where it applies).
 2. **Fields.** None is needed. `mobile` is looked up in the game's creatures on save (`draftRefs`).
 
 <!-- fields:cast -->
-Takes `planets` (where it applies).
+Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -324,8 +350,9 @@ Takes `planets` (where it applies).
    defeated, `dsrc/script/gm/gm_world.java:60-132`). Placement is refused when the entry is not in
    canon, is for other planets, or names no `mobile`.
 6. **Told.** `lore`: counted under ALSO IN THE LORE; `lore kind=cast` lists them. Not in
-   `situation`. A character that answers by itself and names this entry is told who it is (summary,
-   text and details) and its `knows`, one fact a line; it is told to know nothing of this server
+   `situation`. A character that answers by itself and names this entry is told who it is (summary
+   and text, and any field kept from before a save refused it, section 3) and its `knows`, one fact
+   a line; it is told to know nothing of this server
    beyond them (`drivers/swg-source/voice.ts`).
 
 ### 4.5 `place`
@@ -334,18 +361,18 @@ Takes `planets` (where it applies).
 2. **Fields.** All three are needed.
 
 <!-- fields:place -->
-Takes no `planets`: its planets are those its own fields name.
+Takes no `planets`: its planets are those its own fields name. A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
 | `data.planet` | text | yes | the shape `planet`: `^[a-z0-9_]{2,32}$` | A place: its planet, as the game names it. |
 | `data.x` | number | yes | -8000 to 8000 | A place: x, from -8000 to 8000: a point a player can stand on. |
 | `data.z` | number | yes | -8000 to 8000 | A place: z, from -8000 to 8000: a point a player can stand on. |
+| `data.seen` | written by the service | no | taken as it stands | When and from which world change a person kept the point as a good spot, and what stood there: {at, from, what} (spots.ts). |
 <!-- /fields:place -->
 
-   Written by the service only, in no form: `data.seen {at, from, what}`, when and from which world
-   change a person kept the point, and what stood there. A place that has it is a "good spot" and
-   is listed first (`placeOf`, `canonPlaceLines`, `packages/core/spots.ts`).
+   `data.seen` is in no form. A place that has it is a "good spot" and is listed first (`placeOf`,
+   `canonPlaceLines`, `packages/core/spots.ts`).
 
 3. **Life.** The common one. A person can keep a world change's point as a place:
    `POST /api/world/<id>/spot` saves it approved (`spotFrom`, `packages/core/spots.ts`).
@@ -416,19 +443,19 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 <!-- fields:story_template -->
 Takes `planets` (where it applies).
 
-No field of its own: nothing reads this kind's `data`.
+No field of its own: a save refuses any field in `data`.
 <!-- /fields:story_template -->
 
 <!-- fields:scene_template -->
 Takes `planets` (where it applies).
 
-No field of its own: nothing reads this kind's `data`.
+No field of its own: a save refuses any field in `data`.
 <!-- /fields:scene_template -->
 
 <!-- fields:chronicle_template -->
 Takes `planets` (where it applies).
 
-No field of its own: nothing reads this kind's `data`.
+No field of its own: a save refuses any field in `data`.
 <!-- /fields:chronicle_template -->
 
 3. **Life.** The common one.
@@ -449,7 +476,7 @@ No field of its own: nothing reads this kind's `data`.
    `pattern`; it has no schedule and no dates and is never started (`checkContent`).
 
 <!-- fields:arc -->
-Takes `planets` (where it applies).
+Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -481,6 +508,7 @@ Takes `planets` (where it applies).
 | `data.pattern.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Only types on this planet. |
 | `data.pattern.rare` | true or false | no | its type only | Rare types only. |
 | `data.pattern.minDays` | whole number | no | 1 to 21 | The fewest days left a type may have (3 when left out). |
+| `data.from` | written by the service | no | taken as it stands | The pattern a drafted arc was filled from, with the resource type and its planet: {pattern, type, planet} (pattern.ts). |
 <!-- /fields:arc -->
 
    **A phase** (`checkPhases`, `packages/core/arc.ts`). It ends by its `days`, by its `count`, or
@@ -888,7 +916,7 @@ flowchart LR
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
 | G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
-| G10 | **Unknown fields in `data` are kept without a word** for a setting, a theme, an event, a cast entry, a place and the templates. A story and an arc's phases, schedule and attendance refuse them. So a cast entry saved with `data.creature` is taken, and its creature is then checked by nothing and placed as nothing: the check and the placement read `data.mobile` (`worldRefs`, `packages/core/names.ts:146-154`; `putIn`, `drivers/swg-source/gm.ts`). The examples of the tool `draft` are held to the fields it describes by a test (`drivers/swg-source/tool-docs.test.ts`); the save is held to nothing. What an example wrote there before is in the [changelog](../history/CHANGELOG.md) | `checkContent`, `packages/core/content.ts`; the last test of the field tables in `tests/generated.test.ts` shows it |
+| G10 | **Closed (#494): a field in `data` that the kind does not have is refused**, for every kind, by name (section 3). Left of it: an entry saved before keeps such a field until a person takes it out, and the two fields the service writes (`seen`, `from`) are taken with any shape. The check and the placement of a cast entry read `data.mobile` (`worldRefs`, `packages/core/names.ts`; `putIn`, `drivers/swg-source/gm.ts`), and `data.creature` is refused with that name | `checkContent`, `packages/core/content.ts`; `tests/generated.test.ts` holds the tables to what a save takes |
 | G11 | **A setting and a theme differ only in how much of their text is sent**, and nothing on the form says so. A theme is not told to a character that answers by itself unless a setting applies there | 4.1, 4.2; `everyoneKnows` |
 | G12 | **The setting is in three places**: the kind, a theme with no time, and one line of the configuration | `main.ts:317`; `lore` and `situation` in `gm.ts` |
 | G13 | **The end of an arc proposes nothing.** What follows exists only if a person wrote and armed it before | No code |
@@ -1069,7 +1097,7 @@ client or the game's database.
 
 | | Issue | Change | Decision | Closes | Before or after |
 |---|---|---|---|---|---|
-| 1 | #494 | An unknown field in `data` is refused for every kind | D5 | G10 | First: it is small, and every later change adds fields to kinds that take anything today |
+| 1 | #494 | An unknown field in `data` is refused for every kind. **Built** (section 3) | D5 | G10 | First: it is small, and every later change adds its fields to `KIND_DATA_FIELDS`, or a save refuses them |
 | 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock | D3 | G2, half of G1 | After 1. Before 3 |
 | 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
 | 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
