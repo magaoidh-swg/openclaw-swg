@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { WhenItRuns } from "@/components/when-it-runs";
-import { PatternEditor, PhasesEditor } from "@/pages/lore-arc";
+import { ArcMissing, PatternEditor, PhasesEditor, useArcMissing } from "@/pages/lore-arc";
 import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
@@ -525,6 +525,8 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const dated = draft.kind === "event";
+  // an arc: what the service would refuse, so the button stays off until nothing is missing (lib/arc-form.ts)
+  const missing = useArcMissing(draft);
   async function save() {
     setSaving(true);
     try {
@@ -613,7 +615,7 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
                 Planets go in "Where it applies" above, where they are checked and used. For a single character, a playable story is the better fit.
               </p>
             </div>
-            <PatternEditor data={draft.data} onChange={(data) => set("data", data)} />
+            <PatternEditor data={draft.data} title={draft.title} summary={draft.summary} onChange={(data) => set("data", data)} />
             <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
             {isRecord(readDetails(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
           </>
@@ -623,10 +625,11 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           <DetailsEditor kind={draft.kind} data={draft.data} onChange={(data) => set("data", data)} />
         )}
         <div>
-          <Button onClick={save} disabled={saving}>
+          <Button onClick={save} disabled={saving || missing.length > 0}>
             {id ? "Save a new version" : "Create draft"}
           </Button>
         </div>
+        <ArcMissing list={missing} />
       </CardContent>
     </Card>
   );

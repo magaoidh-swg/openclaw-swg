@@ -6,6 +6,16 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The arc form** (#431). "Start this arc from the resource market" replaces "A pattern for a resource's
+  life": the classes are picked from the game's own list by the name players see, slots go in at the cursor
+  by a button, and the title and summary are shown filled in with a live resource type. A phase's rewards
+  show what each level is paid, every 10 levels and at the level the reward table stops cutting, with what
+  the arc's budget allows. Every part of a world change is a control: a war score's side, points and a
+  region from the game's own list for the planet. Every arc field says what is wrong while you type, and
+  the save button stays off with a list of what is missing. New: `GET /api/resources/classes` and
+  `GET /api/war-regions`, both read from tables the game ships. The form's rules are one file held to
+  the service's check by a test (`apps/web/src/lib/arc-form.ts`). No store migration, no game change.
+
 ## Server 0.48.0
 
 A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A

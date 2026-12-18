@@ -82,7 +82,12 @@ export interface ArcProblem {
   where: string;
   /** Why, for the field itself: "credits need an amount". */
   why: string;
+  /** Nothing is there yet, so the field says so only once a person has been in it; a wrong value says so at once. */
+  missing: boolean;
 }
+
+/** How a problem reads when its field is still empty. */
+const MISSING = /^(needed|give |say |name |choose |credits need|experience needs|an arc has)/;
 
 /** What an arc is checked as: its words, its structured fields, its dates, and the lists the game gave. */
 export interface ArcInput {
@@ -202,7 +207,8 @@ const NPC_ONLY = ["mobile", "cast", "count", "radius", "level", "attackable", "r
 function placeProblems(w: Rec, path: string, where: string, add: Add): void {
   if (typeof w.planet !== "string" || !ARC_SHAPES.planet.test(w.planet.trim().toLowerCase())) add(`${path}.planet`, where, "choose the planet");
   for (const key of ["x", "z"] as const) {
-    if (typeof w[key] !== "number" || !Number.isFinite(w[key]) || Math.abs(w[key] as number) > ARC_LIMITS.coordinate) add(`${path}.${key}`, where, `${key}: a number from -${n(ARC_LIMITS.coordinate)} to ${n(ARC_LIMITS.coordinate)}`);
+    if (w[key] === undefined || w[key] === null) add(`${path}.${key}`, where, `give ${key}, from -${n(ARC_LIMITS.coordinate)} to ${n(ARC_LIMITS.coordinate)}`);
+    else if (typeof w[key] !== "number" || !Number.isFinite(w[key]) || Math.abs(w[key] as number) > ARC_LIMITS.coordinate) add(`${path}.${key}`, where, `${key}: a number from -${n(ARC_LIMITS.coordinate)} to ${n(ARC_LIMITS.coordinate)}`);
   }
 }
 
@@ -217,7 +223,8 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
     const not = (keys: readonly string[], why: string) => keys.filter((k) => given(w[k])).forEach((k) => add(`${at}.${k}`, what, `${k} ${why}`));
     if (w.kind === "gcw") {
       if (!(ARC_SIDES as readonly unknown[]).includes(w.side)) add(`${at}.side`, what, "choose the side that gains");
-      if (!whole(w.points, 1, ARC_LIMITS.warPoints)) add(`${at}.points`, what, `points: a whole number from 1 to ${n(ARC_LIMITS.warPoints)}`);
+      if (!given(w.points)) add(`${at}.points`, what, `give the points, from 1 to ${n(ARC_LIMITS.warPoints)}`);
+      else if (!whole(w.points, 1, ARC_LIMITS.warPoints)) add(`${at}.points`, what, `points: a whole number from 1 to ${n(ARC_LIMITS.warPoints)}`);
       if (given(w.region)) {
         if (typeof w.region !== "string" || !ARC_SHAPES.region.test(w.region.trim())) add(`${at}.region`, what, "choose the region");
         else if (regions?.length && !regions.includes(w.region.trim())) add(`${at}.region`, what, `${w.region} is not a war region of this game: choose one`);
@@ -236,7 +243,8 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
     if (w.kind === "lair") {
       if (!given(w.lair)) add(`${at}.lair`, what, "name the lair type");
       else if (typeof w.lair !== "string" || !ARC_SHAPES.lair.test(w.lair.trim())) add(`${at}.lair`, what, "the lair type: lower-case letters, digits and _, such as bantha_herd");
-      if (!whole(w.level, 1, ARC_LIMITS.level)) add(`${at}.level`, what, `level: a whole number from 1 to ${ARC_LIMITS.level}`);
+      if (!given(w.level)) add(`${at}.level`, what, `give the level, from 1 to ${ARC_LIMITS.level}`);
+      else if (!whole(w.level, 1, ARC_LIMITS.level)) add(`${at}.level`, what, `level: a whole number from 1 to ${ARC_LIMITS.level}`);
       return not([...NPC_ONLY.filter((k) => k !== "level"), "template", "name", "yaw"], "is not for a lair: its table says what spawns");
     }
     not(["lair"], "is for a lair");
@@ -400,7 +408,7 @@ function scheduleProblems(data: Rec, input: ArcInput, add: Add): void {
 export function arcProblems(input: ArcInput): ArcProblem[] {
   const out: ArcProblem[] = [];
   const add: Add = (path, where, why) => {
-    if (!out.some((p) => p.path === path)) out.push({ path, where, why });
+    if (!out.some((p) => p.path === path)) out.push({ path, where, why, missing: MISSING.test(why) });
   };
   for (const [key, label, max] of [["title", "Title", ARC_LIMITS.title], ["summary", "Summary", ARC_LIMITS.summary]] as const) {
     if (!input[key].trim()) add(key, label, "needed");
