@@ -13,7 +13,8 @@ Read at commit `447020a49bcc0bfa3fe21046c97511975ee06449` of the fork, the two g
 and 48 moods of an actor.
 
 The player-facing name of a creature, a buff, an experience type or a lair is in the game's string
-files (`.stf`), which are binary and are not read by this service. An item is the exception: its name is
+files (`.stf`), which are binary; this service reads none of them for these names (it reads two others: a
+quest's title and a war region's name, with `parseStf`). An item is the exception: its name is
 the `string_name` column of `datatables/item/master_item/master_item.tab`.
 
 **What it means for us.**

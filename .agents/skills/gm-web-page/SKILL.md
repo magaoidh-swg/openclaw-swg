@@ -28,6 +28,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`); who may reach it is `reach` on `/api/me` and
   `/api/setup` (the address list, the address seen), worded by `reachWords` (#419). A test stack with
   `SWG_MCP_WEB_ALLOW` set must list the address your browser is seen from (Settings shows it).
+  A new such control is counted and named in each of these, which say how many there are (nine since #427):
+  the header of `packages/web/again.ts` with its refusal for an open deployment and `openWebLine`,
+  `OWNER_CONTROLS` in `apps/web/src/lib/access.ts` (`packages/web/access.test.ts` counts them), the Glossary
+  words "Password, asked again" and "Declared private" in `words.ts`, the list `controls` in
+  `packages/web/again.test.ts` (one request for each, tried open, private and behind a password), the table
+  "What asks for the password again" in `docs/stack.md`, `SWG_MCP_WEB_ACTIONS` in `docs/mcp-server.md`, and
+  "Who can reach the web application" in `docs/design/game-master.md`.
 - **Every request that changes something is JSON from the page's own origin**, or the router refuses it
   before any route runs, in every access state (#415, `packages/core/same-origin.ts`; the Studio's
   `same_origin.py`). The page's `post` and `send` (`apps/web/src/lib/api.ts`) send the header; a request
@@ -116,11 +123,31 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   whole `<TableRow>`; the columns then only give the headers and what sorts.
 - **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
   keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
-- **The service pages nothing**: its routes take `limit` and give the newest rows. Ask for the most the
-  route gives, and pass `note` ("The newest 500") when that many came back, so nobody takes the list for
-  the whole record. A list that outgrows this needs `offset` in the route, and then the paging moves there.
+- **A list that can outgrow its limit is paged by the service** (#455): Activity, the Game log, Turns, Tells
+  and each gift on Given. The table is given `serve` in place of `rows` (`serveOf(SERVED.calls, scope)`,
+  `apps/web/src/lib/serve.ts`) and asks the route itself: `offset`, `limit`, `q`, `sort` and each select,
+  answered with `rows`, `offset`, `matched` and `total`. The address is the same (`q`, the filters, `sort`,
+  `page`, `size`). `text` is `true` (the service looks), a column's `sort` and a filter's `value` are not
+  needed, and the table offers **only the sorts and selects listed for the list in
+  `apps/web/src/lib/served.ts`**: a column the route cannot sort over the whole record gets no button.
+  `packages/web/served.test.ts` holds that list to the routes. To add one: `…Page` and `…Choices` in the
+  store on `pageOf` (skill `gm-store`), `paging(…)` in the route, an entry in `SERVED`, and its sorts and
+  filters in that test's loop come by themselves.
+  - **`scope`** is what the page's own address asks for beside the table (a character from a link, a name,
+    a span of days): `scopeOf(params, ["player", "story"])`. The route counts `total` within it and
+    `matched` within the table's own filters, which is how "Nothing matches" differs from `empty`. A scope
+    with no control of its own is shown by `<Only names={{ player: "character" }} />` in `before`.
+  - **A list read whole stays in the browser**: one whose route gives every row (Characters, the Lore), or
+    whose record is short by its nature (Changes: the journal keeps 500 lines). There, ask for the most the
+    route gives and pass `note` ("The newest 500") when that many came back. Never a sentence that says
+    what the pager already shows.
+  - Typing waits 250 ms before it asks; a step of the pager asks at once. `useLoad` keeps the page shown
+    while the next one loads. A request the service refuses is said in the table ("Could not load: …"),
+    never drawn over the rows of an earlier answer.
 - The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
-  `packages/web/table.test.ts`. To try a list with many rows and no game, answer its route in the browser:
+  `packages/web/table.test.ts`. To try a list with many rows and no game, put made-up rows into a SQLite file
+  of your own with the store's own methods before the service starts (a few lines of Bun that `openStore({ file })`
+  and call `recordCall`, `addEvents`, `queueTurn`, `addTell`, `addGift`), or answer its route in the browser:
   Playwright's `page.route("**/api/**", …)` with made-up rows, and let every other request reach the service.
   A page whose feature a server without a game lacks (Resources) needs `features` added to the answer of
   `/api/tools` the same way.

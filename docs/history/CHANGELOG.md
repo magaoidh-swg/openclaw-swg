@@ -25,6 +25,74 @@ a release gives that heading its version and starts an empty one.
   when something other than typing put it there.
 - No store migration, no new tool of the game master's, nothing in the game.
 
+### The long lists are read to their end: the service pages them (#455)
+
+- **Activity, the Game log, Turns, Tells and each gift on Given are paged by the service.** Before, a page read
+  the newest 500 calls or turns, or the newest 1,000 events or tells, and nothing older could be reached. Now
+  the pager reaches the first row ever written, and the text filter, the selects and the sorting look at the
+  whole record, not at the rows of one page. Such a list sorts and filters only by what the service does
+  over the whole record: Activity by when, tool, how long it took and who it was for; the Game log by when,
+  type, character and scene; Tells by when, sender and name; each gift by when, receiver and worth; Turns
+  newest or oldest first.
+- **Activity** has the selects Who, Tool and Result, each with its count, in place of the Agent select, the
+  "Failed only" box and the typed character and story. A link from a character or a story shows what it
+  narrowed to ("Only character kira") with a cross that removes it. An address from before (`?agent=`,
+  `?errors=1`) opens as the same view.
+- **A link to one turn** (`/turns#turn-12`) opens the page that turn is on, however old the turn.
+- **Stories** reads up to 500 stories and says so when that many came back. Before, it showed the 50 with the
+  latest activity and said nothing.
+- **The data API**: `/api/calls`, `/api/events`, `/api/turns`, `/api/tells` and the new `/api/gifts` take
+  `offset` with `limit` (1 to 100), `q`, `sort` (`-when` for the other direction) and the list's own filters,
+  each checked and refused with a sentence, and answer `rows`, `offset`, `matched` and `total`; `choices=1`
+  answers what each select can be set to, counted. A request without `offset` is answered as before. Rows
+  that sort alike (two calls in one millisecond) are neither repeated nor skipped from one page to the next.
+  No store migration and no new index: the text filter and a sort other than by time read the whole table,
+  which has not been tried on a store with real volume. What a tool returns to an agent is unchanged.
+- **Read whole in the browser, as before**: Changes (the journal keeps its newest 500 lines), Characters,
+  notes, Lore, Tickets, the News headlines, and the tables inside a record. The totals on Given are still
+  added up from at most 5,000 gifts of the days chosen.
+
+### A war region is shown by the game's own name (#459)
+
+- The arc form's region of a push on the war score is picked by the name the game gives it ("Tatooine
+  Bestine"), with its id (`gcw_region_tatooine_9`) as the second line. The id is still what is saved and sent
+  to the game. A line about such a world change, on the World page and an arc's page, reads "Tatooine Bestine
+  (gcw_region_tatooine_9)".
+- The names are the game's own: its string file `gcw_regions`, which the server ships and its scripts read
+  (`serverdata/string/en/gcw_regions.stf`), read in the cluster container beside the war score table.
+  `GET /api/war-regions` gives each region its `label`. A game whose string file cannot be read lists its
+  regions by id, as before.
+- Nothing changes in the game: no bridge verb, no script. No store migration.
+
+### An agent's tools can be switched off one by one: the service's side (#427)
+
+Under the Custom profile of the ruleset, a person can take single tools away from an agent and give them back.
+This change is the service's side and the data API; the Rules page's section follows. Nothing changes for a
+server until a person switches a tool off: no store migration, no game change, no new setting in a file.
+
+- **What is kept is what is taken away**: one row of the `setting` table for each agent
+  (`agent.tools.off.<mode>`), a list of tool names. A tool outside an agent's role is refused when saved and
+  ignored when read, so nothing here can give an agent more than its role. A tool a later version adds to a
+  role is on.
+- **A tool that is off is not offered and is refused when called.** It is in neither the tools an MCP client
+  lists nor a turn's "Your tools are …", from the agent's next request, with no restart. A call to it answers
+  "the tool grant is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for
+  approval": also for a client with an old list, for a call parked before the change and approved after it, and
+  for a support ticket's plan (refused when written; a plan written before stops at that call).
+- **Only under Custom.** Official, Relaxed and Developer give every agent its role's whole list. The rows are
+  kept while another profile is chosen, and hold again under Custom.
+- **Switching a tool back on asks for the web application's password again**; an open web application refuses it
+  and says what to set. Choosing another profile while a tool is off gives it back, so it asks too. Switching
+  off asks nothing. Each change is a line in the activity log (tool `agent_tools`).
+- **What cannot be switched off**: Support's `ticket` and `tell`. The Developer key holds every tool and is not
+  offered the choice; a Game Master name set to start words only follows the Game Master's choice.
+- **If the store cannot be read**, every call of an agent whose tools are chosen is refused until it can.
+- `GET /api/agent-tools` and `POST /api/agent-tools/<mode>` (`{ "off": ["grant"] }`, `{ "on": ["grant"] }`);
+  each mode of `GET /api/modes` has `toolsOff`. Each tool comes with the heading it stands under (Reads,
+  Messages to players, Gifts, …), said by the service.
+- A new tool of a driver gets its heading in the driver's `TOOL_GROUP` (`roles.ts`); the role tests fail on one
+  without.
+
 ### The lore form's state is held in one place (#433, step 4)
 
 Nothing a person sees changes. The lore form's fields were the state of one component, and an arc's
@@ -42,6 +110,8 @@ one can be taken back without losing what was typed elsewhere. No store migratio
   over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
   nothing is cut on this server and under which profile, with a link to the Rules page.
 - The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- An event's attendance token no longer says its worth "counts against the budgets" while the caps are off; the
+  select still shows what each token is worth.
 - With the caps held, nothing changes. No store migration, no tool, nothing in the game.
 
 ### `news action=read` names each headline's source as the News page does (#447)

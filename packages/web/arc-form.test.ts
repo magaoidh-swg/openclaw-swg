@@ -1,7 +1,7 @@
 // The arc form's rules (apps/web/src/lib/arc-form.ts), held to what the service refuses when an arc is saved: the
 // form says no exactly where the service's own check of an arc's shape would, and its limits are the service's.
 import { describe, expect, it } from "vitest";
-import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SHAPES, ARC_SIDES, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, fitsPattern, hasPattern, insertAt, missingList, previewSample, problemAt, regionsOf, regionPlanet, type ArcInput, type LiveType } from "../../apps/web/src/lib/arc-form.ts";
+import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SHAPES, ARC_SIDES, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, fitsPattern, hasPattern, insertAt, missingList, previewSample, problemAt, regionLabel, regionsOf, regionPlanet, regionWords, type ArcInput, type LiveType } from "../../apps/web/src/lib/arc-form.ts";
 import { arcBudgetHint, budgetLine, creditsWorth, payoutLevels, rewardRules, type TableRow } from "../../apps/web/src/lib/payout.ts";
 import { EVENT_TOKEN_OPTIONS } from "../../apps/web/src/lib/attendance.ts";
 import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_KINDS as CORE_REWARD_KINDS, ARC_REWARDS_MAX } from "../core/arc.ts";
@@ -12,6 +12,7 @@ import { fillPattern, fits, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTE
 import type { TypeView } from "../core/resources.ts";
 import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "../core/schedule.ts";
 import { CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "../core/store.ts";
+import { regionWords as serviceRegionWords } from "../core/world.ts";
 import { LAIR_TYPE, WORLD_ABOUT_MAX, WORLD_CHANGES_MAX, WORLD_COUNT_MAX, WORLD_KINDS, WORLD_NAME_MAX, WORLD_POINTS_MAX, WORLD_RADIUS_MAX, WORLD_SIDES, WORLD_TEMPLATE, WORLD_WEATHERS } from "../core/world.ts";
 
 type Data = Record<string, unknown>;
@@ -364,6 +365,27 @@ describe("the war regions of a planet", () => {
     expect(regionsOf(regions, "lok")).toEqual([]);
     expect(regionPlanet(regions, "gcw_region_naboo_3")).toBe("naboo");
     expect(regionPlanet(regions, "gcw_region_naboo_99")).toBeUndefined();
+  });
+
+  it("are shown by the game's own name where the server could read it, with the id still what is saved", () => {
+    // two regions the game gives one name (as its Dantooine does): the id is what tells them apart
+    const named = [
+      { name: "gcw_region_tatooine_9", planet: "tatooine", region: true, label: "Tatooine Bestine" },
+      { name: "gcw_region_dantooine_3", planet: "dantooine", region: true, label: "Dantooine Dantari Village" },
+      { name: "gcw_region_dantooine_9", planet: "dantooine", region: true, label: "Dantooine Dantari Village" },
+      { name: "gcw_region_naboo_3", planet: "naboo", region: true },
+    ];
+    expect(regionLabel(named, "gcw_region_tatooine_9")).toBe("Tatooine Bestine");
+    expect([regionLabel(named, "gcw_region_naboo_3"), regionLabel(named, "gcw_region_lok_1"), regionLabel(named, undefined)]).toEqual([undefined, undefined, undefined]);
+    expect(regionsOf(named, "dantooine").map((r) => [r.label, r.name])).toEqual([["Dantooine Dantari Village", "gcw_region_dantooine_3"], ["Dantooine Dantari Village", "gcw_region_dantooine_9"]]);
+    // a sentence names a region as the service's own line of a world change does
+    for (const r of named) expect(regionWords(named, r.name)).toBe(serviceRegionWords(r.name, r.label));
+    expect(regionWords(named, "gcw_region_tatooine_9")).toBe("Tatooine Bestine (gcw_region_tatooine_9)");
+    expect(regionWords(named, "gcw_region_lok_1")).toBe("gcw_region_lok_1");
+    // the form's check of a region is by its id, named or not
+    const push = (region: string) => arcProblems({ ...words, data: { phases: [{ title: "Raids", text: "Raids.", world: [{ kind: "gcw", side: "rebel", points: 100, region }] }] }, lists: { regions: named.map((r) => r.name) } });
+    expect(push("gcw_region_tatooine_9")).toEqual([]);
+    expect(push("gcw_region_lok_1").map((p) => p.path)).toEqual(["data.phases.0.world.0.region"]);
   });
 });
 

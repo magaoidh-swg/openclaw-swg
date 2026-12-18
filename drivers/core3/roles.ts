@@ -8,6 +8,7 @@
 import type { McpOptions } from "../../packages/core/mcp.js";
 import { DEVELOPER_NAME, NO_CONTEXT, refusal, roleView, type Role, type RoleBook, type RoleContext } from "../../packages/core/roles.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
+import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
 
 /** Tools that only read, whatever their arguments. */
@@ -123,10 +124,18 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
   };
 }
 
+/**
+ * What each tool is, for the headings of an agent's list of tools on the Rules page (#427): every tool a role names
+ * that is neither a gift (`gives`) nor a plain read. A tool added to a role gets its line here: staff.test.ts fails
+ * on one without.
+ */
+const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = { player: "characters", spawn: "world" };
+
 /** The modes of this driver. Its roles have no rule beyond those every driver's modes share. */
 export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
+  group: (tool) => TOOL_GROUP[tool],
   // every way an agent gives a character something by its own call: credits, an item (#323)
   gives: (tool) => tool === "grant",
   // `find` searches the scripts only; `read` also reaches conf/, which a data role does not.

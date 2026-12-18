@@ -67,7 +67,7 @@ in `swgsource-src`.
 | [No server table lists every animation mood, and names are in binary files](moods-have-no-server-table.md) | Two tables name 56 moods; only an item has a readable name in a table |
 | [Text for the client is a string id, and we cannot add one](client-strings-cannot-be-added.md) | Free text needs a window, chat, mail, or a string that takes a parameter |
 | [The planetary map lives in memory](planetary-map-in-memory.md) | On each planet's own game server; no file holds it |
-| [Which war regions and which resource classes the game really has](war-score-regions-and-resource-classes.md) | A region's planet can be only in a `GcwGroup` column; types are made of the tree's leaves; players' names for regions are not in the table |
+| [Which war regions and which resource classes the game really has](war-score-regions-and-resource-classes.md) | A region's planet can be only in a `GcwGroup` column; the game names every region in its string file `gcw_regions`, which the server ships; types are made of the tree's leaves |
 | [What the game's database says about resources and the market](game-database-resources-and-market.md) | A type ends on the game's clock, its planets are packed text, a listing's `active` is a set of flags, and a listing's place holds a player's words |
 
 ## SWG Source: places

@@ -385,7 +385,7 @@ list, is for.
 
 ### What asks for the password again
 
-Eight controls could open the server to whoever reaches the page, so behind a password the
+Nine controls could open the server to whoever reaches the page, so behind a password the
 service asks for it with each of them, every time, whatever the session (a dialog on the page); an
 open web application refuses them with a sentence that says what to set instead; one declared
 private (above) does them, taken from its own page only:
@@ -394,6 +394,7 @@ private (above) does them, taken from its own page only:
 |---|---|---|
 | Under a ruleset that holds them: a test character added, and a grant by hand approved | Rules, Approvals | `testCharacters` in the settings file, then "Back to the settings file's list" on the Rules page. A grant by hand that the ruleset held cannot be approved without a password: refuse it, or make the gift with the game's own commands |
 | The ruleset loosened: a looser profile chosen (Relaxed, Developer), or a switch of Custom moved toward Developer's value | Rules | `SWG_MCP_RULESET` on `core` (`official`, `relaxed`, `developer` or `custom`) and, under `custom`, `rules` in the service's settings file ([mcp-server.md](mcp-server.md#the-ruleset)); then "Use the configuration" on the Rules page, which takes back what was saved there (an upgraded server has its ruleset saved by the upgrade) and is never asked. Making the rules stricter asks nothing |
+| A tool switched back on for an agent, under Custom; and a profile chosen that gives switched-off tools back (issue #427) | Rules | `SWG_MCP_RULESET` on `core` set to a profile other than `custom` (every agent then has its role's whole list), then "Use the configuration" on the Rules page. Switching a tool off is never asked |
 | A Developer key or a Tester key | Connect a coding agent | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
 | A mode's approval policy set to "nobody is asked" or "acts alone" | Modes | `approvalPolicy` in the service's settings file ([mcp-server.md](mcp-server.md)); take back any choice saved on the page, which wins over the file |
 | A prompt version made live | Prompts | Nothing: set a password, or declare it private |

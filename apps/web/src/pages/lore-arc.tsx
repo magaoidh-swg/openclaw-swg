@@ -19,7 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, insertAt, missingList, previewSample, regionPlanet, regionsOf, type ArcProblem, type LiveType, type WarRegion } from "@/lib/arc-form";
+import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, insertAt, missingList, previewSample, regionLabel, regionPlanet, regionsOf, type ArcProblem, type LiveType, type WarRegion } from "@/lib/arc-form";
 import { atRichest, PATTERN_SLOTS, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
 import { asShown, dataOf, detailsOf, EMPTY_PHASE, outcomeAdded, outcomeLabelled, outcomesChanged, outcomesOf, patternChanged, patternSet, phaseAdded, phaseChanged, phaseRemoved, phasesOf, rewardChanged, withPhases, worldChanged, worldPatched } from "@/lib/form-changes";
 import { api, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type WorldSpec } from "@/lib/api";
@@ -587,15 +587,23 @@ function WarScoreFields({ at, label, w, set }: { at: string; label: (what: strin
           <Field path={`${at}.region`}>
             {(invalid) => (
               <Select value={w.region ?? NONE} disabled={!planet && known} onValueChange={(v) => set({ region: v === NONE ? undefined : v })}>
-                <SelectTrigger className="w-64" aria-label={label("region")} aria-invalid={invalid}>
-                  <SelectValue />
+                <SelectTrigger className="w-72" aria-label={label("region")} aria-invalid={invalid}>
+                  {/* the list's second line (the id the arc saves) is not repeated in the closed select */}
+                  <SelectValue>{regionLabel(regions, w.region)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NONE}>{planet ? "region" : "choose the planet first"}</SelectItem>
                   {w.region && !known ? <SelectItem value={w.region}>{w.region} (not a war region of this game)</SelectItem> : null}
                   {here.map((r) => (
                     <SelectItem key={r.name} value={r.name}>
-                      {r.name}
+                      {r.label ? (
+                        <span className="flex flex-col items-start">
+                          <span>{r.label}</span>
+                          <span className="font-mono text-xs text-muted-foreground">{r.name}</span>
+                        </span>
+                      ) : (
+                        r.name
+                      )}
                     </SelectItem>
                   ))}
                 </SelectContent>

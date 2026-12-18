@@ -17,7 +17,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { offText, type AgentIdentity } from "./agents.js";
 import { lessonsForName } from "./lessons.js";
-import type { McpOptions, Refused } from "./mcp.js";
+import { offeredNow, type McpOptions, type Offered, type Refused } from "./mcp.js";
 import { notesBlock } from "./notes.js";
 import { openTicketsBlock, TURN_TICKETS_MAX } from "./ticket.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
@@ -227,7 +227,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
     }
     let lessons: Awaited<ReturnType<typeof lessonsForName>> = { general: [], tools: {} };
     try {
-      lessons = await lessonsForName(store, t.name, (deps.view(t.mode)?.tools ?? []).map((tool) => tool.name));
+      lessons = await lessonsForName(store, t.name, (await offeredOf(deps.view(t.mode))).tools.map((tool) => tool.name));
     } catch {
       // no lessons rather than no turn
     }
@@ -243,6 +243,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       tools: Object.fromEntries(Object.entries(lessons.tools).map(([tool, ls]) => [tool, ls.map((l) => l.text)])),
     };
   }
+
+  /** What a mode's agent is offered now: its view without the tools a person switched off for it (#427). */
+  const offeredOf = async (view: McpOptions | undefined): Promise<Offered> => (view ? offeredNow(view) : { tools: [], instructions: "" });
 
   function quiet(n: number): void {
     notices.get(n)?.();
@@ -402,7 +405,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const notes = await store.playerNotes({ player: t.player.toLowerCase(), name: t.name.toLowerCase() }).catch(() => []);
       // The player's open tickets, from the store, for the mode that works them (#410): nothing when they have none.
       const tickets = deps.tickets?.(t.mode) ? openTicketsBlock(t.player, await store.tickets({ open: true, player: t.player.toLowerCase(), limit: TURN_TICKETS_MAX }).catch(() => [])) : undefined;
-      const view = deps.view(t.mode);
+      // What the turn is told of its tools is what its agent is offered now: a tool switched off is in none of it (#427).
+      const view = deps.view(t.mode) ? await offeredOf(deps.view(t.mode)) : undefined;
       // The fixed part first, the same for every player of the name; this turn's own part after it (issue #286).
       const parts = turnParts({
         header:
