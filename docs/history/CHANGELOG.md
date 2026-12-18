@@ -8,6 +8,26 @@ a release gives that heading its version and starts an empty one.
 
 - A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
 
+### The lists still drawn by hand use the shared table (#489)
+
+- **Arcs**: the list of arcs is the shared list of cards (a text filter, a "State" select, a sort, pages). An
+  arc's **"Who took part"** is one table, a row for each character in each phase, with what they counted, their
+  newest notes and their payout; it is **paged by the service**: the new route `/api/ledger` (`arc`, `player`,
+  `offset`, `limit`, `q`, `sort` = `when`, `character`, `counted`, `phase`, the selects `phase`, counted from 1, and
+  `paid` = `none`, `owed`, `paid`, `cut`, `over`, `problem`; `choices=1` counts them). The text filter looks in the
+  character's name and in every note of their lines. The arc's **log** is a table inside the record (its newest 200,
+  as before, and it says so when it holds that many). `GET /api/arcs/<id>` no longer answers `ledger` and `payouts`:
+  nothing read them any more.
+- **Tools**: the cards are the shared list: a text filter, the selects "Group", "Who may use it" and "Run from
+  here", a sort, pages; the group headings stay.
+- **A character's conversations**, **a story's timeline** and **a ticket's timeline** are shared tables inside
+  their record: just their rows while they fit on one page, and a text filter, selects and pages once they do not.
+  A timeline still reads oldest first.
+- **Left on purpose:** the Rules page's "Agents' tools" (a form of switches for the role's own tools, with a filter
+  of its own, not a list of records). Named in the skill `gm-web-page` with the other kinds of list left as they
+  are. The Agents page's names, prompts and lessons wait for #510, which rewrites that page.
+- No store migration. Nothing in the game.
+
 ## Server 0.57.0
 
 **An arc and its stories are tied; the lore has seven kinds.** An arc's phase names its playable stories and may

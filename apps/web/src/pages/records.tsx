@@ -1,17 +1,18 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
 import { BUILDER_TONE, bridgeWords, builderWords } from "@/lib/login";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { countLine } from "@/lib/modes";
 import type { ModeList } from "@/lib/api";
 import { Link, useParams, useSearchParams } from "react-router";
-import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Only, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
+import { CallsTable, EventsTable, Expand, Code, Loading, Only, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable, type Column } from "@/components/data-table";
 import { serveOf } from "@/lib/serve";
+import type { TableFilter } from "@/lib/table";
 import { api, studio, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -290,6 +291,24 @@ interface StoryDetail {
   events: GameEvent[];
 }
 
+/** A line of a story's timeline: a note, a tool call or a game event, in the order they happened. */
+interface TimelineItem {
+  ts: string;
+  kind: string;
+  /** What the text filter looks in. */
+  text: string;
+  body: ReactNode;
+  i: number;
+}
+
+const TIMELINE_COLUMNS: Column<TimelineItem>[] = [
+  { id: "when", head: "When", sort: (item) => item.i, className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (item) => <span title={item.ts}>{when(item.ts)}</span> },
+  { id: "kind", head: "Kind", sort: (item) => item.kind, cell: (item) => <Badge variant="secondary">{item.kind}</Badge> },
+  { id: "what", head: "What", className: "min-w-0 max-w-2xl whitespace-normal", cell: (item) => item.body },
+];
+
+const TIMELINE_FILTERS: TableFilter<TimelineItem>[] = [{ id: "kind", label: "Kind", value: (item) => item.kind }];
+
 export function StoryPage() {
   const { id = "" } = useParams();
   const detail = useLoad(() => api.get<StoryDetail>(`stories/${id}`), [id]);
@@ -297,10 +316,11 @@ export function StoryPage() {
     <Loading of={detail}>
       {(d) => {
         const items = [
-          ...d.notes.map((n) => ({ ts: n.ts, kind: n.kind, body: <span className="whitespace-pre-wrap">{n.text}</span> })),
+          ...d.notes.map((n) => ({ ts: n.ts, kind: n.kind, text: n.text, body: <span className="whitespace-pre-wrap">{n.text}</span> })),
           ...d.calls.map((c) => ({
             ts: c.ts,
             kind: "call",
+            text: `${c.tool} ${c.role} ${c.args} ${c.result}`,
             body: (
               <Expand
                 summary={
@@ -316,8 +336,11 @@ export function StoryPage() {
               </Expand>
             ),
           })),
-          ...d.events.map((e) => ({ ts: e.ts, kind: e.type, body: <span>{eventText(e.raw, Boolean(e.scene))}</span> })),
-        ].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+          ...d.events.map((e) => ({ ts: e.ts, kind: e.type, text: eventText(e.raw, Boolean(e.scene)), body: <span>{eventText(e.raw, Boolean(e.scene))}</span> })),
+        ]
+          .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0))
+          // its place in time is its key: a timeline is read in order, and sorts by it
+          .map((item, i) => ({ ...item, i }));
         return (
           <Page
             title={
@@ -381,26 +404,18 @@ export function StoryPage() {
             <Section title="Your feedback">
               <FeedbackBox kind="story" subject={d.story.id} />
             </Section>
-            <Section title={`Timeline (${items.length})`}>
-              {items.length ? (
-                <Card>
-                  <CardContent className="flex flex-col divide-y">
-                    {items.map((item, i) => (
-                      <div key={`${item.ts}-${i}`} className="grid gap-1 py-2 text-sm md:grid-cols-[11rem_6rem_1fr] md:gap-3">
-                        <span className="text-muted-foreground tabular-nums" title={item.ts}>
-                          {when(item.ts)}
-                        </span>
-                        <span>
-                          <Badge variant="secondary">{item.kind}</Badge>
-                        </span>
-                        <div className="min-w-0">{item.body}</div>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              ) : (
-                <Empty>Nothing has happened yet.</Empty>
-              )}
+            <Section title="Timeline">
+              <DataTable
+                inner
+                rows={items}
+                rowKey={(item) => item.i}
+                columns={TIMELINE_COLUMNS}
+                filters={TIMELINE_FILTERS}
+                sort={{ by: "when", dir: "asc" }}
+                text={(item) => `${item.kind} ${item.text}`}
+                find="What happened, e.g. grant"
+                empty="Nothing has happened yet."
+              />
             </Section>
           </Page>
         );

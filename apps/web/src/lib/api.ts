@@ -619,6 +619,25 @@ export interface Participation {
   text: string;
 }
 
+/** Where a row of an arc's ledger stands with its payout (issue #489). */
+export type LedgerPaid = "none" | "owed" | "paid" | "cut" | "over" | "problem";
+
+/** One character in one phase of an arc's ledger, as the service pages it (`/api/ledger`, issue #489). */
+export interface LedgerLine {
+  n: number;
+  arc: string;
+  /** Counted from 0. */
+  phase: number;
+  player: string;
+  amount: number;
+  entries: number;
+  ts: string;
+  /** The newest notes, at most three. */
+  notes: string[];
+  paid: LedgerPaid;
+  payout?: { rewards: string; paid?: string; result?: string };
+}
+
 /** What a player is owed for a phase; paid when they are online. */
 export interface Payout {
   n: number;
@@ -959,8 +978,6 @@ export interface ArcView {
   armed?: ArcScheduleRow;
   place?: RoadmapPlace;
   log?: Array<{ ts: string; kind: string; text: string }>;
-  ledger?: Participation[];
-  payouts?: Payout[];
   world?: WorldChange[];
   /** The arc's budget for all it gives, and what it has given or promised. */
   budget?: BudgetLeft;

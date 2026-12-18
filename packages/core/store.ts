@@ -734,6 +734,43 @@ export const TURN_SORTS = ["when"] as const;
 export const TELL_SORTS = ["when", "from", "to"] as const;
 export const GIFT_SORTS = ["when", "to", "worth"] as const;
 export const APPROVAL_SORTS = ["no", "when"] as const;
+export const LEDGER_SORTS = ["when", "character", "counted", "phase"] as const;
+
+/** Where a line of the ledger's payout stands (issue #489): no payout, owed at the next login, paid, paid cut to the reward table, not paid over the arc's budget, or a payout that had a problem. */
+export const LEDGER_PAID = ["none", "owed", "paid", "cut", "over", "problem"] as const;
+export type LedgerPaid = (typeof LEDGER_PAID)[number];
+
+/** What a page of an arc's ledger is asked within: the arc, a character. */
+export interface LedgerFilter {
+  arc?: string;
+  player?: string;
+}
+
+/** What narrows a page of the ledger beside the text: the phase (counted from 0), where its payout stands. */
+export interface LedgerNarrow {
+  phase?: number;
+  paid?: LedgerPaid;
+}
+
+/** One character in one phase of an arc's ledger, its lines added up, with the payout it is owed (issue #489). */
+export interface LedgerLine {
+  /** The number of its newest line: the row's own number in the order by time. */
+  n: number;
+  arc: string;
+  /** Counted from 0. */
+  phase: number;
+  player: string;
+  /** What was counted for them, added up. */
+  amount: number;
+  /** How many lines of the ledger. */
+  entries: number;
+  /** The time of the newest. */
+  ts: string;
+  /** The newest notes written with the lines, at most three. */
+  notes: string[];
+  paid: LedgerPaid;
+  payout?: { rewards: string; paid?: string; result?: string };
+}
 
 /** What narrows a page of calls beside the text: who made it (an agent's id, or the role of a call no agent's key came with), the tool, how it ended. */
 export interface CallNarrow {
@@ -917,6 +954,10 @@ export interface Store {
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
   participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
+  /** One page of an arc's ledger (issue #489): a row for each character in each phase, with its payout. */
+  ledgerPage(scope: LedgerFilter, narrow: LedgerNarrow, ask: PageAsk): Promise<Paged<LedgerLine>>;
+  /** The phases (counted from 1, as a person counts them) and the payouts' states, counted over the arc's ledger. */
+  ledgerChoices(scope: LedgerFilter): Promise<{ phase: Choice[]; paid: Choice[] }>;
   /** Queue a payout; one per player, arc and phase. False when it was already there. */
   addPayout(p: { player: string; arc: string; phase: number; rewards: string }, now: string): Promise<boolean>;
   /** Oldest first. */
@@ -2692,6 +2733,45 @@ function choicesOf(rows: ReadonlyArray<{ v: Array<string | null>; c: number }>, 
   return [...found.values()].sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
 }
 
+// An arc's ledger as a list (issue #489): its lines added up for each arc, phase and character, beside the payout of
+// that phase. The number of the newest line is the row's own number, so the pages of the list never repeat a row.
+const LEDGER_FROM =
+  "(select arc, phase, player, sum(amount) as amount, count(*) as entries, max(n) as n, max(ts) as ts from participation group by arc, phase, player) l left join payout y on y.arc = l.arc and y.phase = l.phase and y.player = l.player";
+// The result is matched case-sensitively on both dialects: SQLite's `like` folds ASCII case and PostgreSQL's does not,
+// and a cut payout's result says "credits not paid" where a payout with a problem says "NOT paid". `substr`, `replace`
+// and `=` compare exactly in both.
+const sqlText = (t: string): string => `'${t.replace(/'/g, "''")}'`;
+const startsWith = (col: string, t: string): string => `substr(${col}, 1, ${t.length}) = ${sqlText(t)}`;
+const contains = (col: string, t: string): string => `replace(${col}, ${sqlText(t)}, '') <> ${col}`;
+const LEDGER_PAID_SQL = `case when y.n is null then 'none' when y.paid is null then 'owed' when ${startsWith("y.result", "NOT paid: the arc's budget")} then 'over' when ${contains("y.result", "NOT paid")} then 'problem' when ${contains("y.result", "cut to the reward table")} then 'cut' else 'paid' end`;
+const LEDGER_COLUMNS = `l.n, l.arc, l.phase, l.player, l.amount, l.entries, l.ts, y.rewards, y.paid, y.result, ${LEDGER_PAID_SQL} as paid_state`;
+type LedgerRow = { n: number | string; arc: string; phase: number | string; player: string; amount: number | string; entries: number | string; ts: string; rewards: string | null; paid: string | null; result: string | null; paid_state: string };
+
+function ledgerCond(f: LedgerFilter): Cond {
+  const cond: Cond = { where: [], args: [] };
+  if (f.arc) {
+    cond.where.push("l.arc = ?");
+    cond.args.push(f.arc);
+  }
+  if (f.player) {
+    cond.where.push("lower(l.player) = ?");
+    cond.args.push(f.player.toLowerCase());
+  }
+  return cond;
+}
+
+/** The text filter over the ledger: each word in the character's name, or in a note of one of its lines. */
+function ledgerWords(q: string | undefined): Cond {
+  const cond: Cond = { where: [], args: [] };
+  const words = (q ?? "").slice(0, PAGE_TEXT_MAX).toLowerCase().split(/\s+/).filter(Boolean).slice(0, PAGE_WORDS_MAX);
+  for (const word of words) {
+    const like = `%${word.replace(/[!%_]/g, "!$&")}%`;
+    cond.where.push("(lower(l.player) like ? escape '!' or exists (select 1 from participation t where t.arc = l.arc and t.phase = l.phase and t.player = l.player and lower(t.text) like ? escape '!'))");
+    cond.args.push(like, like);
+  }
+  return cond;
+}
+
 const CALL_COLUMNS = "c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket, c.turn";
 const CALL_FROM = "tool_call c left join agent ag on ag.id = c.agent";
 type CallRow = { n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null; turn: number | string | null };
@@ -3432,6 +3512,54 @@ function build(db: Db, kind: string, where: string): Store {
       args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
       const rows = await db.all<Participation>(`select ts, player, arc, phase, what, amount, text from participation${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args);
       return rows.map((r) => ({ ...r, phase: Number(r.phase), amount: Number(r.amount) }));
+    },
+
+    async ledgerPage(scope, narrow, ask) {
+      const more = ledgerWords(ask.q);
+      if (narrow.phase !== undefined) {
+        more.where.push("l.phase = ?");
+        more.args.push(narrow.phase);
+      }
+      if (narrow.paid) {
+        more.where.push(`${LEDGER_PAID_SQL} = ?`);
+        more.args.push(narrow.paid);
+      }
+      const page = await pageOf<LedgerRow>(db, { columns: LEDGER_COLUMNS, from: LEDGER_FROM, n: "l.n", scope: ledgerCond(scope), narrow: more, sorts: { when: "l.n", character: "lower(l.player)", counted: "l.amount", phase: "l.phase" }, ask });
+      // the newest notes of the page's rows, in one read
+      const players = [...new Set(page.rows.map((r) => r.player))];
+      const notes = new Map<string, string[]>();
+      if (players.length) {
+        const lines = await db.all<{ arc: string; phase: number | string; player: string; text: string }>(
+          `select arc, phase, player, text from participation where text <> '' and player in (${players.map(() => "?").join(", ")})${scope.arc ? " and arc = ?" : ""} order by n desc`,
+          [...players, ...(scope.arc ? [scope.arc] : [])],
+        );
+        for (const line of lines) {
+          const key = `${line.arc} ${Number(line.phase)} ${line.player}`;
+          const had = notes.get(key) ?? [];
+          if (had.length < 3) had.push(line.text);
+          notes.set(key, had);
+        }
+      }
+      return {
+        ...page,
+        rows: page.rows.map((r) => ({
+          n: Number(r.n),
+          arc: r.arc,
+          phase: Number(r.phase),
+          player: r.player,
+          amount: Number(r.amount),
+          entries: Number(r.entries),
+          ts: r.ts,
+          notes: notes.get(`${r.arc} ${Number(r.phase)} ${r.player}`) ?? [],
+          paid: r.paid_state as LedgerPaid,
+          ...(r.rewards !== null ? { payout: { rewards: r.rewards, ...(r.paid ? { paid: r.paid } : {}), ...(r.result ? { result: r.result } : {}) } } : {}),
+        })),
+      };
+    },
+
+    async ledgerChoices(scope) {
+      const rows = await tally(db, LEDGER_FROM, ["l.phase", LEDGER_PAID_SQL], ledgerCond(scope));
+      return { phase: choicesOf(rows, (v) => (v[0] === null ? null : String(Number(v[0]) + 1))), paid: choicesOf(rows, (v) => v[1]) };
     },
 
     async addPayout(p, now) {

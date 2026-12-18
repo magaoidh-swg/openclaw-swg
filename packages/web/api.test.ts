@@ -1158,11 +1158,9 @@ describe("arcs in the web API", () => {
     // the test's clock is 13:00, an hour into a three-day phase
     expect(one).toMatchObject({ run: { state: "running", phase: 0 }, standing: 'phase 1 of 2 "Rumours": 3 d left', log: [{ kind: "started" }] });
     expect((await fetch(`${base}/api/arcs/the-well-0000`, { headers: { cookie } })).status).toBe(404);
-    // who took part and what they are owed
-    expect(one).toMatchObject({ ledger: [], payouts: [] });
-    await store.addParticipation({ ts: "2026-12-16T12:30:00.000Z", player: "kira", arc: made.id, phase: 0, what: "credit", amount: 0, text: "heard the rumour" });
-    await store.addPayout({ player: "kira", arc: made.id, phase: 0, rewards: '[{"kind":"credits","count":500}]' }, "2026-12-16T12:40:00.000Z");
-    expect(await get(`arcs/${made.id}`)).toMatchObject({ ledger: [{ player: "kira", what: "credit" }], payouts: [{ player: "kira", phase: 0 }] });
+    // who took part is paged by /api/ledger (#489), not sent with the arc
+    expect(one).not.toHaveProperty("ledger");
+    expect(one).not.toHaveProperty("payouts");
     // what the arc has in the world
     expect(await get("world")).toEqual([]);
     await store.addWorldChange({ id: "w-aaaa0001", key: `${made.id}:0:0`, arc: made.id, phase: 0, kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "noble", name: "Vess Tarkin", planet: "naboo", x: -4895, z: 4106 }) }, "2026-12-16T12:45:00.000Z");
