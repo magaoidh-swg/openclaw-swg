@@ -79,8 +79,8 @@ const forSome = (c: Content): string => (whoParts(c.scope).length ? ` (for ${who
 const order = (a: Content, b: Content) => Number(Boolean(a.scope?.planets.length)) - Number(Boolean(b.scope?.planets.length)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
 /**
- * WHAT EVERYONE KNOWS on a planet: the settings that apply there (title and text), then the themes (title and
- * summary), at most `max` characters, whole sentences. `lore`: the entries in force: the settings in the lore and the
+ * WHAT EVERYONE KNOWS on a planet: the settings that apply there, then the themes, each by its title and its whole
+ * text (one rule for both kinds, #482, D5), at most `max` characters, whole sentences. `lore`: the entries in force: the settings in the lore and the
  * themes in force now (themes.ts). A theme is told whether or not a setting applies there (#486, finding G11). Empty
  * when neither does: the voice then behaves as it did before.
  */
@@ -88,7 +88,7 @@ export function everyoneKnows(lore: readonly Content[], planet: string | undefin
   const settings = lore.filter((c) => c.kind === "setting" && appliesAt(c, planet)).sort(order);
   const themes = lore.filter((c) => c.kind === "theme" && appliesAt(c, planet)).sort(order);
   if (!settings.length && !themes.length) return "";
-  const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}${forSome(c)}: ${c.summary}`))];
+  const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}${forSome(c)}: ${c.text}`))];
   const out: string[] = [];
   for (const block of blocks) {
     const used = out.join("\n").length;

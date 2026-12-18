@@ -7,9 +7,6 @@ export const CONTENT_FORM = {
     "cast",
     "place",
     "story",
-    "story_template",
-    "scene_template",
-    "chronicle_template",
     "arc"
   ],
   "limits": {
@@ -181,15 +178,6 @@ export const CONTENT_FORM = {
       "service": {
         "seen": "When and from which world change a person kept the point as a good spot, and what stood there: {at, from, what} (spots.ts)."
       }
-    },
-    "story_template": {
-      "fields": []
-    },
-    "scene_template": {
-      "fields": []
-    },
-    "chronicle_template": {
-      "fields": []
     },
     "arc": {
       "fields": [

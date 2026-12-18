@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkDraft } from "./content-check.ts";
 import { checkContent } from "./content.ts";
-import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
+import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
 import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
@@ -905,6 +905,30 @@ if (url) {
     }, 30_000);
   });
 
+  describe("migration 46 on PostgreSQL", () => {
+    it("archives every entry of the three template kinds with a line in its history, and changes nothing else", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schema = `kinds_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const there = new URL(url);
+      there.searchParams.set("options", `-c search_path=${schema}`);
+      try {
+        await admin.query(`create schema ${schema}`);
+        const s0 = await openStore({ databaseUrl: there.toString() });
+        const before = await kindsBefore(s0);
+        await s0.close();
+        await admin.query(`delete from ${schema}.schema_migration where id = 46`);
+        const s = await openStore({ databaseUrl: there.toString() });
+        await expectTemplatesArchived(s, before);
+        await s.close();
+      } finally {
+        await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
   describe("migration 42 on PostgreSQL", () => {
     it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was", async () => {
       const { default: pg } = await import("pg");
@@ -949,6 +973,63 @@ async function themesBefore(s: Store, told: number, others = 1): Promise<void> {
     await s.setContentState(`gone-${i}`, "approved", "operator", at);
     await s.setContentState(`gone-${i}`, "archived", "operator", at);
   }
+}
+
+/**
+ * Migration 46 (#482): a store as the release before it left it, with an entry of every kind, the three template kinds
+ * in every state they could be in, one saved twice and one written for some planets. Returns how each read before.
+ */
+async function kindsBefore(s: Store): Promise<Map<string, Content>> {
+  const at = "2026-12-01T10:00:00.000Z";
+  const rows: Array<[id: string, kind: ContentKind, states: ContentState[], data?: string]> = [
+    ["a-setting", "setting", ["approved"]],
+    ["a-theme", "theme", ["approved", "active"]],
+    ["an-event", "event", ["approved"]],
+    ["a-cast", "cast", ["approved"], '{"mobile":"commoner"}'],
+    ["a-place", "place", ["approved"], '{"planet":"tatooine","x":10,"z":20}'],
+    ["a-story", "story", ["approved"], '{"quests":[{"title":"Q","text":"T","steps":[{"kind":"message","title":"Go","text":"Go."}],"rewards":[]}]}'],
+    ["an-arc", "arc", [], '{"phases":[{"title":"P","text":"T"}]}'],
+    ["st-approved", "story_template", ["approved"]],
+    ["st-active", "story_template", ["approved", "active"]],
+    ["sc-draft", "scene_template", []],
+    ["sc-ended", "scene_template", ["approved", "active", "ended"]],
+    ["ch-archived", "chronicle_template", ["approved", "archived"]],
+    ["ch-approved", "chronicle_template", ["approved"]],
+  ];
+  for (const [id, kind, states, data] of rows) {
+    await s.saveContent({ id, kind, title: `The ${id}`, summary: `S ${id}.`, text: `Text of ${id}.`, data: data ?? "{}", author: "human", ...(kind === "event" ? { starts: "2026-12-20T10:00:00.000Z" } : {}) }, "operator", at);
+    for (const state of states) await s.setContentState(id, state, "operator", at);
+  }
+  // a template saved twice (its versions are kept), and one written for some planets (its scope is kept)
+  await s.saveContent({ id: "st-approved", kind: "story_template", title: "The st-approved", summary: "S st-approved.", text: "Second words.", data: "{}", author: "both", scope: { planets: ["naboo"] } }, "operator", "2026-12-02T10:00:00.000Z");
+  return new Map((await s.listContent({})).map((c) => [c.id, c]));
+}
+
+/** After migration 46: every template entry archived with its words, versions and a history line; nothing else moved. */
+async function expectTemplatesArchived(s: Store, before: Map<string, Content>): Promise<void> {
+  const after = new Map((await s.listContent({})).map((c) => [c.id, c]));
+  expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+  for (const [id, was] of before) {
+    const now = after.get(id) as Content;
+    const retired = (RETIRED_KINDS as readonly string[]).includes(was.kind);
+    // the words, the data, where it applies, who wrote it and the version are kept for every entry
+    expect({ ...now, state: was.state, updated: was.updated }, id).toEqual(was);
+    const history = await s.contentHistory(id);
+    if (!retired || was.state === "archived") {
+      // nothing else moved, and no line was written
+      expect(now.state, id).toBe(was.state);
+      expect(now.updated, id).toBe(was.updated);
+      expect(history.some((h) => h.who === "upgrade"), id).toBe(false);
+      continue;
+    }
+    expect(now.state, id).toBe("archived");
+    expect(now.updated, id).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(history[0], id).toMatchObject({ who: "upgrade", what: `${was.state} -> archived (store migration 46: the template kinds are retired)`, title: was.title, text: "" });
+    // the lines before it are as they were: the versions a person saved are still read
+    expect(history.slice(1).map((h) => h.who), id).not.toContain("upgrade");
+  }
+  expect((await s.contentHistory("st-approved")).filter((h) => h.what.startsWith("edited")).map((h) => h.text)).toEqual(["Second words."]);
+  expect(after.get("st-approved")).toMatchObject({ version: 2, text: "Second words.", scope: { planets: ["naboo"] } });
 }
 
 /** Migration 43 (#426): a saved `relaxed` is `custom` with every switch written out as Relaxed set it and the caps held, who chose it and when kept, and a row that says what it had. */
@@ -1229,6 +1310,25 @@ describe("store helpers", () => {
       expect(await s.themeTurns()).toEqual([]);
       await s.close();
     }
+  }, 30_000);
+
+  it("archives every entry of the three template kinds with a line in its history, and changes nothing else (migration 46)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "kinds.db");
+    const s0 = await openStore({ file: f });
+    const before = await kindsBefore(s0);
+    await s0.close();
+    // as the release before #482 left it: 46 not applied
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 46");
+    db.close();
+    const s = await openStore({ file: f });
+    await expectTemplatesArchived(s, before);
+    await s.close();
+    // applied once: a second start writes nothing more
+    const again = await openStore({ file: f });
+    expect((await again.contentHistory("st-active")).filter((h) => h.who === "upgrade")).toHaveLength(1);
+    await again.close();
   }, 30_000);
 
   it("scopes a lesson for a name's use of canon to lore, and leaves every other scope (migration 40)", async () => {

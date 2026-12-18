@@ -32,7 +32,7 @@ import { readSession, sessionParts } from "../core/sessions.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
-import { checkContent, ContentProblem } from "../core/content.js";
+import { checkContent, configSettingTold, ContentProblem, retiredRefusal } from "../core/content.js";
 import { forceWords, inForce, whenOf, windows } from "../core/when.js";
 import { standingState, standingWords, THEMES_AT_ONCE_KEY, THEMES_AT_ONCE_MAX, themeProblemsIn, themeRefusal, themesAtOnce, themesNow, themeSpans, timeWords, type ThemeStanding } from "../core/themes.js";
 import type { ResourceFacts } from "../core/arc.js";
@@ -49,7 +49,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -314,6 +314,11 @@ export interface WebOptions {
   info: () => Promise<Record<string, unknown>>;
   /** The driver this instance runs: which kind of game server it serves. Shown, never asked about: what a page needs is in the features. */
   driver?: string;
+  /**
+   * The configuration's one line `setting` (#482, D1): told by `lore` and `situation` only while the lore has no
+   * approved setting for everywhere. The Lore page shows it as "from the configuration". Unset: the configuration has none.
+   */
+  setting?: string;
   /** Every tool of the server, for the pages that explain them. What this server has is read from their names (features.ts). */
   tools?: () => WebTool[];
   /** Run a tool as the operator. Undefined: the web application only reads and writes content. */
@@ -866,6 +871,8 @@ export function createWeb(o: WebOptions): WebHandler {
     if (copyOf && req.method === "POST") {
       const old = await store.getContent(copyOf[1] ?? "");
       if (!old) return json(res, 404, { error: "no such content" });
+      // a retired kind is kept to be read, never written again (#482)
+      if (isRetired(old.kind)) return json(res, 400, { error: `It was not copied: ${retiredRefusal(old.kind)}.` });
       const id = storyId(old.title, Math.random());
       return json(res, 200, await store.saveContent({ id, kind: old.kind, title: old.title, summary: old.summary, text: old.text, data: old.data, author: old.author, starts: undefined, ends: undefined, scope: old.scope }, "operator", new Date(now()).toISOString()));
     }
@@ -893,6 +900,8 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
       const held = await store.getContent(stateOf[1] ?? "");
       if (!held) return json(res, 404, { error: "no such content" });
+      // An entry of a retired kind stays archived (#482, store migration 46): it is read, never told again.
+      if (isRetired(held.kind) && body.state !== "archived") return json(res, 400, { error: `It stays archived: ${retiredRefusal(held.kind)}.` });
       // Where it applies is checked again as it is approved: the list of planets is the driver's, and may have changed.
       if (body.state === "approved" && held.scope) {
         try {
@@ -1745,6 +1754,11 @@ export function createWeb(o: WebOptions): WebHandler {
       );
     }
 
+    // The configuration's setting, and whether agents are told it now (#482): the fallback while no approved setting is for everywhere.
+    if (path === "/api/lore/setting") {
+      const text = o.setting?.trim() ? o.setting.trim() : null;
+      return json(res, 200, { text, told: text !== null && configSettingTold(await store.listContent({ kind: "setting", states: ["approved", "active"] })) });
+    }
     if (path === "/api/content") {
       const kind = q.get("kind");
       const state = q.get("state");
@@ -1755,7 +1769,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const side = (q.get("side") ?? "all").trim().toLowerCase();
       if (side !== "all" && side !== "everyone" && !(SIDES as readonly string[]).includes(side)) return json(res, 400, { error: `side: all, everyone, or one of ${SIDES.join(", ")}` });
       const rows = await store.listContent({
-        kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
+        kind: kind && (STORED_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
         states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
       });
       // a draft arc's dates against what runs or is on the roadmap (#318), read once for the list

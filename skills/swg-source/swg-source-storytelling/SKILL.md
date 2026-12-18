@@ -39,8 +39,10 @@ stage again what their current task needs.
 `lore` first: what the people who run this server have written about its world. The setting,
 the themes in force (each with until when, where it has an end; one marked `coming:` begins within
 seven days), server events that are running or near, and how many characters, places and
-templates there are to use (`kind=cast`, `kind=place`, `kind=story_template`, …). Use a character
-who exists before you invent one, and do not contradict a theme or an event. A line that ends with
+playable stories there are to use (`kind=cast`, `kind=place`, `kind=story`). Use a character
+who exists before you invent one, and do not contradict a theme or an event. An approved playable
+story is a whole story already written and checked: read it with `lore id=<id>`, and start it for the
+character with `story action=start plan=<id>` rather than writing one like it. A line that ends with
 planets, such as `[naboo, rori]`, applies only there; `lore planet=<planet>` (with `kind=` too)
 keeps only what applies on that planet.
 

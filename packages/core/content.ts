@@ -14,7 +14,7 @@ import { AttendanceProblem, checkAttendance } from "./attendance.js";
 import { strayFields, strayRefusal } from "./kind-fields.js";
 import { appliesWords, checkScope, namesWho, ScopeProblem, whereLabel, type Scope } from "./scope.js";
 import { WORLD_COORDINATE_MAX, WORLD_PLANET } from "./world.js";
-import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
+import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, isRetired, type Content, type ContentKind, type LiveKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
 /** A playable story carries every line of its scenes: it may be longer. */
@@ -22,19 +22,32 @@ export const STORY_DATA_MAX = 60000;
 // How far ahead an approved server event is announced before it starts: when.ts, where its time is read.
 export { EVENT_LOOKAHEAD_MS } from "./when.js";
 
-/** What each kind is for, as agents and people are told. */
-export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
-  setting: "what is true of this server's world",
-  theme: "a tone or subject that is true now: told only while it is in force (its dates, each year, during an event, with or after an arc, until a fact of the game; no time: always); colours every story",
+/**
+ * What each kind is for, as agents and people are told. A setting and a theme are told by one rule (#482, D5): the
+ * summary with every `situation` on its planets, the whole text in `lore` and to a character that answers by itself.
+ */
+export const CONTENT_KIND_HELP: Readonly<Record<LiveKind, string>> = {
+  setting: "what is always true of this server's world: its summary is told with every situation on its planets, its whole text in lore and to a character that answers by itself",
+  theme: "a tone or subject that is true now: told only while it is in force (its dates, each year, during an event, with or after an arc, until a fact of the game; no time: always), and then told as a setting is; colours every story",
   event: "something happening to the whole server, with dates",
   cast: "a recurring character: name, voice, what they want and know",
   place: "a named spot with coordinates; data: planet, x, z",
   story: "a complete, playable story: data.quests lists its quests and their steps (message, go, hunt, find, scene); started for a character once approved",
-  story_template: "a story's shape with the names left open: hook, journey, turn, endings",
-  scene_template: "a cast, their lines and reactions, and a place",
-  chronicle_template: "a quest's tasks with the places and targets left open",
   arc: "a story for the whole server in phases over days or weeks; data.phases lists them",
 };
+
+/** Why an entry of a retired kind is not saved, copied or moved out of archived (#482): one sentence, the same everywhere. */
+export const retiredRefusal = (kind: string): string =>
+  `a ${kind.replace(/_/g, " ")} is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it. Write a playable story (kind story), or copy an approved one, instead`;
+
+/**
+ * Whether the configuration's one line `setting` is told (#482, D1): only while the lore holds no approved setting for
+ * everywhere, so that the setting lives in one place. `lore`: the entries of the lore, in any states (only those in
+ * canon count). A setting for some planets does not take its place: it says nothing of the rest.
+ */
+export function configSettingTold(lore: readonly Content[]): boolean {
+  return !lore.some((c) => c.kind === "setting" && (c.state === "approved" || c.state === "active") && !c.scope?.planets.length);
+}
 
 export class ContentProblem extends Error {}
 
@@ -77,8 +90,9 @@ function when(value: unknown, what: string): string | undefined {
  */
 export function checkContent(raw: Record<string, unknown>, id: string, ground?: readonly string[]): ContentInput {
   if (!CONTENT_ID.test(id)) throw new ContentProblem("id: lower-case letters, digits and -, 3 to 60 characters");
+  if (typeof raw.kind === "string" && isRetired(raw.kind)) throw new ContentProblem(retiredRefusal(raw.kind));
   if (typeof raw.kind !== "string" || !(CONTENT_KINDS as readonly string[]).includes(raw.kind)) throw new ContentProblem(`kind must be one of ${CONTENT_KINDS.join(", ")}`);
-  const kind = raw.kind as ContentKind;
+  const kind = raw.kind as LiveKind;
   const title = line(raw.title, "title", CONTENT_TITLE_MAX);
   const summary = line(raw.summary, "summary (one or two sentences an agent can skim)", CONTENT_SUMMARY_MAX);
   if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.trim().length > CONTENT_TEXT_MAX) throw new ContentProblem(`text: the content itself, 1 to ${CONTENT_TEXT_MAX} characters`);

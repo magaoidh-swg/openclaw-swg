@@ -1,6 +1,5 @@
-import type { ContentKind } from "@/lib/api";
 import { wouldHaveSaid } from "@/lib/voice-lines";
-import { KINDS } from "@/lib/words";
+import { kindWord } from "@/lib/kinds";
 export function when(ts: string | undefined): string {
   if (!ts) return "";
   const d = new Date(ts);
@@ -63,7 +62,7 @@ export function eventText(raw: string, hasScene: boolean): string {
 }
 
 /** What a kind of lore entry is called on a page: "cast" is a character, "event" a server event. */
-export const kindLabel = (kind: string) => (kind in KINDS ? KINDS[kind as ContentKind].label : kind.replace(/_/g, " "));
+export const kindLabel = kindWord;
 
 /** Who wrote a lore entry, as a page says it: "human" is a person, "ai" the Writer; a name stays as it is. */
 export const authorWord = (author: string) => (author === "human" ? "a person" : author === "ai" ? "the Writer" : author);
