@@ -358,6 +358,8 @@ async function main(): Promise<void> {
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
+        // the check that saves nothing (#433) says which names the game could not be asked about; with no game, all of them
+        confirmNames: async (refs) => (await game?.gm.checkNames(refs)) ?? refs.map(() => ({ state: "unchecked" as const, why: "this server has no game to ask" })),
         rehearsals: async () => (game ? (await game.gm.rehearsals()).map(rehearsalView) : []),
         endedRehearsals: async () => (game ? (await game.gm.endedRehearsals()).map(rehearsalView) : []),
         holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),

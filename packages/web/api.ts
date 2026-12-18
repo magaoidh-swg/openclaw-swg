@@ -31,6 +31,7 @@ import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
+import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
 import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
@@ -52,15 +53,6 @@ import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
-
-/** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
-function arcPhases(data: string): ArcPhase[] {
-  try {
-    return checkPhases(JSON.parse(data));
-  } catch {
-    return [];
-  }
-}
 
 /** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
 function outlineOf(kind: string, data: string): string | undefined {
@@ -388,6 +380,11 @@ export interface WebOptions {
   turns?: { stop?: (n: number) => Promise<Turn | undefined> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
+  /**
+   * Does the game have these names (content-check.ts)? One verdict for each, in order. The check that saves nothing
+   * reports the ones nobody could confirm. Unset: this server has no game to ask.
+   */
+  confirmNames?: NameAsker;
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
   verifyStory?: (plan: Plan) => Promise<string[]>;
   /** What is wrong with the places of an arc's world changes, as the game is now; none when the game cannot be asked. */
@@ -596,6 +593,9 @@ export function createWeb(o: WebOptions): WebHandler {
     return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
   };
 
+  /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
+  const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, names: o.confirmNames });
+
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
     const token = cookie(req, SESSION_COOKIE);
@@ -680,35 +680,22 @@ export function createWeb(o: WebOptions): WebHandler {
       const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the content is too long" });
       const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" ? body.title : "content", Math.random());
-      try {
-        const old = await store.getContent(id);
-        // where it applies: as sent, or kept as it was when the request does not name it
-        const input = checkContent({ ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope }, id, o.groundPlanets);
-        if (input.kind === "story" && o.verifyStory) {
-          const problems = await o.verifyStory(JSON.parse(input.data) as Plan);
-          if (problems.length) return json(res, 400, { error: `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
-        }
-        if (input.kind === "event" && o.verifyEvent) {
-          const problems = await o.verifyEvent(input.data);
-          if (problems.length) return json(res, 400, { error: `The event names a holiday this game cannot start. ${problems.join(" ")}` });
-        }
-        if (input.kind === "arc" && o.verifyArc) {
-          const problems = await o.verifyArc(arcPhases(input.data));
-          if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
-        }
-        // Where it applies: an arc's world changes inside its planets, a character placed only on theirs (#197)
-        const outside = await scopeProblemsIn(store, input);
-        if (outside.length) return json(res, 400, { error: `It is placed outside where it applies, so nothing was saved. ${outside.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
-        // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
-        if (input.kind === "arc") {
-          const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
-          if (problems.length) return json(res, 400, { error: scheduleRefusal(input.title, problems) });
-        }
-        return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
-      } catch (e) {
-        if (e instanceof ContentProblem) return json(res, 400, { error: e.message });
-        throw e;
-      }
+      // The same check a form asks for while a person types (content-check.ts): what it refuses is never saved.
+      const verdict = await checkDraft(checkDeps(store), body, id);
+      if (!verdict.ok) return json(res, 400, { error: verdict.refusal });
+      const { input, old } = verdict;
+      return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
+    }
+    // Would this entry be saved? The save's own checks, and nothing is written: not to the store, not to the game (#433).
+    // A form asks while a person types, and before a value the Writer set reaches a field.
+    if (path === "/api/content/check" && req.method === "POST") {
+      const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the content is too long" });
+      // an entry that is not saved yet is checked under an id of its own, which nothing in the lore has
+      const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" && body.title.trim() ? body.title : "content", Math.random());
+      const verdict = await checkDraft(checkDeps(store), body, id);
+      if (!verdict.ok) return json(res, 200, { ok: false, saved: false, problems: verdict.problems, unconfirmed: [] });
+      return json(res, 200, { ok: true, saved: false, problems: [], unconfirmed: verdict.unconfirmed });
     }
     // A good spot: a world change a person saw working in game, kept as an approved lore place (issue #138).
     const spotOf = /^\/api\/world\/([a-z0-9_:-]{3,80})\/spot$/.exec(path);

@@ -37,10 +37,22 @@ export const WORLD_RESPAWN_MIN = 30;
 export const WORLD_RESPAWN_MAX = 3600;
 export const WORLD_RESPAWN_DEFAULT = 300;
 
-const PLANET = /^[a-z0-9_]{2,32}$/;
-const MOBILE = /^[a-z0-9_]{1,64}$/;
-const MOOD = /^[a-z0-9_]{1,40}$/;
-const CAST = /^[a-z0-9-]{3,60}$/;
+/** The shapes a world change's names are taken in (the form's rules and the draft's schema read them: content-form.ts). */
+export const WORLD_PLANET = /^[a-z0-9_]{2,32}$/;
+export const WORLD_MOBILE = /^[a-z0-9_]{1,64}$/;
+export const WORLD_MOOD = /^[a-z0-9_]{1,40}$/;
+export const WORLD_CAST = /^[a-z0-9-]{3,60}$/;
+/** A war score category, as a push on the war score names it. */
+export const WORLD_REGION = /^[a-z0-9_]{3,64}$/;
+/** A coordinate is on the map: from minus this to this. */
+export const WORLD_COORDINATE_MAX = 8000;
+export const WORLD_YAW_MIN = -180;
+export const WORLD_YAW_MAX = 360;
+export const WORLD_LEVEL_MAX = 90;
+const PLANET = WORLD_PLANET;
+const MOBILE = WORLD_MOBILE;
+const MOOD = WORLD_MOOD;
+const CAST = WORLD_CAST;
 /**
  * The shape of a template an object may be placed from: a path under object/static/ or object/tangible/, so never a
  * building, a creature, a ship or a player. The shape says nothing of what the object does: a bank terminal is under
@@ -258,7 +270,7 @@ function whole(value: unknown, what: string, min: number, max: number): number {
 
 function coordinate(value: unknown, what: string): number {
   const n = typeof value === "string" && /^-?[0-9]+([.][0-9]+)?$/.test(value.trim()) ? Number(value) : value;
-  if (typeof n !== "number" || !Number.isFinite(n) || n < -8000 || n > 8000) throw new WorldProblem(`${what}: a number from -8000 to 8000`);
+  if (typeof n !== "number" || !Number.isFinite(n) || n < -WORLD_COORDINATE_MAX || n > WORLD_COORDINATE_MAX) throw new WorldProblem(`${what}: a number from -${WORLD_COORDINATE_MAX} to ${WORLD_COORDINATE_MAX}`);
   return Math.round(n);
 }
 
@@ -278,7 +290,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     if (typeof r.side !== "string" || !(WORLD_SIDES as readonly string[]).includes(r.side)) throw new WorldProblem(`${what} side: imperial or rebel`);
     const out: WorldSpec = { kind, side: r.side as (typeof WORLD_SIDES)[number], points: whole(r.points, `${what} points`, 1, WORLD_POINTS_MAX) };
     if (given("region")) {
-      if (typeof r.region !== "string" || !/^[a-z0-9_]{3,64}$/.test(r.region.trim())) throw new WorldProblem(`${what} region: a war score category, such as gcw_region_tatooine_9`);
+      if (typeof r.region !== "string" || !WORLD_REGION.test(r.region.trim())) throw new WorldProblem(`${what} region: a war score category, such as gcw_region_tatooine_9`);
       out.region = r.region.trim();
     } else {
       if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what}: give region (a war score category), or planet, x and z for the war region at that point`);
@@ -306,7 +318,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (kind === "lair") {
     if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
     if (typeof r.lair !== "string" || !LAIR_TYPE.test(r.lair.trim())) throw new WorldProblem(`${what} lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd (find lair)`);
-    const lair: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`), lair: r.lair.trim(), level: whole(r.level, `${what} level`, 1, 90) };
+    const lair: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`), lair: r.lair.trim(), level: whole(r.level, `${what} level`, 1, WORLD_LEVEL_MAX) };
     for (const key of ["template", "mobile", "cast", "count", "radius", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind lair (the lair's table says what spawns)`);
     }
@@ -322,7 +334,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (given("lair")) throw new WorldProblem(`${what}: lair is for kind lair`);
   if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
   const spec: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`) };
-  if (given("yaw")) spec.yaw = whole(r.yaw, `${what} yaw`, -180, 360);
+  if (given("yaw")) spec.yaw = whole(r.yaw, `${what} yaw`, WORLD_YAW_MIN, WORLD_YAW_MAX);
   if (given("name")) {
     if (typeof r.name !== "string" || r.name.trim().length > WORLD_NAME_MAX || /[\r\n]/.test(r.name)) throw new WorldProblem(`${what} name: one line of up to ${WORLD_NAME_MAX} characters`);
     spec.name = r.name.trim();
@@ -354,7 +366,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   }
   if (given("count")) spec.count = whole(r.count, `${what} count`, 1, WORLD_COUNT_MAX);
   if (given("radius")) spec.radius = whole(r.radius, `${what} radius`, 0, WORLD_RADIUS_MAX);
-  if (given("level")) spec.level = whole(r.level, `${what} level`, 1, 90);
+  if (given("level")) spec.level = whole(r.level, `${what} level`, 1, WORLD_LEVEL_MAX);
   if (given("attackable")) spec.attackable = flag(r.attackable, `${what} attackable`);
   if (given("wander")) spec.wander = flag(r.wander, `${what} wander`);
   if (given("listens")) spec.listens = flag(r.listens, `${what} listens`);

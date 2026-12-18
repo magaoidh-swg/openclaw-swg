@@ -122,7 +122,7 @@ import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, type AskVoice } from "./voice.js";
 import { createNames, guardNames } from "./names.js";
-import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
+import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
@@ -3653,6 +3653,8 @@ export function createGm(d: GmDeps) {
     /** The clock: a rehearsal past its time is ended. Never throws. */
     rehearsalTick: () => runner.tick(),
     storyRun: (story: string) => runner.run(story),
+    /** Does the game have each of these names? One verdict for each, in order, from the tables every tool's names are checked against. Never throws. */
+    checkNames: (refs: readonly NameRef[], signal?: AbortSignal) => Promise.all(refs.map((ref) => names.check(ref.kind, ref.name, signal))),
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
