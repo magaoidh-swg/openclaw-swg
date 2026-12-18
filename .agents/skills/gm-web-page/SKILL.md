@@ -52,8 +52,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 6 | `packages/web/api.ts` | The route: `GET /api/<things>` reads the store, a `POST` runs a tool or a store method. Check every query value with a pattern (`text`, `limit`, `NAME`, `ID`), and answer a problem with a sentence a person can act on |
 | 7 | `packages/web/api.test.ts` | The route's test, on a store in memory |
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
+| 8a | `apps/web/src/lib/kinds.ts` | Only for a kind of lore entry: its four parts (what it is, who it reaches, the game system that carries it, what a player sees), its group in the chooser and its example, which the Lore form, the Lore list and the Glossary all read. Each sentence is held to the service's code; `packages/web/kinds.test.ts` asks for all four of every kind. What the Lore form says is wrong while a person types is `apps/web/src/lib/lore-form.ts`, never stricter than `checkContent` |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
+- **A rule file a test imports must not import `apps/web/src/lib/api.ts`**, not even for a type: the root type
+  check (`npm run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
+  build passes. Declare the small type in the rule file and let its test hold it equal to the service's
+  (`kinds.ts`, `scope.ts`).
 - **`Expand` (`apps/web/src/components/rows.tsx`) is a `<details>` that renders its children while closed**: a
   child that loads (`useLoad`) loads with every card on the page, opened or not. A block that is large or read
   rarely is loaded when it is opened: render it only while the `<details>` is open (`onToggle`), as `GivenBox` in

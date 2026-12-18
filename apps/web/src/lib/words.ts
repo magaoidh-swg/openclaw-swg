@@ -13,69 +13,8 @@ export const NEWS_PLANETS = ["tatooine", "naboo", "corellia", "rori", "talus", "
 /** A planet's name for people: "Yavin 4", "Kashyyyk"; "Everywhere" for none. */
 export const planetLabel = (planet: string): string => (planet ? planetName(planet) : "Everywhere");
 
-/** Each kind of lore entry: what to call it, what it is, an example, and what is done with it. */
-export const KINDS: Record<ContentKind, { label: string; what: string; example: string; use: string }> = {
-  setting: {
-    label: "setting",
-    what: "What is always true of this server's world.",
-    example: "The Empire holds Naboo. Credits are scarce in the Outer Rim. Jedi are a rumour.",
-    use: "Every agent reads it before it writes or stages anything.",
-  },
-  theme: {
-    label: "theme",
-    what: "A mood or a subject that colours every story for a while.",
-    example: "The Spice Shortage: prices climb, and smugglers grow bold.",
-    use: "While it is switched on, agents work it into what they stage.",
-  },
-  event: {
-    label: "server event",
-    what: "Something that happens to the whole server on set dates.",
-    example: "The Boonta Eve races, from the 12th to the 14th.",
-    use: "Agents are told about it from two weeks before it starts until it ends.",
-  },
-  cast: {
-    label: "character",
-    what: "A recurring character of yours, played by the game master: who they are, how they talk, what they want and know.",
-    example: "Vess Tarkin, a nervous moisture farmer who owes a smuggler money.",
-    use: "Agents play them in scenes. One can be put into a town, where it can answer players by itself (World).",
-  },
-  place: {
-    label: "place",
-    what: "A named spot, with its planet and coordinates.",
-    example: "The old well outside Anchorhead, on Tatooine.",
-    use: "Stories, scenes and quests are set there by name.",
-  },
-  story: {
-    label: "playable story",
-    what: "A complete story for one character: quests made of steps (a message, a journey, a hunt, a thing to find, a scene with every line).",
-    example: "What Pell Owes: a farmer's call, an ambush at the well, a strongbox, a debt paid.",
-    use: "Once approved, you start it for a character and the server runs it. It then shows under Stories in play.",
-  },
-  story_template: {
-    label: "story template",
-    what: "The shape of a story with the names left open: the hook, the journey, the turn, the endings.",
-    example: "A debt comes due: someone owes, someone collects, and the player chooses a side.",
-    use: "An agent fills it in for the character in front of it.",
-  },
-  scene_template: {
-    label: "scene template",
-    what: "A cast, their lines and reactions and a kind of place, ready to be staged anywhere.",
-    example: "A cantina shakedown: two thugs, a frightened barkeep.",
-    use: "An agent stages it where the player is.",
-  },
-  chronicle_template: {
-    label: "quest template",
-    what: "A quest's tasks with the places and targets left open.",
-    example: "Scout, strike, report: go to a camp, defeat its guards, call it in.",
-    use: "An agent writes a quest from it into a character's journal.",
-  },
-  arc: {
-    label: "arc",
-    what: "A story for many players at once, in phases, over days or weeks. For everyone on the server, or for those it names.",
-    example: "The Smuggler War: rumours, raids, the paymaster, the aftermath.",
-    use: "Once approved, you start it on the Arcs page. Agents stage each player's part inside the phase that is running.",
-  },
-};
+/** Each kind of lore entry, in four parts: what it is, who it reaches, the game system that carries it, what a player sees (kinds.ts). */
+export { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/kinds";
 
 /** Where an entry of a kind applies, as the table of the kinds says it. */
 export const kindWhere = (kind: ContentKind): string =>
@@ -93,6 +32,8 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Client housekeeping": "audit",
   Lore: "lore",
   Kind: "lore",
+  "Template (of the lore)": "lore",
+  "Comm call": "stories",
   "Where it applies": "lore",
   "Draft, approved, active, ended, archived": "lore",
   Phase: "arcs",
@@ -530,7 +471,8 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
     group: "What is written",
     words: [
       { word: "Lore", means: "Everything written about this server's world and approved by a person: what is true, who lives there, and the stories and arcs to play. It is the script, not the record of what happened: that is under Records." },
-      { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below." },
+      { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
+      { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
       {
         word: "Where it applies",
         means:
@@ -559,6 +501,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "A story of the lore, a draft too, played in game for one character of the test list or of the team while it is written: nothing is paid, and nothing goes into the character's history, the news, the Given page or an arc. One step alone is placed beside the character with no quest in the journal; the whole story runs its quests in the journal and takes them out when it ends. It ends by itself after two hours, and at the character's next login after the game restarted. Off under the Official ruleset. Example: you try the scene of step 2 with the test character kira, change a line in the Studio, and press Again.",
       },
       { word: "Story in play", means: "One character's story as it happens: the game master's plan for them (the brief) and a timeline of notes, tool calls and what the game reported. One begins when you start a playable story for a character, or when an agent begins one for a player." },
+      { word: "Comm call", means: "A step of a playable story or a task of a quest: the game's own comm window opens with a speaker's face and words. For example: Pell Arvo calls, and asks to meet at the old well." },
       { word: "Scene", means: "A handful of characters the game master puts in front of a player and speaks through, live. It is gone when it is over." },
       { word: "Brief", means: "The game master's plan for one story in play, as the agent that plays it is told it: shown on the story's page. For a story the server runs, it says what is placed and completed by rule." },
       { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system (a chronicle is such a quest). The game runs it and counts its tasks. A character's page lists them under \"Its quests from the game master\"." },
