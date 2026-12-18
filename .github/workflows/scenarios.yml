@@ -31,11 +31,10 @@ jobs:
           echo "::notice title=Scenarios not run::The repository has no secret SCENARIOS_MODEL_API_KEY, so no model can be asked. Nothing was run and nothing was spent. docs/scenarios.md says how to run them on a machine of your own."
       - uses: actions/checkout@v4
         if: env.STUDIO_MODEL_API_KEY != ''
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         if: env.STUDIO_MODEL_API_KEY != ''
         with:
-          node-version: 22
-          cache: npm
+          bun-version: 1.4.5
       - uses: astral-sh/setup-uv@v6
         if: env.STUDIO_MODEL_API_KEY != ''
         with:
@@ -43,8 +42,8 @@ jobs:
       - name: Build the service and the Studio's runner
         if: env.STUDIO_MODEL_API_KEY != ''
         run: |
-          npm ci
-          npm run build
+          bun install --frozen-lockfile
+          bun run build
           (cd apps/studio && uv sync --locked)
       - name: Run the scenarios
         if: env.STUDIO_MODEL_API_KEY != ''
@@ -55,7 +54,7 @@ jobs:
           args=(--out scenario-reports)
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           if [ -n "$LABEL" ]; then args+=(--label "$LABEL"); fi
-          npm run scenarios -- "${args[@]}"
+          bun run scenarios -- "${args[@]}"
       - name: Keep the report
         if: always() && env.STUDIO_MODEL_API_KEY != ''
         uses: actions/upload-artifact@v4

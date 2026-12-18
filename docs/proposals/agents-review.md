@@ -720,7 +720,7 @@ today. The shape that holds:
 
 ### 6.7 What to measure before changing a default
 
-The scenarios of #140 (`npm run scenarios`), run before and after, with the report kept:
+The scenarios of #140 (`bun run scenarios`), run before and after, with the report kept:
 
 1. Each mode's scenarios pass at the current default (the known failure: `gamemaster-level-90`).
 2. For the game master on Sonnet 5.5 at low and at medium: the level-5 and level-90 quests pass,

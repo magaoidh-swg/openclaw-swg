@@ -13,7 +13,7 @@ const SKILLS = ".agents/skills";
 const SHARED_SKILL = "https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/";
 const POINTERS = ".claude/skills";
 
-/** The third-party skills npm run agents:setup copies in (scripts/agent-skills.json): not ours, and ignored by git. */
+/** The third-party skills bun run agents:setup copies in (scripts/agent-skills.json): not ours, and ignored by git. */
 const PINNED: { sources: Array<{ repo: string; commit: string; licence: string; docs: string; skills: string[] }>; plugins: { marketplace: string; name: string; install: string[] } } = JSON.parse(readFileSync("scripts/agent-skills.json", "utf8"));
 const THIRD_PARTY = new Set(PINNED.sources.flatMap((s) => s.skills.map((path) => basename(path))));
 
@@ -91,7 +91,7 @@ describe("skills for agents who work on this repository", () => {
   });
 });
 
-describe("the agent setup (npm run agents:setup)", () => {
+describe("the agent setup (bun run agents:setup)", () => {
   it("pins every third-party skill to a full commit, and git ignores where it is copied", () => {
     expect(PINNED.sources.length).toBeGreaterThan(0);
     for (const source of PINNED.sources) {

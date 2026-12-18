@@ -12,7 +12,7 @@ error above its last line has failed.
 
 | Part | Where | Commands |
 |---|---|---|
-| Game master service | the repository root, Node 22 | `npm ci`, `npm run typecheck`, `npm test`, `npm run build` |
+| Game master service | the repository root, Bun 1.4.5 | `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test`, `bun run build` |
 | Studio service | `apps/studio`, Python 3.15 with uv | `uv sync --locked`, `uv run ruff format --check src tests`, `uv run ruff check src tests`, `uv run ty check src tests`, `uv run pytest -q` |
 | Web application | `apps/web`, Bun | `bun install --frozen-lockfile`, `bun run build` |
 
@@ -22,18 +22,35 @@ error above its last line has failed.
   a green run without it has not checked them.
 - **A PostgreSQL test that times out at 5000 ms** on a busy machine is the machine, not the change:
   run that file alone before you look further. CI is the judge.
+- **Bun is the package manager, the script runner and the runtime** (#444): the lockfile is
+  `bun.lock`, the image runs `bun /app/<driver>-mcp.mjs`, and the tests run in Bun.
+  - **`bun run test`, never `bun test`.** `bun test` is Bun's own runner and cannot run vitest's
+    files; `bunfig.toml` makes it stop with a sentence. The script is `bun --bun vitest run`:
+    without `--bun`, a machine that has Node runs vitest in Node (its `#!/usr/bin/env node`), and the
+    image's runtime is then not what was tested. `process.versions.bun` in a test says which it is.
+  - **One Bun version** in `Dockerfile`, the workflows' `bun-version` and the documents:
+    `tests/bun-version.test.ts` fails when they differ. To move it, change all of them and run the
+    whole suite in a container of the new `oven/bun:<version>-alpine`.
+  - **Node is not checked any more.** The code uses only `node:` modules and the built file still
+    starts on Node 22.13 or newer; to run the suite there, `node node_modules/vitest/vitest.mjs run`.
+  - What differs in Bun and how it was found: [the note](../../../docs/knowledge/bun-as-the-runtime.md).
 - **The Docker tests need a Unix socket**: run on Linux, macOS or WSL, not in a Windows shell.
-  From Windows, a container of `node:22-bookworm` of your own works: copy the working tree in
+  From Windows, a container of `oven/bun:1.4.5` (Debian; `-alpine` is the image's base, and there
+  `apk add git` first) of your own works: copy the working tree in
   (`git ls-files -co --exclude-standard -z | tar --null -T - -cf - | docker exec -i <it> tar -xf - -C /src`,
-  with `MSYS_NO_PATHCONV=1` in Git Bash), `git init -q` there for `tests/skills.test.ts`, `npm ci`,
+  with `MSYS_NO_PATHCONV=1` in Git Bash), install `git` and `git init -q` there for
+  `tests/skills.test.ts` and `tests/bridge-release.test.ts` (which commits: set `user.name` and
+  `user.email`), `bun install --frozen-lockfile`,
   and keep its temporary files in memory: on the container's own disk every test that opens a
   SQLite file takes seconds and some sixty time out at 5000 ms; in memory the whole suite takes
   seconds. `TMPDIR=/dev/shm` works, but `/dev/shm` holds 64 MB and a run leaves about 25 MB there:
   empty it before each run, or start the container with `--tmpfs /tmp:size=1g` instead.
-- **The Studio's checks without `uv` on the machine**: a container of `python:3.15-slim` with
-  `pip install uv` and `UV_PYTHON_PREFERENCE=only-system`, on a copy of `apps/studio`. The image
-  `ghcr.io/astral-sh/uv:bookworm` carries an older uv whose newest 3.15 is an alpha, and pytest
-  fails to import on it (`NameError: name 'frozendict' is not defined`): not the change.
+- **The Studio's checks without `uv` on the machine**: any Debian container with `curl`, uv from
+  its own installer (`curl -LsSf https://astral.sh/uv/install.sh | sh`, then `~/.local/bin` on the
+  PATH), on a copy of `apps/studio`: `uv sync --locked` fetches Python 3.15 itself (uv 0.14.0,
+  2026-12-18). The image `ghcr.io/astral-sh/uv:bookworm` carries an older uv whose newest 3.15 is an
+  alpha, and pytest fails to import on it (`NameError: name 'frozendict' is not defined`): not the
+  change.
 - **A plugins folder in an old clone** holds only build output git ignores (the OpenClaw plugins
   are gone). Nothing reads it; delete it. While it is there, a test that checks whether a path
   exists (`tests/skills.test.ts`, `tests/docs.test.ts`) passes here and fails in CI for a path
@@ -42,7 +59,7 @@ error above its last line has failed.
   `tests/bridge-release.test.ts` wait for ever at its `git tag`, not only its commit: run the tests
   with `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
   GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false` in that command's environment only.
-- One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
+- One test file: `bun run test drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
 - **Mermaid is not checked by any test.** Parse every block you add or change: load
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
   in a sequence diagram's message ends the statement, and a second `:` in a state diagram's
@@ -52,9 +69,9 @@ error above its last line has failed.
 
 | File | Made from | Regenerate |
 |---|---|---|
-| `docs/tools/swg-source.md`, `docs/tools/core3.md` | The tools' descriptions and `tool-docs.ts` | `UPDATE_DOCS=1 npx vitest run drivers/swg-source/tool-docs.test.ts` (and `drivers/core3/…`) |
-| `drivers/<driver>/guides.generated.ts` | `skills/<driver>/` and `prompts/<driver>.md` | `npm run gen` |
-| `packages/core/game-lists.generated.ts` | The game's experience types and animation moods, read from the public fork of its data at one commit | `node scripts/game-lists.mjs <commit>` (it reads `raw.githubusercontent.com`); `tests/game-lists.test.ts` holds the file to the generator's output |
+| `docs/tools/swg-source.md`, `docs/tools/core3.md` | The tools' descriptions and `tool-docs.ts` | `UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts` (and `drivers/core3/…`) |
+| `drivers/<driver>/guides.generated.ts` | `skills/<driver>/` and `prompts/<driver>.md` | `bun run gen` |
+| `packages/core/game-lists.generated.ts` | The game's experience types and animation moods, read from the public fork of its data at one commit | `bun scripts/game-lists.mjs <commit>` (it reads `raw.githubusercontent.com`); `tests/game-lists.test.ts` holds the file to the generator's output |
 
 `tests/generated.test.ts` and the two `tool-docs.test.ts` fail when one is stale. Commit the
 regenerated file.
@@ -70,14 +87,14 @@ regenerated file.
 
 ## What CI runs
 
-`.github/workflows/ci.yml`, on every pull request: job `check` (typecheck, tests with a
+`.github/workflows/ci.yml`, on every pull request: job `check` (Bun 1.4.5: typecheck, the tests in Bun with a
 PostgreSQL, build, the image builds), job `studio` (the five commands above),
 job `web` (the build). The PostgreSQL services and the base image of the build are pulled through
-`mirror.gcr.io/library/…`, Google's mirror of Docker Hub: Docker Hub refuses pulls from the shared
+`mirror.gcr.io/…` (`library/postgres`, `oven/bun`), Google's mirror of Docker Hub: Docker Hub refuses pulls from the shared
 runners at times (`429 Too Many Requests` in "Initialize containers"), and then every job fails
 before a test runs. A job that failed so is not the change: look at its first step. On `main` and on a `v*` tag, job `image` publishes. `pages.yml` publishes
 `site/` when it changes. **The scenarios are not in CI**: they run a real model
-([docs/scenarios.md](../../../docs/scenarios.md)), with `npm run scenarios` or by hand with the
+([docs/scenarios.md](../../../docs/scenarios.md)), with `bun run scenarios` or by hand with the
 workflow `scenarios.yml`, which runs nothing without the secret `SCENARIOS_MODEL_API_KEY`. Their
 judge and scenarios are tested without a model in `drivers/swg-source/scenarios/judge.test.ts`, which
 CI runs.
@@ -98,6 +115,10 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   (`world.silent`, `world.tablesDown`, `world.manyQuests` for a quest id of its own each time, and `more.bridge0` for a
   game from before the bridge carried a version: it answers nothing to `hello` and the verbs after it).
 - A window's answer is an event the test hands in: `server.gm.gameEvents([answerEvent(id, "yes")])`.
+- **The fake engine runs in the test's runtime, and the two HTTP servers differ at an upgrade**: on
+  Node the upgraded socket still carries the request's body, in Bun it carries only what comes after
+  (an exec's stdin). `fake-docker.ts` takes the start call's body off only when it is there
+  (`isStartBody`). A fake that reads a hijacked socket must not count bytes by `Content-Length`.
 - **To extend it**: add the reply of your verb or action to `onExec`, next to the others, as
   the real game answers it ([the protocol](../../../docs/design/gm-bridge-protocol.md)). Keep
   every name made up. Then assert on `calls` (what was sent) and on the tool's text.

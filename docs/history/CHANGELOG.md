@@ -6,6 +6,32 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Bun installs, builds, tests and runs the service (#444)
+
+The service is installed, built, tested and run with Bun, not Node and npm (#444). Nothing changes for an agent,
+a player or a page; no store migration, no game change.
+
+**Read this before you update a running server.**
+
+- **The image's base is `oven/bun:1.4.5-alpine`** (it was `node:22-alpine`), and the service is started with
+  `bun /app/<driver>-mcp.mjs`. The stack's compose file needs no change: the port, `/state`, the settings and the
+  health check (`wget`, which the new base has) are as they were. A compose file or a script of your own that
+  overrides the command with `node /app/…` still works, because the image's `node` is Bun; write `bun` there.
+- **The documented check of the bridge is `docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check`.**
+  On an image from before this change, `node` in place of `bun`.
+- **Without a container**: `bun install --frozen-lockfile && bun run build`, then `bun dist/<driver>-mcp.mjs`.
+  `package-lock.json` is gone and `bun.lock` takes its place, with the same version of each of the 208 packages.
+  The built file still starts on Node 22.13 or newer; the tests no longer run there.
+
+Measured on one machine, the Bun image against the Node image of 0.49.0: 179 MB against 244 MB; about 72 MB of
+memory against 96 MB when idle; a start on an existing SQLite store answers `/healthz` after 210 to 280 ms against
+170 to 250 ms, and a first start on an empty one after about 3 s on both (the migrations on the disk).
+
+For who works on the repository: `bun run typecheck`, `bun run test` (vitest, run in Bun; `bun test` is another
+runner and says so), `bun run gen`, `bun run build`, `bun run scenarios`, `bun run agents:setup`. CI installs with
+`bun install --frozen-lockfile` and runs the tests in Bun 1.4.5, the version of the image; a test holds the pins
+together. What differs in Bun and how it was tried: `docs/knowledge/bun-as-the-runtime.md`.
+
 ### A name of the game's is picked from a list, never typed (#432)
 
 - **Every lore, story and arc field that holds one of the game's names is a select.** A character entry's

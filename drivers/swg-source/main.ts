@@ -1,14 +1,14 @@
 /**
  * The MCP server for one SWG Source game server (NGE, or the CU hybrid).
  *
- *   node swg-source-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
- *   node swg-source-mcp.mjs --stdio    stdio, for a client on the same machine
+ *   bun swg-source-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
+ *   bun swg-source-mcp.mjs --stdio    stdio, for a client on the same machine
  *
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts), with SWG_MCP_SERVER_CONTAINER, SWG_MCP_DATABASE_CONTAINER and
  * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal and the story store. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
  * Store: SWG_MCP_DATABASE_URL (PostgreSQL), else stories.db in the state directory.
- *   node swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
+ *   bun swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
  * Data API for the web application, under /api: SWG_MCP_WEB_PASSWORD (or _FILE) switches it on behind a
  * sign-in; SWG_MCP_WEB=open switches it on with none, for a server on a trusted network only.
  * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind

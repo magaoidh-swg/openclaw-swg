@@ -94,7 +94,7 @@ docker exec <cluster container> sh -c 'cd /swg-main/exe/linux && printf "%s\n" "
 
 The answer holds `OK h1 protocol=2 bridge=6 verbs=…`: the version and every verb the bridge
 answers. Nothing, after the game has started, means the scripts are not in the running game. Once
-the stack runs (step 5), `docker compose exec core node /app/swg-source-mcp.mjs --bridge-check`
+the stack runs (step 5), `docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check`
 says the same and whether it is everything this service uses.
 
 ### 2. The stack
@@ -157,7 +157,7 @@ curl -fsS http://localhost:8080/studio/health
 Both answer when their service is up. `healthz` says nothing about the game. Then the bridge:
 
 ```bash
-docker compose exec core node /app/swg-source-mcp.mjs --bridge-check
+docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check
 ```
 
 It prints the bridge the running game reports and ends with `ok` when it is everything this
@@ -285,7 +285,7 @@ STEP 3: CHECK
 - Ask me to open http://<host>:8080/ and run "status" on the Tools page, or connect yourself
   over MCP if I give you a QA key (GM_TOKEN_QA in .env, not the main token), and call status.
   Read every line of the answer: a part that says unknown has a reason; fix what it names.
-- docker compose exec core node /app/swg-source-mcp.mjs --bridge-check, and show me its output.
+- docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check, and show me its output.
 - If the bridge is there: ask me to log in with my test character, then run "inspect" for it.
   An answer with its level and place has been through the bridge.
 - Ask me to click "Try it" on the Settings page for Studio chat.

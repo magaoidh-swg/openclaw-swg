@@ -1,4 +1,4 @@
-// npm run scenarios: the scenarios of issue #140, with a real model. Not part of npm test: they spend money.
+// bun run scenarios: the scenarios of issue #140, with a real model. Not part of bun run test: they spend money.
 // Bundles drivers/swg-source/scenarios/cli.ts (TypeScript) into a file of its own and runs it with the arguments given.
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";

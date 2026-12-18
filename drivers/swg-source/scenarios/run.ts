@@ -3,7 +3,7 @@
  * production over the made-up game) and the Studio's runner with a real model (`apps/studio`,
  * `python -m studio.scenario_turns`). Then the activity log is judged (`judge.ts`) and a report is written.
  *
- * It spends money and needs a key: it is never part of `npm test`. `npm run scenarios -- --help` says how to run it.
+ * It spends money and needs a key: it is never part of `bun run test`. `bun run scenarios -- --help` says how to run it.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -156,10 +156,10 @@ export async function runAll(o: RunOptions): Promise<{ report: ScenarioReport; m
   return { report, markdown, files: [`${stem}.md`, `${stem}.json`] };
 }
 
-const HELP = `npm run scenarios -- [options]
+const HELP = `bun run scenarios -- [options]
 
 Runs the scenarios of drivers/swg-source/scenarios/scenarios.ts against the made-up game, each with one turn of
-a real model, and writes a report. It spends money. Build first (npm run build); the Studio needs uv.
+a real model, and writes a report. It spends money. Build first (bun run build); the Studio needs uv.
 
 The model is the Studio's "answer" job, from the environment, as the Studio reads it:
   STUDIO_MODEL_PROVIDER   anthropic (the default), openai or xai
@@ -199,7 +199,7 @@ export async function main(argv: string[], root: string, version: string): Promi
     return 2;
   }
   if (!existsSync(join(root, "dist/swg-source-mcp.mjs"))) {
-    console.error("Build first: npm run build. Nothing was run.");
+    console.error("Build first: bun run build. Nothing was run.");
     return 2;
   }
   const ids = arg("--only")?.split(",").map((s) => s.trim()).filter(Boolean);

@@ -1,6 +1,6 @@
 # Tools: Core3 driver
 
-Generated from the tool definitions (`UPDATE_DOCS=1 npx vitest run drivers/core3/tool-docs.test.ts`). This is
+Generated from the tool definitions (`UPDATE_DOCS=1 bun run test drivers/core3/tool-docs.test.ts`). This is
 exactly what an agent reads: each tool's description, with its use case and examples, and its parameters.
 
 | Tool | Use when |

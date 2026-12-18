@@ -1,6 +1,6 @@
 # Tools: SWG Source driver
 
-Generated from the tool definitions (`UPDATE_DOCS=1 npx vitest run drivers/swg-source/tool-docs.test.ts`). This is
+Generated from the tool definitions (`UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts`). This is
 exactly what an agent reads: each tool's description, with its use case and examples, and its parameters.
 
 | Tool | Use when |

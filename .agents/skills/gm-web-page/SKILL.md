@@ -61,7 +61,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
 - **A rule file a test imports must not import `apps/web/src/lib/api.ts`**, not even for a type: the root type
-  check (`npm run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
+  check (`bun run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
   build passes. Declare the small type in the rule file and let its test hold it equal to the service's
   (`kinds.ts`, `scope.ts`).
 - **`Expand` (`apps/web/src/components/rows.tsx`) is a `<details>` that renders its children while closed**: a
@@ -174,8 +174,8 @@ kept outside the repository (Playwright with a browser the machine already has w
 "Target page, context or browser has been closed"). Without a
 game:
 
-1. `npm run build`, then start the service with a state folder and the data API open:
-   `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> node dist/swg-source-mcp.mjs`.
+1. `bun run build`, then start the service with a state folder and the data API open:
+   `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> bun dist/swg-source-mcp.mjs`.
    It listens on port 8080 (`SWG_MCP_PORT`) and keeps its store as a SQLite file in that
    folder. `SWG_MCP_WEB=open` is for a machine nobody else reaches. With it, running tools from
    the pages is off: add `SWG_MCP_WEB_ACTIONS=on` to try a form that runs one.

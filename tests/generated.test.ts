@@ -1,5 +1,5 @@
 // drivers/<driver>/guides.generated.ts must be what scripts/gen.mjs makes from
-// skills/<driver>/ and prompts/<driver>.md (run `npm run gen` after editing them).
+// skills/<driver>/ and prompts/<driver>.md (run `bun run gen` after editing them).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
