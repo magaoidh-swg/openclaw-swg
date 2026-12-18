@@ -1,8 +1,13 @@
 # Planets start when first visited
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [Planets start when first visited](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/planets-start-when-first-visited.md). Read it there. This note
+kept in the shared skill: [Which planets run](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/which-planets-run.md). Read it there. This note
 keeps what is specific to this product.
+
+**Corrected on 2026-12-18.** The shared note used to say that a planet starts when it is first visited. Read
+against the engine, a server starts every planet its configuration lists (`startPlanet=`) when it boots, and the
+stock configuration lists them all. A planet is "not started" only where the configuration lists fewer, as a
+small test server does, and such a planet starts when a character travels to it. What follows holds for those.
 
 **Seen with this product.** The maps of four zones were read from a live game
 ([README](../../README.md#state-of-the-project)); what the service does about the others is in the
