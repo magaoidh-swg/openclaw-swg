@@ -391,6 +391,12 @@ async function phaseThatPlaces(store: Store, spec: WorldSpec): Promise<{ arc: st
 
 /** How long after placing a lair it is checked: one in a mission city or on a battlefield is gone by then. */
 export const LAIR_SETTLE_MS = 5000;
+/**
+ * How long a graceful stop waits for the game to clear the editions it was sent. A game that does
+ * not answer does not hold the stop: the wait ends and the process exits.
+ */
+export const NEWS_CLEAR_WAIT_MS = 3000;
+
 /** How a change says its lair is gone in this run of its zone: it is not placed again before the next restart. */
 export const LAIR_GONE = "gone in this run";
 
@@ -411,6 +417,13 @@ export function createGm(d: GmDeps) {
   let rewriting: Promise<string[]> = Promise.resolve([]);
   /** A planet's edition is sent again after this long even when it did not change: a planet's game server can restart alone. */
   const NEWS_RESEND_MS = 10 * 60 * 1000;
+  /**
+   * The first look after this process started has cleared every planet that was up and had no
+   * edition. Later looks clear a planet only when this run sent it something, or when it is switched off.
+   */
+  let newsReconciled = false;
+  /** A graceful stop is under way: a later send must not put an edition back. */
+  let newsStopping = false;
   /** A change the game refused is tried again after this long. */
   const WORLD_RETRY_MS = 10 * 60 * 1000;
   const objectsOf = (c: WorldChange): string[] => {
@@ -1807,6 +1820,63 @@ export function createGm(d: GmDeps) {
   /** The pattern drafting under way (draftFromPatterns). */
   let drafting: Promise<string[]> | undefined;
 
+  /** Planets with ground whose zone is up. A switched-off planet is included while it runs: its terminals are still there. A zone that is down is left out, and nothing is tried there. */
+  const planetsUp = (view: ZoneView, scenes: readonly string[]): string[] => (view.known ? [...view.zones.values()].filter((z) => z.up && hasMap(z.zone)).map((z) => z.zone) : scenes.filter(hasMap));
+
+  /**
+   * Clear the edition on every planet that is up. The terminals then show the game's own headline.
+   * A zone that is down is not asked. Never throws; a call the game does not answer is skipped.
+   */
+  async function clearEditions(signal: AbortSignal, deadline: number): Promise<string[]> {
+    const did: string[] = [];
+    if (!d.bridgeAt || !d.scenes || signal.aborted || Date.now() >= deadline) return did;
+    const view = await zones.look(true, signal);
+    if (signal.aborted || Date.now() >= deadline) return did;
+    const boot = view.known ? view.boot : await d.gameBoot?.(signal);
+    if (!boot || signal.aborted || Date.now() >= deadline) return did;
+    const bridge = await verbs.bridgeInfo(signal);
+    if (!bridge || !hasVerb(bridge, "news") || signal.aborted || Date.now() >= deadline) return did;
+    const now = Date.parse(d.iso());
+    const scenes = view.known ? [] : await d.scenes(signal);
+    for (const planet of planetsUp(view, scenes)) {
+      if (signal.aborted || Date.now() >= deadline) break;
+      // The console's own wait is much longer. This one ends the clear, whether or not that call notices.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const giveUp = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now()));
+      });
+      const call = d.bridgeAt(planet, "news", { action: "clear", scene: planet }, signal).then(
+        (reply) => reply,
+        () => undefined,
+      );
+      const reply = await Promise.race([call, giveUp]);
+      clearTimeout(timer);
+      if (!reply?.ok) continue;
+      newsSent.set(planet, { boot: markFor(view, boot, planet), text: "", at: now });
+      did.push(`${planet}: the edition was cleared, its terminals show the game's own headline`);
+    }
+    return did;
+  }
+
+  /** After whatever send is already in flight, clear, and give up when the game does not answer in time. */
+  async function clearOnStop(signal?: AbortSignal): Promise<string[]> {
+    const deadline = Date.now() + NEWS_CLEAR_WAIT_MS;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), NEWS_CLEAR_WAIT_MS);
+    const onAbort = () => ac.abort();
+    if (signal?.aborted) ac.abort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      if (ac.signal.aborted) return [];
+      return await clearEditions(ac.signal, deadline);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
@@ -3100,9 +3170,12 @@ export function createGm(d: GmDeps) {
 
     /**
      * Send each running planet the edition its NewsNet terminals show, when it changed, when the
-     * game restarted (it keeps an edition in memory only), and every ten minutes besides. Called by
-     * the clock every minute and after anything that changes the news. A game whose bridge has no
-     * `news` verb yet is asked once for each of its starts. Never throws; answers what it did.
+     * game restarted (it keeps an edition in memory only), and every ten minutes besides. The first
+     * look after this process starts also clears a planet that is up and has no edition, so one a
+     * crash left behind does not stay. A planet switched off is cleared while its zone is up. A
+     * zone that is down is not asked. Called by the clock every minute and after anything that
+     * changes the news. A game whose bridge has no `news` verb yet is asked once for each of its
+     * starts. Never throws; answers what it did.
      */
     syncNews(signal?: AbortSignal): Promise<string[]> {
       newsSyncing = newsSyncing.then(
@@ -3115,11 +3188,11 @@ export function createGm(d: GmDeps) {
     async syncNewsNow(signal?: AbortSignal): Promise<string[]> {
       const did: string[] = [];
       try {
-        if (!d.bridgeAt || !d.scenes) return did;
+        if (newsStopping || !d.bridgeAt || !d.scenes) return did;
         const now = Date.parse(d.iso());
         const all = (await (await stories()).listNews({ states: ["published"] })).filter((h) => Date.parse(h.expires) > now);
-        // no news, and no planet holds an edition: the game is not asked at all
-        if (!all.length && ![...newsSent.values()].some((sent) => sent.text)) return did;
+        // nothing to send, and the first look has already cleared what a previous run left: the game is not asked
+        if (newsReconciled && !all.length && ![...newsSent.values()].some((sent) => sent.text)) return did;
         // asked afresh: a planet's server that was started again alone has lost its edition
         const view = await zones.look(true, signal);
         const boot = view.known ? view.boot : await d.gameBoot?.(signal);
@@ -3134,14 +3207,21 @@ export function createGm(d: GmDeps) {
           did.push(`this game has no news terminals: ${missingVerb("news", bridge)}`);
           return did;
         }
-        for (const planet of await upPlanets(signal)) {
-          const text = editionForGame(planet, edition(all, planet, now));
+        let retryEmpty = false;
+        const scenes = view.known ? [] : await d.scenes(signal);
+        for (const planet of planetsUp(view, scenes)) {
+          if (signal?.aborted) break;
+          // switched off, and still up: the terminals go back to the game's headline. Nothing is sent to a zone that is down.
+          const off = !view.usable(planet);
+          const text = off ? "" : editionForGame(planet, edition(all, planet, now));
           const last = newsSent.get(planet);
           // held by this run of the planet's own server: one that was started again alone has lost its edition
           const mark = markFor(view, boot, planet);
           const held = last?.boot === mark ? last : undefined;
-          // nothing to show and nothing there; or the same as it was sent a little while ago
-          if (!text && !held?.text) continue;
+          // this run already told the planet to show the game's own headline
+          if (!text && held && !held.text) continue;
+          // nothing to show and this run sent nothing, except the first look (an edition a crash left) and a planet just switched off
+          if (!text && !held?.text && newsReconciled && !off) continue;
           if (held && held.text === text && now - held.at < NEWS_RESEND_MS) continue;
           let reply: BridgeReply;
           try {
@@ -3149,19 +3229,42 @@ export function createGm(d: GmDeps) {
           } catch (e) {
             const why = e instanceof Error ? e.message : String(e);
             did.push(`${planet}: the edition was not sent (${why})`);
+            if (!text) retryEmpty = true;
             continue;
           }
           if (!reply.ok) {
             did.push(`${planet}: the game refused the edition (${reply.text})`);
+            if (!text) retryEmpty = true;
             continue;
           }
           newsSent.set(planet, { boot: mark, text, at: now });
-          did.push(text ? `${planet}: the edition was sent to its terminals` : `${planet}: no news any more, its terminals show the game's own headline`);
+          did.push(text ? `${planet}: the edition was sent to its terminals` : off ? `${planet}: switched off, its terminals show the game's own headline` : `${planet}: no news any more, its terminals show the game's own headline`);
         }
+        // a clear that did not land is tried again at the next look; one the game took is not sent every minute
+        if (!retryEmpty && !signal?.aborted) newsReconciled = true;
       } catch (e) {
         console.error(`[swg-gamemaster] the news could not be sent to the game: ${e instanceof Error ? e.message : String(e)}`);
       }
       return did;
+    },
+
+    /**
+     * A graceful stop. Clear the edition on every planet that is up, so the terminals show the
+     * game's own headline without waiting for that zone to restart. A zone that is down is not
+     * asked. Runs after a send already in flight, as the service's own work, and gives up after
+     * NEWS_CLEAR_WAIT_MS when the game does not answer. Never throws.
+     */
+    clearNews(signal?: AbortSignal): Promise<string[]> {
+      newsStopping = true;
+      const run = newsSyncing.then(
+        () => asService(() => clearOnStop(signal)),
+        () => asService(() => clearOnStop(signal)),
+      );
+      newsSyncing = run.then(
+        () => [],
+        () => [],
+      );
+      return run;
     },
 
     /**

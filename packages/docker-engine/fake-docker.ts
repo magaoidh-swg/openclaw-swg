@@ -32,6 +32,11 @@ export interface FakeContainer {
   onExec?: (cmd: string[], input: Buffer | undefined) => ExecReply | undefined;
   /** Called after a start, stop, or restart changes the status. */
   onLifecycle?: (action: string) => void;
+  /**
+   * When this returns true, the exec's start is left open until the client goes away. A test of a
+   * call that must give up when the game does not answer.
+   */
+  holdExec?: (cmd: string[]) => boolean;
 }
 
 export interface ExecCall {
@@ -104,6 +109,7 @@ export async function startFakeDocker(defaults: FakeDockerDefaults = {}): Promis
   const stored = new Map<string, StoredExec>();
   let upgrades = 0;
   let seq = 0;
+  const held: Array<{ destroy(): void }> = [];
 
   function runExec(name: string, cmd: string[], input: Buffer | undefined): ExecReply {
     const container = containers.get(name);
@@ -260,6 +266,16 @@ export async function startFakeDocker(defaults: FakeDockerDefaults = {}): Promis
       if (body.length) socket.write(body);
       socket.end();
     };
+    // Left open on purpose, until the client goes away or the engine is closed.
+    if (job && containers.get(job.name)?.holdExec?.(job.call.cmd)) {
+      held.push(socket);
+      socket.on("close", () => {
+        const at = held.indexOf(socket);
+        if (at >= 0) held.splice(at, 1);
+      });
+      socket.on("error", () => undefined);
+      return;
+    }
     if (!job?.attachStdin) {
       respond(undefined);
       return;
@@ -304,6 +320,7 @@ export async function startFakeDocker(defaults: FakeDockerDefaults = {}): Promis
       containers.set(name, container);
     },
     async close() {
+      for (const socket of held) socket.destroy();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await unlink(socketPath).catch(() => undefined);

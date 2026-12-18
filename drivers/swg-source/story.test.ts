@@ -28,6 +28,7 @@ import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
+import { NEWS_CLEAR_WAIT_MS } from "./gm.ts";
 import { UNASKED } from "./held.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
@@ -1233,36 +1234,96 @@ describe("the news", () => {
   it("each planet's edition is sent to its game server once, again when it changes, and again after the game restarts", async () => {
     const { server, calls, cluster } = await boot();
     const sent = () => calls.filter((c) => c.method === "news").map((c) => `${c.target} ${c.params.action} ${c.params.scene}${c.params.text ? `: ${c.params.title} | ${c.params.text}` : ""}`);
-    // no news: the game is not asked at all
+    // no news: the first look clears each planet that is up, once, so an edition a previous run left does not stay
+    expect(await server.gm.syncNews()).toEqual(["naboo: no news any more, its terminals show the game's own headline", "tatooine: no news any more, its terminals show the game's own headline"]);
+    expect(sent()).toEqual(["10 clear naboo", "13 clear tatooine"]);
     expect(await server.gm.syncNews()).toEqual([]);
-    expect(calls).toEqual([]);
+    expect(sent()).toHaveLength(2);
 
     const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
     const id = /headline (\S+) is published/.exec(await add({ planet: "naboo", text: "The fair opens in Theed." }))?.[1] ?? "";
     await server.gm.syncNews();
-    expect(sent()).toEqual(["10 set naboo: Naboo NewsNet | The fair opens in Theed."]);
+    expect(sent()).toEqual(["10 clear naboo", "13 clear tatooine", "10 set naboo: Naboo NewsNet | The fair opens in Theed."]);
     expect(await server.gm.syncNews()).toEqual([]);
-    expect(sent()).toHaveLength(1);
+    expect(sent()).toHaveLength(3);
 
     await add({ text: "Fuel is dear at every starport." });
     await server.gm.syncNews();
-    expect(sent().slice(1)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport.\n\nThe fair opens in Theed.", "13 set tatooine: Tatooine NewsNet | Fuel is dear at every starport."]);
+    expect(sent().slice(3)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport.\n\nThe fair opens in Theed.", "13 set tatooine: Tatooine NewsNet | Fuel is dear at every starport."]);
 
     // the game restarted: it kept nothing, so every planet is sent its edition again
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
     expect(await server.gm.syncNews()).toEqual(["naboo: the edition was sent to its terminals", "tatooine: the edition was sent to its terminals"]);
-    expect(sent()).toHaveLength(5);
+    expect(sent()).toHaveLength(7);
 
-    // a headline is taken out: the planet that has none left is told to show the game's own again
+    // a headline is taken out: the planet that still has news is sent the new edition
     await server.gm.news({ action: "remove", id });
     await server.gm.syncNews();
-    expect(sent().slice(5)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport."]);
+    expect(sent().slice(7)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport."]);
     const last = (await server.gm.news({})).match(/n-[a-z0-9]{8}/)?.[0] ?? "";
     await server.gm.news({ action: "remove", id: last });
     await server.gm.syncNews();
-    expect(sent().slice(6)).toEqual(["10 clear naboo", "13 clear tatooine"]);
+    expect(sent().slice(8)).toEqual(["10 clear naboo", "13 clear tatooine"]);
     expect(await server.gm.syncNews()).toEqual([]);
   });
+
+  it("the first look clears a planet that is up and has no edition, and does not ask one whose zone is down", async () => {
+    const { server, calls, world } = await boot();
+    delete world.zones.naboo;
+    const sent = () => calls.filter((c) => c.method === "news").map((c) => `${c.target} ${c.params.action} ${c.params.scene}`);
+    expect(await server.gm.syncNews()).toEqual(["tatooine: no news any more, its terminals show the game's own headline"]);
+    expect(sent()).toEqual(["13 clear tatooine"]);
+    expect(await server.gm.syncNews()).toEqual([]);
+    expect(sent()).toEqual(["13 clear tatooine"]);
+  });
+
+  it("a planet switched off is cleared while its zone is up, and not while the zone is down", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-news-")), "stories.db");
+    const { server, calls, world } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const sent = () => calls.filter((c) => c.method === "news").map((c) => `${c.target} ${c.params.action} ${c.params.scene}`);
+    await asPerson("operator", () => server.gm.news({ action: "add", text: "Fuel is dear at every starport." }));
+    await server.gm.syncNews();
+    expect(sent()).toEqual(["10 set naboo", "13 set tatooine"]);
+
+    // down, and switched off: nothing is tried
+    delete world.zones.naboo;
+    await store.kvSet("zones:off", JSON.stringify(["naboo"]));
+    await server.gm.zonesChanged();
+    await server.gm.syncNews();
+    expect(sent().filter((line) => line.endsWith("clear naboo"))).toEqual([]);
+
+    // up again, still switched off: the terminals go back to the game's headline
+    world.zones.naboo = "21";
+    await server.gm.zonesChanged();
+    await server.gm.syncNews();
+    expect(sent().filter((line) => line.includes("clear"))).toEqual(["21 clear naboo"]);
+    expect(sent().filter((line) => line.startsWith("13 clear"))).toEqual([]);
+  });
+
+  it("a graceful stop clears the edition on each planet that is up, and does not wait when the game does not answer", async () => {
+    const { server, calls, world, cluster } = await boot();
+    const cleared = () => calls.filter((c) => c.method === "news" && c.params.action === "clear").map((c) => `${c.target} ${c.params.scene}`);
+    await asPerson("operator", () => server.gm.news({ action: "add", text: "Fuel is dear at every starport." }));
+    await server.gm.syncNews();
+    delete world.zones.naboo;
+    expect(await server.gm.clearNews()).toEqual(["tatooine: the edition was cleared, its terminals show the game's own headline"]);
+    expect(cleared()).toEqual(["13 tatooine"]);
+
+    // the game accepts the call and never answers: the stop gives up
+    const held: string[] = [];
+    (cluster as FakeContainer).holdExec = (cmd) => {
+      const line = cmd[5] ?? "";
+      if (!line.includes("gm_bridge news")) return false;
+      held.push(line);
+      return true;
+    };
+    world.zones.naboo = "22";
+    const started = Date.now();
+    await expect(server.gm.clearNews()).resolves.toEqual([]);
+    expect(Date.now() - started).toBeLessThan(NEWS_CLEAR_WAIT_MS + 2_000);
+    expect(held.some((line) => line.includes("action=clear"))).toBe(true);
+  }, 20_000);
 
   it("a game whose bridge has no news verb is not sent it: that is said once for each of its starts, and the news is still told", async () => {
     const { server, calls, cluster } = await boot(undefined, ["kira"], false, { bridge0: true });

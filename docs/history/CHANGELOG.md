@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A planet's NewsNet edition is cleared when the game master is off (#394).** The edition stays in the game's memory and is sent again as before, and nothing is saved. The service clears it when it stops (a game that does not answer does not hold the stop), when a planet is switched off on the World page while its zone is up, and once at the start on each planet that is up and has no edition. A planet whose zone is down is not asked. A crash still leaves the edition until that zone restarts. No store migration, and no change to the game.
+
 ## Server 0.57.0
 
 **An arc and its stories are tied; the lore has seven kinds.** An arc's phase names its playable stories and may

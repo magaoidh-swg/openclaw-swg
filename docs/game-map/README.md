@@ -321,7 +321,7 @@ they were.
 | `domain_loop` | One arc from a draft to what players did and round again, each step marked a rule, a model or a person |
 | `domain_game_systems` | Six game systems the content does not drive yet, and the entity each would belong to (grey dashed: proposed, not built) |
 
-**Where six systems not used yet would sit** (proposed, [D6](../design/domain.md#d6-the-games-own-systems-that-the-content-does-not-drive-yet-where-each-sits-in-the-model); nothing of it is built):
+**Where six systems not used yet would sit** (proposed, [D6](../design/domain.md#d6-the-games-own-systems-that-the-content-does-not-drive-yet-where-each-sits-in-the-model)). The NewsNet fallback is built (#394). The other five are not:
 
 | Game system | Entity of the model | Issue |
 |---|---|---|
@@ -330,7 +330,7 @@ they were.
 | NPC conversation window | A cast entry's greeting and topics | #397 |
 | Countdown bar | The last hour of a phase that ends by `days` | #396 |
 | NewsNet call-out | A headline's edition: a new headline | #395 |
-| NewsNet fallback | A headline's edition: cleared when the game master is off | #394 |
+| NewsNet fallback | A headline's edition: cleared when the service stops, when a planet is switched off, and once at the start when there is no edition. Built (#394) | #394 |
 
 **What the lore drives for everyone** (the element `game.zone.world`, added for these views):
 
