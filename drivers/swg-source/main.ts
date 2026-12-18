@@ -46,7 +46,7 @@ import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE,
 import { onlyLooks } from "./changes.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
-import { webStartLines } from "../../packages/web/again.js";
+import { accessOf, auditBlocked, webStartLines } from "../../packages/web/again.js";
 import { createReach } from "../../packages/core/reach.js";
 import { lookup } from "node:dns/promises";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
@@ -325,7 +325,7 @@ async function main(): Promise<void> {
             description: t.description,
             parameters: t.parameters,
             roles: ROLES.filter((r) => holds(r, t.name)).map((r) => r.name),
-            blocked: OPERATOR_BLOCKED[t.name],
+            blocked: t.name === "audit" ? auditBlocked(accessOf(webPassword || undefined, webPrivate)) : OPERATOR_BLOCKED[t.name],
           })),
         // The operator is a person: what would wait for one runs at once, recorded as approved by them.
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,

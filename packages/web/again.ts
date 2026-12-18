@@ -107,6 +107,14 @@ function webLines(web: { on: boolean; password: boolean; declaredPrivate: boolea
   return web.actions ? [first, openWebLine] : [first];
 }
 
+/** Why the Tools page does not run the tool audit, for how this web application is reached (#417). */
+export function auditBlocked(access: WebAccess): string {
+  const why = "it names every account and character of the team";
+  if (access === "password") return `${why}; the Audit page shows it after the password is given again`;
+  if (access === "private") return `${why}; the Audit page shows it, because this web application is declared private`;
+  return `${why}; this web application has no password, so it never shows it: the owner reads it with the Developer key (the tool audit)`;
+}
+
 /** What a control asks when the password was not given with it. */
 export const againAsk = (what: string): string => `Type the web application's password again to ${what}.`;
 

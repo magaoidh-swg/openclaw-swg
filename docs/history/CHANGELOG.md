@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Audit tab's line and the Tools page's refusal of the tool `audit` say what this web application does**
+  (#417). Both said the report is shown after the password is given again, which is false on a web application
+  declared private (it is shown) and on an open one (it is refused, and read with the Developer key). Both are now
+  worded for the access: `auditAbout` (`apps/web/src/lib/nav.ts`, the menu's title and "The pages" on What the words
+  mean) and `auditBlocked` (`packages/web/again.ts`, the Tools page). "Audit report" on What the words mean names
+  all three. Nothing to set.
+
 - **The audit report shows no station id in any form the game prints one** (#416). The Chronicles write
   `player=(<oid>,<name>,<station id>)` in their own lines, for any character. The report cleaned only an account
   description, `station id (…)`, and the team's own ids, so the lines of a god on neither list showed that
