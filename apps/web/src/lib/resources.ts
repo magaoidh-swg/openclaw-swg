@@ -56,6 +56,17 @@ export function harvesterWords(count: number | typeof A_FEW | undefined): string
   return count === A_FEW ? A_FEW : count.toLocaleString("en-US");
 }
 
+/** What a row sorts by under "Harvesters": the count; "a few" is under three and above none. */
+export const harvesterOrder = (count: number | typeof A_FEW | undefined): number => (count === undefined ? 0 : count === A_FEW ? 1 : count);
+
+/** What a row sorts by under the asking price: the lowest price a unit; a type with no price shown sorts last either way. */
+export const priceOrder = (m: ResourceMarket | undefined): number | undefined => (m && m.lots !== A_FEW ? m.low : undefined);
+
+/** What a type is marked as, for the "Marked" filter: rare (a top-tenth attribute, or a class of one planet) and leaving. */
+export function marksOf(t: Pick<ResourceTypeView, "rare" | "leaving">): string[] {
+  return [...(t.rare && (t.rare.onePlanet || t.rare.top.length > 0) ? ["rare"] : []), ...(t.leaving ? ["leaving"] : [])];
+}
+
 /** What a type is offered for: the listings and the lowest, median and highest price a unit; "a few" shows no price. */
 export function marketWords(m: ResourceMarket | undefined): { listings: string; prices: string } {
   if (!m) return { listings: "none", prices: "" };

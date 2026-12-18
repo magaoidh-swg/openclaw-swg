@@ -1317,8 +1317,9 @@ export const api = {
   saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Partial<TurnLimits>; level?: number; events?: string[]; starts?: string }) => post<{ names: TellName[] }>("/api/names", name),
   removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
   /** The runner's turns, newest first. */
-  turns: (filter: { name?: string; state?: string; player?: string } = {}) => {
+  turns: ({ limit, ...filter }: { name?: string; state?: string; player?: string; limit?: number } = {}) => {
     const q = new URLSearchParams(Object.entries(filter).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));
+    if (limit) q.set("limit", String(limit));
     return request<TurnList>(`/api/turns${q.size ? `?${q.toString()}` : ""}`);
   },
   turn: (n: number) => request<TurnDetail>(`/api/turns/${n}`),

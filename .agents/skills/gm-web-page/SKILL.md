@@ -79,6 +79,41 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   a link inside a link is not valid HTML. The title is the link and covers the card
   (`after:absolute after:inset-0`), and the inner links sit above it (`relative z-10`).
 
+## A list is the shared table
+
+A page that lists records uses `DataTable` (`apps/web/src/components/data-table.tsx`) and never a bare
+`<Table>` with `rows.map`: every list has a text filter, selects, sorting and pages from the start (#429).
+
+- **Columns** say `head`, `cell` and, when the column sorts, `sort` (the value a row sorts by; `first: "desc"`
+  for a number or a date that matters when large or new). **`filters`** are the columns with few values:
+  each is a select whose choices are the values the rows have, so it is never free text. **`text`** is what
+  the text filter looks in, and **`find`** its placeholder with an example ("Type or class, e.g. copper").
+  **`empty`** is the sentence for a list with no rows at all; "Nothing matches" with "Clear filters" is the
+  table's own.
+- **The view is in the address** (`q`, a parameter for each filter's `id`, `sort`, `page`, `size`), so a
+  filter's `id` must not be a parameter the page already sends to the service. A second list on one page
+  takes a `prefix` ("notes."). A control of the page's own that asks the service (a name, a state, a span of
+  days) goes into `before`, keeps the page's other parameters when it changes (`new URLSearchParams(params)`,
+  never `setParams({ … })`) and deletes `page`; `useLoad` depends on what is sent to the service, never on
+  `params.toString()`, or every step of the pager reads the list again.
+- **A list drawn as cards** (Turns, the Lore list, the notes) uses `DataList` in the same file: the same
+  controls and pager, and `children` draws the page's rows. Its `sorts` are a "Sort" select.
+- **A table inside another record** (a character's calls) passes `inner`: its state is not in the address,
+  and it shows no controls while it fits on one page. `CallsTable`, `EventsTable`, `StoriesTable` and
+  `GiftsTable` are inner unless given `list`.
+- **A row that keeps a state of its own** (a headline being edited) is drawn by `row`, which returns the
+  whole `<TableRow>`; the columns then only give the headers and what sorts.
+- **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
+  keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
+- **The service pages nothing**: its routes take `limit` and give the newest rows. Ask for the most the
+  route gives, and pass `note` ("The newest 500") when that many came back, so nobody takes the list for
+  the whole record. A list that outgrows this needs `offset` in the route, and then the paging moves there.
+- The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
+  `packages/web/table.test.ts`. To try a list with many rows and no game, answer its route in the browser:
+  Playwright's `page.route("**/api/**", …)` with made-up rows, and let every other request reach the service.
+  A page whose feature a server without a game lacks (Resources) needs `features` added to the answer of
+  `/api/tools` the same way.
+
 ## Forms from schemas
 
 - A form for a tool is drawn from the tool's JSON schema by
