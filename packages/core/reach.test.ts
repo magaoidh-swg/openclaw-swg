@@ -69,7 +69,7 @@ describe("the rule", () => {
   it("with no list, lets everyone through and still says which address it saw", async () => {
     const open = createReach({ allow: undefined, proxies: ["web"], resolve });
     expect(await open("172.18.0.3", "198.51.100.4")).toEqual({ ok: true, client: "198.51.100.4", viaProxy: true });
-    expect(await open("203.0.113.9", "198.51.100.4")).toEqual({ ok: true, client: "203.0.113.9", viaProxy: false });
+    expect(await open("203.0.113.9", "198.51.100.4")).toEqual({ ok: true, client: "203.0.113.9", viaProxy: false, unnamedProxy: true });
   });
 
   it("a proxy's name that does not resolve is trusted for nothing, said once, and asked again after a while", async () => {
@@ -178,5 +178,22 @@ describe("the pages are told (#419)", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     for (const path of ["/api/me", "/api/setup"]) expect(await (await fetch(base + path)).json()).toMatchObject({ access: "private", reach: { allow: null, from: "127.0.0.1" } });
+  });
+});
+
+describe("a proxy that is not named, with no list (#419)", () => {
+  it("goes on, and the verdict and /api/me say the address is a proxy's", async () => {
+    const r = createReach({ allow: undefined, proxies: [], resolve: async () => [] });
+    expect(await r("172.19.0.5", "192.0.2.7")).toEqual({ ok: true, client: "172.19.0.5", viaProxy: false, unnamedProxy: true });
+    expect(await r("192.0.2.7", undefined)).toEqual({ ok: true, client: "192.0.2.7", viaProxy: false });
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const web = createWeb({ declaredPrivate: true, store: async () => store, info: async () => ({ version: "9.9.9" }) });
+    const http = await serveHttp({ name: "test", version: "0.0.0", instructions: "", tools: [] }, { port: 0, host: "127.0.0.1", token: "t".repeat(32), web, reach: r });
+    closers.push(() => new Promise((done) => http.close(done)));
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    expect(await (await fetch(`${base}/api/me`, { headers: { "x-forwarded-for": "192.0.2.7" } })).json()).toMatchObject({ reach: { allow: null, from: "127.0.0.1", unnamedProxy: true } });
+    expect((await (await fetch(`${base}/api/me`)).json()) as { reach: object }).toMatchObject({ reach: { from: "127.0.0.1" } });
+    expect(((await (await fetch(`${base}/api/me`)).json()) as { reach: Record<string, unknown> }).reach).not.toHaveProperty("unnamedProxy");
   });
 });

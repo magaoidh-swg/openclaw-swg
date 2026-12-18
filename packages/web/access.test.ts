@@ -47,3 +47,11 @@ describe("who may reach it: the address list (#419)", () => {
     expect(reachWords("private", undefined)).toEqual({});
   });
 });
+
+describe("the address seen through a proxy that is not named (#419)", () => {
+  it("says it is a proxy's address, not the page's, and what to set", () => {
+    const w = reachWords("private", { allow: null, from: "172.19.0.5", unnamedProxy: true });
+    expect(w.seen).toMatch(/come through 172\.19\.0\.5, which passed it on and is not named in SWG_MCP_WEB_PROXIES: that is a proxy's address, not yours/);
+    expect(w.seen).not.toMatch(/come from 172/);
+  });
+});

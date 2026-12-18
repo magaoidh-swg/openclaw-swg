@@ -34,7 +34,9 @@ a release gives that heading its version and starts an empty one.
   - **To set it:** `SWG_MCP_WEB_ALLOW` on the service, the addresses the owner uses (for example
     `192.168.1.0/24,100.64.0.0/10`), and `SWG_MCP_WEB_PROXIES` naming this stack's web and Studio containers by
     their service names (`web,studio` in the compose file). With a list and no proxies named, the service does not
-    start and says so. Settings shows the address it saw your page come from. Never list the Docker network's
+    start and says so. Name the proxies first (they may be set without a list), then read on Settings the address
+    your page is seen from; until they are named, Settings says the request came through a proxy that is not named.
+    Never list the Docker network's
     gateway or the stack's own network. Recreate the service only.
 
   The service could not know who reaches its port: on a shared host, every container and VM can connect to a port

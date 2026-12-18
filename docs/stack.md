@@ -351,7 +351,9 @@ How the address is known:
   shows the bridge network's gateway (for example `172.19.0.1`), the same for both, even with the port
   published on `127.0.0.1` only. Never put the gateway or the stack's own network in the list: that
   admits every container on the host. Settings says which address it saw this page come from, to help
-  choose the list.
+  choose the list. **Name the proxies first** (`SWG_MCP_WEB_PROXIES` may be set without a list): until
+  they are named, a request through the web container is seen as coming from the web container itself,
+  and Settings says it came through a proxy that is not named, not that it is your address.
 
 **Publish the port on one address only** where you can: `"192.168.1.10:8080:8080"` (the host's address
 on the home network) in place of `"8080:8080"`, which publishes it on every address of the host,
