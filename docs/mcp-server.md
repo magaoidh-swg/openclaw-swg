@@ -101,8 +101,8 @@ configuration's stands, for both drivers:
 
 | Setting | Values | |
 |---|---|---|
-| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `relaxed`, `developer`, `custom` | The environment variable wins over the file. Unset: Official. **`relaxed` changed its meaning after 0.49**: it named every switch at its loosest, and now names the Relaxed of the Rules page (the Sandbox for the team, the Developer key on test characters only, the caps held). The service says so in its log at the start and on the Rules page while the configuration is the source. `developer` is the profile with everything unlocked, the reward caps and budgets included |
-| `rules` in the settings file | An object with a value for each switch: `sandbox` (`nobody`, `team`, `everyone`), `askedGifts` (`never`, `yes`), `byHand` (`held`, `free`), `adminLevel` (`no`, `yes`), `agentGives` (`earned`, `anything`), `code` (`test`, `on`), `rehearsals` (`off`, `on`), `testList` (`held`, `free`) | Read under `custom` only. A switch left out, or a value the service does not know, is Official's |
+| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `relaxed`, `developer`, `custom` | The environment variable wins over the file. Unset: Official. **`relaxed` changed its meaning after 0.49**: it named every switch at its loosest, and now names the Relaxed of the Rules page (the team may ask the Game master for themselves, the Developer key on test characters only, the caps held). The service says so in its log at the start and on the Rules page while the configuration is the source. `developer` is the profile with everything unlocked, the reward caps and budgets included |
+| `rules` in the settings file | An object with a value for each switch: `forSelf`, `forOthers`, `forWorld` (each `nobody`, `team`, `everyone`; `sandbox`, the name before #510, is read as `forSelf`), `askedGifts` (`never`, `yes`), `byHand` (`held`, `free`), `adminLevel` (`no`, `yes`), `agentGives` (`earned`, `anything`), `code` (`test`, `on`), `rehearsals` (`off`, `on`), `testList` (`held`, `free`) | Read under `custom` only. A switch left out, or a value the service does not know, is Official's |
 
 A server upgraded from before rulesets has its ruleset saved in the store by the upgrade (Custom,
 every switch as it behaved), and that wins over the configuration. On a web application with no
@@ -110,7 +110,7 @@ password, which never loosens the ruleset from a page, set the configuration and
 configuration" on the Rules page: it takes back what was saved there.
 
 ```json
-{ "ruleset": "custom", "rules": { "sandbox": "team", "askedGifts": "never", "byHand": "free" } }
+{ "ruleset": "custom", "rules": { "forSelf": "team", "askedGifts": "never", "byHand": "free" } }
 ```
 
 Under Custom a person can also switch single tools of an agent off, and on again, on the Rules page (issue #427;
@@ -338,7 +338,7 @@ mode that holds it can add a note to any story.
 ## Agents: one for each mode
 
 The product defines one agent for each mode the server has (`DEFINED_AGENTS` in
-`packages/core/agents.ts`): Game master, Support, Sandbox, Writer (the author mode), the Reviewer
+`packages/core/agents.ts`): Game master, Support, Sandbox (merged into the Game master by #510: hidden, and made on no new server; on Core3 the mode `staff` is shown as the Game master), Writer (the author mode), the Reviewer
 (kept, not listed: the button Review feedback, #327), and the
 Tester (`qa`) and the Developer, the two keys of the page Connect a coding agent; and the Narrator,
 kept and not listed (#326). They are

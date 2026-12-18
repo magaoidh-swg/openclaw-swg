@@ -14,7 +14,9 @@ describe("the ruleset as it stands", () => {
     expect(rulesetFrom({})).toEqual({ ruleset: "official", switches: OFFICIAL, from: "unset" });
     expect(rulesetFrom({}, { ruleset: "relaxed" })).toMatchObject({ ruleset: "relaxed", switches: RELAXED, from: "configuration" });
     // under Custom the configuration's rules, and Official's for a switch it leaves out
-    expect(rulesetFrom({}, { ruleset: "custom", rules: { sandbox: "team" } }).switches).toEqual({ ...OFFICIAL, sandbox: "team" });
+    expect(rulesetFrom({}, { ruleset: "custom", rules: { forSelf: "team" } }).switches).toEqual({ ...OFFICIAL, forSelf: "team" });
+    // a configuration written before #510 says sandbox: it is what a player may ask for themselves, and nothing more
+    expect(rulesetFrom({}, { ruleset: "custom", rules: { sandbox: "everyone" } as never }).switches).toEqual({ ...OFFICIAL, forSelf: "everyone" });
     expect(rulesetFrom({ ruleset: row("official") }, { ruleset: "relaxed" })).toMatchObject({ ruleset: "official", from: "saved", by: "operator", configured: "relaxed" });
   });
 
@@ -23,21 +25,29 @@ describe("the ruleset as it stands", () => {
   });
 
   it("reads a Custom switch with no row, or a value it does not know, as Official's", () => {
-    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.sandbox": row("everyone"), "ruleset.code": row("whatever") }).switches).toEqual({ ...OFFICIAL, sandbox: "everyone" });
+    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.forSelf": row("everyone"), "ruleset.code": row("whatever") }).switches).toEqual({ ...OFFICIAL, forSelf: "everyone" });
+    // a row from before #510 (store migration 47 writes it out) reads as forSelf; a forSelf row beside it wins
+    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.sandbox": row("team") }).switches).toEqual({ ...OFFICIAL, forSelf: "team" });
+    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.sandbox": row("everyone"), "ruleset.forSelf": row("nobody") }).switches.forSelf).toBe("nobody");
     // a ruleset it does not know is not a choice
     expect(rulesetFrom({ ruleset: row("lenient") }).ruleset).toBe("official");
   });
 
   it("takes from the configuration only what it knows", () => {
-    expect(rulesetConfig(" Relaxed ", { sandbox: "everyone", code: "maybe", nothing: "x" })).toEqual({ ruleset: "relaxed", rules: { sandbox: "everyone" } });
+    expect(rulesetConfig(" Relaxed ", { forOthers: "team", code: "maybe", nothing: "x" })).toEqual({ ruleset: "relaxed", rules: { forOthers: "team" } });
+    // the old name of the switch is read as forSelf
+    expect(rulesetConfig("custom", { sandbox: "team" })).toEqual({ ruleset: "custom", rules: { forSelf: "team" } });
     expect(rulesetConfig("lenient", [])).toEqual({});
   });
 
   it("orders every switch's values strictest first: Official sets the first, Developer the last, Relaxed one between", () => {
     const at = (s: (typeof SWITCHES)[number], v: string) => s.values.findIndex((x) => x.value === v);
+    // two switches of #510 every profile sets as a server behaved before them, so that no profile became looser or
+    // narrower: what touches everyone (the Game master always could) and what touches another player (never)
+    const asBefore = new Set(["forWorld", "forOthers"]);
     for (const s of SWITCHES) {
-      expect(OFFICIAL[s.id]).toBe(s.values[0].value);
-      expect(DEVELOPER[s.id]).toBe(s.values[s.values.length - 1].value);
+      if (!asBefore.has(s.id)) expect(OFFICIAL[s.id]).toBe(s.values[0].value);
+      if (!asBefore.has(s.id)) expect(DEVELOPER[s.id]).toBe(s.values[s.values.length - 1].value);
       expect(at(s, RELAXED[s.id])).toBeGreaterThanOrEqual(0);
       expect(s.values.map((v) => v.value)).toContain(AS_BEFORE[s.id]);
       expect(s.what.length).toBeGreaterThan(20);
@@ -47,12 +57,13 @@ describe("the ruleset as it stands", () => {
       expect(SWITCH_GROUPS.map((g) => g.id)).toContain(s.group);
     }
     expect(SWITCH_GROUPS.every((g) => SWITCHES.some((s) => s.group === g.id))).toBe(true);
+    for (const p of [OFFICIAL, RELAXED, DEVELOPER, AS_BEFORE, RELAXED_BEFORE]) expect([p.forOthers, p.forWorld]).toEqual(["nobody", "everyone"]);
   });
 
   it("has four profiles (#426): Developer has every switch at its loosest, the caps off, and Relaxed stands between Official and Developer", () => {
     expect(RULESETS).toEqual(["official", "relaxed", "developer", "custom"]);
-    expect(DEVELOPER).toEqual({ sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" });
-    expect(RELAXED).toEqual({ sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "test", rehearsals: "on", testList: "free" });
+    expect(DEVELOPER).toEqual({ forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" });
+    expect(RELAXED).toEqual({ forSelf: "team", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "test", rehearsals: "on", testList: "free" });
     // the reward caps and the budgets are held under every profile but Developer, and by a server as it behaved before rulesets
     expect([OFFICIAL, RELAXED, AS_BEFORE, RELAXED_BEFORE].map((x) => x.caps)).toEqual(["held", "held", "held", "held"]);
     expect([capsHeld({ switches: OFFICIAL }), capsHeld({ switches: DEVELOPER }), capsHeld(undefined)]).toEqual([true, false, true]);
@@ -61,8 +72,8 @@ describe("the ruleset as it stands", () => {
     // from Official to Relaxed to Developer nothing is made stricter, and each step loosens something
     expect(loosened(RELAXED, OFFICIAL)).toEqual([]);
     expect(loosened(DEVELOPER, RELAXED)).toEqual([]);
-    expect(loosened(OFFICIAL, RELAXED)).toEqual(["sandbox", "askedGifts", "byHand", "adminLevel", "agentGives", "rehearsals", "testList"]);
-    expect(loosened(RELAXED, DEVELOPER)).toEqual(["sandbox", "caps", "code"]);
+    expect(loosened(OFFICIAL, RELAXED)).toEqual(["forSelf", "askedGifts", "byHand", "adminLevel", "agentGives", "rehearsals", "testList"]);
+    expect(loosened(RELAXED, DEVELOPER)).toEqual(["forSelf", "caps", "code"]);
     expect(RULESETS.map((r) => RULESET_WORDS[r].means)).toEqual(["A community server, run as the original official servers were", "A small private server, or testing", "Everything unlocked", "Choose each switch"]);
   });
 
@@ -79,11 +90,14 @@ describe("the ruleset as it stands", () => {
       expect(s.values[0]?.refuses).toBeDefined();
       expect(s.values.at(-1)?.allows).toBeDefined();
     }
-    expect(linesOf(OFFICIAL).every((l) => !l.allowed)).toBe(true);
-    expect(linesOf(DEVELOPER).every((l) => l.allowed)).toBe(true);
+    // Official allows only what touches everyone, Developer refuses only what touches another player (as before #510)
+    expect(linesOf(OFFICIAL).filter((l) => l.allowed).map((l) => l.switch)).toEqual(["forWorld"]);
+    expect(linesOf(DEVELOPER).filter((l) => !l.allowed).map((l) => l.switch)).toEqual(["forOthers"]);
     // a line for each switch, in the order of the page's headings, so that two profiles read line against line
     expect(linesOf(RELAXED)).toEqual([
-      { switch: "sandbox", allowed: true, text: "The Sandbox, for the team" },
+      { switch: "forSelf", allowed: true, text: "Requests for oneself, from the team" },
+      { switch: "forOthers", allowed: false, text: "Requests that touch another player" },
+      { switch: "forWorld", allowed: true, text: "Requests that touch everyone, from every player" },
       { switch: "adminLevel", allowed: true, text: "Names that answer the team alone" },
       { switch: "askedGifts", allowed: true, text: "Gifts because a player asked" },
       { switch: "byHand", allowed: true, text: "A grant by hand without approval" },
@@ -98,13 +112,14 @@ describe("the ruleset as it stands", () => {
 
   it("gives the Rules page each profile's list, what Developer still holds, and what each profile sets for a switch", () => {
     const view = webRuleset(rulesetFrom({ ruleset: row("relaxed") }));
-    expect(view.rulesets.map((r) => [r.id, r.lines.length, r.holds])).toEqual([["official", 9, undefined], ["relaxed", 9, undefined], ["developer", 9, [...ALWAYS_HELD]], ["custom", 0, undefined]]);
-    // the asker rule and protected characters: no profile lifts them, and no cap or budget is among them any more
-    expect(ALWAYS_HELD).toEqual(["An agent asked by a player acts on that player only", "A change to a protected character waits for a person"]);
+    expect(view.rulesets.map((r) => [r.id, r.lines.length, r.holds])).toEqual([["official", 11, undefined], ["relaxed", 11, undefined], ["developer", 11, [...ALWAYS_HELD]], ["custom", 0, undefined]]);
+    // protected characters and the record: no profile lifts them; the asker rule is the switch forOthers since #510
+    expect(ALWAYS_HELD).toEqual(["A change to a protected character waits for a person", "Everything given is recorded"]);
     expect(view.groups.map((g) => g.title)).toEqual(["Who agents answer", "Gifts", "Development and testing"]);
-    const sandbox = view.switches.find((s) => s.id === "sandbox");
-    expect(sandbox).toMatchObject({ group: "answers", value: "team", sets: { official: "nobody", relaxed: "team", developer: "everyone" } });
-    expect(sandbox?.values.map((v) => [v.value, v.allowed])).toEqual([["nobody", false], ["team", true], ["everyone", true]]);
+    const forSelf = view.switches.find((s) => s.id === "forSelf");
+    expect(forSelf).toMatchObject({ group: "answers", value: "team", sets: { official: "nobody", relaxed: "team", developer: "everyone" } });
+    expect(forSelf?.values.map((v) => [v.value, v.allowed])).toEqual([["nobody", false], ["team", true], ["everyone", true]]);
+    expect(view.switches.filter((s) => s.group === "answers").map((s) => s.id)).toEqual(["forSelf", "forOthers", "forWorld", "adminLevel"]);
     for (const s of view.switches) for (const p of ["official", "relaxed", "developer"] as const) expect(s.sets[p]).toBe(PRESETS[p][s.id]);
   });
 });
@@ -160,8 +175,8 @@ describe("a change", () => {
   });
 
   it("to Developer loosens every switch Custom-as-before held tighter; to Relaxed only what Relaxed sets looser", () => {
-    expect(planRuleset(now, { ruleset: "developer" }).loosens).toEqual(["sandbox", "caps", "rehearsals"]);
-    expect(planRuleset(rulesetFrom({}), { ruleset: "developer" }).loosens).toEqual(SWITCH_IDS);
+    expect(planRuleset(now, { ruleset: "developer" }).loosens).toEqual(["forSelf", "caps", "rehearsals"]);
+    expect(planRuleset(rulesetFrom({}), { ruleset: "developer" }).loosens).toEqual(SWITCH_IDS.filter((id) => id !== "forOthers" && id !== "forWorld"));
     // Relaxed against a server as it behaved before rulesets: a rehearsal is new, the Developer key is held tighter
     expect(planRuleset(now, { ruleset: "relaxed" })).toMatchObject({ loosens: ["rehearsals"], after: RELAXED });
     // from Developer every other profile is stricter or the same, and asks nothing
@@ -169,11 +184,12 @@ describe("a change", () => {
   });
 
   it("of one switch under Custom writes that switch alone, and says whether it loosens", () => {
-    const tighter = planRuleset(now, { switches: { sandbox: "nobody" } });
-    expect(tighter.writes).toEqual([["ruleset.sandbox", "nobody"]]);
+    const tighter = planRuleset(now, { switches: { forSelf: "nobody" } });
+    expect(tighter.writes).toEqual([["ruleset.forSelf", "nobody"]]);
     expect(tighter.loosens).toEqual([]);
-    expect(planRuleset(now, { switches: { sandbox: "everyone" } }).loosens).toEqual(["sandbox"]);
-    expect(changeLine(now, tighter)).toBe("the ruleset stays Custom; Who may use the Sandbox: Nobody");
+    expect(planRuleset(now, { switches: { forSelf: "everyone" } }).loosens).toEqual(["forSelf"]);
+    expect(planRuleset(now, { switches: { forOthers: "team" } }).loosens).toEqual(["forOthers"]);
+    expect(changeLine(now, tighter)).toBe("the ruleset stays Custom; What a player may ask for themselves: Nobody");
   });
 
   it("to Custom from Official starts every switch from Official, and writes each", () => {
@@ -195,14 +211,16 @@ describe("a change", () => {
 
   it("is refused with a sentence when it is not one", () => {
     expect(() => planRuleset(now, { ruleset: "lenient" })).toThrow(RulesetProblem);
-    expect(() => planRuleset(rulesetFrom({ ruleset: row("official") }), { switches: { sandbox: "team" } })).toThrow(/under Custom only/);
-    expect(() => planRuleset(now, { switches: { sandbox: "friends" } })).toThrow(/Who may use the Sandbox is one of nobody, team, everyone/);
+    expect(() => planRuleset(rulesetFrom({ ruleset: row("official") }), { switches: { forSelf: "team" } })).toThrow(/under Custom only/);
+    expect(() => planRuleset(now, { switches: { forSelf: "friends" } })).toThrow(/What a player may ask for themselves is one of nobody, team, everyone/);
+    // the old name is no switch to save: a saved name never gets another meaning in place
+    expect(() => planRuleset(now, { switches: { sandbox: "team" } })).toThrow(/no switch sandbox/);
     expect(() => planRuleset(now, { switches: { cheat: "on" } })).toThrow(/no switch cheat/);
     expect(() => planRuleset(now, { ruleset: "custom" })).toThrow(/Nothing to save/);
   });
 
   it("loosens when any switch moves toward Developer's value", () => {
-    expect(loosened(OFFICIAL, AS_BEFORE)).toEqual(["sandbox", "askedGifts", "byHand", "adminLevel", "agentGives", "code", "testList"]);
+    expect(loosened(OFFICIAL, AS_BEFORE)).toEqual(["forSelf", "askedGifts", "byHand", "adminLevel", "agentGives", "code", "testList"]);
     expect(loosened(DEVELOPER, OFFICIAL)).toEqual([]);
   });
 });

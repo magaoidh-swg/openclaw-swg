@@ -20,12 +20,13 @@ import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "..
 import { configuredNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { readFileSync } from "node:fs";
-import { createAgents, offText } from "../../packages/core/agents.js";
+import { createAgents, externalAgents, offText } from "../../packages/core/agents.js";
 import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { withModeApprovals } from "../../packages/core/mode-approvals.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "../../packages/core/modes.js";
-import { hostKeyVariable } from "../../packages/core/roles.js";
+import { hostKeyVariable, type RoleContext } from "../../packages/core/roles.js";
+import { teamCheck } from "../../packages/core/tells.js";
 import { webStartLines } from "../../packages/web/again.js";
 import { createReach } from "../../packages/core/reach.js";
 import { lookup } from "node:dns/promises";
@@ -136,7 +137,11 @@ async function main(): Promise<void> {
   };
   // A risky call is parked in the store and run when a person approves it (packages/core/mode-approvals.ts), in place of
   // an argument that said the owner agreed. The modes are this driver's (roles.ts): the developer and staff.
-  const context = roleContext(settings);
+  // who is on the team, for the Rules that decide by who a call touches (#510): the admin level the game reports
+  const context: RoleContext = { ...roleContext(settings), team: teamCheck(async (player, signal) => {
+    const level = await game.adminLevel(player, signal);
+    return level === undefined ? undefined : level > 0;
+  }) };
   const { options, approvals, whenDecided } = withModeApprovals(BOOK, plain, settings, { context });
   const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
   const viewOf = (name: string): McpOptions | undefined => {
@@ -300,8 +305,9 @@ async function main(): Promise<void> {
         turns: desk,
         adminLevel: (name, signal) => game.adminLevel(name, signal),
         log: (message) => console.error(`[swg-gamemaster] ${message}`),
-        // the ruleset as it stands, for every tell and event: who may use the Sandbox, and whether a name may be the team's alone (#324)
-        rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name)),
+        // the ruleset as it stands, for every tell and event: what a player may ask for themselves, whether a name may be the
+        // team's alone (#324), and the agents that are not told in game, answered with where they are (#510)
+        rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name), externalAgents((mode) => MODES.some((r) => r.name === mode))),
       }).start();
       console.error(`[swg-gamemaster] reading the game's agent inbox (${settings.tellIntake}): another reader of the same inbox would lose messages`);
     }

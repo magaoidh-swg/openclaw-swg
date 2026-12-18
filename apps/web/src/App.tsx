@@ -175,7 +175,8 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
                   <NavLink
                     key={item.to}
                     to={item.to}
-                    end={item.to === "/"}
+                    // In-game agents (/agents) is not lit on External agents (/agents/external), its own item (#510)
+                    end={item.to === "/" || item.to === "/agents"}
                     title={aboutFor(item, (needs) => has(server, needs), tester)}
                     className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", (isActive || item.tabs?.some((tab) => pathname === tab.to || pathname.startsWith(`${tab.to}/`))) && "font-medium text-foreground md:bg-muted")}
                   >
@@ -230,6 +231,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/characters/:name" element={<CharacterPage />} />
           <Route path="/rules" element={<RulesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/agents/external" element={<AgentsPage key="external" group="external" />} />
           {/* its address before (#425), and the pages it replaced (#328) */}
           <Route path="/team" element={<Moved />} />
           <Route path="/modes" element={<ToAgents page="modes" />} />

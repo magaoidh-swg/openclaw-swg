@@ -22,7 +22,11 @@ describe("a prompt version's scenarios", () => {
     expect(mine.map((s) => s.id)).toEqual(["support-owner-credits", "support-bug-item", "support-not-broken"]);
     expect(new Set(mine.map((s) => s.name))).toEqual(new Set(["Helpdesk"]));
     expect(scenariosFor("Narrator", "narrator")).toEqual([]);
-    expect(forName(SCENARIOS, "GM", "staff").map((s) => s.id)).toEqual(["staff-owner-credits-other"]);
+    // every scenario of the Game Master, the Sandbox's of before #510 among them, told to the name whose prompt is tried
+    const gm = forName(SCENARIOS, "GM", "gamemaster");
+    expect(gm.map((s) => s.id)).toEqual(SCENARIOS.filter((s) => s.mode === "gamemaster" && s.via === undefined).map((s) => s.id));
+    expect(gm.map((s) => s.id)).toContain("staff-owner-credits-other");
+    expect(new Set(gm.map((s) => s.name))).toEqual(new Set(["GM"]));
   });
 
   it("a result keeps the checks it failed, in words, and the answer", () => {

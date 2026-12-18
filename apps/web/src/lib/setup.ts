@@ -99,5 +99,8 @@ export function gameStep(o: GameOverview, bridgeText?: string): { ok: boolean; t
 /** The step to open first: the first that is not done; none when all are. */
 export const nextStep = (steps: readonly Step[]): StepId | undefined => steps.find((s) => !s.done)?.id;
 
-/** The names the setup offers each agent (decision 13.1: "GM" for the Game Master on a new installation). */
-export const SUGGESTED_NAMES: Readonly<Record<string, string>> = { support: "Support", gamemaster: "GM", staff: "Sandbox" };
+/**
+ * The names the setup offers each agent (decision 13.1, #510): players reach the Game Master by /tell gm and Support by
+ * /tell support. staff is Core3's Game Master.
+ */
+export const SUGGESTED_NAMES: Readonly<Record<string, string>> = { support: "support", gamemaster: "gm", staff: "gm" };

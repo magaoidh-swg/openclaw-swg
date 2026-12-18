@@ -73,10 +73,10 @@ describe("the Core3 modes", () => {
     expect(kinds["A player is never killed, frozen or stripped of anything."]).toBe("refusal");
     expect(kinds["It reads the server's scripts and documents, not its configuration."]).toBe("bound");
     // an agent is told every one, in the role's order
-    expect(limitsText(STAFF).startsWith("It changes only the character of the member of the team who asked in game. A call for any other character")).toBe(true);
+    expect(limitsText(STAFF).startsWith("It changes the character of the member of the team who asked in game; another character only where the Rules let the team touch another player.")).toBe(true);
   });
 
-  it("a tool switched off for the Sandbox (#427) is held by the same code as on SWG Source: off its list, refused in a turn, and every tool has a heading", async () => {
+  it("a tool switched off for the Game Master (#427) is held by the same code as on SWG Source: off its list, refused in a turn, and every tool has a heading", async () => {
     const { staff, store, inTurn, game } = await boot();
     expect(narrowed(BOOK).map((r) => r.name)).toEqual(["staff"]);
     for (const tool of STAFF.tools as readonly string[]) expect(groupOf(BOOK, tool), tool).not.toBe("other");
@@ -132,7 +132,7 @@ describe("the staff mode in a turn", () => {
   it("refuses a change for anyone but the asker, and anything from outside a turn, before the game is asked", async () => {
     const { game, staff, inTurn } = await boot();
     const other = await inTurn("ann", "grant", { kind: "credits", player: "Bob", amount: 100 });
-    expect(other.text).toMatch(/acts on ann only: grant for bob is refused, and not kept for approval/);
+    expect(other.text).toMatch(/acts on ann only: grant for bob touches another player, and the rule "What a player may ask that touches another player" \(Nobody\) of this server's ruleset \([A-Za-z]+\) lets nobody ask for it\. It is refused, and not kept for approval/);
     const outside = await runTool(staff, "spawn", { action: "place", player: "Ann", template: "rancor" }, { id: "x", client: "someone" });
     expect(outside.text).toMatch(/acts only for the member of the team who asked in game/);
     const nobody = await inTurn("ann", "player", { action: "revive" });

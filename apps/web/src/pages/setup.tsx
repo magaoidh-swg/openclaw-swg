@@ -129,7 +129,7 @@ export function SetupPage() {
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
-  // the Sandbox is offered no name here (who may use it is the ruleset's), but one it already has is listed (#330)
+  // an agent that does nothing but requests (Core3's Game Master) is offered no name here (who may use it is the ruleset's), but one it already has is listed (#330, #510)
   const inside = (names.data?.modes ?? []).filter((m) => m.inside && (!m.forStaff || names.data?.names.some((n) => n.mode === m.name)));
   const step = (id: StepId) => steps.find((s) => s.id === id) as (typeof steps)[number];
   return (

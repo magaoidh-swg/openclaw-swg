@@ -16,7 +16,7 @@ import type { Autonomy } from "./autonomy.js";
 import type { McpOptions } from "./mcp.js";
 import type { ToolDefinition } from "./tool.js";
 import type { TemplateRead } from "./world.js";
-import { rulesetNamed, type RulesetNow } from "./ruleset.js";
+import { rulesetNamed, SWITCHES, valueWords, type RulesetNow, type SwitchId } from "./ruleset.js";
 import { switchedOffRefusal, TOOLS_UNREAD_REFUSAL, toolsMode, toolsOff, type ToolGroup } from "./agent-tools.js";
 
 /**
@@ -131,6 +131,13 @@ export interface Role {
    */
   forStaff?: true;
   /**
+   * This role was merged into another (#510): the Sandbox (`staff`) into the Game master on a driver that has both. It
+   * is on no list (Modes, Agents, Names) and no name is bound to it; it stays so that what it did is still named, a call
+   * parked under it still runs as what it was, and its own key of the configuration still opens it and only it. It must
+   * never become a former name (`was`) of the role it merged into: that key would open the whole of that role.
+   */
+  retired?: string;
+  /**
    * This role is the words-only part of another (#326): a name of that mode set to start words only runs as this
    * role. It is on no list (Modes, Agents, Names): no name is bound to it, and nothing on a page names it. Its own
    * key of the configuration still opens it, and only it: it must never become a former name (`was`) of the role
@@ -162,6 +169,11 @@ export interface RoleContext {
    * cannot be read, and the call is then refused: nothing runs on a guess of what a person took away.
    */
   toolsOff?(mode: string): Promise<readonly string[]> | readonly string[];
+  /**
+   * Is this character on the server's team: an admin of the game, as the game says now (#510)? Undefined when the game
+   * cannot say, and the character is then not taken for one. Unset: nobody is, but those a name for the team let in.
+   */
+  team?(player: string, signal?: AbortSignal): Promise<boolean | undefined> | boolean | undefined;
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
@@ -191,6 +203,18 @@ export interface RoleBook {
    * not said, and a tool that changes nothing whatever its arguments is then a read.
    */
   group?(tool: string, role?: Pick<Role, "name">): ToolGroup | undefined;
+  /**
+   * Is this call a request (#510): something a player asks an agent to do for a character because they asked (move,
+   * heal, give, spawn around them), as the Sandbox did? Such a call is made only in a turn a player started, names the
+   * character it is for, and is held by the ruleset's `forSelf` (for the asker) or `forOthers` (for anyone else).
+   * Unset: the driver has none.
+   */
+  requests?(tool: string, args: Record<string, unknown>): boolean;
+  /**
+   * Does this call change the world for every player (#510): an arc started, counted or ended, a world change, a
+   * headline, the login message? In a turn a player started it is held by the ruleset's `forWorld`. Unset: none does.
+   */
+  world?(tool: string, args: Record<string, unknown>): boolean;
 }
 
 /** The role name the activity log gives the operator's own calls. */
@@ -225,8 +249,8 @@ export function namesIn(book: Pick<RoleBook, "modes">, role: string): string[] {
 /** The modes this application's runner may run a turn as: those a name is bound to, and their words-only roles. */
 export const insideModes = (book: Pick<RoleBook, "modes">): string[] => book.modes.filter((r) => r.inside).map((r) => r.name);
 
-/** The modes a person sees and binds a name to: every mode but a words-only part of another (#326). */
-export const listedModes = (book: Pick<RoleBook, "modes">): Role[] => book.modes.filter((r) => !r.folded);
+/** The modes a person sees and binds a name to: every mode but a words-only part of another (#326) and one merged into another (#510). */
+export const listedModes = (book: Pick<RoleBook, "modes">): Role[] => book.modes.filter((r) => !r.folded && !r.retired);
 
 /** The modes that have a words-only role, and that role (#326): `{ gamemaster: "narrator" }` on swg-source. */
 export const wordsRoles = (book: Pick<RoleBook, "modes">): Record<string, string> => Object.fromEntries(book.modes.filter((r) => r.folded && r.inside).map((r) => [r.folded as string, r.name]));
@@ -294,6 +318,7 @@ export async function refusal(
   signal?: AbortSignal,
   planned = false,
   asker?: string,
+  team?: boolean,
 ): Promise<string | undefined> {
   const only = role.only?.[tool];
   if (only) {
@@ -312,16 +337,21 @@ export async function refusal(
   if (role.changes === "ticket" && !planned && tool !== "ticket" && !role.free?.includes(tool) && changes) {
     return `the ${role.name} role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval. Open a ticket (ticket action=open), verify by reading, and write this call into the plan (action=plan); when a person has approved the plan, ticket action=act makes it`;
   }
-  // A call made in a turn of this application's runner acts on the player who asked and on nobody
-  // else (turns.ts). Only a turn's token sets `asker`. The ticket tool holds it for tickets.
-  if (asker !== undefined && tool !== "ticket" && changes) {
-    const others = playersNamed(args).filter((n) => n !== asker);
-    if (others.length) return `this turn was started by ${asker}, and it acts on ${asker} only: ${tool} for ${others.join(", ")} is refused, and not kept for approval`;
-  }
   // A role for the one who asks: nothing from outside a turn, and a change names the asker.
   if (role.acts === "asker" && changes) {
     if (asker === undefined) return `the ${role.name} role acts only for the member of the team who asked in game, in a turn of this application: this call came from outside one, and nothing was done`;
     if (!playersNamed(args).length) return `the ${role.name} role acts on ${asker}, who asked, and this call names no character: give ${asker} as the player`;
+  }
+  // A call made in a turn of this application's runner is held by who it touches (#510): the player who asked, another
+  // player, or everyone. Only a turn's token sets `asker`. The ticket tool holds it for tickets.
+  if (asker !== undefined && tool !== "ticket" && changes) {
+    const touched = await touchRefusal(book, role, tool, args, ctx, asker, team === true, planned, signal);
+    if (touched !== undefined) return touched;
+  }
+  // A request is made for the player who asked in game, in a turn: never from outside one (#510). The developer holds
+  // every tool and QA changes test characters; a ticket's planned call is a person's approval.
+  if (asker === undefined && !planned && role.inside && role.tools !== "all" && changes && book.requests?.(tool, args)) {
+    return `${tool} is a request a player makes for a character, and the ${role.name} role makes one only for the player who asked in game, in a turn of this application: this call came from outside one, and nothing was done`;
   }
   // Who it may act on. Reads are for everyone a role's tools can read.
   if ((role.acts === "test" || role.acts === "nobody") && changes) {
@@ -331,6 +361,61 @@ export async function refusal(
     if (!who.length) return `the ${role.name} role changes test characters only, and this call names no character: give the test character it is for (the test list: ${listed(test)})`;
     const others = who.filter((n) => !test.includes(n));
     if (others.length) return `the ${role.name} role changes test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${listed(test)}). It is refused, not kept for approval; a person adds a test character on the Rules page`;
+  }
+  return undefined;
+}
+
+/** A switch of the ruleset as a refusal names it: `the rule "What a player may ask for themselves" (Nobody) of this server's ruleset (Official)`. */
+export function ruleNamed(rules: Pick<RulesetNow, "ruleset" | "switches">, id: SwitchId): string {
+  const def = SWITCHES.find((s) => s.id === id);
+  return `the rule "${def?.title ?? id}" (${valueWords(id, rules.switches[id]).label}) of ${rulesetNamed(rules)}`;
+}
+
+/**
+ * Who a call in a turn touches, and whether the ruleset lets the one who asked touch them (#510). Another player named:
+ * `forOthers`. The world: `forWorld`. A request for the asker alone: `forSelf`, except for a role that does nothing but
+ * requests (`forStaff`): which tells reach it is decided where a tell is routed, by the same switch. "The team" is a
+ * player a name for the team let in (`team`), or one the game says is an admin now (`ctx.team`). With no ruleset to
+ * read (a test of the roles alone) another player is refused and the rest is allowed, as before rulesets. A call of a
+ * support ticket's approved plan (`planned`) is held to the first two, not to who may ask for themselves.
+ */
+async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext, asker: string, team: boolean, planned: boolean, signal?: AbortSignal): Promise<string | undefined> {
+  const rules = ctx.rules ? await ctx.rules() : undefined;
+  const value = (id: "forSelf" | "forOthers" | "forWorld"): string => rules?.switches[id] ?? (id === "forOthers" ? "nobody" : "everyone");
+  // with no ruleset to read, only the rule of before rulesets refuses: another player is never touched
+  const named = (id: "forSelf" | "forOthers" | "forWorld") => (rules ? ruleNamed(rules, id) : "the rule that an agent asked by a player acts on that player only");
+  let known: boolean | undefined;
+  const onTeam = async (): Promise<boolean | undefined> => {
+    if (team) return true;
+    if (known === undefined) known = await Promise.resolve(ctx.team?.(asker, signal)).catch(() => undefined);
+    return known;
+  };
+  /** Why the asker may not ask for what this switch holds; undefined when they may. */
+  const may = async (id: "forSelf" | "forOthers" | "forWorld"): Promise<string | undefined> => {
+    const v = value(id);
+    if (v === "everyone") return undefined;
+    if (v === "nobody") return `${named(id)} lets nobody ask for it`;
+    const is = await onTeam();
+    if (is) return undefined;
+    return `${named(id)} lets the team alone ask for it, and ${is === false ? `${asker} is not on the team` : `the game could not confirm that ${asker} is on the team`}`;
+  };
+  const others = playersNamed(args).filter((n) => n !== asker);
+  if (others.length) {
+    const why = await may("forOthers");
+    // the words of the rule before #510 stay at the head: "it acts on the asker only"
+    if (why !== undefined) return `this turn was started by ${asker}, and it acts on ${asker} only: ${tool} for ${others.join(", ")} touches another player, and ${why}. It is refused, and not kept for approval`;
+  }
+  if (book.world?.(tool, args)) {
+    const why = await may("forWorld");
+    if (why !== undefined) return `${tool}${typeof args.action === "string" ? ` action=${args.action}` : ""} touches everyone, and ${why}: this turn was started by ${asker}. It is refused, and not kept for approval`;
+  }
+  // a call of a ticket's approved plan is a person's: who may ask for themselves does not hold it
+  if (!planned && book.requests?.(tool, args)) {
+    if (!playersNamed(args).length) return `${tool} is a request for a character, and this call names none: give ${asker}, who asked, as the player`;
+    if (!others.length && !role.forStaff) {
+      const why = await may("forSelf");
+      if (why !== undefined) return `${tool} for ${asker} is a request for themselves, and ${why}. It is refused, and not kept for approval`;
+    }
   }
   return undefined;
 }
@@ -398,7 +483,7 @@ export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: Role
         return TOOLS_UNREAD_REFUSAL;
       }
       if (off.includes(tool)) return switchedOffRefusal(tool);
-      return refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker);
+      return refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker, by?.team);
     },
     // What cannot be read is not guessed: the whole list is told, and `limits` refuses every call until it can be.
     offered: async () => {

@@ -1903,7 +1903,56 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: templatesRetired(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
     postgres: templatesRetired(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
   },
+  // 47: the Sandbox is merged into the Game master (issue #510). Written out as what each choice was, so that the update
+  // makes nothing looser and nothing narrower that a person chose:
+  // - The ruleset's switch `ruleset.sandbox` (who may use the Sandbox) becomes what a player may ask for themselves
+  //   (`ruleset.forSelf`, the same value), with the two switches it did not have as they were: another player never
+  //   (`forOthers: nobody`), the world as the Game master always could ask (`forWorld: everyone`). Each keeps who saved
+  //   the choice and when. A store with no such row (a profile, or nothing chosen) is not touched.
+  // - On a server that has the Game master (an agent row of `gamemaster`: the swg-source driver), every name of the
+  //   Sandbox becomes the Game master's with its access, characters, level, greeting, limits and events, and who saved
+  //   it. One whose Sandbox agent was switched off is switched off by `upgrade`: its tells are not answered by an agent
+  //   that is on. The Sandbox's tools a person switched off under Custom stay off for the Game master, which holds them
+  //   now; and a Sandbox set to have every change approved (`all`) makes the Game master's policy `all` too. The
+  //   Sandbox's agent row is kept, hidden, so that the calls it made still name it.
+  // - On a server without the Game master (Core3, whose one agent in game is the staff mode), nothing moves: the staff
+  //   mode is the Game master, and its agent row is named so while it carries the name the product gave it.
+  // Literal values, never imported. Rows of the tables of 13, 15 and 16.
+  {
+    id: 47,
+    sqlite: sandboxMerged(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: sandboxMerged(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
 ];
+
+/**
+ * Migration 47's statements (#510). The tools the Game master holds now because the Sandbox did, and whose switch a
+ * person may have turned off for the Sandbox under Custom: each is added to the Game master's own list (a JSON list of
+ * names as `JSON.stringify` writes it), once.
+ */
+function sandboxMerged(now: string): string[] {
+  const merged = `exists (select 1 from agent where defined = 'gamemaster')`;
+  const sandbox = `from setting s where s.k = 'ruleset.sandbox'`;
+  const staffOff = `(select v from setting where k = 'agent.tools.off.staff')`;
+  const gained = ["grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell", "inventory"];
+  return [
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forSelf', s.v, s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forOthers', 'nobody', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forWorld', 'everyone', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `delete from setting where k = 'ruleset.sandbox'`,
+    `update name set is_on = 0, updated_by = 'upgrade', updated = ${now} where mode = 'staff' and is_on = 1 and ${merged} and exists (select 1 from agent where defined = 'staff' and off is not null)`,
+    `update name set mode = 'gamemaster' where mode = 'staff' and ${merged}`,
+    // the Sandbox's tools switched off stay off where they are the Game master's now
+    `insert into setting (k, v, saved_by, updated) select 'agent.tools.off.gamemaster', '[]', s.saved_by, s.updated from setting s where s.k = 'agent.tools.off.staff' and (${gained.map((t) => `s.v like '%"${t}"%'`).join(" or ")}) and ${merged} on conflict (k) do nothing`,
+    ...gained.map(
+      (t) =>
+        `update setting set v = case when v = '[]' then '["${t}"]' else substr(v, 1, length(v) - 1) || ',"${t}"]' end where k = 'agent.tools.off.gamemaster' and v not like '%"${t}"%' and ${staffOff} like '%"${t}"%' and ${merged}`,
+    ),
+    // a Sandbox whose every change waited for a person: the Game master's too, which makes its requests now
+    `insert into setting (k, v, saved_by, updated) select 'mode.policy.gamemaster', 'all', s.saved_by, s.updated from setting s where s.k = 'mode.policy.staff' and s.v = 'all' and ${merged} on conflict (k) do update set v = 'all', saved_by = excluded.saved_by, updated = excluded.updated`,
+    `update agent set name = 'Game master' where defined = 'staff' and name = 'Sandbox' and not ${merged}`,
+  ];
+}
 
 /** Migration 46's two statements: the history line first, while the state it moved from is still there to read. */
 function templatesRetired(now: string): string[] {

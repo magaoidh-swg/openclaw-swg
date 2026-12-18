@@ -23,7 +23,7 @@ import { openTicketsBlock, TURN_TICKETS_MAX } from "./ticket.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
 import { characterKey } from "./tells.js";
 import { liveText, nameSlot } from "./prompts.js";
-import { findName, turnMode, type TellName } from "./route.js";
+import { findName, teamName, turnMode, type TellName } from "./route.js";
 import type { Approval, Store, Tell, Turn } from "./store.js";
 import {
   dayStart,
@@ -459,6 +459,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const view = deps.view(t.mode);
       if (!view) return undefined;
       const limits = await limitsFor(t.name);
+      // a name for the team let in only the team: whoever reached the agent through it is on the team (#510)
+      const team = teamName(await names(), t.name);
       const options: McpOptions = {
         ...view,
         // Every call of the turn is counted by the service, and the one over the limit ends it.
@@ -470,7 +472,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
             await close(now, "over_limit", `it made more than its ${limits.calls} tool calls`);
             return `turn ${t.n} has made its ${limits.calls} tool calls, and it is over: this call was not made`;
           }
-          return view.limits?.(tool, args, signal, { ...by, asker: t.player, turn: t.n });
+          return view.limits?.(tool, args, signal, { ...by, asker: t.player, turn: t.n, ...(team ? { team: true } : {}) });
         },
       };
       return { ...(agent ? { agent: { id: agent.id, name: agent.name } } : {}), options, asker: t.player, turn: t.n };

@@ -3768,11 +3768,11 @@ export function createGm(d: GmDeps) {
     endedRehearsals: () => runner.endedRehearsals(),
 
     /**
-     * The line a turn of a mode that steers rehearsals (the Sandbox, the developer) is given when the player who asked
+     * The line a turn of a mode that steers rehearsals (the Game master, the Sandbox before #510, the developer) is given when the player who asked
      * has one running (#357), so that "again" and "over here" are read as the rehearsal. Undefined: none, or another mode.
      */
     async rehearsalAside(player: string, mode: string): Promise<string | undefined> {
-      if (mode !== "staff" && mode !== "developer") return undefined;
+      if (mode !== "gamemaster" && mode !== "staff" && mode !== "developer") return undefined;
       const who = player.toLowerCase();
       const run = (await runner.rehearsals()).find((r) => r.player === who);
       if (!run?.rehearsal) return undefined;

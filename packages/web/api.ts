@@ -402,8 +402,11 @@ export interface WebOptions {
     chatName: string;
     chatNames?: string[];
     actions: boolean;
-    /** Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name. */
-    modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; folded?: string; prompt?: string; tools?: string[]; events?: boolean }>;
+    /**
+     * Every mode a turn may run as. `folded`: the words-only part of another mode (#326); `retired`: merged into another
+     * mode (#510, the Sandbox into the Game master). Neither is on a list or bound to a name.
+     */
+    modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; folded?: string; retired?: string; prompt?: string; tools?: string[]; events?: boolean }>;
     /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. */
     words?: Readonly<Record<string, string>>;
     eventKinds?: Array<{ kind: string; label: string; means: string }>;
@@ -693,13 +696,13 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
   const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
-  /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
-  const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
+  /** The ruleset's switches about names (#324, #510): what a player may ask for themselves, and whether a name may be the team's alone. */
+  const nameRulesOf = async (): Promise<{ forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
     const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
-    const sandbox = of("sandbox");
+    const forSelf = of("forSelf");
     const adminLevel = of("adminLevel");
-    return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
+    return { ...(forSelf === "nobody" || forSelf === "team" || forSelf === "everyone" ? { forSelf } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
   };
 
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
@@ -1555,7 +1558,7 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
         const rules = await nameRulesOf();
-        const listed = o.names.modes.filter((m) => !m.folded);
+        const listed = o.names.modes.filter((m) => !m.folded && !m.retired);
         const name = checkName(body, { ...rules, modes: listed.map((m) => m.name), ownerOnly: listed.filter((m) => m.everyTool).map((m) => m.name), inside: listed.filter((m) => m.inside).map((m) => m.name), staffOnly: listed.filter((m) => m.forStaff).map((m) => m.name), eventKinds: (o.names.eventKinds ?? []).map((k) => k.kind), words: o.names.words ?? {} });
         const held = await store.tellNames();
         if (!findName(held, name.name) && held.length >= NAMES_MAX) throw new NameProblem(`This server keeps at most ${NAMES_MAX} names. Remove one first.`, 409);
@@ -1614,7 +1617,7 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded && !m.retired), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");

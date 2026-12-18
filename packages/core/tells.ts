@@ -63,3 +63,25 @@ export function parseStaffFlags(inspectText: string): { god: boolean; admin: boo
   const level = /(?:^|\s)adminLevel=(\d{1,3})(?:\s|$)/.exec(inspectText)?.[1];
   return { god: /(^|\s)god=true(\s|$)/.test(inspectText), admin: /(^|\s)admin=true(\s|$)/.test(inspectText), ...(level !== undefined ? { adminLevel: Number(level) } : {}) };
 }
+
+/** How long what the game said about a character's place on the team is remembered (#510): as long as a sender's. */
+const TEAM_CACHE_MS = 3 * 60_000;
+
+/**
+ * Whether a character is on the server's team, asked of the game and remembered a few minutes (#510, `RoleContext.team`):
+ * a turn with several requests asks once. `ask` answers undefined, or throws, when the game cannot say: nothing is
+ * remembered then, and the character is not taken for one of the team.
+ */
+export function teamCheck(ask: (player: string, signal?: AbortSignal) => Promise<boolean | undefined>, now: () => number = Date.now): (player: string, signal?: AbortSignal) => Promise<boolean | undefined> {
+  const known = new Map<string, { at: number; team: boolean }>();
+  return async (player, signal) => {
+    const key = characterKey(player);
+    const was = known.get(key);
+    if (was && now() - was.at <= TEAM_CACHE_MS) return was.team;
+    const team = await ask(key, signal).catch(() => undefined);
+    if (team === undefined) return undefined;
+    known.set(key, { at: now(), team });
+    while (known.size > 500) known.delete(known.keys().next().value as string);
+    return team;
+  };
+}

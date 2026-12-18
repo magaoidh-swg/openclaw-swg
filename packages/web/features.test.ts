@@ -122,7 +122,7 @@ describe("the navigation after #329", () => {
     const labels = NAV.flatMap((g) => g.items.map((i) => i.label));
     for (const gone of ["Modes", "Team", "Names", "Prompts", "Memory", "Tools", "Now"]) expect(labels).not.toContain(gone);
     // the agents' page is called Agents, at /agents (#425)
-    expect(NAV.find((g) => g.group === "Team")?.items.map((i) => [i.label, i.to])).toEqual([["Agents", "/agents"], ["Rules", "/rules"]]);
+    expect(NAV.find((g) => g.group === "Team")?.items.map((i) => [i.label, i.to])).toEqual([["In-game agents", "/agents"], ["External agents", "/agents/external"], ["Rules", "/rules"]]);
   });
 
   it("opens every old address at its new place", () => {
@@ -130,7 +130,7 @@ describe("the navigation after #329", () => {
     expect(movedTo("/memory", "")).toBe("/agents");
     expect(movedTo("/prompts", "")).toBe("/agents");
     expect(movedTo("/prompts", "#name-holocron")).toBe("/agents#name-holocron");
-    expect(movedTo("/prompts", "#story")).toBe("/agents#author");
+    expect(movedTo("/prompts", "#story")).toBe("/agents/external#author");
     expect(movedTo("/prompts", "#review")).toBe("/feedback");
     expect(movedTo("/team", "#support")).toBe("/agents#support");
     expect(movedTo("/agents", "")).toBeUndefined();

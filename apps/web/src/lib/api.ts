@@ -76,6 +76,10 @@ export interface Agent {
   /** What a defined agent is for, and where it runs. */
   about?: string;
   runs?: "here" | "outside";
+  /** Players reach it in game, by a tell to one of its names (#510); an agent without it is external. */
+  inGame?: boolean;
+  /** For an external agent: where it is reached, as a tell to its name is answered. */
+  reached?: string;
   /** It has a connection key made on the Agents page. */
   keyed: boolean;
   /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
@@ -212,7 +216,8 @@ export interface TurnDetail {
 
 /** The ruleset's switches about names. */
 export interface NameRules {
-  sandbox?: "nobody" | "team" | "everyone";
+  /** What a player may ask for themselves (#510): the widest a name of an agent that does nothing but requests may be. */
+  forSelf?: "nobody" | "team" | "everyone";
   adminLevel?: "yes" | "no";
 }
 
@@ -230,7 +235,7 @@ export interface NameList {
   eventKinds?: Array<{ kind: string; label: string; means: string }>;
   /** The modes whose names may be set to start words only, and the role such a name's turns run as (#326): `{ gamemaster: "narrator" }`. */
   words?: Record<string, string>;
-  /** The ruleset's switches about names (the Rules page): the widest a Sandbox name may be, and whether a name may be the team's alone. */
+  /** The ruleset's switches about names (the Rules page): the widest a name of an agent that does nothing but requests may be, and whether a name may be the team's alone. */
   rules?: NameRules;
   /** Every name the game's chat server writes tells for (the service's setting chatNames). */
   chatNames?: string[];

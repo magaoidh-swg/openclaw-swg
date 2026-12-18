@@ -73,7 +73,6 @@ describe("an agent's tools in the data API", () => {
       ["qa", "Tester", total("qa"), 0],
       ["support", "Support", total("support"), 0],
       ["gamemaster", "Game master", total("gamemaster"), 0],
-      ["staff", "Sandbox", total("staff"), 0],
       ["author", "Writer", total("author"), 0],
     ]);
     const support = view.agents[1].tools;
@@ -142,14 +141,14 @@ describe("an agent's tools in the data API", () => {
   it("on an open deployment switches off, and refuses to switch back on with what to set instead", async () => {
     const { tools, off, get } = await start({});
     expect(await get()).toMatchObject({ actions: true, open: true, access: "open" });
-    expect((await tools("staff", { off: ["grant"] })).status).toBe(200);
-    const r = await tools("staff", { on: ["grant"] });
+    expect((await tools("gamemaster", { off: ["grant"] })).status).toBe(200);
+    const r = await tools("gamemaster", { on: ["grant"] });
     expect(r.status).toBe(403);
-    expect(await json(r)).toEqual({ error: openToolsRefusal("staff", ["grant"]), open: true });
-    expect(openToolsRefusal("staff", ["grant"])).toBe(
-      'This web application has no password, so it never switches a tool back on for the Sandbox (grant): it would give an agent back what a person took from it. The person who runs this application sets SWG_MCP_RULESET to a profile other than custom (every agent then has its whole list) and takes back what was saved here with "Use the configuration", or set SWG_MCP_WEB_PASSWORD in this application\'s configuration, and this page asks for it (or SWG_MCP_WEB=private, only when nobody but the owner can reach this page).',
+    expect(await json(r)).toEqual({ error: openToolsRefusal("gamemaster", ["grant"]), open: true });
+    expect(openToolsRefusal("gamemaster", ["grant"])).toBe(
+      'This web application has no password, so it never switches a tool back on for the Game Master (grant): it would give an agent back what a person took from it. The person who runs this application sets SWG_MCP_RULESET to a profile other than custom (every agent then has its whole list) and takes back what was saved here with "Use the configuration", or set SWG_MCP_WEB_PASSWORD in this application\'s configuration, and this page asks for it (or SWG_MCP_WEB=private, only when nobody but the owner can reach this page).',
     );
-    expect(await off("staff")).toEqual(["grant"]);
+    expect(await off("gamemaster")).toEqual(["grant"]);
   });
 
   it("declared private switches a tool back on with no password", async () => {

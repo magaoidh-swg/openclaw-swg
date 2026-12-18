@@ -71,7 +71,8 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "Team",
     about: "Who works on this server, and what the server allows at all.",
     items: [
-      { to: "/agents", needs: "agents", label: "Agents", about: "This server's agents, a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons." },
+      { to: "/agents", needs: "agents", label: "In-game agents", about: "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons." },
+      { to: "/agents/external", needs: "agents", label: "External agents", about: "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent." },
       { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom), each switch, and the test list." },
     ],
   },
@@ -152,7 +153,7 @@ export function movedTo(path: string, hash: string): string | undefined {
     // a name's prompt card was #name-<name>; a Studio job's was #<job>
     if (anchor.startsWith("name-")) return `${AGENTS}#${anchor}`;
     if (anchor === "review") return "/feedback";
-    if (["chat", "story", "arc"].includes(anchor)) return `${AGENTS}#author`;
+    if (["chat", "story", "arc"].includes(anchor)) return `${AGENTS}/external#author`;
     return AGENTS;
   }
   return undefined;

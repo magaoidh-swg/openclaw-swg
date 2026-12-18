@@ -1,19 +1,29 @@
-// The Agents page's rules, without React (#328, #425): which agents it shows and in what order, which
+// The Agents pages' rules, without React (#328, #425, #510): which agents each shows (the in-game agents, the
+// external ones) and in what order, which
 // tab an address opens, which names are each agent's, the model each agent's turns run on, the part of
 // the ruleset that holds each, when each last answered, which of an agent's limits is a refusal, the
 // Model use page's lines added up by agent, and where the addresses of the pages it replaced go (Team,
 // Modes, Names). No imports of the application's but types, so it is tested as it is
 // (packages/web/team.test.ts).
 
-/** The page's address. /team, its address before, opens it with the same hash (`movedTo` in nav.ts). */
+/** The In-game agents page's address. /team, its address before, opens it with the same hash (`movedTo` in nav.ts). */
 export const AGENTS_PAGE = "/agents";
+/** The External agents page's address (#510). */
+export const EXTERNAL_PAGE = "/agents/external";
 
-/** The agents of the Agents page, in the order of its tabs, with the title a person reads. */
-export const TEAM: ReadonlyArray<{ role: string; title: string }> = [
-  { role: "support", title: "Support" },
-  { role: "gamemaster", title: "Game Master" },
-  { role: "staff", title: "Sandbox" },
-  { role: "author", title: "Writer" },
+/** The two Agents pages (#510): the agents players reach in game by a tell, and the ones that work outside it. */
+export type AgentGroup = "in-game" | "external";
+
+/**
+ * The agents of the Agents pages, in the order of their tabs, with the title a person reads and their group. The Game
+ * Master is the one agent a player tells for requests and stories (#510): Core3's has the mode id staff, which was the
+ * Sandbox's, and the Sandbox of a server with a Game Master is merged into it and never listed.
+ */
+export const TEAM: ReadonlyArray<{ role: string; title: string; group: AgentGroup }> = [
+  { role: "support", title: "Support", group: "in-game" },
+  { role: "gamemaster", title: "Game Master", group: "in-game" },
+  { role: "staff", title: "Game Master", group: "in-game" },
+  { role: "author", title: "Writer", group: "external" },
 ];
 
 /** An agent as the Agents page needs it. */
@@ -24,29 +34,45 @@ export interface TeamAgentLike {
   defined?: string;
   runs?: "here" | "outside";
   revoked?: string;
+  /** Players reach it in game (the service's word, #510). A service from before says nothing: the page's own group then. */
+  inGame?: boolean;
 }
 
-/** The agents of this server's Agents page: the product's own that run in this application, in the order of its tabs. The Tester and Developer keys are on Connect a coding agent; the hidden ones (the narrator, the reviewer) are never listed. */
-export function teamAgents<T extends TeamAgentLike>(agents: readonly T[]): T[] {
+/** The group of an agent: the service's word, else the page's own. */
+export function groupOf(a: Pick<TeamAgentLike, "defined" | "inGame">): AgentGroup {
+  if (a.inGame) return "in-game";
+  return TEAM.find((t) => t.role === a.defined)?.group ?? "external";
+}
+
+/**
+ * The agents of one of this server's Agents pages (#510): the product's own that run in this application, of that group,
+ * in the order of its tabs; with no group, both. The Tester and Developer keys are on Connect a coding agent; the hidden
+ * ones (the narrator, the reviewer, a Sandbox merged into the Game Master) are never listed.
+ */
+export function teamAgents<T extends TeamAgentLike>(agents: readonly T[], group?: AgentGroup): T[] {
   const at = (a: T) => {
     const i = TEAM.findIndex((t) => t.role === a.defined);
     return i < 0 ? TEAM.length : i;
   };
-  return agents.filter((a) => a.defined !== undefined && a.runs === "here" && !a.revoked).sort((a, b) => at(a) - at(b));
+  return agents.filter((a) => a.defined !== undefined && a.runs === "here" && !a.revoked && (group === undefined || groupOf(a) === group)).sort((a, b) => at(a) - at(b));
 }
+
+/** The address of an agent's tab: on the In-game agents page, or the External agents page. */
+export const agentPage = (role: string): string => `${TEAM.find((t) => t.role === role)?.group === "external" ? EXTERNAL_PAGE : AGENTS_PAGE}#${encodeURIComponent(role)}`;
 
 /** The title of an agent on the Agents page: the page's own, else the agent's name. */
 export const teamTitle = (role: string, name?: string): string => TEAM.find((t) => t.role === role)?.title ?? name ?? role;
 
 /**
- * Every role id as the pages name it (#330): the four agents by their title on the Agents page, and what the others are to a person. The
- * ids stay in the store, the log and the keys; a page never shows one.
+ * Every role id as the pages name it (#330): the agents by their title on the Agents pages, and what the others are to a
+ * person. The ids stay in the store, the log and the keys; a page never shows one. staff is the Game Master: Core3's
+ * Game Master has that id, and on SWG-Source it was the Sandbox, merged into the Game Master (#510).
  */
 export const ROLE_WORDS: Readonly<Record<string, string>> = {
   support: "Support",
   gamemaster: "Game Master",
   narrator: "Game Master (words only)",
-  staff: "Sandbox",
+  staff: "Game Master",
   author: "Writer",
   reviewer: "Review feedback",
   qa: "Tester key",
@@ -125,11 +151,14 @@ export function modelOf(role: string, agents: readonly AgentModel[] | undefined,
 /** Whether the agent's turns already run on the model recommended for it, its own or the job's it follows: nothing is recommended then. */
 export const runsRecommended = (m: AgentModel): boolean => Boolean(m.recommended && m.recommended.provider === m.provider && m.recommended.model === m.model && m.recommended.effort === m.effort);
 
-/** The switches of the ruleset that hold an agent, by its role: what its card shows as the ruleset's part. */
+/**
+ * The switches of the ruleset that hold an agent, by its role: what its card shows as the ruleset's part. The Game Master
+ * is held by who a request touches (#510): the one who asks, another player, everyone.
+ */
 const RULES_OF: Readonly<Record<string, readonly string[]>> = {
   support: ["askedGifts", "agentGives", "adminLevel"],
-  gamemaster: ["askedGifts", "agentGives", "adminLevel"],
-  staff: ["sandbox", "askedGifts", "agentGives", "rehearsals"],
+  gamemaster: ["forSelf", "forOthers", "forWorld", "askedGifts", "agentGives", "adminLevel", "rehearsals"],
+  staff: ["forSelf", "forOthers", "askedGifts", "agentGives"],
 };
 
 /** The ruleset's part of an agent: each switch that holds it, with the value it has on this server and what that means. */
@@ -253,14 +282,17 @@ function anchorIn(hash: string): string {
 }
 
 /**
- * Where an agent's settings are when they are not on the Agents page: the Tester's and the Developer's on Connect a
- * coding agent, the reviewer's beside Review feedback. Undefined for every other anchor: the Agents page has it, or
- * nothing does. /agents#qa was an address of the page with every agent on it, and still opens the right place.
+ * Where an agent's settings are when they are not on this Agents page: the Tester's and the Developer's on Connect a
+ * coding agent, the reviewer's beside Review feedback, an agent of the other group on its own page (#510): /agents#author
+ * opens the External agents page. Undefined for every other anchor: this page has it, or nothing does. /agents#qa was an
+ * address of the page with every agent on it, and still opens the right place.
  */
-export function agentElsewhere(hash: string): string | undefined {
+export function agentElsewhere(hash: string, page: AgentGroup = "in-game"): string | undefined {
   const anchor = anchorIn(hash);
   if (ON_CONNECT.includes(anchor)) return `/connect#${anchor}`;
   if (anchor === "reviewer") return "/feedback";
+  const of = TEAM.find((t) => t.role === anchor);
+  if (of && of.group !== page) return agentPage(anchor);
   return undefined;
 }
 

@@ -164,7 +164,7 @@ describe("the Core3 inbox, read by this service", () => {
     expect(tells.map((t) => [t.from, t.name, t.decision])).toEqual([["ann", "Holo", "routed"]]);
   });
 
-  it("under Official the Sandbox, this game's only agent in game, answers nobody: a staff member is refused and told why, and an event starts nothing (#324)", async () => {
+  it("under Official the Game master, this game's only agent in game and one that does nothing but requests, answers nobody: a staff member is refused and told why, and an event starts nothing (#324)", async () => {
     const official = async () => tellRules({ ruleset: "official", switches: OFFICIAL }, ["staff"]);
     const { rest, intake, store, game } = await boot({ rules: official, events: ["death"] });
     rest.say("Ann", "Spawn two rancors around me", 2);
