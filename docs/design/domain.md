@@ -517,7 +517,7 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 | find | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `thing` |
 | thing | `name`, `text`, `letter`, `template` |
 | scene | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `cast`, `beats` |
-| cast | `id`, `creature`, `name`, `count`, `level`, `toughness`, `fights`, `enters` |
+| cast | `id`, `creature`, `cast`, `name`, `count`, `level`, `toughness`, `fights`, `enters` |
 | beat | `actor`, `say`, `emote`, `narrate`, `wait`, `ambush` |
 | choice | `kind`, `title`, `text`, `question`, `options` |
 | option | `label`, `title`, `text`, `steps`, `rewards`, `ends` |

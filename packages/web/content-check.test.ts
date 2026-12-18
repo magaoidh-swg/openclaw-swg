@@ -216,6 +216,34 @@ describe("POST /api/content/check: would this entry be saved?", () => {
     expect((await store.contentHistory(made.id)).length).toBe(1);
   });
 
+  it("a scene that names a cast entry for another planet is refused on save and on approval, with both planets (#498)", async () => {
+    const { store, check, save, base } = await serve();
+    await store.saveContent({ id: "vess-tarkin-k3f9", kind: "cast", title: "Vess Tarkin", summary: "A farmer.", text: "Proud.", data: JSON.stringify({ mobile: "noble" }), author: "operator", scope: { planets: ["tatooine"] } }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("vess-tarkin-k3f9", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const story = (planet: string) => ({
+      kind: "story",
+      title: `Hear Vess on ${planet}`,
+      summary: "A word at the well.",
+      text: "She waits.",
+      data: { quests: [{ title: "Hear her", text: "Go to her.", steps: [{ kind: "scene", title: "At the well", text: "Listen.", planet, x: 1, z: 2, place: "The well", cast: [{ id: "vess", cast: "vess-tarkin-k3f9" }], beats: [] }] }] },
+    });
+    const wrong = await check(story("naboo"));
+    expect(wrong.ok).toBe(false);
+    expect(wrong.problems.join(" ")).toContain("tatooine");
+    expect(wrong.problems.join(" ")).toContain("naboo");
+    expect((await save(story("naboo"))).status).toBe(400);
+    const made = (await save(story("tatooine"))).body as { id: string };
+    const held = await store.getContent("vess-tarkin-k3f9");
+    if (!held) throw new Error("no cast entry");
+    await store.saveContent({ id: held.id, kind: held.kind, title: held.title, summary: held.summary, text: held.text, data: held.data, author: "operator", scope: { planets: ["naboo"] } }, "operator", "2026-12-16T12:10:00.000Z");
+    const refused = await fetch(`${base}/api/content/${made.id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
+    expect(refused.status).toBe(400);
+    const error = ((await refused.json()) as { error: string }).error;
+    expect(error).toContain("tatooine");
+    expect(error).toContain("naboo");
+    expect((await store.getContent(made.id))?.state).toBe("draft");
+  });
+
   it("is the operator's, like the save: nothing without signing in", async () => {
     const store = await openStore({});
     const web = createWeb({ password: "correct horse battery", store: async () => store, info: async () => ({ version: "9.9.9" }) });

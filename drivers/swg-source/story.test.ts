@@ -1432,6 +1432,102 @@ describe("a playable story", () => {
     expect(calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before)).toHaveLength(2); // tried once, never again
   });
 
+  it("a scene names a cast entry: saved, approved and rehearsed under the entry's name, and another planet is refused with both (#498)", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    const studio = createHttpServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += String(chunk)));
+      req.on("end", () => {
+        asked.push(JSON.parse(raw) as Record<string, unknown>);
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ line: "Keep your voice down.", seconds: 0.4, model: "test model" }));
+      });
+    });
+    await new Promise<void>((resolve) => studio.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => void studio.close(() => resolve())));
+    const file = join(mkdtempSync(join(tmpdir(), "swg-cast-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { ruleset: "relaxed", testCharacters: ["kira"], voiceUrl: `http://127.0.0.1:${(studio.address() as AddressInfo).port}/studio/voice` });
+    const store = await sharedStore({ file }, {});
+    const savedCast = await server.gm.draft({
+      kind: "cast",
+      title: "Vess Tarkin",
+      summary: "A moisture farmer who owes Dravis money.",
+      text: "Nervous, proud.",
+      data: { mobile: "noble", mood: "npc_sitting_chair", knows: ["The well went dry."] },
+      planets: ["tatooine"],
+    });
+    const vess = /draft (\S+) saved/.exec(savedCast)?.[1] ?? "";
+    expect(vess).not.toBe("");
+    await store.setContentState(vess, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const storyOf = (planet: string, title: string) => ({
+      kind: "story",
+      title,
+      summary: "A word with Vess at the well.",
+      text: "She is waiting, and she will say who she is.",
+      data: {
+        quests: [
+          {
+            title: "Hear Vess",
+            text: "She waits at the well.",
+            steps: [{ kind: "scene", title: "At the well", text: "Hear her out.", planet, x: planet === "tatooine" ? 3470 : -4895, z: planet === "tatooine" ? -4850 : 4106, place: "The well", cast: [{ id: "vess", cast: vess }], beats: [{ actor: "vess", say: "You came." }] }],
+          },
+        ],
+      },
+    });
+    const refused = await server.gm.draft(storyOf("naboo", "Hear Vess on Naboo")).catch((e: Error) => e.message);
+    expect(refused).toContain("tatooine");
+    expect(refused).toContain("naboo");
+    expect(refused).toContain("Nothing was saved");
+    const saved = await server.gm.draft(storyOf("tatooine", "Hear Vess"));
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id).not.toBe("");
+    const readPlan = async () => JSON.parse((await store.getContent(id))?.data ?? "{}");
+    const keep = async (patch: { title?: string; summary?: string; text?: string; data?: string; scope?: { planets: string[] } }, now: string) => {
+      const held = await store.getContent(vess);
+      if (!held) throw new Error("no cast entry");
+      await store.saveContent({ id: held.id, kind: held.kind, title: patch.title ?? held.title, summary: patch.summary ?? held.summary, text: patch.text ?? held.text, data: patch.data ?? held.data, author: "operator", scope: patch.scope ?? held.scope }, "operator", now);
+    };
+    // approval reads the entry again: moved to Naboo, the story on Tatooine is refused with both planets
+    await keep({ scope: { planets: ["naboo"] } }, "2026-12-16T12:10:00.000Z");
+    const blocked = (await server.gm.checkStory(await readPlan())).join("\n");
+    expect(blocked).toContain("tatooine");
+    expect(blocked).toContain("naboo");
+    await keep({ scope: { planets: ["tatooine"] } }, "2026-12-16T12:20:00.000Z");
+    expect(await server.gm.checkStory(await readPlan())).toEqual([]);
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:30:00.000Z");
+
+    const tried = await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 1 });
+    expect(tried).toContain("At the well");
+    const rehearsal = () => server.gm.rehearsals().then((rows) => rows[0]);
+    await until(async () => (await rehearsal())?.staged?.scene?.played === true);
+    const sceneCalls = () => calls.filter((c) => c.method === "scene");
+    expect(sceneCalls().map((c) => `${c.params.mobile} ${c.params.name}`)).toEqual(["noble Vess Tarkin"]);
+    expect(calls.some((c) => c.method === "actor" && c.params.do === "mood" && c.params.text === "npc_sitting_chair")).toBe(true);
+    const run = await rehearsal();
+    const actor = run?.staged?.scene?.actors.vess?.[0] ?? "";
+    expect(actor).not.toBe("");
+    await server.gm.gameEvents([{ ts: "t", type: "scene", scene: run?.staged?.scene?.id, actor, kind: "heard", who: "kira", text: "Who are you, Vess Tarkin?", raw: "{}" }]);
+    for (let i = 0; i < 300 && !asked.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0]?.about)).toContain("A moisture farmer who owes Dravis money.");
+    expect(String(asked[0]?.about)).toContain("Nervous, proud.");
+    expect(asked[0]?.knows).toEqual(["The well went dry."]);
+    expect(asked[0]?.character).toBe("Vess Tarkin");
+
+    // a later edit of the entry does not change the run: again stages what was resolved at the start
+    await keep({ title: "Sera Venn", summary: "Someone else.", text: "Gone.", data: JSON.stringify({ mobile: "commoner", mood: "npc_standing", knows: ["A new fact."] }) }, "2026-12-16T12:40:00.000Z");
+    const before = sceneCalls().length;
+    expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).toContain("its cast where they stand");
+    await until(async () => sceneCalls().length > before);
+    expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "noble", name: "Vess Tarkin" });
+    expect((await rehearsal())?.faces?.[vess]).toMatchObject({ mobile: "noble", title: "Vess Tarkin" });
+
+    expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "end" })).toContain("ended");
+    await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 1 });
+    await until(async () => sceneCalls().length > before + 1);
+    expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "commoner", name: "Sera Venn" });
+  });
+
   describe("a rehearsal of a draft (#334)", () => {
     const RELAXED = { ruleset: "relaxed", testCharacters: ["kira"] };
     /** A service whose store holds the story as a draft, never approved. */

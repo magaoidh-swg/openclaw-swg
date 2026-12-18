@@ -47,6 +47,7 @@ import { byModel, checkDays, checkHeadline, checkNewsDraft, checkPlanet, edition
 import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
+import { storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
@@ -908,15 +909,18 @@ export function createWeb(o: WebOptions): WebHandler {
         const stories = await storyProblemsIn(store, held);
         if (stories.length) return json(res, 400, { error: storyRefusal(stories, "it was not approved") });
       }
-      // A story is checked again as it is approved: a zone it needs may have been switched off since it was saved.
-      if (held.kind === "story" && body.state === "approved" && o.verifyStory) {
+      // A story is checked again as it is approved: a cast entry it names, and a zone it needs, as they are now.
+      if (held.kind === "story" && body.state === "approved") {
         let plan: Plan | undefined;
         try {
           plan = JSON.parse(held.data) as Plan;
         } catch {
           plan = undefined; // checkContent said what is wrong with it when it was saved
         }
-        const problems = plan ? await o.verifyStory(plan) : [];
+        // with a game, verifyStory reads the cast entries; without one, the store still can
+        const castProblems = !plan || o.verifyStory ? [] : (await storyCastProblems(plan, (id) => store.getContent(id))).problems;
+        const gameProblems = plan && o.verifyStory ? await o.verifyStory(plan) : [];
+        const problems = [...castProblems, ...gameProblems];
         if (problems.length) return json(res, 400, { error: `The story cannot be played on this server as it is now, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // An arc's world changes are placed for everyone when it starts: their places are asked of the game again as it is approved.

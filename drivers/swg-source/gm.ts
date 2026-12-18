@@ -126,6 +126,7 @@ import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
+import { castAppearance, castEntryProblem, storyCastProblems } from "../../packages/core/cast.js";
 import { everyQuest, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
@@ -493,6 +494,10 @@ export function createGm(d: GmDeps) {
     // (not while the ruleset's reward caps and budgets are off, #426)
     const problems: string[] = (await capsNow()) ? [...planRewardProblems(plan)] : [];
     const refs = planRefs(plan);
+    // a scene that names a cast entry: the entry, its creature and its planet (#498), the same reading a world change uses
+    const cast = await storyCastProblems(plan, async (id) => (await (await stories()).getContent(id)) ?? undefined);
+    problems.push(...cast.problems);
+    const creatures = [...new Set([...refs.creatures, ...cast.mobiles])];
     const view = await zones.look();
     for (const planet of refs.planets) {
       if (!(CHRONICLE_PLANETS as readonly string[]).includes(planet)) problems.push(`"${planet}" is not a planet a quest can send a player to (${CHRONICLE_PLANETS.join(", ")})`);
@@ -501,7 +506,7 @@ export function createGm(d: GmDeps) {
     }
     problems.push(
       ...(await names.problems([
-        ...refs.creatures.map((name) => ({ kind: "creature" as const, name })),
+        ...creatures.map((name) => ({ kind: "creature" as const, name })),
         ...rewardRefs(everyQuest(plan).flatMap((quest) => quest.rewards)),
         ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
         ...refs.templates.map((name) => ({ kind: "template" as const, name })),
@@ -581,19 +586,13 @@ export function createGm(d: GmDeps) {
         let { mobile, name, mood } = spec;
         if (spec.cast) {
           const cast = await store.getContent(spec.cast);
-          if (!cast || cast.kind !== "cast" || (cast.state !== "approved" && cast.state !== "active")) throw new Refusal(`${spec.cast} is not an approved cast entry of the lore`);
           // a character written for some planets is placed only there (#197, decision 6)
-          if (cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Lore page`);
-          let data: { mobile?: unknown; mood?: unknown } = {};
-          try {
-            data = JSON.parse(cast.data) as typeof data;
-          } catch {
-            // no structured fields
-          }
-          if (typeof data.mobile !== "string" || !/^[a-z0-9_]{1,64}$/.test(data.mobile)) throw new Refusal(`the cast entry ${spec.cast} names no creature: give it the structured field mobile (a creature name from catalog)`);
-          mobile = data.mobile;
-          name ??= cast.title.slice(0, 40);
-          if (!mood && typeof data.mood === "string" && /^[a-z0-9_]{1,40}$/.test(data.mood)) mood = data.mood;
+          const problem = castEntryProblem(cast, spec.cast, spec.planet, true);
+          if (problem || !cast) throw new Refusal(problem ?? `${spec.cast} is not an approved cast entry of the lore`);
+          const face = castAppearance(cast);
+          mobile = face.mobile;
+          name ??= face.title;
+          if (!mood && face.mood) mood = face.mood;
         }
         await names.need(worldRefs({ mobile, template: spec.template }), signal);
         // What an earlier start of the game made is gone with it. What this start made is taken out first, so nothing is doubled.
