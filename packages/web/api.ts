@@ -1848,7 +1848,8 @@ export function createWeb(o: WebOptions): WebHandler {
         payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
-          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases) };
+          // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout
+          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
         given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
         world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),

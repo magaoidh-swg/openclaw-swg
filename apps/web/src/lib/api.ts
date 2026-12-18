@@ -982,6 +982,8 @@ export interface BudgetLeft {
   left: number;
   /** An arc: what one character who takes part in every phase is paid. */
   cost?: number;
+  /** An arc: false while the ruleset's reward caps and budgets are off, and this budget stops no payout. */
+  capped?: boolean;
 }
 
 /** What was given in the last days, with totals, and how today's budgets stand. */
