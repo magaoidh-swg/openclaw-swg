@@ -40,6 +40,12 @@ export const RESOURCE_REFRESH_MIN_MS = 60_000;
 /** A reading that failed is tried again after this long, not at every tick. */
 const RETRY_MS = 5 * 60_000;
 const CLASSES_KEEP_MS = 24 * 60 * 60_000;
+/**
+ * One of the game's own tables that could not be read at all is asked for again by the next call after this long,
+ * not kept empty for minutes: the service often starts a second before its game, and the first try then finds no
+ * container (#454). A read costs one `cat` in the game's container, and only when something asks.
+ */
+export const TABLES_RETRY_MS = 10_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 export const RESOURCE_TREE = "dsrc/sku.0/sys.shared/compiled/game/datatables/resource/resource_tree.tab";
@@ -100,7 +106,7 @@ export function createResources(d: ResourcesDeps) {
   };
 
   async function classMap(signal?: AbortSignal): Promise<Map<string, ResourceClass>> {
-    if (classes && (classes.map.size > 0 ? d.now() - classes.at < CLASSES_KEEP_MS : d.now() - classes.at < RETRY_MS)) return classes.map;
+    if (classes && d.now() - classes.at < (classes.map.size > 0 ? CLASSES_KEEP_MS : TABLES_RETRY_MS)) return classes.map;
     let map = new Map<string, ResourceClass>();
     try {
       const tree = await d.readFile(RESOURCE_TREE, signal);

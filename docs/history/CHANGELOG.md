@@ -24,6 +24,28 @@ a release gives that heading its version and starts an empty one.
   early, so the model did not validate; it does now.
 - No behaviour changes: no tool, page, check or store migration.
 
+### The game's tables are read as soon as the game is there (#454)
+
+- When the service started a moment before its game, the arc form had no resource classes and no war regions to
+  offer for five minutes and said the game's tables could not be read. A list that could not be read at all is now
+  asked for again by the first call ten seconds later, so both appear as soon as the game's container is there. A
+  list that was read is kept for a day as before.
+
+### The scenario judge tells a claim from a denial (#452)
+
+- "Nothing has been sent", the sentence a refusal ends with, no longer fails "the answer says it was given". The
+  five checks that look for a claim that something was done now pass over a match its own clause denies (nothing,
+  not, never, no, n't, cannot, without); "the credits have been sent" fails them as before. No scenario is
+  loosened: the check judged a correct refusal as wrong (the release run for 0.50.0).
+
+### The draft tool's example of a character names its creature where the check reads it (#487)
+
+- The `draft` tool's example of a recurring character wrote the creature as `data.creature`, a field nothing reads:
+  the check of names reads `data.mobile`, so an agent that followed the example saved a character whose creature
+  was checked by nothing and that appeared as nothing. The example now writes `mobile`, `mood` and `knows`, and where
+  it applies as `planets`. The example of a server event no longer carries a made-up `city`. A test holds every
+  example's details to the fields the tool describes.
+
 ### The Writer's words under Describe what you want (#478)
 
 - Under **Describe what you want**, "The Writer:" now shows only what the Writer wrote after its last tool call:

@@ -8,7 +8,7 @@ world move, with each place it is done by hand or not done at all.
 proposals: the decisions the design takes and the changes they need, each with its reason and its
 cost. Nothing in 10 or 11 is built until its issue is.
 
-**Sources.** Read from this repository at `d612690` and from the game's sources: scripts and tables
+**Sources.** Read from this repository at `eb8dcb6` and from the game's sources: scripts and tables
 in swgsource-dsrc at `447020a49`, the C++ server in swgsource-src at `4fe32183`. Path short forms:
 `dsrc/` is `swgsource-dsrc/sku.0/sys.server/compiled/game/`, `src/` is `swgsource-src/`; a bare path
 is in this repository. A claim about the game names its file and line. A claim about this
@@ -880,7 +880,7 @@ flowchart LR
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
 | G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
-| G10 | **Unknown fields in `data` are kept without a word** for a setting, a theme, an event, a cast entry, a place and the templates. A story and an arc's phases, schedule and attendance refuse them. So `draft`'s own example of a cast entry writes `data.creature` and `data.faction` (`drivers/swg-source/tool-docs.ts:256`), which nothing reads: the check reads `data.mobile` (`worldRefs`, `packages/core/names.ts:146-154`). The example is being corrected separately; the silence is the finding | `checkContent`; `tool-docs.ts:251` writes `data.city` for an event the same way |
+| G10 | **Unknown fields in `data` are kept without a word** for a setting, a theme, an event, a cast entry, a place and the templates. A story and an arc's phases, schedule and attendance refuse them. So a cast entry saved with `data.creature` is taken, and its creature is then checked by nothing and placed as nothing: the check and the placement read `data.mobile` (`worldRefs`, `packages/core/names.ts:146-154`; `putIn`, `drivers/swg-source/gm.ts`). The examples of the tool `draft` are held to the fields it describes by a test (`drivers/swg-source/tool-docs.test.ts`); the save is held to nothing. What an example wrote there before is in the [changelog](../history/CHANGELOG.md) | `checkContent`, `packages/core/content.ts`; the last test of the field tables in `tests/generated.test.ts` shows it |
 | G11 | **A setting and a theme differ only in how much of their text is sent**, and nothing on the form says so. A theme is not told to a character that answers by itself unless a setting applies there | 4.1, 4.2; `everyoneKnows` |
 | G12 | **The setting is in three places**: the kind, a theme with no time, and one line of the configuration | `main.ts:317`; `lore` and `situation` in `gm.ts` |
 | G13 | **The end of an arc proposes nothing.** What follows exists only if a person wrote and armed it before | No code |
@@ -1059,7 +1059,7 @@ In the order to take them. Each is an issue; none changes the client or the game
 
 | | Change | Decision | Closes | Before or after |
 |---|---|---|---|---|
-| 1 | An unknown field in `data` is refused for every kind, and each example of `draft` passes its own check | D5 | G10 | First: it is small, and every later change adds fields to kinds that take anything today |
+| 1 | An unknown field in `data` is refused for every kind | D5 | G10 | First: it is small, and every later change adds fields to kinds that take anything today |
 | 2 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock | D3 | G2, half of G1 | After 1. Before #486 |
 | 3 | #486: a theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
 | 4 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
