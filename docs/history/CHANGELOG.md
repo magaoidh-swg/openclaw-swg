@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.53.0
+
+**Small repairs to the Writer on the forms.** What the Writer says under "Describe what you want" reads as
+written text and no longer runs together (#478); asks from a form stay out of the Studio's conversation list (#480);
+the `draft` tool's character example names the field the check reads (#487); a scenario no longer fails when the
+agent says it did not do the thing (#452); and the game's tables are asked for again ten seconds after a failed
+read (#454).
+
 ### The game's tables are read as soon as the game is there (#454)
 
 - When the service started a moment before its game, the arc form had no resource classes and no war regions to
