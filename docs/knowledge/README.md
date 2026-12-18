@@ -59,6 +59,7 @@ in `swgsource-src`.
 | [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes, a place on the map and a planet's news are gone with a restart; the service places them again. A waypoint and the login message are the game's own, and are saved |
 | [The weather is not saved, and no native reads it](weather-is-not-saved-or-read.md) | `setWeatherData` is real, every planet starts clear, nothing reads it back or resets it: the service sets it again and keeps what was there for the undo |
 | [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |
+| [The events file resumes from its saved place](the-events-file-resumes-from-its-saved-place.md) | A line written while the service was down, including an old `heard`, is delivered on the next start |
 | [The bridge's tell answers "sent" to a player who is offline](a-tell-to-an-offline-player-is-sent.md) | "Sent" is not "delivered": ask who is online before an answer that matters; a tell can come from any name |
 | [A character on leave has no faction, as the game reports it](a-character-on-leave-has-no-faction.md) | `getFaction` answers nothing for a war status of neutral: `situation` says `on leave` or `neutral`, `inspect` says `faction=null`; who an entry is for counts both as neutral |
 
@@ -92,6 +93,7 @@ in `swgsource-src`.
 | [A quest item is what a task gives, and most quests give none](a-quest-item-is-what-a-task-gives.md) | Only a `give_item` task puts an item into the inventory; a retrieved object is counted, a reward is paid; a journal title is a UTF-16 string |
 | [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |
 | [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task |
+| [Ordinary speech is heard at 50 m](ordinary-speech-is-heard-at-50-m.md) | `heard` is the chat volume used as a sphere: 50 m by default, 100 for a shout, 16 m only for `near` and `left` |
 | [A /report carries no reason](a-report-carries-no-reason.md) | The harassment window's text never reaches a script; the command takes a name, and text only after a `\|` |
 
 ## Core3

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkDraft } from "./content-check.ts";
 import { checkContent } from "./content.ts";
-import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
+import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, STORY_ID, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
 import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
@@ -1151,6 +1151,14 @@ describe("store helpers", () => {
   it("makes ids from titles", () => {
     expect(storyId("The Well at Dusk!", 0)).toBe("the-well-at-dusk-0000");
     expect(storyId("???", 0.5)).toMatch(/^story-[a-z0-9]{4}$/);
+  });
+
+  it("a story id is 3 to 60 characters, the length the bridge accepts (#533)", () => {
+    expect(STORY_ID.test("ab")).toBe(false);
+    expect(STORY_ID.test("abc")).toBe(true);
+    expect(STORY_ID.test("a".repeat(60))).toBe(true);
+    expect(STORY_ID.test("a".repeat(61))).toBe(false);
+    expect(STORY_ID.test("The-Well")).toBe(false);
   });
 
   it("shares one store per file, and one memory store per owner", async () => {

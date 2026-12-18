@@ -43,4 +43,12 @@ describe("what wakes an agent", () => {
     ]);
     expect(woken[2]?.of).toEqual({ name: "Keeper", mode: "gamemaster", player: "kira", lane: "keeper:kira", quiet: true });
   });
+
+  it("a returning player's story id is 3 to 60 characters, and a longer one wakes nobody (#533)", async () => {
+    const id = "a".repeat(60);
+    const woken = await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: id, title: "A long id" })], nothing);
+    expect(woken.map((w) => w.about)).toEqual([`story ${id}`]);
+    expect(await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: "ab", title: "short" })], nothing)).toEqual([]);
+    expect(await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: "a".repeat(61), title: "too long" })], nothing)).toEqual([]);
+  });
 });

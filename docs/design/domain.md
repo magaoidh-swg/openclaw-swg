@@ -426,7 +426,7 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
    |---|---|---|---|---|
    | `holiday` | The game's holidays: a universe-wide event that brings the buildout's decorations, vendors and characters (`dsrc/script/event/holiday_controller.java:13-29`), gated by a key of the configuration (`:41-44`) | `holiday` (`dsrc/script/gm/gm_bridge.java:708-761`): `startUniverseWideEvent`, `stopUniverseWideEvent` | The holiday as the game ships it, on every planet | Started at the start of each window and stopped at its end: each year for an event that comes back. An approved, active or ended event still names its holiday (`holidayEvents`, `packages/core/holidays.ts`), so the holiday is stopped whenever the game is found running it outside a window; an archived event names none, and the game's own controller decides again. With the game master off, that controller decides by the key alone ([two switches](../knowledge/holidays-two-switches.md)) |
    | `attendance.herald` | A placed character that listens (`gm.gm_world`, `gm.gm_actor`) | `world` (`gm_bridge.java:833-854`) | A character at a point; on the map with `onMap` | Taken out when the event closes; game memory only |
-   | Who came | The actor's trigger volume of 16 m (`NEAR_RANGE`, `dsrc/script/gm/gm_actor.java:19`): `near` (`:76`), `left` (`:86`), `heard` (`:50-62`) | Events out, no verb | Nothing | An `attendance` row for each character, the account as a keyed hash |
+   | Who came | Standing there is the actor's trigger volume of 16 m (`NEAR_RANGE`, `dsrc/script/gm/gm_actor.java:19`): `near` (`:76`) and `left` (`:86`). A word is `heard` (`:50-62`), which that volume does not bound: ordinary speech is heard at 50 m ([the distance](../knowledge/ordinary-speech-is-heard-at-50-m.md)) | Events out, no verb | Nothing | An `attendance` row for each character, the account as a keyed hash |
    | `attendance.reward` | A badge (`badge.grantBadge`, `dsrc/script/gm/gm_bridge_player.java:709-730`) or a static item (`doGrant`, `:286`) | `badge`, `grant` | The token, at the close or at their next login | The player keeps it |
 
 6. **Told.** `lore`: under SERVER EVENTS, "running" or "upcoming" with its line. `situation`:
@@ -887,7 +887,7 @@ stateDiagram-v2
 |---|---|
 | For | "Which quest and task is this character's playable story on?" |
 | Fields | `RunState` (`drivers/swg-source/storyrun.ts`): `story`, `content`, `version`, `player`, `plan` (its own copy), `quest`, `task`, `branch`, `chose`, `chronicle`, `state`, `waiting`, and for a rehearsal `rehearsal` |
-| Life | Started by `story action=start`, by an agent or a person, for one character; queued to their next login when they are offline. Moved only by the game's events: `task`, `complete`, `answer`, `prop`, `scene`. No model. Played to its end (`done`, never a rehearsal), it tells the arcs whose running phase names its story (5.4) before its record is closed. A start of a story a running phase names is held to who that arc is for (#496) |
+| Life | Started by `story action=start`, by an agent or a person, for one character; queued to their next login when they are offline. Moved only by the game's events: `task`, `complete`, `answer`, `prop`, `scene`. No model. Played to its end (`done`, never a rehearsal), it tells the arcs whose running phase names its story (5.4) before its record is closed. A start of a story a running phase names is held to who that arc is for (#496). Nothing holds one story of a phase for a character at a time: `start` refuses only when that character is already playing that same story (`drivers/swg-source/storyrun.ts`) |
 | In the game | 4.6 |
 | Told | Nothing while it runs |
 
@@ -1228,7 +1228,10 @@ check and no second clock.
 
 **The loop after these.** A phase that names stories and counts by them turns by itself once an
 agent or a person has started the stories: arrows 8 to 9 need no hand. What still needs a model or
-a person is the start of a story (G5). One way to close that with what exists is a placed character
+a person is the start of a story (G5). The checks on that path (who the arc is for, the budgets, the
+reward table, a protected character) do nothing when the service itself starts a story: it runs inside
+`asService`, so a rule that starts one makes those checks itself (`holdToBudget` in
+`packages/core/gifts.ts`, `needsPerson` in `packages/core/approvals.ts`). One way to close that with what exists is a placed character
 that offers a story to whoever says its word, as a herald counts whoever says its word: it is
 written as a study (section 11, the last change), not decided here.
 

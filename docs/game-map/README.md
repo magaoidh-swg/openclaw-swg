@@ -342,7 +342,7 @@ they were.
 | War score | `adjustGcwImperialScore`, `adjustGcwRebelScore` on a category of `dsrc/datatables/gcw/gcw_score_category.tab` (`gm_bridge.java:940-953`) | A world change of kind `gcw` | `world action=gcw` | Yes, and it decays (from the bridge's own comment, `gm_bridge.java:849-853`: *unverified* in the engine) |
 | Holidays | A universe-wide event that brings a holiday's buildout, gated by a key of the configuration (`dsrc/script/event/holiday_controller.java:13-29, 41-44`) | A server event that names a holiday | `holiday` (`gm_bridge.java:708-761`) | No: the list is in memory |
 
-What comes back: `near`, `left` and `heard` from a herald within 16 m (`dsrc/script/gm/gm_actor.java:19, 50-86`)
+What comes back: `near` and `left` from a herald within 16 m (`dsrc/script/gm/gm_actor.java:19, 66-86`), and `heard` when a player speaks where the game delivers speech (ordinary speech at 50 m, [the distance](../knowledge/ordinary-speech-is-heard-at-50-m.md); `gm_actor.java:50-62`)
 become an event's attendance; `task`, `complete` and `abandoned` from a Chronicle
 (`dsrc/script/gm/gm_chronicle.java:80-90`) move a story's run and, for a quest an agent wrote for a
 running arc, write a line of its ledger.

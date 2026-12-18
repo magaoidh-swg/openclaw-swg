@@ -7,8 +7,9 @@
  *   → the account of each character, read once from the game's database (accountScript, read only), kept as a keyed hash
  *   → at the end: payees (here), one character for each account that attended → one payout each (arc = the event's id)
  *
- * The herald's reach is the game's: `gm.gm_actor` makes a 16 m trigger volume and writes `near` on entering it and `left`
- * on leaving it, for players only, and `heard` when a player speaks within earshot (docs/design/gm-bridge-protocol.md).
+ * The herald's near and left are the game's: `gm.gm_actor` makes a 16 m trigger volume and writes `near` on entering it
+ * and `left` on leaving it, for players only. `heard` is speech the game delivers, 50 m for ordinary speech, not that
+ * volume (docs/knowledge/ordinary-speech-is-heard-at-50-m.md).
  * The defaults are the research's on issue #325 (owner's question 4, recommended): ten minutes within reach, or the
  * herald's word said once.
  *
@@ -21,7 +22,7 @@ import type { Attendance } from "./store.js";
 import { EVENT_TOKENS, gearTokenOf, tokenOf, type TokenKind } from "./tokens.js";
 import { checkWorldSpec, WorldProblem, type WorldSpec } from "./world.js";
 
-/** How far the herald hears and sees, in metres: the game's own constant (`NEAR_RANGE` of gm_actor.java). */
+/** How far `near` and `left` reach, in metres: `NEAR_RANGE` of gm_actor.java. Not how far speech is heard (50 m for ordinary speech). */
 export const HERALD_REACH_M = 16;
 /** The default rule: this many minutes within reach of the herald. */
 export const ATTENDANCE_MINUTES_DEFAULT = 10;
