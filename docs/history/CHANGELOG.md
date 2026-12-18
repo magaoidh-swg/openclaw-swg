@@ -57,6 +57,21 @@ Playwright's headless shell (light and dark, 1280 and 390 wide), refused each sa
 them as they were, and saved the character as version 2 once its three fields were taken out. With no game and no
 model. Not yet seen on a test stack.
 
+## Server 0.54.0
+
+**The Studio's choice moves into the composer, and the world's content gets its model on paper.** On the Studio page
+what you are making and the model sit in the composer's bottom row (#483); the Writer's form tools of one request
+answer in order (#501); a treasure map is given through `grant` and its bare template is refused (#400); and
+`docs/design/domain.md` describes every kind of lore and what it drives in the game (#487).
+
+### Treasure maps, the game's own hunt, through `grant`
+
+- **Treasure maps, the game's own hunt** (#400). `grant kind=static_item name=item_treasure_map_<tier>` gives the
+  map foraging gives, and the game runs the rest (the planet, the waypoint, the guards, the chest). The guide
+  `swg-source-game-master` says how to pick the tier from the character's level, what the player does, and that an
+  undo after the player extracted removes nothing. `grant kind=template` of a treasure map's template is refused:
+  the bare template has no tier and cannot place its treasure.
+
 ### The Studio's choice sits in the composer (#483)
 
 - On the **Studio** page the bar above the conversation is gone. What you are making and the model are in the

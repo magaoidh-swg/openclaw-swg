@@ -95,7 +95,8 @@ This skill is section 4 as steps.
   run it once more, then file it as an issue and fix it before the release; it is never a reason to
   loosen a scenario.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
-  job `image`).
+  job `image`). The tag is annotated, on the merge commit, with the message `Server <version>`
+  (`git tag -a v<version> -m "Server <version>" origin/main`): this repository refuses a tag without a message.
 - **A release is made by the agent, without asking,** whenever `main` holds merged changes
   that passed the test stack, and **every release is deployed** in the same pass. The owner
   files issues; agents take each one from the issue to deployed, verified and closed, and ask

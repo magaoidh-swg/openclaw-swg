@@ -247,6 +247,14 @@ describe("bridge calls", () => {
   });
 });
 
+describe("treasure maps", () => {
+  it("a treasure map's bare template is refused: it is given as the static item (#400)", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.grant({ player: "kira", kind: "template", name: "object/tangible/treasure_map/treasure_map_base.iff" })).rejects.toThrow(/kind=static_item name=item_treasure_map_<tier>/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("inspect and quests", () => {
   it("inspect returns the result's text and journals nothing", async () => {
     const { server, calls } = await boot({ script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: { ok: true, player: "kira", detail: "level=12 profession=smuggler_1a faction=Rebel" } }) });
