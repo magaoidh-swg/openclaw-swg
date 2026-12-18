@@ -1,10 +1,10 @@
 // A lore entry's form as it is held outside React (#433): the entry as the fields show it, and what the Writer
 // changed in it, newest last, so that each change can be taken back.
 //
-//   a person types          → typed    → the entry changes; nothing is remembered
-//   the Writer sets a value → written  → the entry changes; what it replaced is kept as a step
+//   a person types          → typed    → the entry changes; a part they changed is no longer marked as the Writer's
+//   the Writer sets a value → written  → the entry changes; what it replaced is kept as a step, and the part is marked
 //   Undo on a step          → undone   → what that step set is as it was before; what else was typed stays
-//   the entry is saved      → saved    → the steps are forgotten
+//   the entry is saved      → saved    → the steps and the marks are forgotten
 //
 // A step keeps only the parts of the entry it changed (a part is one field of the form, or one of the entry's
 // details by its name: `title`, `where`, `data.phases`). Taking a step back puts those parts back and leaves the
@@ -60,17 +60,6 @@ export function partsOf(draft: LoreDraft): Record<string, string> {
 /** What a step keeps: each part it changed, as it was before. `null`: the entry's details did not hold it. */
 export type Kept = Record<string, string | null>;
 
-/** The parts in which `after` differs from `before`, as `before` holds them. */
-export function changedParts(before: LoreDraft, after: LoreDraft): Kept {
-  const was = partsOf(before);
-  const is = partsOf(after);
-  const kept: Kept = {};
-  for (const part of new Set([...Object.keys(was), ...Object.keys(is)])) {
-    if (was[part] !== is[part]) kept[part] = was[part] ?? null;
-  }
-  return kept;
-}
-
 /** The entry with these parts as they are kept; every other part as it is. */
 export function restored(draft: LoreDraft, kept: Kept): LoreDraft {
   const next: Record<string, unknown> = { ...draft };
@@ -97,73 +86,146 @@ export interface Step {
   line: string;
   /** The parts it changed, as they were before. Empty for a change that was refused. */
   kept: Kept;
+  /** The same parts as it left them. `null`: it took the part out. */
+  set: Kept;
   refused: boolean;
   undone: boolean;
 }
 
-export interface FormState {
-  draft: LoreDraft;
+export interface FormState<D = LoreDraft> {
+  draft: D;
   /** What the Writer did since the form was opened or saved, oldest first. */
   steps: readonly Step[];
   /** How many times the person asked the Writer. */
   turn: number;
+  /** The parts the Writer set that nobody has changed since, each as the Writer left it: what the form marks. */
+  marks: Readonly<Record<string, string>>;
 }
 
-export const started = (draft: LoreDraft): FormState => ({ draft, steps: [], turn: 0 });
+/** How a form's entry is cut into parts: what a step keeps of it, and how those are put back. */
+export interface Shape<D> {
+  partsOf: (draft: D) => Record<string, string>;
+  restored: (draft: D, kept: Kept) => D;
+}
 
-/** A person changed fields of the form. */
-export const typed = (state: FormState, patch: Partial<LoreDraft>): FormState => ({ ...state, draft: { ...state.draft, ...patch } });
+/** A form whose entry is a flat record of fields: each field is a part. */
+export function flatShape<D extends object>(): Shape<D> {
+  return {
+    partsOf: (draft) => Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, JSON.stringify(value)])),
+    restored: (draft, kept) => ({ ...draft, ...Object.fromEntries(Object.entries(kept).flatMap(([key, value]) => (value === null ? [] : [[key, JSON.parse(value) as unknown]]))) }),
+  };
+}
 
 /** The person asks the Writer: what it does from here on belongs to a new request. */
-export const asked = (state: FormState): FormState => ({ ...state, turn: state.turn + 1 });
-
-const nextId = (state: FormState): number => state.steps.reduce((most, step) => Math.max(most, step.id), 0) + 1;
-
-/** The Writer set values: the form is `next`, and what it replaced is kept. A call that changed nothing is still a step. */
-export function written(state: FormState, next: LoreDraft, line: string): FormState {
-  return { ...state, draft: next, steps: [...state.steps, { id: nextId(state), turn: state.turn, line, kept: changedParts(state.draft, next), refused: false, undone: false }] };
-}
-
-/** The Writer wanted to set values and was refused: the form is as it was, and the line says why. */
-export function refusedStep(state: FormState, line: string): FormState {
-  return { ...state, steps: [...state.steps, { id: nextId(state), turn: state.turn, line, kept: {}, refused: true, undone: false }] };
-}
+export const asked = <D>(state: FormState<D>): FormState<D> => ({ ...state, turn: state.turn + 1 });
 
 /** Can this step be taken back? */
 export const canUndo = (step: Step): boolean => !step.refused && !step.undone;
 
-/**
- * The form with one step taken back: each part it changed is as it was before it. A later step that changed one of
- * the same parts is taken back with it, and so on from that one. Everything else stays as it is now.
- */
-export function undone(state: FormState, id: number): FormState {
-  const from = state.steps.findIndex((step) => step.id === id && canUndo(step));
-  if (from < 0) return state;
-  const kept: Kept = {};
-  const taken = new Set<number>();
-  for (const step of state.steps.slice(from)) {
-    if (!canUndo(step)) continue;
-    if (step.id !== id && !Object.keys(step.kept).some((part) => part in kept)) continue;
-    taken.add(step.id);
-    // the oldest of the steps taken back says what the part held before all of them
-    for (const [part, value] of Object.entries(step.kept)) if (!(part in kept)) kept[part] = value;
-  }
-  return { ...state, draft: restored(state.draft, kept), steps: state.steps.map((step) => (taken.has(step.id) ? { ...step, undone: true } : step)) };
-}
-
-/** The form with everything the Writer set in one request taken back (the newest request unless one is named). */
-export function undoneTurn(state: FormState, turn: number = state.turn): FormState {
-  let next = state;
-  // newest first: each takes back only what is still its own
-  for (const step of [...state.steps].reverse()) if (step.turn === turn && canUndo(step)) next = undone(next, step.id);
-  return next;
-}
-
 /** Is there anything of this request to take back? */
-export const canUndoTurn = (state: FormState, turn: number = state.turn): boolean => state.steps.some((step) => step.turn === turn && canUndo(step));
+export const canUndoTurn = <D>(state: FormState<D>, turn: number = state.turn): boolean => state.steps.some((step) => step.turn === turn && canUndo(step));
 
-/** The entry was saved: what the Writer did before is no longer taken back. */
-export const saved = (state: FormState): FormState => ({ ...state, steps: [] });
+/** The steps of the newest request, oldest first: the lines the box shows. */
+export const stepsOfTurn = <D>(state: FormState<D>, turn: number = state.turn): Step[] => state.steps.filter((step) => step.turn === turn);
+
+const nextId = <D>(state: FormState<D>): number => state.steps.reduce((most, step) => Math.max(most, step.id), 0) + 1;
+
+/** The moves of a form whose entry is cut into parts this way. */
+export function formOf<D>(shape: Shape<D>) {
+  /** The parts in which `after` differs from `before`: as `before` holds them, and as `after` does. */
+  function changed(before: D, after: D): { kept: Kept; set: Kept } {
+    const was = shape.partsOf(before);
+    const is = shape.partsOf(after);
+    const kept: Kept = {};
+    const set: Kept = {};
+    for (const part of new Set([...Object.keys(was), ...Object.keys(is)])) {
+      if (was[part] === is[part]) continue;
+      kept[part] = was[part] ?? null;
+      set[part] = is[part] ?? null;
+    }
+    return { kept, set };
+  }
+
+  /** A part is marked while it holds what the newest step still standing left in it. */
+  function marksAfter(state: FormState<D>, draft: D, steps: readonly Step[], parts: readonly string[]): Record<string, string> {
+    const marks = { ...state.marks };
+    const is = shape.partsOf(draft);
+    for (const part of parts) {
+      const last = [...steps].reverse().find((step) => canUndo(step) && part in step.set);
+      const left = last?.set[part];
+      if (typeof left === "string" && left === is[part]) marks[part] = left;
+      else delete marks[part];
+    }
+    return marks;
+  }
+
+  /** The form with one step taken back (see `undone` below). */
+  function undone(state: FormState<D>, id: number): FormState<D> {
+    const from = state.steps.findIndex((step) => step.id === id && canUndo(step));
+    if (from < 0) return state;
+    const kept: Kept = {};
+    const taken = new Set<number>();
+    for (const step of state.steps.slice(from)) {
+      if (!canUndo(step)) continue;
+      if (step.id !== id && !Object.keys(step.kept).some((part) => part in kept)) continue;
+      taken.add(step.id);
+      // the oldest of the steps taken back says what the part held before all of them
+      for (const [part, value] of Object.entries(step.kept)) if (!(part in kept)) kept[part] = value;
+    }
+    const draft = shape.restored(state.draft, kept);
+    const steps = state.steps.map((step) => (taken.has(step.id) ? { ...step, undone: true } : step));
+    return { ...state, draft, steps, marks: marksAfter(state, draft, steps, Object.keys(kept)) };
+  }
+
+  return {
+    started: (draft: D): FormState<D> => ({ draft, steps: [], turn: 0, marks: {} }),
+
+    /** A person changed fields of the form: what they changed is no longer marked as the Writer's. */
+    typed(state: FormState<D>, patch: Partial<D>): FormState<D> {
+      const draft = { ...state.draft, ...patch };
+      const touched = Object.keys(changed(state.draft, draft).kept);
+      if (!touched.some((part) => part in state.marks)) return { ...state, draft };
+      const marks = { ...state.marks };
+      for (const part of touched) delete marks[part];
+      return { ...state, draft, marks };
+    },
+
+    /** The Writer set values: the form is `next`, and what it replaced is kept. A call that changed nothing is still a step. */
+    written(state: FormState<D>, next: D, line: string): FormState<D> {
+      const { kept, set } = changed(state.draft, next);
+      const steps = [...state.steps, { id: nextId(state), turn: state.turn, line, kept, set, refused: false, undone: false }];
+      return { ...state, draft: next, steps, marks: marksAfter(state, next, steps, Object.keys(set)) };
+    },
+
+    /** The Writer wanted to set values and was refused: the form is as it was, and the line says why. */
+    refusedStep(state: FormState<D>, line: string): FormState<D> {
+      return { ...state, steps: [...state.steps, { id: nextId(state), turn: state.turn, line, kept: {}, set: {}, refused: true, undone: false }] };
+    },
+
+    /**
+     * The form with one step taken back: each part it changed is as it was before it. A later step that changed one of
+     * the same parts is taken back with it, and so on from that one. Everything else stays as it is now.
+     */
+    undone,
+
+    /** The form with everything the Writer set in one request taken back (the newest request unless one is named). */
+    undoneTurn(state: FormState<D>, turn: number = state.turn): FormState<D> {
+      let next = state;
+      // newest first: each takes back only what is still its own
+      for (const step of [...state.steps].reverse()) if (step.turn === turn && canUndo(step)) next = undone(next, step.id);
+      return next;
+    },
+
+    /** The entry was saved: what the Writer did before is no longer taken back, and nothing is marked. */
+    saved: (state: FormState<D>): FormState<D> => ({ ...state, steps: [], marks: {} }),
+  };
+}
+
+export type Form<D> = ReturnType<typeof formOf<D>>;
+
+/** The lore entry's form. */
+export const loreForm = formOf<LoreDraft>({ partsOf, restored });
+export const { started, typed, written, refusedStep, undone, undoneTurn, saved } = loreForm;
 
 // ---------------------------------------------------------------- the form read back
 

@@ -2,7 +2,7 @@
 // the Writer's change with what it replaced, taking one back, and the form read back.
 import { describe, expect, it } from "vitest";
 import { dataOf, detailsOf } from "../../apps/web/src/lib/form-changes.ts";
-import { asked, canUndo, canUndoTurn, changedParts, EMPTY_DRAFT, entryOf, fromLocal, partsOf, readBack, readBackLines, refusedStep, restored, saved, started, toLocal, typed, undone, undoneTurn, written, type FormState, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
+import { asked, canUndo, canUndoTurn, EMPTY_DRAFT, entryOf, fromLocal, partsOf, readBack, readBackLines, refusedStep, restored, saved, started, toLocal, typed, undone, undoneTurn, written, type FormState, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
 import { checkContent } from "../core/content.ts";
 
 const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, ...more });
@@ -28,8 +28,11 @@ describe("the parts of an entry", () => {
   it("the parts two entries differ in, as the first holds them", () => {
     const before = arc({ phases: [raids], audience: "all" });
     const after = arc({ phases: [raids, siege], outcomes: [] }, { title: "The long raids" });
-    expect(changedParts(before, after)).toEqual({ title: '"The raids"', "data.phases": JSON.stringify([raids]), "data.audience": '"all"', "data.outcomes": null });
-    expect(changedParts(before, before)).toEqual({});
+    const step = written(started(before), after, "x").steps[0];
+    expect(step?.kept).toEqual({ title: '"The raids"', "data.phases": JSON.stringify([raids]), "data.audience": '"all"', "data.outcomes": null });
+    // and as the second holds them: what the form marks as the Writer's
+    expect(step?.set).toEqual({ title: '"The long raids"', "data.phases": JSON.stringify([raids, siege]), "data.audience": null, "data.outcomes": "[]" });
+    expect(written(started(before), before, "x").steps[0]?.kept).toEqual({});
   });
 
   it("are put back, and every other part stays", () => {
@@ -57,7 +60,7 @@ describe("the form's state", () => {
     let state = asked(started(draft({ title: "Mine" })));
     state = sets(state, { title: "The Writer's", text: "Its text." }, "Set the title and the text");
     expect(state.draft.title).toBe("The Writer's");
-    expect(state.steps).toEqual([{ id: 1, turn: 1, line: "Set the title and the text", kept: { title: '"Mine"', text: '""' }, refused: false, undone: false }]);
+    expect(state.steps).toEqual([{ id: 1, turn: 1, line: "Set the title and the text", kept: { title: '"Mine"', text: '""' }, set: { title: '"The Writer\'s"', text: '"Its text."' }, refused: false, undone: false }]);
     state = sets(asked(state), { summary: "A summary." }, "Set the summary");
     expect(state.steps.map((step) => [step.id, step.turn])).toEqual([[1, 1], [2, 2]]);
     expect(state.turn).toBe(2);
@@ -142,6 +145,41 @@ describe("the form's state", () => {
     expect(state.steps).toEqual([]);
     expect(state.draft.title).toBe("A");
     expect(sets(state, { title: "B" }).steps[0]?.id).toBe(1);
+  });
+
+  it("marks a part the Writer set until a person changes it, the step is taken back, or the entry is saved", () => {
+    let state = asked(started(arc({ phases: [raids] })));
+    expect(state.marks).toEqual({});
+    state = sets(state, { title: "The Writer's", summary: "Its summary.", data: dataOf({ phases: [raids], audience: "all" }) }, "one");
+    expect(Object.keys(state.marks).sort()).toEqual(["data.audience", "summary", "title"]);
+    // a person changes one of them: only that mark goes
+    state = typed(state, { summary: "Typed by hand." });
+    expect(Object.keys(state.marks).sort()).toEqual(["data.audience", "title"]);
+    // typing in a part the Writer did not set changes no mark
+    const same = typed(state, { text: "Typed too." });
+    expect(same.marks).toBe(state.marks);
+    // a detail a person changes inside the same JSON text: only that detail's mark goes
+    state = typed(same, { data: dataOf({ phases: [raids, siege], audience: "all" }) });
+    expect(Object.keys(state.marks).sort()).toEqual(["data.audience", "title"]);
+    state = typed(state, { data: dataOf({ phases: [raids, siege], audience: "rebels" }) });
+    expect(Object.keys(state.marks)).toEqual(["title"]);
+    expect(saved(state).marks).toEqual({});
+  });
+
+  it("a part goes back to what an earlier step set: it is still marked; back to what a person had: it is not", () => {
+    let state = asked(started(draft({ title: "Mine" })));
+    state = sets(state, { title: "A" }, "one");
+    state = sets(state, { title: "B" }, "two");
+    expect(state.marks).toEqual({ title: '"B"' });
+    state = undone(state, 2);
+    expect(state.draft.title).toBe("A");
+    expect(state.marks).toEqual({ title: '"A"' });
+    state = undone(state, 1);
+    expect(state.draft.title).toBe("Mine");
+    expect(state.marks).toEqual({});
+    // a part the Writer took out is not marked: there is no field to mark
+    const out = sets(asked(started(arc({ phases: [raids], audience: "all" }))), { data: dataOf({ phases: [raids] }) }, "took the audience out");
+    expect(out.marks).toEqual({});
   });
 });
 

@@ -187,3 +187,33 @@ describe("the names an entry holds", () => {
     expect(draftRefs({ kind: "story", data: "not json" })).toEqual([]);
   });
 });
+
+describe("POST /api/news/check: would this headline be published?", () => {
+  const ask = async (base: string, path: string, body: Json) => {
+    const r = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, body: (await r.json()) as Json };
+  };
+
+  it("takes what the save takes, as it would be kept, and publishes nothing", async () => {
+    const { store, base } = await serve();
+    const checked = await ask(base, "/api/news/check", { text: "  The harvest fair\nopens in Theed. ", planet: "Naboo", days: 3 });
+    expect(checked).toEqual({ status: 200, body: { ok: true, saved: false, problems: [], headline: { text: "The harvest fair opens in Theed.", planet: "naboo", days: 3 } } });
+    expect(await store.listNews()).toEqual([]);
+    // the save takes the same, and keeps it
+    const saved = await ask(base, "/api/news", { text: "The harvest fair opens in Theed.", planet: "Naboo", days: 3 });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ text: "The harvest fair opens in Theed.", planet: "naboo" });
+  });
+
+  it("refuses what the save refuses, in the save's own words", async () => {
+    const { store, base } = await serve();
+    for (const body of [{ text: "x".repeat(201) }, { text: "" }, { text: "Fine.", days: 61 }, { text: "Fine.", planet: "space_tatooine" }, {}]) {
+      const checked = await ask(base, "/api/news/check", body);
+      const saved = await ask(base, "/api/news", body);
+      expect(checked.status).toBe(200);
+      expect(saved.status).toBe(400);
+      expect(checked.body).toEqual({ ok: false, saved: false, problems: [saved.body.error] });
+    }
+    expect(await store.listNews()).toEqual([]);
+  });
+});

@@ -203,8 +203,30 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 - **A value an agent sets in a form** goes through the form's rules like a typed one
   (`apps/web/src/lib/form-tools.ts`), with one difference: a typed value that breaks a rule stays
   with its reason beside it, a set value that breaks one is refused whole and the form left as it
-  was. What it replaced is kept for one step back. How the Writer reaches the form is in the skill
-  `gm-studio` ("Form tools").
+  was. How the Writer reaches the form is in the skill `gm-studio` ("Form tools").
+- **Every form tool goes through `applied`** in `form-tools.ts`: build the form that would result
+  (your function, no React), the form's rules on what was set, the service's check that saves
+  nothing, then refused (form untouched) or taken (form set, read back). Two things it does that a
+  new tool must not do again by hand:
+  - **It refuses a call only for what the call made wrong.** A form that is not finished fails the
+    check before the call too, so the check is asked about the form as it is as well, and only a
+    problem that was not there before refuses. Without this no tool could set anything in a new
+    arc: "an arc needs phases" would refuse a title.
+  - **It asks the check with stand-ins** (`standIn`) for an empty title, summary or text:
+    `checkContent` throws on the first thing wrong, an empty title is the first, and the check
+    would never reach what the tool set.
+- **A rule the form enforces by not letting a person type further** (a `maxLength`, a list's row
+  count) does not hold for a value a tool sets. Write it into the rules file as well
+  (`CAST_KNOWS` in `lore-form.ts`), and read the same constant in the field.
+- **The mark "Set by the Writer"** is `<WriterMark part="…" />` beside a field's label, with the
+  name of the part of the entry the field shows: `title`, `where`, `data.mobile`. The form that
+  holds the store wraps its fields in `<WriterMarks marks={…}>` once; an editor far down needs no
+  new argument. The store sets and clears the marks (`marks` in `form-state.ts`): a person's
+  change of that part, an undo and a save clear it.
+- **Another form with the box** (the News page's headline form is the example): its entry, rules
+  and tool in a file without React (`news-form.ts`), its moves from `formOf(flatShape())` when each
+  field is a part, its store from `createStoreOf`, and a check that saves nothing on the service
+  that runs the save's own function and stops (`POST /api/news/check`).
 - **The lore form is held in a store outside React** (`apps/web/src/lib/form-store.ts`, zustand's
   `createStore` from `zustand/vanilla`; the `Editor` of `pages/lore.tsx` makes one for each form and reads
   it with `useStore`). The store only keeps the state: every change is a function without React and
@@ -212,8 +234,8 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   details (a phase changed, a reward's kind, a world change's kind, the outcomes): a button of the form
   and a form tool call the same function, so write a new change there and not in a component.
   `form-state.ts` is the entry with the steps the Writer made, each keeping the parts it changed
-  (`title`, `where`, `data.phases`) for an undo, the form as a save is sent it (`entryOf`) and the form
-  read back for the Writer (`readBack`).
+  (`title`, `where`, `data.phases`) for an undo, the marks, the form as a save is sent it (`entryOf`)
+  and the form read back for the Writer (`readBack`).
 - **A test in `packages/web/` cannot import `zustand`**, nor anything else of `apps/web/package.json`:
   the root's checks install the root's packages only, so the import fails in CI's `check` job while it
   works on a machine where `apps/web` was installed. That is why the store is a file of its own that no

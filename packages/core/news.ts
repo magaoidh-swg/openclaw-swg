@@ -68,6 +68,21 @@ export function checkDays(value: unknown): number {
   return days;
 }
 
+/** A headline as a person writes one: its text, its planet ("" for everywhere) and how many days it is news. */
+export interface NewsDraft {
+  text: string;
+  planet: string;
+  days: number;
+}
+
+/**
+ * A headline a person wrote, as it would be kept. Throws NewsProblem for the first thing wrong. The News page's save
+ * runs this and then stores; its check that saves nothing (POST /api/news/check) runs this and stops (#433).
+ */
+export function checkNewsDraft(body: Record<string, unknown>): NewsDraft {
+  return { text: checkHeadline(body.text), planet: checkPlanet(body.planet), days: checkDays(body.days) };
+}
+
 /** When a headline written at `now` stops being news. */
 export function expiresFrom(now: string, days: number = NEWS_DAYS): string {
   return new Date(Date.parse(now) + days * DAY_MS).toISOString();

@@ -3322,10 +3322,11 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 
 ### The Writer fills in a form
 
-The other way round from the chat: the person has the form open and stays in it (issue #433). On the
-new-entry page of the Lore a box, **Describe what you want**, sends a turn to the Studio with the
-form as it is now and one tool the page runs itself, `set_fields` (the title, the summary and the
-text). The box is there only on a server that has the Studio, and only while it answers.
+The other way round from the chat: the person has the form open and stays in it (issue #433). On
+every form of the Lore, for a new entry and for a saved one, and on the News page's form for a
+headline, a box, **Describe what you want**, sends a turn to the Studio with the form as it is now
+and the form's tools, which the page runs itself. So far there is one, `set_fields`. The box is
+there only on a server that has the Studio, and only while it answers.
 
 ```mermaid
 sequenceDiagram
@@ -3339,9 +3340,10 @@ sequenceDiagram
     C-->>S: what exists
     S-->>W: the call set_fields, then the stream ends: "tool-calls"
     Note over S: the turn waits, at most two minutes
-    W->>W: the form's rules: a value that breaks one is refused whole
-    W->>C: POST /api/content/check (saves nothing)
+    W->>W: builds the form that would result, and runs the form's rules on what was set
+    W->>C: POST /api/content/check with that form (saves nothing)
     C-->>W: what a save would refuse, names not confirmed
+    W->>W: refused: the form is not touched. Taken: the form is set, the field marked
     W->>S: the conversation again, with the tool's answer
     S-->>W: the same turn goes on: the Writer's last words
     P->>W: reads, edits, undoes or saves
@@ -3352,15 +3354,19 @@ sequenceDiagram
 |---|---|
 | The Writer saves nothing on such a turn | It does not hold `draft` there, and `set_fields` only changes the form in the browser |
 | Which tools a page may give it | The names on the Studio's own list and no other, and only with a form; anything else is refused before a model is asked |
-| A value it sets | The form's own rules, as for a typed value. One that breaks a rule is refused whole, the form is left as it was, and the Writer is told why |
+| What a form tool does | Always the same four things. It builds the form that would result, in a function with no React. It runs the form's own rules on what it set, the ones a typed value goes through. It asks the check that saves nothing about the form that would result. Refused: the form is not touched and the answer lists what is wrong. Taken: the form is set and the answer is the form read back |
+| What a call is refused for | What the call made wrong. A form that is not finished is refused by the check before the call as well (a new arc has no phases yet), so the page asks the check about the form as it is too, and refuses the call only for a problem that was not there before; the rest is reported to the Writer as what the form still lacks. An empty title, summary or text is given a stand-in for the question, because the check stops at the first thing wrong with an entry's shape and an empty title is the first. One gap is left: a shape problem that was there before hides a later one the call made, until the first is fixed. The save checks the entry as it is, in full |
+| What `set_fields` sets | By the kind of entry the form holds: the title, the summary and the text of every kind; where it applies, for the kinds that take it; the dates of an event and of an arc; a place's planet and point; what a character appears as, its bearing and what it knows; an event's holiday and its attendance; who an arc is for. On the News page: the headline, where it is news and for how many days. Its arguments are cut from the one description below, and this server's planets reach the model as the list to choose from |
+| What the person sees of a call | One line in words under the box, never the arguments: "Set the title and the summary.", "Refused: the game has no creature …". A field the Writer set carries the mark **Set by the Writer** until the person changes it, takes the call back or saves |
 | Where the form is held | In a store outside React (`apps/web/src/lib/form-store.ts`), so a form tool changes it from outside any component. Every change is a function with no React and no store: what a control does to the entry's details (`form-changes.ts`), and what the Writer's change keeps (`form-state.ts`) |
-| What the person can take back | Each change the Writer made is a step that keeps the parts of the entry it changed as they were: a field of the form, or one of the entry's details by its name. Taking a step back puts those parts back and leaves what was typed elsewhere; a later step that set the same part goes with it. The page offers the newest request as one undo; a save forgets the steps |
-| One description of a form's fields | `packages/core/content-form.ts`, from the constants the checks use: the form's rules, the Writer's `draft` tool and `set_fields` read it, and a test tries each bound against the save's check |
-| The check that saves nothing | `POST /api/content/check` runs what the save runs before it writes, and answers its refusal and the game names it could not confirm. With no game, or no catalog to ask, every name is "not confirmed" with the reason |
+| What the person can take back | Each change the Writer made is a step that keeps the parts of the entry it changed as they were: a field of the form, or one of the entry's details by its name. **Undo** on a line takes that step back and leaves what was typed elsewhere; a later step that set the same part goes with it. **Undo all** takes back the whole request. A save forgets the steps and the marks |
+| One description of a form's fields | `packages/core/content-form.ts`, from the constants the checks use: an entry's own fields, when it runs and where it applies, an arc's and the other kinds' details, and a headline of the news. The form's rules, the Writer's `draft` tool and `set_fields` read it, and a test tries each bound against the save's check |
+| The check that saves nothing | `POST /api/content/check` runs what the save runs before it writes, and answers its refusal and the game names it could not confirm. With no game, or no catalog to ask, every name is "not confirmed" with the reason. `POST /api/news/check` is the same for a headline: the News page's save runs one function and then stores, the check runs it and stops |
+| What the Writer is told of the form | The kind of entry, the id of a saved one, and the fields as they are now. For a saved entry: change only what was asked for. For a headline: nothing is published by you |
 | What a restart loses | A Studio restarted while a turn waits for the page loses that turn: the page says so in a sentence. The form is in the browser and is untouched |
 
-So far `set_fields` is the only form tool, and the box is on the new-entry form only. Phases, world
-changes, rewards and a suggestion for one field are later steps of issue #433.
+A story's quests and an arc's phases, world changes, rewards and plan are not set by `set_fields`:
+they are the form tools of the later steps of issue #433, as is a suggestion for one field.
 
 ### Where a lore entry applies
 

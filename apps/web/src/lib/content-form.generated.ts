@@ -51,11 +51,15 @@ export const CONTENT_FORM = {
     "scheduleNotWith": 12
   },
   "more": {
+    "planets": 12,
     "respawnMin": 30,
     "respawnMax": 3600,
     "attendanceMinutes": 240,
     "attendanceMinutesDefault": 10,
-    "eventRewardCount": 50
+    "eventRewardCount": 50,
+    "newsText": 200,
+    "newsDays": 60,
+    "newsDaysDefault": 7
   },
   "choices": {
     "rewardKinds": [
@@ -110,7 +114,8 @@ export const CONTENT_FORM = {
     "resourceClass": "^[a-z0-9_]{2,64}$",
     "outcomeId": "^[a-z0-9-]{1,40}$",
     "contentId": "^[a-z0-9-]{3,60}$",
-    "attendanceWord": "^[A-Za-z][A-Za-z'-]{1,29}$"
+    "attendanceWord": "^[A-Za-z][A-Za-z'-]{1,29}$",
+    "newsPlanet": "^[a-z][a-z0-9_]{1,31}$"
   },
   "schema": {
     "common": {
@@ -131,6 +136,26 @@ export const CONTENT_FORM = {
         "minLength": 1,
         "maxLength": 8000,
         "description": "The content itself, up to 8000 characters."
+      }
+    },
+    "placing": {
+      "starts": {
+        "type": "string",
+        "description": "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z."
+      },
+      "ends": {
+        "type": "string",
+        "description": "Events and arcs: when it ends."
+      },
+      "planets": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{2,32}$",
+          "description": "A planet, as the game names it: tatooine."
+        },
+        "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
       }
     },
     "arc": {
@@ -788,6 +813,25 @@ export const CONTENT_FORM = {
             }
           }
         }
+      }
+    },
+    "news": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The headline: one or two sentences as a news bulletin would put it, one line of up to 200 characters."
+      },
+      "planet": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "description": "The planet it is news on, as the game names it: naboo. Left out or empty: everywhere."
+      },
+      "days": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 60,
+        "description": "How many days it is news, from 1 to 60 (7 when left out)."
       }
     }
   }
