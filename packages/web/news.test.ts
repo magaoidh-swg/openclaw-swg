@@ -2,9 +2,30 @@
 // about a model that writes the news, and which headlines wait for a person.
 import { describe, expect, it } from "vitest";
 import { modelWords, terminalWords, waitingOf, writtenBy } from "../../apps/web/src/lib/news.ts";
+import { newsFrom } from "../core/news.ts";
+import { NEWS_SOURCES } from "../core/store.ts";
 
 type Row = { id: string; created: string; updated: string; text: string; planet: string; sourceKind: string; sourceId: string; state: string; expires: string; live: boolean; byModel?: boolean };
 const h = (id: string, created: string, over: Partial<Row> = {}): Row => ({ id, created, updated: created, text: id, planet: "", sourceKind: "arc", sourceId: "a", state: "published", expires: "2027-01-01T00:00:00.000Z", live: true, ...over });
+
+describe("news action=read names a headline's source as the News page does (#447)", () => {
+  it("with the page's own words for every source, a model's rewrite included", () => {
+    for (const sourceKind of NEWS_SOURCES) {
+      for (const model of [false, true]) {
+        if (model && (sourceKind === "operator" || sourceKind === "agent")) continue; // a model rewrites only what a rule made
+        const from = newsFrom({ sourceKind, sourceId: "aseukav", key: model ? "k:model" : "k" });
+        expect(from.startsWith(writtenBy({ sourceKind, byModel: model })), `${sourceKind}${model ? " by a model" : ""}: ${from}`).toBe(true);
+      }
+    }
+  });
+
+  it("calls a rule-made resource headline what it is, never an agent's", () => {
+    expect(newsFrom({ sourceKind: "resources", sourceId: "Aseukav", key: "resources:aseukav:end" })).toBe("made by rule from the resource report, about Aseukav");
+    expect(newsFrom({ sourceKind: "agent", sourceId: "", key: "" })).toBe("written by an agent");
+    expect(newsFrom({ sourceKind: "arc", sourceId: "the-raids-a1b2", key: "the-raids-a1b2:1:start" })).toBe("made by rule from the arc the-raids-a1b2");
+    expect(newsFrom({ sourceKind: "arc", sourceId: "the-raids-a1b2", key: "the-raids-a1b2:1:start:model" })).toBe("written again by a model, from the rule-made headline of the arc the-raids-a1b2");
+  });
+});
 
 describe("the News page", () => {
   it("says whether this game's terminals show the editions, from what its bridge said", () => {
