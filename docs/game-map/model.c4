@@ -375,6 +375,10 @@ model {
           #game
           description 'createNewItemFunction(name, container) builds an item from its master_item row. dsrc/script/library/static_item.java:16, 71'
         }
+        treasure = gameSystem 'Treasure maps' {
+          #game
+          description 'Nine static items item_treasure_map_<tier>: the map picks its planet and point, gives the waypoint, brings the guards and the chest and cleans up. dsrc/script/systems/treasure_map/base/treasure_map.java, dsrc/datatables/treasure_map/treasure_map.tab'
+        }
         money = gameSystem 'Credits (library.money, bank natives)' {
           #game
           description 'transferBankCreditsFromNamedAccount: credits come from a named account, never from nothing.'
@@ -607,14 +611,6 @@ model {
         theater = gameSystem 'Theaters' {
           #game #unused-by-us
           description 'A table of objects placed together as one set piece. dsrc/script/library/theater.java, dsrc/datatables/theater/'
-          style {
-            color gray
-            border dashed
-          }
-        }
-        treasure = gameSystem 'Treasure maps' {
-          #game #unused-by-us
-          description 'A map item that leads to a guarded chest. dsrc/script/systems/treasure_map/, dsrc/datatables/treasure_map/treasure_map.tab'
           style {
             color gray
             border dashed
@@ -1108,6 +1104,7 @@ model {
   gm.core.tools.t_grant -[command]-> game.zone.bridge.gm_bridge_player.v_grant 'bridge verb grant'
   game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.static_item 'static_item.createNewItemFunction(name, inventory)'
   game.zone.items.static_item -[reads]-> game.zone.items.master_item 'dataTableGetRow'
+  game.zone.items.static_item -> game.zone.items.treasure 'item_treasure_map_<tier>: the item made by grant kind=static_item carries the script that runs the hunt'
   game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.money 'transferBankCreditsFromNamedAccount(ACCT_BETA_TEST)'
   game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.xp_skill_buff 'grantExperiencePoints, skill.grant, buff.applyBuff'
   game.zone.bridge.gm_bridge_player.v_badge -> game.zone.items.collections 'collection slot natives'

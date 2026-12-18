@@ -339,7 +339,6 @@ running arc, write a line of its ledger.
 | **Ground quest engine as a target** | Signals: an agent could wake a `wait_for_signal` task of a shipped quest (`groundquests.sendSignal`) and so steer the 1,699 shipped quests, not only grant and complete them | `dsrc/script/library/groundquests.java:464-482` |
 | **Quest task types Chronicles lacks** | Escort, timer, wave events, encounter, give item, talk to NPC exist only for ground quests | `dsrc/script/quest/task/ground/` (41 scripts) |
 | **Chronicles perform and retrieve relics** | Two relic kinds the `chronicle` verb refuses today | `pgc_quests.java:47, 51`; refusal at `gm_bridge_player.java:1783-1785` |
-| **Treasure maps** | A "map leads to a guarded chest" loop, ready made | `dsrc/script/systems/treasure_map/`, `dsrc/datatables/treasure_map/treasure_map.tab` |
 | **Dungeon sequencer** | Timed, table-driven encounter sequences for a scene's fight | `dsrc/script/systems/dungeon_sequencer/`, `dsrc/script/library/sequencer.java`, `dsrc/datatables/sequencer/` |
 | **Loot tables** | A reward rolled from the game's own loot, instead of a named item | `dsrc/datatables/loot/` (538 tables), `dsrc/script/library/loot.java` |
 | **Quest reward window with a choice** | "Pick one of these" rewards (the `QUEST_REWARD_EXCLUSIVE_LOOT_NAME` columns) | `dsrc/script/library/groundquests.java:113-121` |

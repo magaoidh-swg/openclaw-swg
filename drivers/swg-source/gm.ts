@@ -188,6 +188,7 @@ import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { checkContent, CONTENT_KIND_HELP, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
+import { strayFields } from "../../packages/core/kind-fields.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
 
@@ -1807,6 +1808,10 @@ export function createGm(d: GmDeps) {
           throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
         }
         name = p.name.trim();
+        // the bare template makes a map with no tier (no min, max or mob): it cannot place its treasure (#400)
+        if (k === "template" && name.toLowerCase().startsWith("object/tangible/treasure_map/")) {
+          throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
+        }
       }
       let count: number | undefined;
       if (k === "credits") {
@@ -2936,7 +2941,10 @@ export function createGm(d: GmDeps) {
           }
           const saved = await store.saveContent({ ...input, author: "both" }, "resource report", nowIso);
           await store.kvSet(done, saved.id);
-          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page`, nowIso);
+          // a field the pattern holds and an arc does not have is not carried into its drafts (fillPattern, #494): the log says which
+          const left = strayFields("arc", JSON.parse(arc.data));
+          const leftOut = left.length ? `. Left out of the draft: ${left.map((key) => `data.${key.slice(0, 40)}`).join(", ")}, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page` : "";
+          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page${leftOut}`, nowIso);
           written.push(saved.id);
           break;
         }

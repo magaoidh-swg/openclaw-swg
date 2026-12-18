@@ -1,10 +1,11 @@
 // What the Lore form says is wrong while a person types (apps/web/src/lib/lore-form.ts, #430). The service decides
 // on save: what the form asks for is never more than `checkContent` asks, and its limits are the service's.
 import { describe, expect, it } from "vitest";
-import { formProblems, LIMITS, problemOf, repeatsYearly, stillNeeded, used, whenLine, type FormDraft } from "../../apps/web/src/lib/lore-form.ts";
+import { formProblems, LIMITS, problemOf, repeatsYearly, stillNeeded, strayDetails, strayWords, used, whenLine, type FormDraft } from "../../apps/web/src/lib/lore-form.ts";
 import { dataOf, detailsOf, repeatSet } from "../../apps/web/src/lib/form-changes.ts";
 import { KINDS } from "../../apps/web/src/lib/kinds.ts";
-import { checkContent } from "../core/content.ts";
+import { checkContent, ContentProblem } from "../core/content.ts";
+import { KIND_DATA_FIELDS, strayFields } from "../core/kind-fields.ts";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "../core/store.ts";
 
 const draft = (more: Partial<FormDraft> = {}): FormDraft => ({ kind: "theme", title: "The Spice Shortage", summary: "Spice is scarce.", text: "A convoy was lost.", data: "", starts: "", ends: "", ...more });
@@ -68,8 +69,10 @@ describe("the Lore form's problems", () => {
       expect(problemOf(formProblems({ ...d, data: "" }), "repeat")).toBeUndefined();
     }
     expect(stillNeeded(formProblems(draft({ kind: "event", starts: "2026-12-20T12:00", data: yearly })))).toEqual(["Every year"]);
-    // no other kind's form looks at it
-    expect(formProblems(draft({ kind: "theme", data: yearly }))).toEqual([]);
+    // no other kind's form reads it as every year: on a theme it is a field the kind does not have (#494)
+    expect(fields(draft({ kind: "theme", data: yearly }))).toEqual(["details-stray"]);
+    // and an event's schedule is one of its fields, so the form does not list it to be taken out
+    expect(strayDetails("event", yearly)).toEqual([]);
   });
 
   it("ticks every year in and out of the event's details, and says under the dates what they will do", () => {
@@ -105,6 +108,60 @@ describe("the Lore form's problems", () => {
     expect(fields(draft({ kind: "story" }))).toEqual(["story"]);
     expect(fields(draft({ kind: "story", data: JSON.stringify({ quests: [{ title: "The call", steps: [] }] }) }))).toEqual([]);
     expect(fields(draft({ kind: "arc", data: "" }))).toEqual([]);
+  });
+
+  it("lists what an entry holds and its kind does not have, and holds the save back until it is taken out (#494)", () => {
+    // an entry kept from before the service refused such a field
+    const kept = draft({ kind: "cast", data: JSON.stringify({ mobile: "noble", owes: "a smuggler", debt: 5000 }) });
+    expect(strayDetails("cast", kept.data)).toEqual(["owes", "debt"]);
+    expect(formProblems(kept)).toEqual([{ field: "details-stray", label: "Take out owes and debt", problem: "owes and debt are not fields of this kind of entry, and the entry cannot be saved while they are here. Take them out; if what they say matters, write it into the text or a field above first.", empty: false }]);
+    expect(stillNeeded(formProblems(kept))).toEqual(["Take out owes and debt"]);
+    expect(problemOf(formProblems(draft({ data: JSON.stringify({ faction: "hutt" }) })), "details-stray")?.problem).toBe("faction is not a field of this kind of entry, and the entry cannot be saved while it is here. Take it out; if what it says matters, write it into the text or a field above first.");
+    // taken out, nothing stands in the way
+    expect(formProblems(draft({ kind: "cast", data: JSON.stringify({ mobile: "noble" }) }))).toEqual([]);
+    // what the service writes itself is the kind's own: a good spot, an arc drafted from a pattern
+    expect(strayDetails("place", JSON.stringify({ planet: "tatooine", x: 1, z: 2, seen: { at: "2026-12-18T10:00:00.000Z", from: "arc:x:1:0", what: "a camp" } }))).toEqual([]);
+    expect(strayDetails("arc", JSON.stringify({ phases: [], from: { pattern: "a-rare-vein", type: "Oxaxis", planet: "naboo" }, mood: "grim" }))).toEqual(["mood"]);
+    expect(fields(draft({ kind: "arc", data: JSON.stringify({ phases: [{ title: "The raids", text: "Raiders gather." }], mood: "grim" }) }))).toEqual(["details-stray"]);
+    // a playable story's fields are its plan's: the service's check names them
+    expect(strayDetails("story", JSON.stringify({ quests: [], anything: 1 }))).toEqual([]);
+    // a name every object answers to is no field of the service's
+    expect(strayDetails("place", '{"planet":"tatooine","x":1,"z":2,"constructor":1,"toString":"x","__proto__":{"seen":1}}')).toEqual(["constructor", "toString", "__proto__"]);
+    // details that cannot be read hold nothing
+    expect(strayDetails("cast", "{not json")).toEqual([]);
+  });
+
+  it("says what a field to take out holds, in words", () => {
+    expect([strayWords("a smuggler"), strayWords(" "), strayWords(5000), strayWords(true), strayWords(false), strayWords(null)]).toEqual(["a smuggler", "(empty)", "5000", "yes", "no", "(empty)"]);
+    expect([strayWords(["hutt", "rebel", 3]), strayWords([]), strayWords([{ a: 1 }]), strayWords({ a: 1, b: 2 })]).toEqual(["hutt; rebel; 3", "a list of 0", "a list of 1", "a group of 2 fields"]);
+  });
+
+  it("names a field to take out exactly when the service refuses the entry for it, kind by kind (#494)", () => {
+    const least: Partial<Record<(typeof CONTENT_KINDS)[number], Record<string, unknown>>> = { place: { planet: "tatooine", x: 3900, z: -4600 }, arc: { phases: [{ title: "The raids", text: "Raiders gather." }] } };
+    for (const kind of CONTENT_KINDS) {
+      if (kind === "story") continue;
+      const { title, summary, text } = KINDS[kind].example;
+      const starts = kind === "event" ? "2027-03-12T18:00:00Z" : undefined;
+      const { fields: own, service = {} } = KIND_DATA_FIELDS[kind];
+      // every field any kind has, one the service writes, and one nobody has
+      for (const key of [...new Set(Object.values(KIND_DATA_FIELDS).flatMap((k) => [...k.fields, ...Object.keys(k.service ?? {})])), "anything"]) {
+        const data = { ...least[kind], [key]: least[kind]?.[key] ?? "x" };
+        const mine = own.includes(key) || key in service;
+        expect(strayDetails(kind, JSON.stringify(data)), `${kind}.${key}`).toEqual(mine ? [] : [key]);
+        expect(strayDetails(kind, JSON.stringify(data)), `${kind}.${key}`).toEqual(strayFields(kind, data));
+        if (mine) continue;
+        // the service refuses it: for this field, or for something it says first
+        let said = "";
+        try {
+          checkContent({ kind, title, summary, text, data, starts }, "an-example");
+        } catch (e) {
+          if (!(e instanceof ContentProblem)) throw e;
+          said = e.message;
+        }
+        expect(said, `${kind}.${key}`).not.toBe("");
+      }
+      expect(() => checkContent({ kind, title, summary, text, data: { ...least[kind], anything: 1 }, starts }, "an-example"), kind).toThrow(/data\.anything is not a field of/);
+    }
   });
 
   it("never asks for more than the service does: an entry the service takes has no problem here", () => {

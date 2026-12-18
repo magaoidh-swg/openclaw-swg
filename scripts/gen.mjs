@@ -143,8 +143,11 @@ export async function domainFieldBlocks() {
     if (!mine) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS has no kind ${kind}`);
     const unknown = mine.fields.filter((f) => !(f in data));
     if (unknown.length) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS.${kind} names ${unknown.join(", ")}, which dataFields() does not have`);
-    if (!mine.fields.length) {
-      blocks[kind] = `${where}\n\nNo field of its own: nothing reads this kind's \`data\`.`;
+    const service = Object.entries(mine.service ?? {});
+    const twice = service.map(([f]) => f).filter((f) => mine.fields.includes(f));
+    if (twice.length) throw new Error(`packages/core/kind-fields.ts: KIND_DATA_FIELDS.${kind} names ${twice.join(", ")} as written by the service, and the form describes it too`);
+    if (!mine.fields.length && !service.length) {
+      blocks[kind] = `${where}\n\nNo field of its own: a save refuses any field in \`data\`.`;
       continue;
     }
     // a field several kinds share, of which this kind takes some of its own fields only (an event's schedule: repeat)
@@ -152,11 +155,13 @@ export async function domainFieldBlocks() {
       const only = mine.only?.[f];
       if (!only) return data[f];
       const strangers = only.filter((k) => !(k in (data[f].properties ?? {})));
-      if (strangers.length) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS.${kind}.only.${f} names ${strangers.join(", ")}, which ${f} does not have`);
+      if (strangers.length) throw new Error(`packages/core/kind-fields.ts: KIND_DATA_FIELDS.${kind}.only.${f} names ${strangers.join(", ")}, which ${f} does not have`);
       return { ...data[f], properties: Object.fromEntries(Object.entries(data[f].properties).filter(([k]) => only.includes(k))) };
     };
     const rows = fieldRows(Object.fromEntries(mine.fields.map((f) => [f, narrowed(f)])), mine.required ?? [], shapes, kind === "arc" ? { phases: "A phase" } : {}, "data.");
-    blocks[kind] = `${where}\n\n${fieldTable(rows)}`;
+    // what the service writes itself: in no form and no tool's description, and taken as it stands
+    rows.push(...service.map(([f, what]) => `| \`data.${f}\` | written by the service | no | taken as it stands | ${cell(what)} |`));
+    blocks[kind] = `${where} A save refuses a field of \`data\` that is not in this table.\n\n${fieldTable(rows)}`;
   }
   const phase = form.schema.arc.phases.items;
   blocks.phase = fieldTable(fieldRows(phase.properties, phase.required ?? [], shapes, { rewards: "A reward", world: "A world change" }));

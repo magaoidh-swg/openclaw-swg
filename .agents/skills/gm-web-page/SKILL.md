@@ -217,6 +217,30 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `CONTENT_FORM` from there; the Writer's `draft` tool takes its fields from the same file. After a
   change to a limit: `bun run gen`, or `tests/generated.test.ts` fails. `packages/core/content-form.test.ts`
   tries every bound of the description against `checkContent`: at the bound taken, one past it refused.
+- **A new field of a kind of lore entry** is added in three places, or a save refuses it (#494): its
+  description in `dataFields()` (`packages/core/content-form.ts`), its name in `KIND_DATA_FIELDS`
+  (`packages/core/kind-fields.ts`, the list `checkContent` reads), then `bun run gen` for the pages and the
+  field tables of `docs/design/domain.md`. A field only the service writes goes under `service` there, with
+  what it is. The form lists what an entry holds and its kind does not (`strayDetails` in `lore-form.ts`),
+  with a button that takes each out: a form never offers a free "name and value" row.
+- **A field two kinds share** (an arc's and a server event's `schedule`) is described once in `dataFields()` and
+  named in both kinds of `KIND_DATA_FIELDS`. The kind that takes only some of its words says which under `only`
+  (`event: { …, only: { schedule: wordsOf("event") } }`), and that kind's field table lists those rows alone. `only`
+  refuses nothing: the words are refused by the check of when (`checkWhen`, `packages/core/when.ts`), in a sentence
+  that says which kinds take the word.
+- **Whether an entry is in force is one function's answer** (#495): `inForce(entry, now, facts)` in
+  `packages/core/when.ts`. A read, a sync, a route or a page that needs to know whether a server event is on asks it
+  and never compares `starts` and `ends` itself: the window of this year for an event that comes back, a schedule
+  that cannot be read, and the entry's state are all in the answer. "Unknown" is not in force. A page's words for it
+  come from the API (`forceWords`, the field `when` of an entry), and the Roadmap's bars from `windows`. A new word
+  of when goes into `WHEN_WORDS` with the kinds that take it, is checked in `checkWhen` (shared) or `checkSchedule`
+  (an arc's own), and is read in `inForce`. A form's own sentence or rule about dates lives in `lore-form.ts` and is
+  held to `checkContent` by `packages/web/lore-form.test.ts`.
+- **A stricter check and the entries a store already holds**: try it as an upgrade ("What an upgrading
+  server sees", below): save the old shape through the build of `main`, start the branch on that store, and
+  open the entry. `checkContent` throws on the first thing wrong, so a refusal that an old entry meets on
+  every check would hide whatever a form tool's call made wrong: make it a problem the reporting check can
+  go on past (`StrayProblem`, and `checkDraft` in `packages/core/content-check.ts`).
 - **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers
   `{ok, saved: false, problems, unconfirmed}`: the save's own refusal in the same words, and the game
   names it could not confirm (`checkDraft` in `packages/core/content-check.ts`, which the save itself

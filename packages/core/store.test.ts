@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { checkDraft } from "./content-check.ts";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
@@ -631,6 +632,30 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.contentHistory(eid)).map((h) => `${h.who}: ${h.what}`)).toEqual(["clock: approved -> ended", "operator: draft -> approved", "operator: created"]);
       // an entry that is not there
       expect(await s.moveContentState(`nobody-${run}`, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
+    });
+
+    it("an entry kept from before with a field its kind does not have is read back whole, and is refused at its next save by name (#494)", async () => {
+      const s = await get();
+      // as an earlier version saved them: a save took any field then. No migration touches them
+      const cast = { id: `vess-${run}`, kind: "cast" as const, title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: JSON.stringify({ mobile: "commoner", creature: "noble", owes: "a smuggler" }), author: "human" };
+      const theme = { id: `drought-${run}`, kind: "theme" as const, title: `The long drought ${run}`, summary: "Water is short.", text: "Every well is guarded.", data: JSON.stringify({ tone: "grim" }), author: "ai" };
+      for (const entry of [cast, theme]) await s.saveContent(entry, "operator", "2026-12-10T10:00:00.000Z");
+      await s.setContentState(theme.id, "approved", "operator", "2026-12-10T10:05:00.000Z");
+      expect(JSON.parse((await s.getContent(cast.id))?.data ?? "{}")).toEqual({ mobile: "commoner", creature: "noble", owes: "a smuggler" });
+      expect((await s.listContent({ kind: "theme", states: ["approved"] })).find((c) => c.id === theme.id)).toMatchObject({ data: '{"tone":"grim"}', state: "approved", version: 1 });
+      // the next save of each: the check a page and a tool ask, on this store
+      const again = (entry: typeof cast | typeof theme, data: unknown) => checkDraft({ store: s }, { kind: entry.kind, title: entry.title, summary: entry.summary, text: entry.text, data }, entry.id);
+      expect(await again(cast, JSON.parse(cast.data))).toMatchObject({ ok: false, refusal: "data.creature and data.owes are not fields of a cast entry. The data of a cast entry has mobile, mood and knows: take them out, and put what they say in one of those or in the entry's text" });
+      expect(await again(theme, JSON.parse(theme.data))).toMatchObject({ ok: false, refusal: "data.tone is not a field of a theme. A theme has no fields in data: take it out, and put what it says in the entry's text" });
+      // nothing was written by being refused
+      expect((await s.getContent(cast.id))?.version).toBe(1);
+      expect((await s.getContent(theme.id))?.data).toBe('{"tone":"grim"}');
+      // with the fields taken out it is saved as a new version, and the version it was is in its history
+      const taken = await again(cast, { mobile: "commoner" });
+      expect(taken.ok).toBe(true);
+      if (!taken.ok) return;
+      expect(await s.saveContent({ ...taken.input, author: "human" }, "operator", "2026-12-18T10:00:00.000Z")).toMatchObject({ version: 2, data: '{"mobile":"commoner"}' });
+      expect((await s.contentHistory(cast.id)).map((h) => h.what)).toEqual(["edited", "created"]);
     });
 
     it("keeps a story, its notes and its state", async () => {

@@ -141,7 +141,11 @@ export function unsaidWhy(message: string, player: string): string {
   return `the game refused it: ${message.replace(/^the bridge refused actor:\s*/, "").slice(0, 200)}`;
 }
 
-/** The cast entry's own details ("owes: a smuggler"), as lines. The creature and its bearing are not about who it is. */
+/**
+ * The details a cast entry was saved with before a save refused a field its kind does not have (#494), as lines
+ * ("owes: a smuggler"): such an entry is still read, so its character still knows them. A save takes no new one;
+ * what a character knows is `knows`. The creature and its bearing are not about who it is.
+ */
 function details(data: string): string {
   try {
     const value = JSON.parse(data) as Record<string, unknown>;

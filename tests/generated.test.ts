@@ -62,7 +62,14 @@ describe("the domain model's field tables", () => {
     expect([...new Set(held)].sort()).toEqual(Object.keys(dataFields()).sort());
     // a field two kinds share is whole in one of them, and narrowed to its own words in the other (`only`)
     for (const field of new Set(held.filter((f, i) => held.indexOf(f) !== i))) expect(Object.values(KIND_DATA_FIELDS).filter((k) => k.fields.includes(field) && !k.only?.[field]), field).toHaveLength(1);
-    for (const [kind, { fields }] of Object.entries(KIND_DATA_FIELDS)) for (const field of fields) expect(blocks[kind], `${kind}.${field}`).toContain(`| \`data.${field}\` |`);
+    for (const [kind, { fields, service = {} }] of Object.entries(KIND_DATA_FIELDS)) {
+      for (const field of fields) expect(blocks[kind], `${kind}.${field}`).toContain(`| \`data.${field}\` |`);
+      // a field the service writes itself is in the table as such, and is no field the form describes
+      for (const field of Object.keys(service)) expect(blocks[kind], `${kind}.${field}`).toContain(`| \`data.${field}\` | written by the service |`);
+      // and the table has no row for anything else: what it lists is what a save takes (#494)
+      const rows = [...(blocks[kind] ?? "").matchAll(/^\| `data\.([a-zA-Z]+)` \|/gm)].map((m) => m[1]);
+      expect(rows, kind).toEqual([...fields, ...Object.keys(service)]);
+    }
     for (const fields of Object.values(PLAN_FIELDS)) for (const field of fields) expect(blocks.story, field).toContain(`\`${field}\``);
   });
 
@@ -102,7 +109,23 @@ describe("the domain model's field tables", () => {
     for (const field of KIND_DATA_FIELDS.place.required ?? []) expect(() => checkContent({ ...entry, kind: "place", data: { ...spot, [field]: undefined } }, "a-spot"), field).toThrow();
     expect(KIND_DATA_FIELDS.arc.required).toEqual(["phases"]);
     expect(() => checkContent({ ...entry, kind: "arc", data: {} }, "an-arc")).toThrow(/phases/);
-    // the kinds with no field of their own take anything in data today: the tables say that nothing reads it
-    for (const kind of CONTENT_KINDS.filter((k) => k !== "story" && !KIND_DATA_FIELDS[k].fields.length)) expect(() => checkContent({ ...entry, kind, data: { anything: 1 } }, "an-entry"), kind).not.toThrow();
+  });
+
+  it("a save refuses a field of data that the kind's table does not list, and takes every field it does (#494)", async () => {
+    const blocks = await gen.domainFieldBlocks();
+    const entry = { title: "The year", summary: "A year after Yavin.", text: "The Empire rules.", starts: "2026-12-19T18:00:00Z" };
+    const least: Record<string, Record<string, unknown>> = { place: { planet: "tatooine", x: 10, z: 20 }, arc: { phases: [{ title: "The raids", text: "Raiders gather." }] } };
+    for (const kind of CONTENT_KINDS) {
+      if (kind === "story") continue;
+      const { fields, service = {} } = KIND_DATA_FIELDS[kind];
+      // a kind with no field of its own takes no field at all, and its table says so
+      if (!fields.length) expect(blocks[kind], kind).toContain("a save refuses any field in `data`");
+      else expect(blocks[kind], kind).toContain("A save refuses a field of `data` that is not in this table.");
+      expect(() => checkContent({ ...entry, kind, data: { ...least[kind], anything: 1 } }, "an-entry"), kind).toThrow(new RegExp(`data\\.anything is not a field of .*${fields.length ? fields[fields.length - 1] : "has no fields in data"}`));
+      // what the service writes itself is taken as it stands
+      for (const field of Object.keys(service)) expect(() => checkContent({ ...entry, kind, data: { ...least[kind], [field]: { at: "2026-12-18T10:00:00.000Z" } } }, "an-entry"), `${kind}.${field}`).not.toThrow();
+      // every field of every other kind is refused here
+      for (const other of Object.keys(dataFields()).filter((f) => !fields.includes(f))) expect(() => checkContent({ ...entry, kind, data: { ...least[kind], [other]: 1 } }, "an-entry"), `${kind}.${other}`).toThrow();
+    }
   });
 });

@@ -14,6 +14,7 @@
  */
 import { ArcProblem, checkAudience, checkOutcomes, checkPhases, RESOURCE_PLANET, type ArcPhase } from "./arc.js";
 import { RESOURCE_DAYS_MAX } from "./conditions.js";
+import { strayFields } from "./kind-fields.js";
 import { LEAVING_DAYS, type TypeView } from "./resources.js";
 import type { Content } from "./store.js";
 
@@ -137,9 +138,13 @@ function fillValue(v: unknown, s: PatternSlots): unknown {
   return v;
 }
 
-/** The fields filled, without the pattern. */
+/**
+ * The fields filled, without the pattern, and without a field an arc does not have (#494): a pattern saved before
+ * such a field was refused still writes its drafts, and a draft is checked like any entry.
+ */
 function fillData(data: unknown, s: PatternSlots): Record<string, unknown> {
   const { pattern: _pattern, ...rest } = data as Record<string, unknown>;
+  for (const key of strayFields("arc", rest)) delete rest[key];
   return fillValue(rest, s) as Record<string, unknown>;
 }
 

@@ -117,6 +117,72 @@ export const CONTENT_FORM = {
     "attendanceWord": "^[A-Za-z][A-Za-z'-]{1,29}$",
     "newsPlanet": "^[a-z][a-z0-9_]{1,31}$"
   },
+  "kindFields": {
+    "setting": {
+      "fields": []
+    },
+    "theme": {
+      "fields": []
+    },
+    "event": {
+      "fields": [
+        "holiday",
+        "attendance",
+        "schedule"
+      ],
+      "only": {
+        "schedule": [
+          "repeat"
+        ]
+      }
+    },
+    "cast": {
+      "fields": [
+        "mobile",
+        "mood",
+        "knows"
+      ]
+    },
+    "place": {
+      "fields": [
+        "planet",
+        "x",
+        "z"
+      ],
+      "required": [
+        "planet",
+        "x",
+        "z"
+      ],
+      "service": {
+        "seen": "When and from which world change a person kept the point as a good spot, and what stood there: {at, from, what} (spots.ts)."
+      }
+    },
+    "story_template": {
+      "fields": []
+    },
+    "scene_template": {
+      "fields": []
+    },
+    "chronicle_template": {
+      "fields": []
+    },
+    "arc": {
+      "fields": [
+        "phases",
+        "outcomes",
+        "audience",
+        "schedule",
+        "pattern"
+      ],
+      "required": [
+        "phases"
+      ],
+      "service": {
+        "from": "The pattern a drafted arc was filled from, with the resource type and its planet: {pattern, type, planet} (pattern.ts)."
+      }
+    }
+  },
   "schema": {
     "common": {
       "title": {

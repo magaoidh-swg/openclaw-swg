@@ -10,6 +10,7 @@ import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
 import { AttendanceProblem, checkAttendance } from "./attendance.js";
+import { strayFields, strayRefusal } from "./kind-fields.js";
 import { checkScope, entryPlanets, ScopeProblem, whereLabel, type Scope } from "./scope.js";
 import { WORLD_COORDINATE_MAX, WORLD_PLANET } from "./world.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
@@ -36,6 +37,20 @@ export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
 
 export class ContentProblem extends Error {}
 
+/**
+ * A field in `data` that the entry's kind does not have (#494). It is the last thing checkContent asks, and the one
+ * refusal that says nothing against the entry's other fields: `without` is the data with those keys left out, so a
+ * check that reports (checkDraft) can go on with the rest and hide nothing behind it. Nothing is saved from it.
+ */
+export class StrayProblem extends ContentProblem {
+  constructor(
+    message: string,
+    readonly without: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+
 export type ContentInput = Omit<Content, "state" | "created" | "updated" | "version" | "author">;
 
 function line(value: unknown, what: string, max: number, required = true): string {
@@ -56,6 +71,7 @@ function when(value: unknown, what: string): string | undefined {
 
 /**
  * Check what was sent and put it in the store's shape. `id` is used as given; the caller makes one for new content.
+ * `data` holds the fields of the entry's kind and no other (KIND_DATA_FIELDS, kind-fields.ts): a key that is not one is refused by name.
  * `ground`: this game's ground planets, which "where it applies" (`raw.scope`) may name; undefined, only everywhere.
  */
 export function checkContent(raw: Record<string, unknown>, id: string, ground?: readonly string[]): ContentInput {
@@ -135,6 +151,13 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
     if (typeof spot.planet !== "string" || !WORLD_PLANET.test(spot.planet) || !on(spot.x) || !on(spot.z)) {
       throw new ContentProblem(`a place needs data: planet (such as corellia), and x and z from -${WORLD_COORDINATE_MAX} to ${WORLD_COORDINATE_MAX}, looked up in the game (catalog kind=place)`);
     }
+  }
+  // A field the kind does not have (#494): nothing reads it, and a mistyped one would read as "not set". Asked last, so
+  // that what is wrong with a field the kind does have is said first. A story's own fields are checkPlan's, above.
+  if (kind !== "story") {
+    const held = JSON.parse(data) as Record<string, unknown>;
+    const stray = strayFields(kind, held);
+    if (stray.length) throw new StrayProblem(strayRefusal(kind, stray), Object.fromEntries(Object.entries(held).filter(([key]) => !stray.includes(key))));
   }
   return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends, ...(scope ? { scope } : {}) };
 }

@@ -121,6 +121,11 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   (`world.silent`, `world.tablesDown`, `world.manyQuests` for a quest id of its own each time, and `more.bridge0` for a
   game from before the bridge carried a version: it answers nothing to `hello` and the verbs after it).
 - A window's answer is an event the test hands in: `server.gm.gameEvents([answerEvent(id, "yes")])`.
+- **Its clock is one variable of the test file** (`tick` in `drivers/swg-source/story.test.ts`), shared by every
+  test after it. A test of what happens later (an arc's schedule, an event's end, the same window a year on) reads
+  where it stands (`const T0 = tick`), moves it, calls what the minute's tick calls (`gm.clock()`, `gm.syncHolidays()`,
+  `gm.syncEvents()`), and puts it back in `finally`. Give such a test a store file of its own: the clock's end of
+  events looks at every event in the store.
 - **The fake engine runs in the test's runtime, and the two HTTP servers differ at an upgrade**: on
   Node the upgraded socket still carries the request's body, in Bun it carries only what comes after
   (an exec's stdin). `fake-docker.ts` takes the start call's body off only when it is there

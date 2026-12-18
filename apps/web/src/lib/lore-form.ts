@@ -85,6 +85,33 @@ function line(field: "title" | "summary", label: string, value: string, out: Fie
   else if (/[\r\n]/.test(value)) out.push({ field, label, problem: `A ${field} is one line: take the line break out.`, empty: false });
 }
 
+/** The fields each kind's details hold, as the service lists them (KIND_DATA_FIELDS): what it writes itself is taken too. */
+const KIND_FIELDS: Readonly<Record<string, { readonly fields: readonly string[]; readonly service?: Readonly<Record<string, string>> }>> = CONTENT_FORM.kindFields;
+
+/**
+ * The details an entry holds that its kind does not have (#494), in the order they were written. The service refuses
+ * a save with one. An entry saved before it did may hold some: the form lists them, so that a person can take them
+ * out. A playable story has none here: the service's check of its plan names its own.
+ */
+export function strayDetails(kind: ContentKind, data: string): string[] {
+  const mine = Object.hasOwn(KIND_FIELDS, kind) ? KIND_FIELDS[kind] : undefined;
+  if (!mine) return [];
+  return Object.keys(details(data)).filter((key) => !mine.fields.includes(key) && !(mine.service && Object.hasOwn(mine.service, key)));
+}
+
+/** "owes and debt" */
+const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? ""));
+
+/** What a stray detail holds, as a person reads it before taking it out: its words, or how much is in it. */
+export function strayWords(value: unknown): string {
+  if (typeof value === "string") return value.trim() ? value : "(empty)";
+  if (typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (value === null || value === undefined) return "(empty)";
+  if (Array.isArray(value)) return value.length && value.every((one) => typeof one === "string" || typeof one === "number") ? value.join("; ") : `a list of ${value.length}`;
+  return `a group of ${Object.keys(value).length} fields`;
+}
+
 /** A coordinate pair's problems: `prefix` names the fields (`detail-` for a place, `herald-` for a herald). */
 function spot(prefix: string, who: string, at: Record<string, unknown>, out: FieldProblem[]): void {
   if (typeof at.planet !== "string" || !at.planet) out.push({ field: `${prefix}planet`, label: `${who} planet`, problem: "Choose a planet.", empty: true });
@@ -94,7 +121,10 @@ function spot(prefix: string, who: string, at: Record<string, unknown>, out: Fie
   }
 }
 
-/** Every problem of the form, in the order of its fields. An arc's own fields (phases, schedule, pattern) are not looked at. */
+/**
+ * Every problem of the form, in the order of its fields. An arc's own fields (phases, schedule, pattern) are not
+ * looked at; a field no kind has there is (`details-stray`), for every kind but a playable story.
+ */
 export function formProblems(draft: FormDraft): FieldProblem[] {
   const out: FieldProblem[] = [];
   line("title", "Title", draft.title, out);
@@ -139,6 +169,17 @@ export function formProblems(draft: FormDraft): FieldProblem[] {
     else if (knows.some((fact) => typeof fact !== "string" || fact.length > CAST_KNOWS.length)) out.push({ field: "detail-knows", label: "What it knows", problem: `A fact is a short text of up to ${CAST_KNOWS.length} characters.`, empty: false });
   }
   if (draft.kind === "story" && !(Array.isArray(held.quests) && held.quests.length)) out.push({ field: "story", label: "Steps", problem: "A playable story needs at least one quest with a step.", empty: true });
+  // a field its kind does not have (#494): kept from before the service refused one, and in the way of every save now
+  const stray = strayDetails(draft.kind, draft.data);
+  if (stray.length) {
+    const one = stray.length === 1;
+    out.push({
+      field: "details-stray",
+      label: `Take out ${listed(stray)}`,
+      problem: `${listed(stray)} ${one ? "is not a field" : "are not fields"} of this kind of entry, and the entry cannot be saved while ${one ? "it is" : "they are"} here. Take ${one ? "it" : "them"} out; if what ${one ? "it says" : "they say"} matters, write it into the text or a field above first.`,
+      empty: false,
+    });
+  }
   return out;
 }
 
