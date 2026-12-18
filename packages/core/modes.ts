@@ -12,6 +12,8 @@ import { dayStart } from "./budget.js";
 import { namesIn, roleIn, tokenVariable, type Role, type RoleBook, type RoleContext } from "./roles.js";
 import { sharedStore, type Agent, type Store, type StoredSetting } from "./store.js";
 import { rulesetNow, type RulesetSettings } from "./ruleset-now.js";
+import { namesHeld, toolsMode, toolsOff } from "./agent-tools.js";
+import { toolsOffNow } from "./agent-tools-now.js";
 import { ModeProblem, type WebMode } from "../web/api.js";
 
 /** What the modes' settings read of a driver's settings. */
@@ -185,7 +187,7 @@ export async function testListChange(settings: ModeSettings, next: unknown): Pro
 
 /** What the roles' limits ask of this server. */
 export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds" | "templateClass"> = {}): RoleContext {
-  return { testCharacters: () => testCharactersNow(settings), rules: () => rulesetNow(settings), questItem, ...game };
+  return { testCharacters: () => testCharactersNow(settings), rules: () => rulesetNow(settings), toolsOff: (mode) => toolsOffNow(settings, mode), questItem, ...game };
 }
 
 /**
@@ -204,6 +206,7 @@ export async function modesView(
   const s = await store(settings);
   const saved = await s.settings();
   const test = savedNames(saved);
+  const config = { ...(settings.ruleset ? { ruleset: settings.ruleset } : {}), ...(settings.rules ? { rules: settings.rules } : {}) };
   const unasked = book.modes.some((r) => r.autonomy) ? await s.approvals({ unasked: true, since: dayStart(nowMs), limit: 500 }) : undefined;
   // the words-only part of another mode is on no page (#326): it is a setting of that mode's names
   return book.modes.filter((role) => !role.folded).map((role: Role) => {
@@ -217,6 +220,7 @@ export async function modesView(
       summary: role.summary,
       purpose: role.purpose,
       tools: role.tools === "all" ? [...allTools] : [...role.tools],
+      toolsOff: toolsOff(role, namesHeld(saved, config, toolsMode(role))),
       everyTool: role.tools === "all",
       only: Object.entries(role.only ?? {}).map(([tool, o]) => ({ tool, arg: o.arg, values: [...o.values] })),
       limits: [...role.limits],

@@ -11,9 +11,11 @@
  */
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { accessOf, againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
+import { AgentToolsProblem, type ToolsChange, type ToolsPlan } from "../core/agent-tools.js";
+import type { WebAgentTools } from "../core/agent-tools-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
@@ -220,6 +222,8 @@ export interface WebMode {
   /** Who it is for, and what for. */
   purpose: string;
   tools: string[];
+  /** Of `tools`, the ones a person switched off for this agent, as held now: empty under every profile but Custom (#427). */
+  toolsOff: string[];
   /** It holds every tool of the server. */
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
@@ -335,6 +339,18 @@ export interface WebOptions {
     view: () => Promise<WebRuleset>;
     plan: (change: RulesetChange) => Promise<RulesetPlan>;
     save?: (change: RulesetChange) => Promise<{ view: WebRuleset; line: string }>;
+  };
+  /**
+   * Each agent's tools, switched off and on one by one under the Custom profile (#427, packages/core/agent-tools.ts).
+   * `plan` checks a change and says which tools it gives back (such a change asks for the password again);
+   * `heldOff`: the tools that are off now, by agent, which leaving Custom gives back; `save` undefined: the Rules
+   * page only shows them (the operator's actions are off).
+   */
+  agentTools?: {
+    view: () => Promise<WebAgentTools>;
+    plan: (mode: string, change: ToolsChange) => Promise<ToolsPlan>;
+    heldOff: () => Promise<Array<{ title: string; tools: string[] }>>;
+    save?: (mode: string, change: ToolsChange) => Promise<{ view: WebAgentTools; line: string }>;
   };
   /**
    * The agents of this server: the ones the product defines, one for each mode, and any made by
@@ -1248,7 +1264,10 @@ export function createWeb(o: WebOptions): WebHandler {
       const change: RulesetChange = { ...(body.ruleset !== undefined ? { ruleset: body.ruleset } : {}), ...(body.switches !== undefined ? { switches: body.switches } : {}) };
       try {
         const plan = await o.ruleset.plan(change);
-        const loosens = plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id);
+        // Leaving Custom gives every agent its whole list again: with a tool switched off, that loosens the server as
+        // switching it back on would (#427). Going back to the configuration is never asked, as below.
+        const back = plan.ruleset !== "custom" && !plan.cleared ? ((await o.agentTools?.heldOff()) ?? []) : [];
+        const loosens = [...plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id), ...(back.length ? [`the tools switched off for ${back.map((a) => a.title).join(" and ")}, back on`] : [])];
         // the first choice on a fresh store loosens nothing that was set: it asks for no password again (#329)
         const first = firstChoiceFree({ ...(await setupState()), rulesetFrom: (await o.ruleset.view()).from, password: password !== undefined });
         if (!plan.cleared && loosens.length && !first && !(await asked(req, res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
@@ -1256,6 +1275,25 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
       } catch (e) {
         if (e instanceof RulesetProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
+    // One agent's tools (#427): switching one off asks nothing; switching one back on asks for the password again.
+    const toolsOf = /^\/api\/agent-tools\/([a-z]{1,20})$/.exec(path);
+    if (toolsOf && req.method === "POST") {
+      if (!o.agentTools) return json(res, 404, { error: "this server does not keep a choice of its agents' tools" });
+      if (!o.agentTools.save) return json(res, 403, { error: "this server does not let the web application change an agent's tools (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the change is too long" });
+      const named = toolsOf[1] ?? "";
+      const change: ToolsChange = { ...(body.on !== undefined ? { on: body.on } : {}), ...(body.off !== undefined ? { off: body.off } : {}) };
+      try {
+        const plan = await o.agentTools.plan(named, change);
+        if (plan.switchedOn.length && !(await asked(req, res, body.password, `switch ${plan.switchedOn.join(", ")} back on for ${agentNamed(named)}`, openToolsRefusal(named, plan.switchedOn)))) return true;
+        const saved = await o.agentTools.save(named, change);
+        return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
+      } catch (e) {
+        if (e instanceof AgentToolsProblem) return json(res, e.status, { error: e.message });
         throw e;
       }
     }
@@ -1423,6 +1461,7 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/ruleset") return o.ruleset ? json(res, 200, { actions: o.ruleset.save !== undefined, open: access === "open", access, ...(await o.ruleset.view()) }) : json(res, 404, { error: "this server has no ruleset" });
+    if (path === "/api/agent-tools") return o.agentTools ? json(res, 200, { actions: o.agentTools.save !== undefined, open: access === "open", access, ...(await o.agentTools.view()) }) : json(res, 404, { error: "this server does not keep a choice of its agents' tools" });
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {

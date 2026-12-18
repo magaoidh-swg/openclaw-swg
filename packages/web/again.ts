@@ -11,6 +11,7 @@
  * - a mode's approval policy set to "nobody is asked" (`none`) or "acts alone" (`autonomous`);
  * - a prompt version made live;
  * - the server's ruleset loosened: a looser profile chosen (Relaxed, Developer), or a switch of Custom moved toward Developer's value (#322, #426);
+ * - a tool switched back on for an agent under Custom (#427), and a profile chosen that gives tools back;
  * - under a ruleset that holds them (#323): a test character added, and a grant by hand approved;
  * - a provider's key or address saved on the Settings page (the Studio asks through `/api/again`);
  * - the audit report shown (#333): it names the team's accounts and characters.
@@ -58,6 +59,16 @@ export const openPolicyRefusal = (mode: string): string =>
 export const openRulesetRefusal = (switches: readonly string[]): string =>
   `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, relaxed, developer or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
 
+/** The pages' word for a mode's agent in a sentence: "the Sandbox"; the mode's id when the pages have no word for it. */
+export const agentNamed = (mode: string): string => ROLE_NAMED[mode] ?? mode;
+
+/**
+ * A tool switched back on for an agent (#427), on a deployment with no password: what to set instead. Switching one
+ * off is never asked; a profile other than Custom gives every agent its whole list again.
+ */
+export const openToolsRefusal = (mode: string, tools: readonly string[]): string =>
+  `This web application has no password, so it never switches a tool back on for ${agentNamed(mode)} (${tools.join(", ")}): it would give an agent back what a person took from it. The person who runs this application sets SWG_MCP_RULESET to a profile other than custom (every agent then has its whole list) and takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
+
 /** A test character added under a ruleset that holds the list, on a deployment with no password. */
 export const openTestListRefusal = (names: readonly string[]): string =>
   `This web application has no password, and this server's ruleset holds the test list: a test character is exempt from every rule, so ${names.join(", ")} cannot be put on it from here. The person who runs this application sets testCharacters in the settings file and takes back the list saved here, ${SET_PASSWORD}.`;
@@ -76,7 +87,7 @@ export const OPEN_PROVIDER_REFUSAL = `This web application has no password, so i
 
 /** The service's line at start when its web application is open with actions on: what a visitor can and cannot do. */
 export const openWebLine =
-  "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, loosen the ruleset, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
+  "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, loosen the ruleset, switch an agent's tool back on, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
 
 /** The service's line at start when its web application is declared private (#386): what that lets whoever reaches it do. */
 export const privateWebLine =
