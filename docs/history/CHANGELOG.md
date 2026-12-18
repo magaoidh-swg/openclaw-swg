@@ -6,6 +6,16 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Model use says at which effort a model's calls were made (#505)
+
+- The **Model use** page's table by model has a row for each model and effort that was used, with the effort beside
+  the model as the Studio's composer writes it ("anthropic claude-sonnet-5-5 · High"). A call made at the provider's
+  own effort reads "Default". The rows of one model add up to the row it had before. Nothing else on the page
+  changes: the totals, the jobs, the agents and the days count each run once, as before.
+- The Studio's `GET /studio/usage` answers `by_model` by provider, model and effort; each line has `provider`,
+  `model` and `effort`, and its `key` is now `<provider>/<model>@<effort>` (it was `<provider>/<model>`).
+  No store change: the effort was already kept with every call.
+
 ### One vocabulary of when: a server event repeats each year and ends by itself (#495)
 
 A server event can come back every year, and an event that is over is set to ended by the application. Under

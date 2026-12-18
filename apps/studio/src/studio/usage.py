@@ -200,12 +200,14 @@ class ModelCall(BaseModel):
 
 
 class Sum(BaseModel):
-    """The calls of one day, job and model together, as the database adds them up."""
+    """The calls of one day, job, model and effort together, as the database adds them up."""
 
     day: date
     job: str
     provider: str
     model: str
+    # The effort the calls were made at; "default" is the provider's own, which is what a call without one ran at.
+    effort: str = "default"
     # The in-game name a turn of the runner answered for; None for every other job.
     name: str | None = None
     calls: int
@@ -271,6 +273,15 @@ class Listed(BaseModel):
     note: str
 
 
+class ModelLine(Line):
+    """The calls of one model at one effort (#505): effort changes what a call costs, so each has a line of its own."""
+
+    provider: str
+    model: str
+    # As it was stored: "default" for the provider's own effort. The page writes it beside the model.
+    effort: str
+
+
 class NameModelLine(Line):
     """The runner's turns of one in-game name on one model (#363): which model each agent answered on."""
 
@@ -286,7 +297,8 @@ class Usage(BaseModel):
     total: Line
     by_day: list[Line]
     by_job: list[Line]
-    by_model: list[Line]
+    # A line for each model and effort that was used (#505).
+    by_model: list[ModelLine]
     # The runner's turns by the in-game name they answered for: the page adds them up by the name's agent (#328).
     by_name: list[Line] = []
     # The same by name and model (#363): the page shows each agent's runs on each model it answered on.
@@ -358,11 +370,11 @@ def listed() -> list[Listed]:
 def summarise(
     rows: Sequence[Sum], days: Sequence[date], failing: Sequence[Failing], job_labels: Mapping[str, str]
 ) -> Usage:
-    """Totals by day, by job and by model. ``days``: every day of the span, oldest first, also the empty ones."""
+    """Totals by day, by job, and by model and effort. ``days``: every day of the span, oldest first, empty ones too."""
     total = Line(key="total", label="All")
     by_day = {day: Line(key=day.isoformat(), label=day.isoformat()) for day in days}
     by_job: dict[str, Line] = {}
-    by_model: dict[tuple[str, str], Line] = {}
+    by_model: dict[tuple[str, str, str], ModelLine] = {}
     by_name: dict[str, Line] = {}
     by_name_model: dict[tuple[str, str, str], NameModelLine] = {}
     unknown: dict[tuple[str, str], Unknown] = {}
@@ -370,7 +382,17 @@ def summarise(
         price = price_of(row.provider, row.model)
         model = (row.provider, row.model)
         job = by_job.setdefault(row.job, Line(key=row.job, label=job_labels.get(row.job, row.job)))
-        named = by_model.setdefault(model, Line(key=f"{row.provider}/{row.model}", label=f"{row.provider} {row.model}"))
+        effort = row.effort or "default"
+        named = by_model.setdefault(
+            (*model, effort),
+            ModelLine(
+                key=f"{row.provider}/{row.model}@{effort}",
+                label=f"{row.provider} {row.model}",
+                provider=row.provider,
+                model=row.model,
+                effort=effort,
+            ),
+        )
         for line in (total, job, named, *([by_day[row.day]] if row.day in by_day else [])):
             _add(line, row, price)
         if row.job == "answer" and row.name:

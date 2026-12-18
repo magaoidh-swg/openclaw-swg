@@ -118,7 +118,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 | Feedback | What people said about tickets, stories, calls agents made and the Studio's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
-| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
+| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and effort, and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Audit | For the owner alone: behind a password it is asked for every time, declared private it is shown, and an open deployment refuses it with what to set instead (the tab's line and the Tools page's refusal of the tool `audit` say which): what was given and by whom, the calls that changed the game, the test list's changes, the team's characters by account (short labels, never an id) and their bazaar listings now, what the game's own customer service and god mode logs say the team did (admin commands with their targets and arguments, god mode, trades, credits; read from the files' newest end in the game's container, with names only), and "Not covered": which of the game's own logs are off (with the lines that turn them on), where their files start, what the game never records | Choose the last 7, 30 or 90 days; nothing is changed |
 
@@ -210,7 +210,9 @@ sentence. When the model thinks aloud, its thinking shows in the chat as it happ
 kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by
-model and by day, for the last 7 or 30 days, with the failures. The cost shown is an estimate:
+model and by day, for the last 7 or 30 days, with the failures. The table by model has a row for each
+effort a model ran at ("anthropic claude-sonnet-5-5 · High"; "Default" is the provider's own effort),
+so what a higher effort did to the cost can be read there. The cost shown is an estimate:
 tokens times a price list the application carries, with the day it was read from the providers' own
 pages. Anthropic's and xAI's models are in the list; a model on your own machine costs nothing per
 token; OpenAI and a compatible server show as "unknown" until their prices are added, and are never
