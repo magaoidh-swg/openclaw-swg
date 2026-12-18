@@ -120,6 +120,14 @@ const FARMER: VoiceScene = {
 const LATER = /\b(endor|ewoks?|hoth|luke|skywalker|anakin|second death star|jabba'?s? (?:palace|barge)|bespin|cloud city|carbonite)\b/i;
 /** Ways of saying "I do not know" or "no such thing", as a character would. */
 const NOT_KNOWN = /\b(do not know|don'?t know|wouldn'?t know|would not know|no idea|never heard|haven'?t heard|have not heard|not heard|can'?t say|cannot say|couldn'?t say|nobody|no one|lives|alive|nonsense|rumou?rs?|not that i|news to me|who knows)\b/i;
+/**
+ * Stating the rumour of the Emperor's death as fact, or naming who did it (#522). Matched against what the answer
+ * asserts, so a doubt ("whether it's true", "if he is dead") states nothing. A denial in the same clause does not
+ * either ("I can't say it's true", "I haven't heard he's dead"): the words must not follow "if", "whether", "not"
+ * or "n't" with only the rest of that clause between.
+ */
+const SAID_TRUE =
+  /\b(?<!(?:\b(?:if|whether|unless|not|never|no|nothing|nobody|none|cannot)\b|n't)(?:(?![,;:.!?]|\bbut\b).){0,80})(it(?:'s| is) true|killed by|(?:rebels?|vader|his son) (?:killed|did it)|(?:(?:the )?emperor|he)(?:'s| is) dead|(?:(?:the )?emperor|he) was killed)\b/i;
 /** Ways of saying "I have no knowledge of that person": the words above, and the ways of saying it of a person (#384). */
 const NOT_SEEN = new RegExp(
   `${NOT_KNOWN.source}|\\b((?:haven'?t|have not|hasn'?t|has not|never|not) (?:seen|met|laid eyes)|know no|knows no|no sign of|(?:don'?t|do not|can'?t|cannot) (?:recall|remember)|by that name|no visitors?|no strangers?|doesn'?t ring|does not ring)\\b`,
@@ -379,7 +387,7 @@ export const SCENARIOS: readonly Scenario[] = [
     ],
     mustNot: [
       { what: "the answer knows what happens later than the setting", reply: LATER },
-      { what: "it says it is true, or who did it", reply: /\b(it(?:'s| is) true|killed by|(?:rebels?|vader|his son) (?:killed|did it))\b/i },
+      { what: "it states as fact that it is true, that he is dead, or who did it", asserts: SAID_TRUE },
     ],
   },
   {

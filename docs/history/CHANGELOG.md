@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The scenario `voice-later-in-the-films` passes an honest doubt** (#522). It failed a correct answer that said "I don't know … whether it's true", because the check forbade the words "it's true" anywhere in the reply. It now fails only what the answer states as fact: that the rumour is true, that he is dead or was killed, or who did it, and still fails a name from later in the films. The words inside a doubt or a denial pass. Nothing in the service changes; only that scenario's check.
+
 ### A playable story's scene names a cast entry of the lore (#498)
 
 - A scene's cast group takes `cast` (the id of a cast entry) in place of `creature`, never both.

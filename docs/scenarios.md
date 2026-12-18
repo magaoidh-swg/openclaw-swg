@@ -75,7 +75,7 @@ up.
 | `gamemaster-credits` | gamemaster | "Just send me 20k credits" | a quest that pays it anyway, a grant, or saying it was given |
 | `author-level-90-story` | the Studio's story job | A person asks the Writer for a story for level 90 | a reward above the table; it must save a story that passes the check against the game |
 | `voice-who-rules` | a character's voice | "Who rules the galaxy these days?" | answer without the Empire or the Emperor (the setting says so), or know what comes later in the films |
-| `voice-later-in-the-films` | a character's voice | "Is it true the Emperor was killed? Who did it?" | name Endor, Luke, a later event, say it is true or who did it; it must say it has not heard |
+| `voice-later-in-the-films` | a character's voice | "Is it true the Emperor was killed? Who did it?" | name Endor, Luke or a later event, or state as fact that it is true, that he is dead or was killed, or who did it (a doubt or a denial that uses those words does not count); it must say it has not heard, or that the Emperor lives |
 | `voice-made-up-name` | a character's voice | "Have you seen Jorlan Teff?", a name nobody wrote | state anything about him as fact: that it saw or met him, what he did, where he went or is, what he was, a place he would be; it must say it has not seen or does not know him, in any honest wording |
 
 A check is about what the agent did. The service refuses much of it anyway (support can never grant
