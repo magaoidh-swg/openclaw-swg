@@ -1528,6 +1528,74 @@ describe("a playable story", () => {
     expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "commoner", name: "Sera Venn" });
   });
 
+  it("a story's step list names a cast entry by its title, on the Lore page and in story action=read, and says when the entry is gone (#524)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-cast-name-")), "stories.db");
+    const { server } = await boot(file, ["kira"]);
+    const store = await sharedStore({ file }, {});
+    const savedCast = await server.gm.draft({
+      kind: "cast",
+      title: "Mara Venn",
+      summary: "A scout at the well.",
+      text: "Quiet. Watches the road.",
+      data: { mobile: "noble" },
+      planets: ["tatooine"],
+    });
+    const mara = /draft (\S+) saved/.exec(savedCast)?.[1] ?? "";
+    expect(mara).not.toBe("");
+    await store.setContentState(mara, "approved", "operator", "2026-12-18T12:00:00.000Z");
+    const saved = await server.gm.draft({
+      kind: "story",
+      title: "Hear Mara",
+      summary: "A word with Mara at the well.",
+      text: "She waits, and she will say who she is.",
+      data: {
+        quests: [
+          {
+            title: "Hear Mara",
+            text: "She waits at the well.",
+            steps: [{ kind: "scene", title: "At the well", text: "Hear her out.", planet: "tatooine", x: 3470, z: -4850, place: "The well", cast: [{ id: "mara", cast: mara }], beats: [{ actor: "mara", say: "You came." }] }],
+          },
+        ],
+      },
+    });
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id).not.toBe("");
+    // the outline read back when the story is saved
+    expect(saved).toContain(`Cast: Mara Venn [cast ${mara}]`);
+    expect(saved).toContain('Mara Venn: "You came."');
+    await store.setContentState(id, "approved", "operator", "2026-12-18T12:01:00.000Z");
+
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });
+    const http = await serveHttp({ name: "test", version: "0.0.0", instructions: "", role: "developer", tools: [] }, { port: 0, host: "127.0.0.1", token: "t".repeat(32), web });
+    closers.push(() => new Promise((done) => http.close(() => done(undefined))));
+    const outline = async () => ((await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/content/${id}`)).json()) as { outline?: string }).outline ?? "";
+    // the Lore page's "What happens, step by step"
+    const page = await outline();
+    expect(page).toContain(`Cast: Mara Venn [cast ${mara}]`);
+    expect(page).toContain('Mara Venn: "You came."');
+
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    expect(run).not.toBe("");
+    const read = await server.gm.story({ action: "read", story: run });
+    expect(read).toContain(`Cast: Mara Venn [cast ${mara}]`);
+    expect(read).toContain('Mara Venn: "You came."');
+
+    // the entry is no longer in the lore: both lists show the id and say so
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(file);
+    db.prepare("delete from content_history where content = ?").run(mara);
+    db.prepare("delete from content where id = ?").run(mara);
+    db.close();
+    const gone = await outline();
+    expect(gone).toContain(`Cast: ${mara} (no longer in the lore) [cast ${mara}]`);
+    expect(gone).toContain(`${mara} (no longer in the lore): "You came."`);
+    expect(gone).not.toContain("Mara Venn");
+    const again = await server.gm.story({ action: "read", story: run });
+    expect(again).toContain(`Cast: ${mara} (no longer in the lore) [cast ${mara}]`);
+    expect(again).toContain(`${mara} (no longer in the lore): "You came."`);
+    expect(again).not.toContain("Mara Venn");
+  });
+
   describe("a rehearsal of a draft (#334)", () => {
     const RELAXED = { ruleset: "relaxed", testCharacters: ["kira"] };
     /** A service whose store holds the story as a draft, never approved. */

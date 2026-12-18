@@ -47,7 +47,7 @@ import { byModel, checkDays, checkHeadline, checkNewsDraft, checkPlanet, edition
 import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
-import { storyCastProblems } from "../core/cast.js";
+import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
@@ -63,11 +63,12 @@ import { fixedRows, isLookupKind, LOOKUP_ID, LOOKUP_KIND, LOOKUP_KINDS, LOOKUP_L
 import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
 
-/** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
-function outlineOf(kind: string, data: string): string | undefined {
+/** A story's plan as an outline a person reads; undefined for anything that is not a complete story. A cast entry is named by its title (#524). */
+async function outlineOf(store: Store, kind: string, data: string): Promise<string | undefined> {
   if (kind !== "story") return undefined;
   try {
-    return planOutline(checkPlan(JSON.parse(data)));
+    const plan = checkPlan(JSON.parse(data));
+    return planOutline(plan, await castTitles(plan, (id) => store.getContent(id)));
   } catch {
     return undefined;
   }
@@ -101,7 +102,7 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
       scene: run.staged?.scene ? { played: run.staged.scene.played, toDefeat: run.staged.scene.fighters.length } : undefined,
       // the open step's zone is not up, or is switched off: nothing is placed until it is
       waiting: run.state === "running" && run.waiting && run.waiting.task === run.task ? { zone: run.waiting.zone, why: run.waiting.why, since: run.waiting.since } : undefined,
-      outline: planOutline(run.plan),
+      outline: planOutline(run.plan, await castTitles(run.plan, (id) => store.getContent(id))),
     };
   } catch {
     return undefined;
@@ -1781,7 +1782,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!content) return json(res, 404, { error: "no such content" });
       const warnings = await draftWarnings(store, content, now());
       const stands = content.kind === "theme" ? new Map((await themesNow(store, now(), await resourceNow())).map((t) => [t.theme.id, t])) : undefined;
-      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(content, now(), stands) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
+      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(content, now(), stands) }, history: await store.contentHistory(id), outline: await outlineOf(store, content.kind, content.data) });
     }
 
     if (path === "/api/runs") {

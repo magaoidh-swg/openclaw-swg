@@ -126,7 +126,7 @@ import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
-import { castAppearance, castEntryProblem, storyCastProblems } from "../../packages/core/cast.js";
+import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
 import { everyQuest, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
@@ -2275,7 +2275,8 @@ export function createGm(d: GmDeps) {
         : "";
       // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
       const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
-      const kept = stored ? `\nWHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
+      const savedPlan = stored ? (JSON.parse(stored.data) as Plan) : undefined;
+      const kept = stored && savedPlan ? `\nWHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n${planOutline(savedPlan, await castTitles(savedPlan, (cid) => store.getContent(cid)))}` : "";
       return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", ${appliesWords(saved)}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
     },
 
@@ -2383,7 +2384,7 @@ export function createGm(d: GmDeps) {
           `opened ${story.created}, last activity ${story.updated}`,
           ...(await runner.status(id)),
           "BRIEF",
-          story.brief,
+          await runner.shownBrief(id, story.brief),
           `LOG (${notes.length} newest)`,
           ...(notes.length ? notes.map((n) => `${n.ts} [${n.kind}] ${n.text}`) : ["(nothing logged yet)"]),
         ].join("\n");

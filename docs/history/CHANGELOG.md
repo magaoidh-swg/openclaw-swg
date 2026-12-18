@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A story's step list names a cast entry, and the picker stays on the step's planet (#524, #525)
+
+- Where a story's steps are listed (the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved), a group that names a cast entry shows the entry's title, and the group's name when it gives one, with the entry's id after the title. A line's speaker shows that name. An entry that is no longer in the lore shows its id and says so. `story action=read` reads the lore again, so a later loss of the entry shows there too; a brief a person rewrote is left as they wrote it.
+- The scene's cast picker offers only the cast entries for that step's planet. An entry with no planet is for every planet, the same rule as the save. A step with no planet yet offers all of them. An entry already chosen that is for another planet stays in the list, marked as not for this planet.
+- No store migration. Nothing in the game.
+
 ### A playable story's scene names a cast entry of the lore (#498)
 
 - A scene's cast group takes `cast` (the id of a cast entry) in place of `creature`, never both.

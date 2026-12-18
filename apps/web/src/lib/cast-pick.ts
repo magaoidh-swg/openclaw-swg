@@ -8,6 +8,37 @@ export function castSide(held: Record<string, unknown>): CastSide {
   return "cast" in held ? "cast" : "creature";
 }
 
+/** A cast entry the scene's picker can offer. No planets: it is for every planet. */
+export interface CastOffer {
+  id: string;
+  title: string;
+  planets?: readonly string[];
+}
+
+/**
+ * Whether an entry may stand on a step's planet. The same rule as the save
+ * (`castEntryProblem` in packages/core/cast.ts): no planet on the step, every entry fits;
+ * no planets on the entry, it is for every planet.
+ */
+export function castFitsPlanet(planets: readonly string[] | undefined, planet: string | undefined): boolean {
+  if (!planet) return true;
+  return !planets?.length || planets.includes(planet);
+}
+
+/**
+ * The entries a scene's cast picker lists (#525).
+ * A step with a planet: entries for that planet, and entries for every planet.
+ * A step with no planet yet: all of them.
+ * An entry already chosen that does not fit stays, with `fits` false, so the form can say why the save refuses.
+ */
+export function castOffers<T extends CastOffer>(entries: readonly T[], planet: string | undefined, chosen?: string): Array<T & { fits: boolean }> {
+  return entries.flatMap((entry) => {
+    const fits = castFitsPlanet(entry.planets, planet);
+    if (!fits && entry.id !== chosen) return [];
+    return [{ ...entry, fits }];
+  });
+}
+
 /**
  * The group with one side set and the other taken out. An empty value clears that side's field
  * and leaves the side chosen, so the person can still be picking.

@@ -27,10 +27,12 @@ interface ControlProps {
   onChange: Change;
   /** What the group's `action` and `kind` hold now: a field's description may say which of the game's lists it takes for each. */
   chosen?: readonly string[];
+  /** The planet of the step this control sits in, so a scene's cast picker can offer that planet's cast. */
+  planet?: string;
 }
 
 /** One value: a box, a choice, a tick, one of the game's names picked from its list, a list with rows, or a group with its own fields. */
-function Control({ id, name, spec, required, value, onChange, chosen }: ControlProps): ReactNode {
+function Control({ id, name, spec, required, value, onChange, chosen, planet }: ControlProps): ReactNode {
   if (spec.type === "boolean") {
     return (
       <label className="flex items-center gap-2 text-sm">
@@ -70,8 +72,8 @@ function Control({ id, name, spec, required, value, onChange, chosen }: ControlP
       />
     );
   }
-  if (spec.type === "array") return <Rows id={id} name={name} spec={spec} value={value} onChange={onChange} chosen={chosen} />;
-  if (spec.type === "object") return <Group id={id} spec={spec} value={value} onChange={onChange} />;
+  if (spec.type === "array") return <Rows id={id} name={name} spec={spec} value={value} onChange={onChange} chosen={chosen} planet={planet} />;
+  if (spec.type === "object") return <Group id={id} spec={spec} value={value} onChange={onChange} planet={planet} />;
   // a field whose description names one of the game's lists ("catalog kind=creature") is picked from it, never typed
   const catalog = catalogKindOf(spec.description, chosen);
   if (catalog) return <CatalogSelect id={id} kind={catalog} label={name.replaceAll("_", " ")} optional={!required} className="w-full md:w-96" value={typeof value === "string" ? value : undefined} onChange={onChange} />;
@@ -80,7 +82,7 @@ function Control({ id, name, spec, required, value, onChange, chosen }: ControlP
 }
 
 /** A list: one row for each entry, in order. */
-function Rows({ id, name, spec, value, onChange, chosen }: Omit<ControlProps, "required">) {
+function Rows({ id, name, spec, value, onChange, chosen, planet }: Omit<ControlProps, "required">) {
   const rows = Array.isArray(value) ? (value as unknown[]) : [];
   const item = spec.items ?? { type: "string" };
   const grouped = item.type === "object" || item.type === "array";
@@ -117,7 +119,7 @@ function Rows({ id, name, spec, value, onChange, chosen }: Omit<ControlProps, "r
               </Button>
               {remove}
             </div>
-            <Control id={`${id}-${i}`} name={name} spec={item} required value={row} onChange={(v) => write(rows.map((old, n) => (n === i ? (v ?? {}) : old)))} />
+            <Control id={`${id}-${i}`} name={name} spec={item} required value={row} planet={planet} onChange={(v) => write(rows.map((old, n) => (n === i ? (v ?? {}) : old)))} />
           </div>
         ) : (
           <div key={i} className="flex items-center gap-2">
@@ -137,7 +139,7 @@ function Rows({ id, name, spec, value, onChange, chosen }: Omit<ControlProps, "r
 }
 
 /** A group: the fields its schema names, and rows of name and value where it allows others. */
-export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "spec" | "value" | "onChange">) {
+export function Group({ id, spec, value, onChange, planet }: Pick<ControlProps, "id" | "spec" | "value" | "onChange" | "planet">) {
   const [all, setAll] = useState(false);
   const held = isRecord(value) ? value : {};
   const properties = spec.properties ?? {};
@@ -159,10 +161,11 @@ export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "
   const chosen = ["action", "kind"].map((key) => held[key]).filter((v): v is string => typeof v === "string");
   // a scene's cast group: a creature of the game or a cast entry of the lore, one control for the two fields
   const castPair = Boolean(properties.creature && properties.cast && /cast entry of the lore/.test(properties.cast.description ?? ""));
+  const stepPlanet = typeof held.planet === "string" && held.planet ? held.planet : planet;
   const write = (next: Record<string, unknown>) => onChange(all ? next : keepShown(properties, required, next));
   return (
     <div className="flex flex-col gap-4">
-      {castPair ? <SceneCastFields id={`${id}-who`} held={held} onChange={write} /> : null}
+      {castPair ? <SceneCastFields id={`${id}-who`} held={held} onChange={write} planet={stepPlanet} /> : null}
       {placed ? (
         <PlacePicker
           planet={typeof held.planet === "string" ? held.planet : undefined}
@@ -170,7 +173,7 @@ export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "
         />
       ) : null}
       {visible.filter((key) => !(castPair && (key === "creature" || key === "cast"))).map((key) => (
-        <SchemaField key={key} path={`${id}-${key}`} name={key} spec={properties[key] ?? {}} required={required.includes(key)} value={held[key]} chosen={chosen} onChange={(v) => set(key, v)} />
+        <SchemaField key={key} path={`${id}-${key}`} name={key} spec={properties[key] ?? {}} required={required.includes(key)} value={held[key]} chosen={chosen} planet={key === "cast" && properties[key]?.type === "array" ? (typeof held.planet === "string" && held.planet ? held.planet : undefined) : undefined} onChange={(v) => set(key, v)} />
       ))}
       {placed && held.kind !== "gcw" && held.kind !== "weather" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => onChange({ ...held, x, z })} /> : null}
       {hidden > 0 || all ? (
@@ -266,7 +269,7 @@ export function Pairs({ id, value, only, onChange, add = "Add a detail", placeho
 }
 
 /** One named field of a form: its name, its control and what the schema says about it. */
-export function SchemaField({ path, name, spec, required, value, onChange, chosen }: { path: string; name: string; spec: FieldSpec; required: boolean; value: unknown; onChange: Change; chosen?: readonly string[] }) {
+export function SchemaField({ path, name, spec, required, value, onChange, chosen, planet }: { path: string; name: string; spec: FieldSpec; required: boolean; value: unknown; onChange: Change; chosen?: readonly string[]; planet?: string }) {
   const id = path;
   // A group that may be left out stays closed until it is asked for. (A quest that follows a quest has no end otherwise.)
   const closed = spec.type === "object" && !required && value === undefined;
@@ -295,7 +298,7 @@ export function SchemaField({ path, name, spec, required, value, onChange, chose
           )}
         </div>
       ) : (
-        <Control id={id} name={name} spec={spec} required={required} value={value} chosen={chosen} onChange={onChange} />
+        <Control id={id} name={name} spec={spec} required={required} value={value} chosen={chosen} planet={planet} onChange={onChange} />
       )}
     </div>
   );
