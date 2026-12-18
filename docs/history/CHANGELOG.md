@@ -18,6 +18,38 @@ a release gives that heading its version and starts an empty one.
   the sources, so a new reason without its line fails the tests. Four terms are new in the Glossary: Protected
   character, Cap (of a grant), Stop everything (the stop switch), Broadcast. Nothing to set.
 
+## Server 0.48.0
+
+A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A
+request from another web site is refused everywhere, not only for the eight controls of #386 (#415). Who may
+reach the web application can be held by an address list, `SWG_MCP_WEB_ALLOW`, which makes "declared private"
+true (#419). The audit report shows no station id in any form the game prints one (#416). The Audit tab's line
+and the Tools page's refusal of `audit` say what this web application does (#417). No game change: any GM bridge
+from 8 works as with 0.47.0. **Store migration 42**; no Studio migration (the Studio stays at 6).
+
+**Read this before you update a running server.**
+
+- **Store migration 42 runs at the first start.** It adds a column `version` to `ticket`, and it **closes again
+  every ticket that a change running beside its close wrote over**: one with a `closed_as` and a state that is not
+  `closed`, which every ticket list since showed as open. The close wins; each such ticket gets one line in its
+  timeline from "the service" that says so. Nothing else is changed. A store with no such ticket only gains the
+  column (#410).
+- **Update the service, the Studio and the web image together.** The new web image asks the service before it
+  serves a page or `/studio` (`/api/reach`), which a service before 0.48.0 answers with 404, so the pages are not
+  served; a new Studio with an old web image refuses deleting a conversation; the Studio's label of a summary as
+  memory needs both (#410, #415, #419). The web image's own health check is now `/healthz/web`.
+- **A script that POSTs to `/api/…` or `/studio/…` must send JSON (`content-type: application/json`) from the
+  page's own origin**, or with no `Origin` of another site. A form, plain text or no content type now gets `403`
+  "This is done only from this web application's own page", in every access state. The pages already send JSON;
+  `/mcp` and `/runner` are unchanged (#415).
+- **Two new settings say who may reach the pages, `/api` and `/studio`** (#419): `SWG_MCP_WEB_PROXIES` names this
+  stack's own web and Studio containers (their service names), and `SWG_MCP_WEB_ALLOW` lists the addresses and
+  ranges they are served to. **Nothing is refused until the list is set.** A web application declared private with
+  no list now logs one `WARNING` line at start, and Settings and the setup say that every machine and container
+  that can connect to its port is treated as the owner. Set the proxies first, read on Settings the address your
+  page is seen from, then set the list. Never list a Docker gateway or network: Docker shows the host itself and
+  every other container on it as that gateway. `/mcp` (keys), `/healthz` and `/runner` are not covered.
+
 - **The Audit tab's line and the Tools page's refusal of the tool `audit` say what this web application does**
   (#417). Both said the report is shown after the password is given again, which is false on a web application
   declared private (it is shown) and on an open one (it is refused, and read with the Developer key). Both are now
