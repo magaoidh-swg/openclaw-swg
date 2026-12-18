@@ -273,6 +273,23 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
     `WriterMark` takes several parts for a block that shows them together.
   - The service's reasons do not all end with a full stop; `refusedAnswer` and `refusedLine` end
     each as a sentence.
+- **A suggestion for one field** (`apps/web/src/lib/suggest.ts`, `components/suggest.tsx`): the
+  value is shown under the field with Use and Dismiss and is not in the form until Use is pressed.
+  What was learned:
+  - It is a form tool like the others up to the last step: `suggestField` returns the form that
+    would result, so that `applied` runs the rules and the check on it, and the page then keeps
+    the suggestion (`suggest` of the store) and not that form. Use is `suggestionUsed` and the
+    store's `take`: the person's own change, `typed`, so no mark and no step.
+  - The tool is cut for the one field asked about (`suggestFieldTool`): the field's name as the
+    only choice and the value's schema taken from `set_fields` for the kind. One tool whose value
+    depended on the field could not be described to a model in one schema.
+  - A request with a job and tools of its own goes through the box (`Writer.ask(text, own)` from
+    `DescribeBox`'s `onWriter`), in the same conversation: the body's `job` and the tools are read
+    at each request from a ref, and the next ordinary ask puts the form's own back. A new field
+    gets the button by its name in `SUGGESTED`, a `SuggestButton` beside its label and a
+    `Suggested` under it; both draw nothing where the form offers none (no Studio, another kind).
+  - A context and its hook live in `lib/` (`suggesting.ts`, `writer-marks.ts`), the components in
+    `components/`: a file that exports both gets a lint warning.
 - **Rows in the form's state** (`form-state.ts`): a phase's own fields, its rewards and each of its
   world changes are a part each (`data.phases.1`, `data.phases.1.rewards`, `data.phases.1.world.0`),
   so one row is marked and one row is taken back. Rows are named by their number, and that has two

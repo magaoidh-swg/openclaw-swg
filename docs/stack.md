@@ -159,7 +159,7 @@ set, each job shows its recommended model and a **Use it** button:
 
 | Job | Recommended with an Anthropic key | With only an xAI key (*unverified* in this product) |
 |---|---|---|
-| Answering a player in game, A character answering a player, Writing the news | `claude-haiku-5-5`, effort low | `grok-4.3`, the provider's effort |
+| Answering a player in game, A character answering a player, Writing the news, Suggesting a value for one field | `claude-haiku-5-5`, effort low | `grok-4.3`, the provider's effort |
 | Studio chat, Writing a story, Writing an arc | `claude-sonnet-5-5`, effort low | `grok-4.7`, the provider's effort |
 
 The list is `RECOMMENDED` in `apps/studio/src/studio/models.py`. Their prices are on the **Model
@@ -174,6 +174,7 @@ calls tools, and `gpt-oss:20b` for an arc ([what was seen](knowledge/small-local
 | Studio chat | Talks with you in the Studio: questions, themes, events, characters, places |
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
+| Suggesting a value for one field | Suggests one value for one field of a lore entry's form, each time you press **Suggest** beside it. The value is shown beside the field and is not in the form until you press **Use**. Asked often while you wait: a fast, cheap model that calls tools well |
 | A character answering a player | Says one line back, each time a player speaks to a character that answers by itself: one placed in the world (a world change with `answers`), or one in a scene of a story the server runs. Asked often and read at once: a fast, cheap model |
 | Answering a player in game | Answers the tells of a name the Agents page sets to be answered here: reads the tell, calls the mode's tools, writes the answer |
 | Writing the news | Writes each new rule-made headline again as a NewsNet bulletin would put it, while the News page's switch "A model writes the news" is on. What it writes waits on the News page until a person publishes it. A fast, cheap model |
@@ -475,7 +476,9 @@ never answered. An arc is written in several calls (its words, each phase, each 
 phase pays, how it can end), each a request of its own in the one turn, so the model for **Writing
 an arc** must call tools well: a small local model is not enough. A story is written whole in one
 call (`set_story`: every quest with its steps), which a refusal makes the model write again in full,
-so the model for **Writing a story** must hold a long, nested call together. Where the model streams its
+so the model for **Writing a story** must hold a long, nested call together. **Suggest** beside a
+field is a turn of the same chat with the model of **Suggesting a value for one field**, whatever kind
+of entry the form holds. Where the model streams its
 thinking, the box shows it folded, as the Studio page does.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the

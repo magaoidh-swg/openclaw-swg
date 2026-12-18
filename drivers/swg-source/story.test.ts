@@ -48,7 +48,8 @@ import { createWeb } from "../../packages/web/api.ts";
 import { arcTool, arcTools } from "../../apps/web/src/lib/arc-tools.ts";
 import { setStory, setStoryTool } from "../../apps/web/src/lib/story-tools.ts";
 import type { FieldSpec } from "../../apps/web/src/lib/schema.ts";
-import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, written as formWritten } from "../../apps/web/src/lib/form-state.ts";
+import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, typed as formTyped, written as formWritten } from "../../apps/web/src/lib/form-state.ts";
+import { notSuggestedAnswer, suggestedAnswer, suggestField, suggestFieldTool, suggestionGone, suggestionShown, suggestionUsed, type Suggestion, type Suggestions } from "../../apps/web/src/lib/suggest.ts";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
 
@@ -6403,13 +6404,13 @@ describe("the audit report (#333)", () => {
   });
 });
 
-describe("the Writer fills in an arc's form and a story's (#433)", () => {
+describe("the Writer fills in an arc's form and a story's, and suggests a value for one field (#433)", () => {
   /**
    * The made-up game with what stands between the Writer and a saved arc: the author's tools (what the Writer looks
    * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
    * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
    */
-  async function page(kind: "arc" | "story" = "arc") {
+  async function page(kind: "arc" | "story" | "cast" = "arc") {
     const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");
     const game = await boot(file);
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
@@ -6456,9 +6457,39 @@ describe("the Writer fills in an arc's form and a story's (#433)", () => {
       form = formWritten(form, done.draft, done.line ?? setLine(done.set));
       return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
     }
+    // a suggestion for one field, as pages/lore.tsx runs suggest_field: shown beside the field, the form left as it is
+    let shown: Suggestions = {};
+    async function suggests(field: string, args: unknown): Promise<string> {
+      let suggestion: Suggestion | undefined;
+      const done = await applied({
+        now: () => form.draft,
+        build: (draft) => {
+          const built = suggestField(draft, args, field, lists);
+          suggestion = built.ok ? built.suggestion : undefined;
+          return built;
+        },
+        check: async (draft) => (await (await post("/api/content/check", standIn(entryOf(draft)))).json()) as FormCheck,
+      });
+      if (!done.ok || !suggestion) {
+        const problems = done.ok ? [] : done.problems;
+        form = refusedStep(form, refusedLine(problems));
+        return notSuggestedAnswer(problems);
+      }
+      shown = suggestionShown(shown, suggestion);
+      return suggestedAnswer(field);
+    }
+    /** The person presses Use beside a field. */
+    function uses(field: string): boolean {
+      const suggestion = shown[field];
+      const built = suggestion ? suggestionUsed(form.draft, suggestion, lists) : undefined;
+      if (!built?.ok) return false;
+      form = formTyped(form, built.draft);
+      shown = suggestionGone(shown, field);
+      return true;
+    }
     const story = kind === "story" ? setStoryTool(storyData, lists) : undefined;
     const offered = [setFieldsTool(kind, lists), ...(kind === "arc" ? arcTools(lists) : []), ...(story ? [story] : [])];
-    return { ...game, store, looksUp, calls, form: () => form, writer, offered, save: () => post("/api/content", entryOf(form.draft)) };
+    return { ...game, store, looksUp, calls, suggests, uses, shown: () => shown, suggestTool: (field: string) => suggestFieldTool(kind, field, lists), form: () => form, writer, offered, save: () => post("/api/content", entryOf(form.draft)) };
   }
 
   it("an arc from one paragraph: no id typed, what the game does not have refused with the reason, and nothing saved until the person saves", async () => {
@@ -6607,5 +6638,32 @@ describe("the Writer fills in an arc's form and a story's (#433)", () => {
         { title: "The thieves' camp", text: "Take the letter back.", steps: [{ ...thieves, creature: "criminal", spawn: true }, letter], rewards: credits },
       ],
     });
+  });
+
+  it("a suggestion for one field: what the game does not have is not shown, and what is shown is not in the form until Use is pressed", async () => {
+    const { store, calls, suggests, uses, shown, suggestTool, form, save } = await page("cast");
+    expect(await calls("set_fields", { title: "The fence of Anchorhead", summary: "Buys what the raiders take.", text: "A quiet dealer behind the cantina." })).toContain("Set in the form: title, summary, text.");
+    // the person presses Suggest beside "Appears as": the Writer holds this one tool, for this one field
+    expect(suggestTool("mobile")?.parameters.properties).toMatchObject({ field: { enum: ["mobile"] } });
+
+    // a creature the game does not have: refused with the names that are near, and nothing is shown
+    const wrong = await suggests("mobile", { field: "mobile", value: "crime_lord" });
+    expect(wrong).toBe('Refused, nothing is shown. the game has no creature "crime_lord" (close: criminal, crimelord_guard). Fix it and suggest again.');
+    expect(shown()).toEqual({});
+    // one the game has: shown beside the field, and the form is as it was
+    expect(await suggests("mobile", { field: "mobile", value: "criminal" })).toBe("Shown beside the field mobile (Appears as) for the person to use or dismiss. Nothing was set in the form.");
+    expect(shown()).toEqual({ mobile: { field: "mobile", value: "criminal", shown: "criminal" } });
+    expect(form().draft.data).toBe("");
+    expect(form().steps.map((step) => step.line)).toEqual(["Set the title, the summary and the text.", expect.stringMatching(/^Refused: .*crime_lord/)]);
+
+    // Use: the person's own change, with no mark of the Writer's; then the person saves
+    expect(uses("mobile")).toBe(true);
+    expect(JSON.parse(form().draft.data)).toEqual({ mobile: "criminal" });
+    expect(Object.keys(form().marks).sort()).toEqual(["summary", "text", "title"]);
+    expect(shown()).toEqual({});
+    expect(await store.listContent({})).toEqual([]);
+    expect((await save()).status).toBe(200);
+    const [entry] = await store.listContent({ kind: "cast" });
+    expect(JSON.parse(entry?.data ?? "{}")).toMatchObject({ mobile: "criminal" });
   });
 });

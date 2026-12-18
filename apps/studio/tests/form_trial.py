@@ -5,7 +5,8 @@ the chat route, the stream. The scripted model reads the lore, then fills in the
 the person typed (every field the form's tool offers: a lore entry's, or the News page's headline), then says what
 it did. On an arc's form it goes on with the arc's rows: two phases, a world change, what the second phase pays
 and how the arc can end (``arc_steps``). On a story's form it writes the story whole with set_story: its level and
-two quests with their steps (``story_step``). Words in the request choose what is shown: see ``next_step``.
+two quests with their steps (``story_step``). Asked for a suggestion (the form offers suggest_field alone) it
+suggests one value for that field (``suggest_step``). Words in the request choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
@@ -189,6 +190,33 @@ def story_step(text: str, results: list[dict[str, Any]], fields: dict[str, Any])
     return ("set_story", written)
 
 
+SUGGESTIONS = {
+    "title": "The Spice Shortage",
+    "summary": "Spice is scarce on Tatooine, smugglers profit and the Hutts are nervous.",
+    "text": "The spice no longer comes down the old routes.\n\nSuggested by the scripted model.",
+    "mobile": "tusken_raider",
+    "mood": "npc_sitting_chair",
+    "audience": "Smugglers on Tatooine",
+}
+
+
+def suggest_step(spec: dict[str, Any], results: list[dict[str, Any]], form: str) -> tuple[str, dict[str, Any]] | str:
+    """The scripted model's next move when asked for a suggestion: one value for the field the tool names.
+
+    "refuse first" anywhere in the form (typed into its summary, say): a value far too long, refused once.
+    """
+    field = str(spec["inputSchema"]["json"]["properties"]["field"]["enum"][0])
+    answers = [json.dumps(result) for result in results]
+    refusals = sum("Refused, nothing is shown" in answer for answer in answers)
+    if any("Shown beside the field" in answer for answer in answers):
+        return f"I suggested a value for {field}: it is beside the field."
+    if refusals > (1 if "refuse first" in form else 0):
+        return "The form refused what I suggested, so nothing is shown."
+    if "refuse first" in form and not refusals:
+        return ("suggest_field", {"field": field, "value": "x" * 9000})
+    return ("suggest_field", {"field": field, "value": SUGGESTIONS.get(field, "A value")})
+
+
 def properties(spec: dict[str, Any]) -> set[str]:
     """The names of a tool's arguments."""
     return set(spec.get("inputSchema", {}).get("json", {}).get("properties", {}))
@@ -258,7 +286,13 @@ class ScriptedModel(Model):
         self.calls += 1
         specs: list[dict[str, Any]] = (args[0] if args else kwargs.get("tool_specs")) or []
         text, results = asked(messages)
-        step = next_step(text, results, {str(spec["name"]): properties(spec) for spec in specs})
+        suggest = next((spec for spec in specs if spec["name"] == "suggest_field"), None)
+        system = str((args[1] if len(args) > 1 else kwargs.get("system_prompt")) or "")
+        step = (
+            suggest_step(suggest, results, system)
+            if suggest is not None
+            else next_step(text, results, {str(spec["name"]): properties(spec) for spec in specs})
+        )
         yield {"messageStart": {"role": "assistant"}}
         if not results:
             # a thought before the first move of a request, as a model that thinks streams one: the box shows it folded

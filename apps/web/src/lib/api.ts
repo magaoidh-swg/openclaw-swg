@@ -1333,7 +1333,7 @@ export const api = {
 };
 
 export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";
-export type JobId = "chat" | "story" | "arc" | "voice" | "answer" | "review";
+export type JobId = "chat" | "story" | "arc" | "suggest" | "voice" | "answer" | "news" | "review";
 export type Effort = "default" | "low" | "medium" | "high" | "xhigh" | "max";
 
 /** A provider as the Settings page shows it. Its key is never sent to the browser. */

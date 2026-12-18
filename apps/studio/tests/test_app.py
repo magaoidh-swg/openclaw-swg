@@ -313,6 +313,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
         "chat": "environment",
         "story": "environment",
         "arc": "environment",
+        "suggest": "environment",
         "voice": "environment",
         "answer": "environment",
         "news": "environment",
@@ -410,7 +411,7 @@ async def test_an_agent_answered_in_game_has_a_model_of_its_own(
     )
     assert (agents["support"]["own"], agents["support"]["model"]) == (False, "claude-haiku-5-5")
     # the agent's row is not a job: the jobs are as they were
-    assert {j["job"] for j in saved["jobs"]} == {"chat", "story", "arc", "voice", "answer", "news", "review"}
+    assert {j["job"] for j in saved["jobs"]} == {"chat", "story", "arc", "suggest", "voice", "answer", "news", "review"}
     # an agent of another driver can be given one too, and is listed after the three
     other = (
         await client.put("/studio/settings/agents/kiosk", json={"provider": "anthropic", "model": "x", "effort": "low"})
@@ -689,7 +690,7 @@ async def test_a_service_with_no_author_mode_gets_no_authoring_agent_and_says_so
     # the Settings page: only the jobs this stack has, and a sentence for the rest
     assert [job["job"] for job in view["jobs"]] == ["answer"]
     assert view["jobs_note"].startswith("This server uses these jobs: Answering a player in game.")
-    assert "Studio chat, Writing a story, Writing an arc" in view["jobs_note"]
+    assert "Studio chat, Writing a story, Writing an arc, Suggesting a value for one field" in view["jobs_note"]
     assert info["ready"] is False
     assert "no author mode" in info["problem"]
     assert health["ok"] is True
@@ -706,7 +707,17 @@ async def test_a_service_that_says_nothing_about_its_jobs_shows_every_job() -> N
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             view = (await signed_in(client).get("/studio/settings")).json()
-    assert [job["job"] for job in view["jobs"]] == ["chat", "story", "arc", "voice", "answer", "news", "review"]
+    # every job the Studio has, in the order of the Settings page: `suggest` is the form's Suggest button (#433)
+    assert [job["job"] for job in view["jobs"]] == [
+        "chat",
+        "story",
+        "arc",
+        "suggest",
+        "voice",
+        "answer",
+        "news",
+        "review",
+    ]
     assert view["jobs_note"] == ""
 
 
