@@ -137,7 +137,10 @@ flowchart TB
 ### 4.1 What it is
 
 - **One value for the server**: `official`, `relaxed` or `custom`. Under `custom`, a value for each
-  switch, each starting from the ruleset it was made from.
+  switch, each starting from the ruleset it was made from. (Issue #426 made the profiles four: what
+  this document calls Relaxed, every switch at its loosest, is named Developer in the product, and
+  Relaxed is a profile between the two. The values of each are in
+  [the design](../design/game-master.md#what-the-server-allows-at-all-the-ruleset).)
 - **Read on every call** from the store, like a mode's policy. When the store cannot be read, the
   strictest reading stands: Official. A tell to the Sandbox is refused, a person's grant waits.
 - **Changed only by a person** on the Rules page. A change toward Relaxed (to Relaxed, or a switch

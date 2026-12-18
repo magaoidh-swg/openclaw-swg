@@ -16,6 +16,7 @@
  * (packages/web/api.ts). The web application shows what this driver's tools make possible.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { configuredNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { readFileSync } from "node:fs";
 import { createAgents, offText } from "../../packages/core/agents.js";
@@ -111,6 +112,9 @@ async function main(): Promise<void> {
   if (env.SWG_MCP_DATABASE_URL?.trim()) config.databaseUrl = env.SWG_MCP_DATABASE_URL.trim();
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
+  // `relaxed` unlocked everything until 0.49 and names a stricter profile now (#426): said in the log, never refused
+  const renamed = configuredNote(config.ruleset);
+  if (renamed) console.error(`[swg-gamemaster] ${renamed}`);
   if (env.SWG_MCP_STATE_DIR) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   const settings = resolveSettings(config);
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
@@ -241,7 +245,7 @@ async function main(): Promise<void> {
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         budgets: () => ({ characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc }),
         // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
-        waits: () => waitsFor(options.tools.map((t) => t.name), settings),
+        waits: (capped) => waitsFor(options.tools.map((t) => t.name), settings, capped),
         // The Agents page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),

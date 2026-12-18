@@ -25,6 +25,6 @@ export const UNASKED: readonly Unasked[] = [
   { what: "A grant under the cap and inside every budget", tool: "grant", args: { kind: "credits" } },
 ];
 
-/** The lists for this server: what its tools can raise, with its caps and budgets. */
-export const waitsFor = (tools: readonly string[], s: Pick<SwgSettings, "creditsCap" | "bulkCount" | "budgetCharacterDay" | "budgetAgentDay">): WaitsView =>
-  waitsView([...CORE_HELD, ...HELD], UNASKED, { tools, numbers: { creditsCap: s.creditsCap, bulkCount: s.bulkCount, characterDay: s.budgetCharacterDay, agentDay: s.budgetAgentDay }, changes: changesSomething });
+/** The lists for this server: what its tools can raise, with its caps and budgets; without them while the ruleset holds none (`capped` false). */
+export const waitsFor = (tools: readonly string[], s: Pick<SwgSettings, "creditsCap" | "bulkCount" | "budgetCharacterDay" | "budgetAgentDay">, capped = true): WaitsView =>
+  waitsView([...CORE_HELD, ...HELD], UNASKED, { tools, numbers: { creditsCap: s.creditsCap, bulkCount: s.bulkCount, characterDay: s.budgetCharacterDay, agentDay: s.budgetAgentDay }, capped, changes: changesSomething });

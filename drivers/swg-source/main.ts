@@ -26,6 +26,7 @@
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { capsHeld, configuredNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
@@ -89,6 +90,9 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
+  // `relaxed` unlocked everything until 0.49 and names a stricter profile now (#426): said in the log, never refused
+  const renamed = configuredNote(config.ruleset);
+  if (renamed) console.error(`[swg-gamemaster] ${renamed}`);
   // A character that answers by itself asks the Studio service, with the key the two share: the runner's (#283).
   const shared = () => runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8")).key;
   if (env.SWG_MCP_VOICE_URL) {
@@ -364,7 +368,7 @@ async function main(): Promise<void> {
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
         // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
-        waits: () => waitsFor(options.tools.map((t) => t.name), settings),
+        waits: (capped) => waitsFor(options.tools.map((t) => t.name), settings, capped),
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         // A name's scenarios on a prompt version (issue #144, slice 9): each in a sandbox of this service, its turn run by the Studio.
@@ -455,7 +459,7 @@ async function main(): Promise<void> {
         // The arcs: what their schedules expire, the phases that end (a phase that ends on a fact of the game reads
         // the resource report's newest reading), what the schedules start and miss. Without a game nothing is
         // started by a schedule (nothing answers), and the rest runs as always.
-        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: settings.budgetArc, news: { names: settings.newsNames }, gameUp: async () => false });
+        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
       })
       .then(({ moves, schedule }) => {
         clockWarned = false;

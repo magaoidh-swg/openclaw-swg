@@ -6,6 +6,50 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Rules page: four profiles, each a list of ticks and crosses (#426)
+
+**Read this before you update a running server.**
+
+- **A server whose saved ruleset is Relaxed: nothing changes in what it allows.** Store migration 43 runs at the
+  first start (also on a store that has applied 44 already: each missing number is applied, lowest first). It
+  rewrites the saved `relaxed` as Custom with every switch as the old Relaxed set it, and keeps who chose it and
+  when. The Rules page shows one note: "This server had the old Relaxed. Its switches are unchanged and shown as
+  Custom. Choose Developer for no caps, or Relaxed for the new milder set." A store with another ruleset is not
+  touched.
+- **A server with no ruleset saved and none configured: nothing changes.** It is held to Official, and the reward
+  caps and budgets hold as before.
+- **`SWG_MCP_RULESET=relaxed` (or `ruleset: "relaxed"` in the settings file) now means the new, stricter
+  Relaxed.** A server that has no saved choice and reads this from its configuration is stricter after the update:
+  the Sandbox for the team and not for every player, and the Developer key on test characters only. The service
+  starts, writes one line about it in its log, and the Rules page shows the same note while the configuration is
+  the source. To keep everything unlocked, write `developer`.
+- **The profiles.** Relaxed is for a small private server or for testing: the Sandbox for the team, gifts when
+  asked, a person's grant free, names for the team alone, anything an agent's tools give, rehearsals on, the test
+  list as any setting, the Developer key on test characters only, the reward caps and budgets held. Developer sets
+  every switch to its loosest.
+- **A ninth switch, "Reward caps and budgets" (`caps`: `held` or `off`), and Developer turns it off.** Off, no
+  gift is cut, parked or refused for its size: the cap of one grant, the reward table for a character's level, the
+  budgets of a character's day, an agent's day and an arc. Everything given is still recorded on the Given page and
+  in the activity log, and can still be undone. It is `held` under Official, under Relaxed and after every update;
+  only a person turns it off, by choosing Developer or the switch under Custom, with the password again. Under
+  every profile an agent asked by a player still acts on that player only, and a change to a protected character
+  still waits for a person.
+
+What changed for a person:
+
+- The Rules page shows four profile cards. Each has one line saying who it is for and a list from the service: a
+  green tick for what the profile allows, a red cross for what it refuses. Developer also lists the two things
+  that still hold.
+- The switches are compact rows under three headings (Who agents answer, Gifts, Development and testing): the value
+  as a select under Custom or a badge otherwise, each value with its tick or cross, and one line for what a person
+  sees when it refuses. The paragraphs about the password are one line.
+- Choosing a profile that loosens a switch asks for the password again, as before; from Developer, Relaxed and
+  Official are stricter and ask nothing.
+- While the caps are off, the Approvals page's "Waits for a person" lists no cap and no budget.
+- `/api/ruleset` answers each profile's `lines` (and Developer's `holds`), the switches' `group`, `whenRefused` and
+  `sets`, each value's `allowed` and `line`, and `configNote` while the configuration says `relaxed`; a switch's
+  `refuses`, `official` and `relaxed` are gone. `/api/given` answers `capped`.
+
 - **One table for every list (#429).** The web application's lists share one table
   (`apps/web/src/components/data-table.tsx`, its rules in `apps/web/src/lib/table.ts`): a text filter, a
   select for each column with few values, headers that sort (with `aria-sort`), pages of 25, 50 or 100 rows
