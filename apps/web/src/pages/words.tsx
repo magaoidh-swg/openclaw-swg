@@ -1,4 +1,4 @@
-// What the words in this application mean: each with what it is and an example.
+// The Glossary: what the words in this application mean, each with what it is and an example.
 import { Link } from "react-router";
 import { Page, Section } from "@/components/rows";
 import { Card, CardContent } from "@/components/ui/card";
@@ -71,7 +71,7 @@ export function WordsPage() {
   const access = useAccess();
   const words = WORDS.map((g) => ({ ...g, words: g.words.filter((x) => there(WORD_NEEDS[x.word]) && (tester || !TESTER_WORDS.includes(x.word))) })).filter((g) => g.words.length);
   return (
-    <Page title="What the words mean" hint="The words this application's pages use, each with what it is and an example: first the pages themselves, then everything else, grouped. Only what this server has is listed.">
+    <Page title="Glossary" hint="Every word these pages use, with an example. Only what this server has is listed.">
       <Section title="The pages">
         <Card>
           <CardContent className="flex flex-col gap-4">

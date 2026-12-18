@@ -1,4 +1,5 @@
 import type { Reach } from "./access";
+import type { Runs, Waits } from "./approvals";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { RulesView } from "@/lib/rules";
 import type { LoginView } from "./login";
@@ -59,7 +60,7 @@ export interface Agent {
   /** What a defined agent is for, and where it runs. */
   about?: string;
   runs?: "here" | "outside";
-  /** It has a connection key made on the Team page. */
+  /** It has a connection key made on the Agents page. */
   keyed: boolean;
   /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
   asksAgain?: boolean;
@@ -189,6 +190,8 @@ export interface TurnDetail {
   turn: Turn;
   /** The calls the service recorded for this turn, newest first. */
   calls: ToolCall[];
+  /** What the turn was given for itself, its own part of the prompt (#436); absent when none was kept. */
+  given?: string;
 }
 
 /** The ruleset's switches about names. */
@@ -735,7 +738,7 @@ export interface ProposalList {
   weekly: boolean;
   runs: ReviewRun[];
   proposals: Proposal[];
-  /** The review job's agent (#327): not on the Team page, its switch beside Review feedback. `off`: since when it is off. */
+  /** The review job's agent (#327): not on the Agents page, its switch beside Review feedback. `off`: since when it is off. */
   reviewer?: { id: string; name: string; off?: string; switchable: boolean };
 }
 
@@ -1085,6 +1088,10 @@ export interface ApprovalList {
   actions: boolean;
   /** Newest first. */
   approvals: Approval[];
+  /** What waits for a person on this server, as the service declares it beside its reasons, what is held first (#428). */
+  waits: Waits[];
+  /** Examples of what runs with nobody asked; `reads`: the service counts it as a read. */
+  runs: Runs[];
 }
 
 /** One mode (a role): what it is for, what it may do, and what of its calls waits for a person. */
@@ -1119,7 +1126,7 @@ export interface Mode {
   throughTickets?: boolean;
   /** A token is set for it in the server's configuration. */
   token: boolean;
-  /** How many connection keys made on the Team page work in this mode. */
+  /** How many connection keys made on the Agents page work in this mode. */
   agents: number;
   /** The old variable its token was set under. */
   tokenAs?: string;

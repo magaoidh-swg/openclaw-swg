@@ -53,11 +53,11 @@ function useModeList(): Mode[] | undefined {
   return value;
 }
 
-/** A mode a tool is marked with: its title, opening the mode on the Team page. */
+/** A mode a tool is marked with: its title, opening the mode on the Agents page. */
 function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined }) {
   return (
     <Badge asChild variant="outline">
-      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do, on its card">
+      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do">
         {roleWord(name, modeTitle(name, modes))}
       </Link>
     </Badge>
@@ -396,7 +396,7 @@ export function ToolsPage() {
       title="Tools"
       hint={
         there("modes")
-          ? "Everything an agent can do on this server, and the reference for a coding agent. Each agent or key may use only its own tools; what each may do with them is on its card on the Team page or on Connect a coding agent. You can run a tool here: it is checked and recorded exactly as an agent's call."
+          ? "Everything an agent can do on this server, and the reference for a coding agent. Each agent or key may use only its own tools; what each may do with them is on its tab on the Agents page or on Connect a coding agent. You can run a tool here: it is checked and recorded exactly as an agent's call."
           : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       }
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
@@ -404,7 +404,7 @@ export function ToolsPage() {
       {tools.actions ? null : <ActionsOff />}
       {there("modes") ? (
         <p className="mb-4 text-sm text-muted-foreground">
-          The badges on a tool say which agents and keys may use it. The Developer key may use every tool, so it has no badge. A badge opens its card.
+          The badges on a tool say which agents and keys may use it. The Developer key may use every tool, so it has no badge. A badge opens that agent or key.
         </p>
       ) : null}
       {groups.map((g) => (

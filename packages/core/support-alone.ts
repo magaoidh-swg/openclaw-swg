@@ -35,7 +35,7 @@ export const SUPPORT_ALONE = {
   itemDays: 30,
 } as const;
 
-/** What the support mode may do alone, for people (the Team page) and for the check of each call that runs. */
+/** What the support mode may do alone, for people (the Agents page) and for the check of each call that runs. */
 export const SUPPORT_MAY: readonly AutonomyItem[] = [
   { tool: "player", action: "warp", words: "Move the player who asked to a place the catalog knows: a place on the planet's own map or a place of the lore, never bare coordinates." },
   { tool: "player", action: "heal", words: "Heal the player who asked." },
@@ -51,7 +51,7 @@ export const SUPPORT_MAY: readonly AutonomyItem[] = [
   },
 ];
 
-/** The rules that hold every plan, for the Team page beside the list. */
+/** The rules that hold every plan, for the Agents page beside the list. */
 export const SUPPORT_ALONE_RULES = `Only in a turn of a name answered here, for the player who asked and their own ticket, and the whole plan or nothing: one call off this list, and the plan waits for you. At most ${SUPPORT_ALONE.perPlayer} plans for one player in a day. Anything held (a protected character, the budgets and caps) still waits.`;
 
 export interface PlannedCallLike {
@@ -118,7 +118,7 @@ function callProblem(call: PlannedCallLike, f: PlanFacts): string | undefined {
 export function planAlone(f: PlanFacts): AutonomyDecision {
   if (f.asker === undefined) return { ok: false, why: `a plan runs without a person only in a turn of a name answered here, for the player who asked` };
   if (f.asker !== f.player) return { ok: false, why: `the ticket is ${f.player}'s, and the turn was started by ${f.asker}` };
-  if (f.pause) return { ok: false, why: `the ${f.mode} mode's autonomy is paused (by ${f.pause.by}, ${f.pause.at}${f.pause.why ? `: ${f.pause.why}` : ""}); a person resumes it on the Team page` };
+  if (f.pause) return { ok: false, why: `the ${f.mode} mode's autonomy is paused (by ${f.pause.by}, ${f.pause.at}${f.pause.why ? `: ${f.pause.why}` : ""}); a person resumes it on the Agents page` };
   const items = f.calls.filter((c) => c.tool === "grant");
   if (items.length > 1) return { ok: false, why: "a plan gives back at most one quest item without a person" };
   for (const [i, call] of f.calls.entries()) {

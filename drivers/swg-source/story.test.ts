@@ -28,6 +28,7 @@ import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
+import { UNASKED } from "./held.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
@@ -1741,7 +1742,7 @@ describe("the stop switch, and a returning player's story", () => {
     tick += 2 * 60 * 1000;
     expect(await asPerson("operator", () => server.gm.stop({}))).toContain("no scene was live");
     // again: nothing is left to stop
-    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the support mode and the gamemaster mode may do alone: a person resumes it on the Team page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
+    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the support mode and the gamemaster mode may do alone: a person resumes it on the Agents page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
   });
 
   it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
@@ -2592,6 +2593,23 @@ describe("approvals: a risky action waits for a person", () => {
     return { ...game, options, approvals, tickets, whenDecided, store, agent, operator, id, sent, log, context };
   }
 
+  it('what the Approvals page lists as running without asking runs: each example of held.ts, under "risky actions wait" (#428)', async () => {
+    const { agent } = await service();
+    const whom: Record<string, Record<string, unknown>> = {
+      inspect: { player: "kira" },
+      lore: {},
+      tell: { to: "kira", text: "The event starts in five minutes." },
+      player: { player: "kira", planet: "tatooine", x: 3900, z: -4600, name: "The old well" },
+      grant: { player: "kira", count: 100 },
+    };
+    for (const u of UNASKED) {
+      expect(whom[u.tool], u.tool).toBeDefined();
+      const r = await agent(u.tool, { ...whom[u.tool], ...u.args });
+      expect(r.text, u.what).not.toMatch(/waiting for approval/);
+      expect(r.isError, `${u.what}: ${r.text}`).toBe(false);
+    }
+  });
+
   it("a large grant is parked: the agent gets a number and nothing reaches the game", async () => {
     const { agent, id, calls, store, log } = await service();
     const parked = await agent("grant", { player: "kira", kind: "credits", count: 5_000_000 });
@@ -3087,7 +3105,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await modesView(settings, { developer: {}, gamemaster: { as: "SWG_MCP_TOKEN_DIRECTOR" } }, [])).find((m) => m.name === "gamemaster")).toMatchObject({ policy: "all", policyFrom: "file", policyBuiltIn: "risky", token: true, tokenAs: "SWG_MCP_TOKEN_DIRECTOR", was: ["director", "stage"] });
     });
 
-    it("a policy saved on the Team page is used on the next call and survives a restart", async () => {
+    it("a policy saved on the Agents page is used on the next call and survives a restart", async () => {
       const dir = mkdtempSync(join(tmpdir(), "modes-"));
       const storyFile = join(dir, "stories.db");
       const before = await service(storyFile);
@@ -3212,7 +3230,7 @@ describe("approvals: a risky action waits for a person", () => {
         ["developer (openclaw)", 9000],
         ["Paymaster", 9000],
       ]);
-      // the Team page counts the agents of a mode that can connect
+      // the Agents page counts the agents of a mode that can connect
       await store.revokeAgent(paymaster.id, iso());
       expect((await modesView(settings, { developer: {} }, [], await store.agents())).map((m) => [m.name, m.agents]).slice(0, 2)).toEqual([
         ["developer", 1],
@@ -3685,7 +3703,7 @@ describe("approvals: a risky action waits for a person", () => {
       await store.saveTellName(keeper({ eventsPerDay: 10 }), "operator", at);
       expect(await wakes([line({ type: "prop", kind: "found", oid: "801", player: "kira" })])).toBe(1);
 
-      // the game master's agent switched off on the Team page: events start nothing, and switching it off stopped what waited
+      // the game master's agent switched off on the Agents page: events start nothing, and switching it off stopped what waited
       const gm = (await agents.list()).find((a) => a.defined === "gamemaster")!;
       await agents.setOn(gm.id, false, "operator");
       await desk.stopAll("operator", "its agent was switched off", "gamemaster");
@@ -3856,7 +3874,7 @@ describe("approvals: a risky action waits for a person", () => {
     });
 
     it("a Support turn is given the player's open tickets from the store, and a turn of another mode is not (#410)", async () => {
-      const { tell, claim, connect, end } = await inside({ admins: ["kira"] });
+      const { tell, claim, connect, end, store } = await inside({ admins: ["kira"] });
       await tell("kira", "My datapad for the Legacy quest is gone.");
       const first = (await claim()) as ClaimedTurn;
       // nothing when the player has no ticket
@@ -3874,12 +3892,16 @@ describe("approvals: a risky action waits for a person", () => {
       );
       expect(second.parts.turn).not.toContain("- 2 ");
       expect(second.parts.fixed).not.toContain("open tickets");
+      // and kept with the turn as it was given, for the Turns page (#436)
+      expect(await store.turnGiven(second.n)).toBe(second.parts.turn);
       await end(second.n, { state: "done", reply: "Ticket 1 is open." });
       // the GM (the staff mode) works no tickets: its turn is not given them
       await tell("kira", "hello", "GM");
       const gm = (await claim()) as ClaimedTurn;
       expect(gm).toMatchObject({ name: "GM", mode: "staff" });
       expect(gm.system).not.toContain("open tickets");
+      expect(await store.turnGiven(gm.n)).toBe(gm.parts.turn);
+      expect(await store.turnGiven(gm.n)).not.toContain("open tickets");
       await end(gm.n, { state: "done", reply: "Hello." });
     });
 
@@ -4135,7 +4157,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(three.session.returning).toBe(true);
       expect(greeted()).toBe(2);
       await end(three.n, { state: "done", reply: "Welcome back." });
-      // the name's own window, from the Team page; 0 hours: never returning
+      // the name's own window, from the Agents page; 0 hours: never returning
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ keepTurns: 2, summariseAfter: 4, idleHours: 0 }) }, "operator", new Date().toISOString());
       await tell("Kira", "Again.");
       expect(((await claim()) as ClaimedTurn).session).toEqual({ id: "support.kira", agent: "support", keepTurns: 2, summariseAfter: 4, returning: false });

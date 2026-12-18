@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, type Turn } from "@/lib/api";
+import { GIVEN_SUMMARY, givenAbout, givenShown, givenWasCut } from "@/lib/given";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText, UNKEPT, unkeptTurn } from "@/lib/names";
@@ -25,6 +26,41 @@ const seconds = (t: Turn) => (t.started && t.ended ? Math.max(0, Math.round((Dat
 function TurnCalls({ n }: { n: number }) {
   const detail = useLoad(() => api.turn(n), [n]);
   return <Loading of={detail}>{(d) => <CallsTable calls={d.calls} empty="It made no tool calls." />}</Loading>;
+}
+
+/** What the turn was given for itself (#436): read only when a person opens it, since it can be thousands of characters. */
+function TurnGiven({ turn }: { turn: Turn }) {
+  const detail = useLoad(() => api.turn(turn.n), [turn.n]);
+  return (
+    <Loading of={detail}>
+      {(d) => (
+        <>
+          <p className="text-xs text-muted-foreground">{givenAbout(d.given, turn.prompt)}</p>
+          {d.given !== undefined ? (
+            <pre className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words" aria-label={`What turn ${turn.n} was given`}>
+              {d.given}
+            </pre>
+          ) : null}
+          {d.given !== undefined && givenWasCut(d.given) ? <p className="text-xs text-muted-foreground">It was longer than this application keeps: the end was cut, as the last line says.</p> : null}
+        </>
+      )}
+    </Loading>
+  );
+}
+
+/** Collapsed by default; its content is loaded when it is opened, not with every card. */
+function GivenBox({ turn }: { turn: Turn }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="group" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-muted-foreground marker:text-muted-foreground">{GIVEN_SUMMARY}</summary>
+      {open ? (
+        <div className="mt-2 flex flex-col gap-2">
+          <TurnGiven turn={turn} />
+        </div>
+      ) : null}
+    </details>
+  );
 }
 
 function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; onChanged: () => void }) {
@@ -60,7 +96,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
         ) : null}
         <span className="text-sm">
           <PlayerLink player={turn.player} /> to{" "}
-          <Link className="underline underline-offset-4" to={`/team#${nameAnchor(turn.name)}`}>
+          <Link className="underline underline-offset-4" to={`/agents#${nameAnchor(turn.name)}`}>
             {turn.name}
           </Link>{" "}
           <span className="text-muted-foreground">({roleWord(turn.mode)})</span>
@@ -110,13 +146,13 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
       {turn.prompt ? (
         <p className="text-xs text-muted-foreground">
           Ran with{" "}
-          <Link className="underline underline-offset-2" to={`/team#${nameAnchor(turn.name)}`}>
+          <Link className="underline underline-offset-2" to={`/agents#${nameAnchor(turn.name)}`}>
             {turn.prompt === "built-in" ? "the built-in prompt" : turn.prompt.startsWith("v") ? `prompt ${turn.prompt}` : turn.prompt}
           </Link>
           {turn.lessons?.length ? (
             <>
               {" and "}
-              <Link className="underline underline-offset-2" to={`/team#${nameAnchor(turn.name)}`}>
+              <Link className="underline underline-offset-2" to={`/agents#${nameAnchor(turn.name)}`}>
                 lessons {turn.lessons.join(", ")}
               </Link>
             </>
@@ -126,6 +162,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
           .
         </p>
       ) : null}
+      {givenShown(turn) ? <GivenBox turn={turn} /> : null}
       {turn.calls > 0 ? (
         <Expand summary="What it did">
           <TurnCalls n={turn.n} />
@@ -150,7 +187,7 @@ export function TurnsPage() {
     setParams(next);
   };
   const answered = (names.data?.names ?? []).filter((n) => n.answers);
-  // the Feedback and Team pages link to one turn
+  // the Feedback and Agents pages link to one turn
   useScrollToHash(Boolean(turns.data));
   return (
     <Page
@@ -160,8 +197,8 @@ export function TurnsPage() {
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
           No agent has a name in game yet. Add a name, or save one kept from before an update, on the{" "}
-          <Link className="underline underline-offset-4" to="/team">
-            Team page
+          <Link className="underline underline-offset-4" to="/agents">
+            Agents page
           </Link>
           , and the Studio&apos;s runner answers its tells.
         </p>

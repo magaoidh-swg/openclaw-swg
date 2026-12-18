@@ -1,5 +1,5 @@
 // A prompt's card: the text a Studio job or a name answered here works from, in versions (shown on
-// an agent's card of the Team page, and the review job's beside Review feedback).
+// an agent's tab of the Agents page, and the review job's beside Review feedback).
 // A person edits it, saves a version, reads the difference, makes one live, and goes back to an
 // earlier one or the built-in one (a name's is its mode's prompt). Nothing is deleted. What a job or
 // a name may do is not in its prompt: a header no version changes is written above it, and the

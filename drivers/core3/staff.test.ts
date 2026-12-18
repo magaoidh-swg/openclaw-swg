@@ -12,6 +12,7 @@ import { insideModes } from "../../packages/core/roles.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
+import { UNASKED } from "./held.ts";
 import { BOOK, changesSomething, DEVELOPER, roleOptions, STAFF } from "./roles.ts";
 import { manualClock, type SwgSettings } from "./server.ts";
 import { ring, staffEvent } from "./staff.ts";
@@ -233,6 +234,17 @@ describe("the developer's approvals in place of confirmed_by_owner", () => {
     const id = Number(/waiting for approval (\d+)/.exec(r.text)![1]);
     expect((await approvals.approve(id, "operator")).state).toBe("done");
     expect([...game.overrides.keys()]).toEqual([`${TEST_CONFIG.agentScriptsDir}/managers/loot_manager.lua`]);
+  });
+
+  it("what the Approvals page lists as running without asking runs: each example of held.ts, under the default policy (#428)", async () => {
+    const { options } = await boot();
+    const whom: Record<string, Record<string, unknown>> = { inspect: { player: "Ann" }, tell: { name: "Ann", text: "The event starts in five minutes." }, grant: { player: "Ann", amount: 500 } };
+    for (const [i, u] of UNASKED.entries()) {
+      expect(whom[u.tool], u.tool).toBeDefined();
+      const r = await runTool(options, u.tool, { ...whom[u.tool], ...u.args }, { id: `u${i}`, client: "agent" });
+      expect(r.text, u.what).not.toMatch(/waiting for approval/);
+      expect(r.isError, `${u.what}: ${r.text}`).toBe(false);
+    }
   });
 
   it("a dangerous eval and a restart wait, and nothing reaches the game", async () => {

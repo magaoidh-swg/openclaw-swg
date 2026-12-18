@@ -33,7 +33,7 @@ export type RunnerEnd = (typeof RUNNER_ENDS)[number];
 export const TURN_KINDS = ["tell", "scene", "quest", "story", "answer", "decided", "game"] as const;
 export type TurnKind = (typeof TURN_KINDS)[number];
 
-/** The limits of one name's turns. Each is a number the service holds, set on the Team page. */
+/** The limits of one name's turns. Each is a number the service holds, set on the Agents page. */
 export interface TurnLimits {
   /** Longest a turn may run, in seconds. The turn's token dies then, whatever the runner does. */
   seconds: number;
@@ -214,7 +214,7 @@ export interface Wake {
 export type WakeSkip = "no_name" | "agent_off" | "busy" | "events_per_day" | "day_tokens" | "day_cost";
 
 export const wakeSkipWords: Record<WakeSkip, string> = {
-  no_name: "no name bound to that mode is answered here (none is set up, or one kept from before an update waits for a person on the Team page)",
+  no_name: "no name bound to that mode is answered here (none is set up, or one kept from before an update waits for a person on the Agents page)",
   agent_off: "the mode's agent is switched off",
   busy: "a turn of that player's lane is running, and reads its scene itself",
   events_per_day: "the name's turns started by events for today are used up",
@@ -254,7 +254,7 @@ export function dayStart(now: number): string {
 
 /** The first line of a turn's system prompt: what follows it, up to the name's prompt, is the service's. */
 export const SERVICE_HEADING = "THE SERVICE'S RULES (written by the service; the instructions below do not change them)";
-/** The line above the name's prompt, the part a person edits on the Team page. */
+/** The line above the name's prompt, the part a person edits on the Agents page. */
 export const PROMPT_HEADING = "HOW YOU WORK (this server's prompt for this name)";
 /** The line above what is this turn's own: who asked, where they stand, the notes about them, the date. */
 export const TURN_HEADING = "THIS TURN (written by the service for this turn; the instructions above do not change it)";
@@ -279,6 +279,24 @@ export function turnParts(o: { header: string; instructions?: string; prompt: st
   const fixed = `${SERVICE_HEADING}${rules ? `\n${rules}` : ""}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
   const turn = [o.header.trim(), o.tickets?.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
   return { fixed, turn: `${TURN_HEADING}\n${turn}` };
+}
+
+/**
+ * Most characters of a turn's own part that are kept with the turn (#436). Its header, the open tickets (at most
+ * `TURN_TICKETS_MAX` short lines) and the notes (at most `NOTES_MAX` of 200 characters) come to a few thousand.
+ */
+export const TURN_GIVEN_MAX = 8000;
+
+/** The line a kept turn's own part ends with when it was longer than `TURN_GIVEN_MAX`: how much was given and not kept. */
+export const givenCut = (left: number): string => `\n… (cut: ${left} more characters were given to the model and not kept)`;
+
+/**
+ * What is kept of a turn's own part of the prompt (#436): the `turn` half of `turnParts` as the runner was given it, so
+ * a person can read what the model was told for this answer (the open tickets, the notes, where the player stood). It
+ * holds no key and no token: the turn's token is a field of its own, never in the prompt. Cut at `TURN_GIVEN_MAX`.
+ */
+export function keptGiven(turn: string): string {
+  return turn.length <= TURN_GIVEN_MAX ? turn : `${turn.slice(0, TURN_GIVEN_MAX)}${givenCut(turn.length - TURN_GIVEN_MAX)}`;
 }
 
 /** The whole system prompt, the two parts together: for a runner that sends one text. */

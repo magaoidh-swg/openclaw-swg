@@ -93,7 +93,7 @@ export interface Tell {
   text: string;
   /** Where the sender stood, when the game said. */
   where?: string;
-  /** The name it was routed to or refused for, as the Team page spells it; none when there is no such name. */
+  /** The name it was routed to or refused for, as the Agents page spells it; none when there is no such name. */
   name?: string;
   /** That name's mode when the tell came. */
   mode?: string;
@@ -120,7 +120,7 @@ export const TELL_TEXT_MAX = 2000;
 export interface Turn {
   n: number;
   kind: TurnKind;
-  /** The name that was told, as the Team page spells it, and its mode when the turn was queued. */
+  /** The name that was told, as the Agents page spells it, and its mode when the turn was queued. */
   name: string;
   mode: string;
   /** The player who asked, lower case: the only character the turn may act on. */
@@ -591,7 +591,7 @@ export interface Agent {
   created: string;
   /** The mode of an agent the product defines; absent for one made by hand. */
   defined?: string;
-  /** Whether it has a connection key made on the Team page. */
+  /** Whether it has a connection key made on the Agents page. */
   keyed: boolean;
   /** When it was switched off, and by whom. An agent that is off is refused, whatever key it comes with. */
   off?: string;
@@ -930,6 +930,13 @@ export interface Store {
   endTurn(n: number, end: { state: TurnState; now: string; reply?: string; why?: string; tokensIn?: number; tokensOut?: number; tokensCached?: number; model?: string; stoppedBy?: string; cost?: number }): Promise<boolean>;
   /** What a turn was given when it was claimed: its name's prompt ("v2", "built-in") and the lessons' numbers. */
   turnRanWith(n: number, w: { prompt: string; lessons: readonly number[] }): Promise<void>;
+  /**
+   * Keep what a turn was given for itself when it was claimed (#436): its own part of the prompt (`keptGiven` in
+   * turns.ts, already cut to its limit). Deleted with the turn.
+   */
+  keepTurnGiven(n: number, given: string): Promise<void>;
+  /** What a turn was given for itself; undefined for a turn that has none kept (one claimed before store migration 44). */
+  turnGiven(n: number): Promise<string | undefined>;
   /** A turn that ended as done whose reply could not be sent: it becomes undelivered, with why. */
   turnUndelivered(n: number, why: string, now: string): Promise<void>;
   /** Turns of a lane that have ended, newest `limit`, oldest first: the session the next turn reads. */
@@ -1680,6 +1687,14 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `insert into ticket_entry (ticket, ts, kind, who, text) select n, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'note', 'the service', 'Closed again by the update (store migration 42): it was closed as ' || replace(closed_as, '_', ' ') || ', and a change that ran beside the close wrote the state ' || state || ' over it. A closed ticket stays closed.' from ticket where closed_as is not null and state <> 'closed' order by n`,
       `update ticket set state = 'closed', updated = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where closed_as is not null and state <> 'closed'`,
     ],
+  },
+  // 44 (43 is held by issue #426): what a turn was given for itself (issue #436), its own part of the prompt as it was
+  // claimed: who asked, where they stood, its limits, the open tickets, the notes. Cut to TURN_GIVEN_MAX, read one turn at
+  // a time and never in a list, deleted with the turn. A turn claimed before it has none.
+  {
+    id: 44,
+    sqlite: [`alter table turn add column given text`],
+    postgres: [`alter table turn add column given text`],
   },
 ];
 
@@ -3463,6 +3478,14 @@ function build(db: Db, kind: string, where: string): Store {
 
     async turnRanWith(n, w) {
       await db.run("update turn set prompt = ?, lessons = ? where n = ?", [w.prompt, JSON.stringify(w.lessons), n]);
+    },
+
+    async keepTurnGiven(n, given) {
+      await db.run("update turn set given = ? where n = ?", [given, n]);
+    },
+
+    async turnGiven(n) {
+      return (await db.all<{ given: string | null }>("select given from turn where n = ?", [n]))[0]?.given ?? undefined;
     },
 
     async turnUndelivered(n, why, now) {

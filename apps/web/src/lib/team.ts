@@ -1,10 +1,14 @@
-// The Team page's rules, without React (#328): which agents it shows and in what order, which names
-// are each agent's, the model each agent's turns run on, the part of the ruleset that holds each, when
-// each last answered, the Model use page's lines added up by agent, and where the old addresses of the
-// Modes, Agents and Names pages go. No imports of the application's but types, so it is tested as it
-// is (packages/web/team.test.ts).
+// The Agents page's rules, without React (#328, #425): which agents it shows and in what order, which
+// tab an address opens, which names are each agent's, the model each agent's turns run on, the part of
+// the ruleset that holds each, when each last answered, which of an agent's limits is a refusal, the
+// Model use page's lines added up by agent, and where the addresses of the pages it replaced go (Team,
+// Modes, Names). No imports of the application's but types, so it is tested as it is
+// (packages/web/team.test.ts).
 
-/** The agents of the Team page, in its order, with the title a person reads. */
+/** The page's address. /team, its address before, opens it with the same hash (`movedTo` in nav.ts). */
+export const AGENTS_PAGE = "/agents";
+
+/** The agents of the Agents page, in the order of its tabs, with the title a person reads. */
 export const TEAM: ReadonlyArray<{ role: string; title: string }> = [
   { role: "support", title: "Support" },
   { role: "gamemaster", title: "Game Master" },
@@ -12,7 +16,7 @@ export const TEAM: ReadonlyArray<{ role: string; title: string }> = [
   { role: "author", title: "Writer" },
 ];
 
-/** An agent as the Team page needs it. */
+/** An agent as the Agents page needs it. */
 export interface TeamAgentLike {
   id: string;
   name: string;
@@ -22,7 +26,7 @@ export interface TeamAgentLike {
   revoked?: string;
 }
 
-/** The agents of this server's Team page: the product's own that run in this application, in the Team's order. The Tester and Developer keys are on Connect a coding agent; the hidden ones (the narrator, the reviewer) are never listed. */
+/** The agents of this server's Agents page: the product's own that run in this application, in the order of its tabs. The Tester and Developer keys are on Connect a coding agent; the hidden ones (the narrator, the reviewer) are never listed. */
 export function teamAgents<T extends TeamAgentLike>(agents: readonly T[]): T[] {
   const at = (a: T) => {
     const i = TEAM.findIndex((t) => t.role === a.defined);
@@ -31,11 +35,11 @@ export function teamAgents<T extends TeamAgentLike>(agents: readonly T[]): T[] {
   return agents.filter((a) => a.defined !== undefined && a.runs === "here" && !a.revoked).sort((a, b) => at(a) - at(b));
 }
 
-/** The title of an agent on the Team page: the Team's own, else the agent's name. */
+/** The title of an agent on the Agents page: the page's own, else the agent's name. */
 export const teamTitle = (role: string, name?: string): string => TEAM.find((t) => t.role === role)?.title ?? name ?? role;
 
 /**
- * Every role id as the pages name it (#330): the four agents by their Team title, and what the others are to a person. The
+ * Every role id as the pages name it (#330): the four agents by their title on the Agents page, and what the others are to a person. The
  * ids stay in the store, the log and the keys; a page never shows one.
  */
 export const ROLE_WORDS: Readonly<Record<string, string>> = {
@@ -118,8 +122,8 @@ export function modelOf(role: string, agents: readonly AgentModel[] | undefined,
   return { role, own: false, provider: answer.provider, model: answer.model, effort: answer.effort, ready: answer.ready, problem: answer.problem ?? null, warning: answer.warning ?? null, priced: answer.priced ?? false };
 }
 
-/** Whether the agent already runs the model recommended for it. */
-export const runsRecommended = (m: AgentModel): boolean => Boolean(m.recommended && m.own && m.recommended.provider === m.provider && m.recommended.model === m.model && m.recommended.effort === m.effort);
+/** Whether the agent's turns already run on the model recommended for it, its own or the job's it follows: nothing is recommended then. */
+export const runsRecommended = (m: AgentModel): boolean => Boolean(m.recommended && m.recommended.provider === m.provider && m.recommended.model === m.model && m.recommended.effort === m.effort);
 
 /** The switches of the ruleset that hold an agent, by its role: what its card shows as the ruleset's part. */
 const RULES_OF: Readonly<Record<string, readonly string[]>> = {
@@ -210,7 +214,7 @@ export interface AgentModelLine extends UseLineLike {
 
 /**
  * The runner's model use added up by agent and model (#363): one row for each model an agent answered on, so an agent
- * given a model of its own on the Team page shows its turns there, and one that changed model in the period has a row
+ * given a model of its own on the Agents page shows its turns there, and one that changed model in the period has a row
  * for each. The agents come in the order of their runs, each agent's models together, most runs first.
  */
 export function byAgentAndModel(lines: readonly NameModelLineLike[], names: ReadonlyArray<{ name: string; mode: string }>, title: (role: string) => string): AgentModelLine[] {
@@ -238,19 +242,59 @@ export function byAgentAndModel(lines: readonly NameModelLineLike[], names: Read
 /** The roles whose settings are on Connect a coding agent: its two keys. */
 const ON_CONNECT = ["qa", "developer"];
 
-/**
- * Where an old address opens now (#328): the Modes and Agents pages' cards at their agent's card on the Team page (the
- * Tester's and the Developer's on Connect a coding agent, the reviewer's beside Review feedback), a name of the Names page
- * at its row on the Team page. `hash` with or without its "#".
- */
-export function teamAddress(page: "modes" | "agents" | "names", hash: string): string {
-  const anchor = decodeURIComponent(hash.replace(/^#/, "")).trim();
-  if (!anchor) return "/team";
-  if (page === "names") return `/team#name-${encodeURIComponent(anchor.toLowerCase())}`;
-  if (ON_CONNECT.includes(anchor)) return `/connect#${anchor}`;
-  if (anchor === "reviewer") return "/feedback";
-  return `/team#${encodeURIComponent(anchor)}`;
+/** What an address's `#name` names, decoded; empty for none. `hash` with or without its "#". */
+function anchorIn(hash: string): string {
+  const raw = hash.replace(/^#/, "");
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
 }
 
-/** The id of a name's row on the Team page, which an old /names#<name> address lands on. */
+/**
+ * Where an agent's settings are when they are not on the Agents page: the Tester's and the Developer's on Connect a
+ * coding agent, the reviewer's beside Review feedback. Undefined for every other anchor: the Agents page has it, or
+ * nothing does. /agents#qa was an address of the page with every agent on it, and still opens the right place.
+ */
+export function agentElsewhere(hash: string): string | undefined {
+  const anchor = anchorIn(hash);
+  if (ON_CONNECT.includes(anchor)) return `/connect#${anchor}`;
+  if (anchor === "reviewer") return "/feedback";
+  return undefined;
+}
+
+/**
+ * Where an old address opens now (#328, #425): a card of the Modes page at its agent's tab on the Agents page (the
+ * Tester's and the Developer's on Connect a coding agent, the reviewer's beside Review feedback), a name of the Names
+ * page at its row. `hash` with or without its "#".
+ */
+export function teamAddress(page: "modes" | "names", hash: string): string {
+  const anchor = anchorIn(hash);
+  if (!anchor) return AGENTS_PAGE;
+  if (page === "names") return `${AGENTS_PAGE}#name-${encodeURIComponent(anchor.toLowerCase())}`;
+  return agentElsewhere(anchor) ?? `${AGENTS_PAGE}#${encodeURIComponent(anchor)}`;
+}
+
+/** The id of a name's row on the Agents page, which /agents#name-<name> lands on. */
 export const nameAnchor = (name: string): string => `name-${name.toLowerCase()}`;
+
+/**
+ * The tab an address opens (#425): the agent its hash names (#support), or the agent of the name it names (a name's row
+ * #name-<name>, its prompt #prompt-<name>). With no hash, or one that names nothing here, the first tab. `roles`: the
+ * tabs in their order. Undefined only when there is no tab at all.
+ */
+export function tabOf(hash: string, roles: readonly string[], names: ReadonlyArray<{ name: string; mode: string }>): string | undefined {
+  const anchor = anchorIn(hash).toLowerCase();
+  if (roles.includes(anchor)) return anchor;
+  const named = /^(?:name|prompt)-(.+)$/.exec(anchor)?.[1];
+  const of = named ? names.find((n) => n.name.toLowerCase() === named)?.mode : undefined;
+  return of && roles.includes(of) ? of : roles[0];
+}
+
+/**
+ * Whether one of an agent's limits is a refusal (#425): the page marks it with a cross. This application writes each
+ * limit as a sentence. One that opens with what the agent never does is a refusal; every other says how far something
+ * goes and is listed without a mark, so that a cross never stands beside something the agent does.
+ */
+export const isRefusal = (limit: string): boolean => /^(?:no|never|nobody|nothing|not)\b|^it (?:does not|cannot|never)\b/i.test(limit.trim());

@@ -2,7 +2,7 @@
 // runs, with two kinds of key. A Tester key (the agent of the qa mode) reads everything and changes
 // the test characters only; a Developer key (the developer mode) opens everything, and is made only
 // after a warning. Each key is shown once (the server keeps a fingerprint), with the configuration a
-// harness takes. The rules of #277 hold as on the Team page: the service asks for the password
+// harness takes. The rules of #277 hold as on the Agents page: the service asks for the password
 // again before it makes either key, and an open deployment is refused one.
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
