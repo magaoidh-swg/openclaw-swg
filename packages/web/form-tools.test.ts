@@ -1,12 +1,13 @@
 // The form tools (apps/web/src/lib/form-tools.ts, #433): what the Writer may set in an open form, and that a value
 // it sets is held to the rules of a typed one and to what the service refuses on save.
 import { describe, expect, it } from "vitest";
-import { COMMON_FIELDS, fieldsOf, fieldWords, FORM_STEPS, problemWords, refusedAnswer, refusedLine, rememberFor, SET_FIELDS, setAnswer, setFields, setLine, undone } from "../../apps/web/src/lib/form-tools.ts";
-import { formProblems, type FormDraft } from "../../apps/web/src/lib/lore-form.ts";
+import { COMMON_FIELDS, fieldWords, FORM_STEPS, problemWords, refusedAnswer, refusedLine, SET_FIELDS, setAnswer, setFields, setLine } from "../../apps/web/src/lib/form-tools.ts";
+import { asked, EMPTY_DRAFT, started, typed, undoneTurn, written, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
+import { formProblems } from "../../apps/web/src/lib/lore-form.ts";
 import { commonFields } from "../core/content-form.ts";
 import { checkContent } from "../core/content.ts";
 
-const draft = (more: Partial<FormDraft> = {}): FormDraft => ({ kind: "theme", title: "", summary: "Spice is scarce.", text: "", data: "", starts: "", ends: "", ...more });
+const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, summary: "Spice is scarce.", ...more });
 
 describe("set_fields", () => {
   it("is described by the service's own description of the common fields", () => {
@@ -82,6 +83,7 @@ describe("set_fields", () => {
       "- title: The Spice Shortage",
       "- summary: Spice is scarce.",
       "- text: (empty)",
+      "- planets: (everywhere)",
       "The service's check of the whole form: it would take this form as it is.",
       "Names of the game the service could not confirm:",
       "- creature womp_rat: this server has no game to ask",
@@ -114,19 +116,18 @@ describe("set_fields", () => {
     expect(problemWords("plain")).toBe("plain");
   });
 
-  it("goes one step back: the fields the Writer set as they were, the rest as the person left it", () => {
-    const start = draft({ title: "Mine" });
-    const first = setFields(start, { title: "The Writer's" });
+  it("goes one request back: the fields the Writer set as they were, the rest as the person left it", () => {
+    let state = asked(started(draft({ title: "Mine" })));
+    const first = setFields(state.draft, { title: "The Writer's" });
     if (!first.ok) throw new Error("refused");
-    let undo = rememberFor(undefined, start, first.set);
-    // a second call of the same ask: the earliest value is the one kept
-    const second = setFields(first.draft, { title: "The Writer's second", text: "Its text." });
+    state = written(state, first.draft, setLine(first.set));
+    // a second call of the same request: the earliest value is the one that comes back
+    const second = setFields(state.draft, { title: "The Writer's second", text: "Its text." });
     if (!second.ok) throw new Error("refused");
-    undo = rememberFor(undo, first.draft, second.set);
-    expect(undo).toEqual({ title: "Mine", text: "" });
-    // the person changed the summary meanwhile: undoing keeps it
-    const edited = { ...second.draft, summary: "Edited by hand." };
-    expect(undone(edited, undo)).toEqual(draft({ title: "Mine", summary: "Edited by hand." }));
-    expect(fieldsOf(edited)).toEqual({ title: "The Writer's second", summary: "Edited by hand.", text: "Its text." });
+    state = written(state, second.draft, setLine(second.set));
+    // the person changed the summary meanwhile: taking the request back keeps it
+    state = typed(state, { summary: "Edited by hand." });
+    expect(state.draft).toEqual(draft({ title: "The Writer's second", summary: "Edited by hand.", text: "Its text." }));
+    expect(undoneTurn(state).draft).toEqual(draft({ title: "Mine", summary: "Edited by hand." }));
   });
 });

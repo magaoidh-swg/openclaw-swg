@@ -1,3 +1,4 @@
+import type { ArcOutcome, ArcPhase, ArcReward } from "./arc-fields";
 import type { Reach } from "./access";
 import type { Runs, Waits } from "./approvals";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
@@ -323,6 +324,9 @@ export interface Character {
   lastSeen: string;
 }
 
+// An arc's fields are described in a file of their own, which the form's change functions read too.
+export { REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPhase, type ArcReward, type WorldSpec } from "./arc-fields";
+
 export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
 
 /** Where a story the server runs stands. */
@@ -427,52 +431,8 @@ export interface StudioInfo {
   problem?: string;
 }
 
-export const REWARD_KINDS = ["credits", "static_item", "xp", "buff"] as const;
-
-/** What a phase pays everyone who took part in it. */
-export interface ArcReward {
-  kind: (typeof REWARD_KINDS)[number];
-  name?: string;
-  count?: number;
-}
-
 /** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
 export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
-
-export const WORLD_KINDS = ["npc", "object", "gcw", "weather", "lair"] as const;
-/** The game's four weathers, by name (a world change of kind weather). */
-export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
-
-/** Something a phase puts into the world while it runs. Fields by kind: see world. */
-export interface WorldSpec {
-  kind: (typeof WORLD_KINDS)[number];
-  planet?: string;
-  /** lair: a lair type, a table of the game's datatables/npc_lair/; its creatures spawn at `level`. */
-  lair?: string;
-  /** weather: the planet's weather while the change stands. */
-  weather?: (typeof WORLD_WEATHERS)[number];
-  x?: number;
-  z?: number;
-  yaw?: number;
-  name?: string;
-  mobile?: string;
-  cast?: string;
-  count?: number;
-  radius?: number;
-  level?: number;
-  attackable?: boolean;
-  respawn?: number;
-  wander?: boolean;
-  listens?: boolean;
-  /** Answers players by itself, with the model chosen under Settings. */
-  answers?: boolean;
-  about?: string;
-  mood?: string;
-  template?: string;
-  region?: string;
-  side?: "imperial" | "rebel";
-  points?: number;
-}
 
 /** A place on a planet's own map, as a player sees it in game. */
 export interface MapPlace {
@@ -602,31 +562,6 @@ export interface News {
   bridge?: { bridge: number; hello: boolean; news: boolean };
   /** The switch "A model writes the news": since when it is on, null when off. Left out on a server with no model for it. */
   model?: { since: string | null };
-}
-
-export interface ArcPhase {
-  title: string;
-  text: string;
-  days?: number;
-  count?: number;
-  counts?: string;
-  rewards?: ArcReward[];
-  world?: WorldSpec[];
-  /** The phase does not end on its count before this many days. */
-  atLeastDays?: number;
-  /** The last phase of an arc that names outcomes: the outcome it gives when its days run out, and when its count is reached. */
-  onTime?: string;
-  onCount?: string;
-  /** The phase ends when a resource type is gone, or has days left or fewer (#172). */
-  until?: { kind: "resource"; type: string; planet?: string; days?: number };
-  /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its until. */
-  onFact?: string;
-}
-
-/** One way an arc can end. */
-export interface ArcOutcome {
-  id: string;
-  label: string;
 }
 
 /** One line of an arc's ledger: a player took part in a phase. */

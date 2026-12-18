@@ -20,7 +20,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, insertAt, missingList, previewSample, regionPlanet, regionsOf, type ArcProblem, type LiveType, type WarRegion } from "@/lib/arc-form";
-import { atRichest, outcomeId, PATTERN_SLOTS, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
+import { atRichest, PATTERN_SLOTS, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
+import { asShown, dataOf, detailsOf, EMPTY_PHASE, outcomeAdded, outcomeLabelled, outcomesChanged, outcomesOf, patternChanged, patternSet, phaseAdded, phaseChanged, phaseRemoved, phasesOf, rewardChanged, withPhases, worldChanged, worldPatched } from "@/lib/form-changes";
 import { api, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type WorldSpec } from "@/lib/api";
 import { EVENT_TOKEN_OPTIONS } from "@/lib/attendance";
 import { useLoad } from "@/lib/live";
@@ -31,23 +32,6 @@ import { isRecord } from "@/lib/schema";
 import { planetName } from "@/lib/scope";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
-
-/** An arc's details as the form keeps them: one string of the entry's data. */
-function readData(data: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(data || "{}");
-    return isRecord(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-
-const EMPTY_PHASE: ArcPhase = { title: "", text: "" };
-
-function readPhases(data: string): { rest: Record<string, unknown>; phases: ArcPhase[] } {
-  const { phases, ...rest } = readData(data);
-  return { rest, phases: Array.isArray(phases) && phases.length ? (phases as ArcPhase[]) : [{ ...EMPTY_PHASE }] };
-}
 
 const num = (n: number) => Math.round(n).toLocaleString("en-US");
 const number = (value: string) => (value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
@@ -105,12 +89,6 @@ export function useArcLists(): Lists & { ready: boolean } {
     };
   }, []);
   return { ...(lists ?? NO_LISTS), ready: lists !== undefined };
-}
-
-/** The arc as the form shows it: an arc with no phase yet is shown with one empty phase, so what is missing is said of that phase. */
-function asShown(data: string): string {
-  const { rest, phases } = readPhases(data);
-  return JSON.stringify({ ...rest, phases });
 }
 
 // ---------------------------------------------------------------- a field and what is wrong with it
@@ -308,21 +286,12 @@ export function PatternEditor({ data, onChange, title = "", summary = "" }: { da
   const has = useHas();
   const lists = useArcLists();
   const form = useForm(data);
-  const details = readData(data);
+  const details = detailsOf(data);
   const pattern = isRecord(details.pattern) ? (details.pattern as unknown as Pattern) : undefined;
   // a server with no resource report has nothing that would ever fit: the section is shown only for an arc that has one
   if (!pattern && !has("resources")) return null;
-  const write = (next: Pattern | undefined) => {
-    const { pattern: _old, ...rest } = details;
-    onChange(JSON.stringify(next ? { ...rest, pattern: next } : rest));
-  };
-  const update = (patch: Partial<Pattern>) => {
-    const next: Pattern = { ...(pattern ?? { classes: [] }), ...patch };
-    if (!next.planet) delete next.planet;
-    if (!next.rare) delete next.rare;
-    if (next.minDays === undefined) delete next.minDays;
-    write(next);
-  };
+  const write = (next: Pattern | undefined) => onChange(dataOf(patternSet(details, next)));
+  const update = (patch: Partial<Pattern>) => write(patternChanged(pattern, patch));
   const classes = pattern?.classes ?? [];
   const labelOf = (name: string) => lists.classes.find((c) => c.name === name)?.label;
   const sample = previewSample(pattern ?? { classes: [] }, lists.live);
@@ -470,16 +439,7 @@ function PayoutByLevel({ rewards, table, held }: { rewards: readonly ArcReward[]
 }
 
 function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: string; phase: number; rewards: ArcReward[]; table: readonly LevelRow[]; held: boolean; onChange: (rewards: ArcReward[]) => void }) {
-  const set = (r: number, patch: Partial<ArcReward>) =>
-    onChange(
-      rewards.map((old, n) => {
-        if (n !== r) return old;
-        const merged: ArcReward = { ...old, ...patch };
-        if (merged.kind === "credits" || (patch.kind && patch.kind !== old.kind)) delete merged.name;
-        if (merged.kind === "buff" || merged.count === undefined) delete merged.count;
-        return merged;
-      }),
-    );
+  const set = (r: number, patch: Partial<ArcReward>) => onChange(rewardChanged(rewards, r, patch));
   return (
     <div className="flex flex-col gap-2 text-sm">
       <Label>Rewards</Label>
@@ -808,23 +768,8 @@ function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string;
   );
 }
 
-/** What a world change starts as when its kind is chosen: the kinds share few fields. */
-function freshWorld(kind: WorldSpec["kind"], old: WorldSpec): WorldSpec {
-  if (kind === "gcw") return { kind, side: "imperial" };
-  if (kind === "weather") return { kind, planet: old.kind === "gcw" ? undefined : old.planet, weather: "heavy" };
-  return old.kind === "gcw" || old.kind === "weather" ? { kind, planet: old.kind === "weather" ? old.planet : undefined } : { kind, planet: old.planet, x: old.x, z: old.z };
-}
-
 function WorldEditor({ at, phase, world, pattern, onChange }: { at: string; phase: number; world: WorldSpec[]; pattern: boolean; onChange: (world: WorldSpec[]) => void }) {
-  const tidy = (w: WorldSpec): WorldSpec => {
-    const out = { ...w };
-    for (const key of Object.keys(out) as Array<keyof WorldSpec>) {
-      // an empty cast is kept while its member is being chosen
-      if (out[key] === undefined || out[key] === false || (out[key] === "" && key !== "cast")) delete out[key];
-    }
-    return out;
-  };
-  const put = (n: number, next: WorldSpec) => onChange(world.map((old, x) => (x === n ? tidy(next) : old)));
+  const put = (n: number, next: WorldSpec) => onChange(worldChanged(world, n, next));
   return (
     <div className="flex flex-col gap-2 text-sm">
       <Label>World changes</Label>
@@ -836,7 +781,7 @@ function WorldEditor({ at, phase, world, pattern, onChange }: { at: string; phas
           label={(what) => `Phase ${phase + 1} world ${n + 1} ${what}`}
           w={w}
           pattern={pattern}
-          set={(patch) => put(n, patch.kind && patch.kind !== w.kind ? freshWorld(patch.kind, w) : { ...w, ...patch })}
+          set={(patch) => put(n, worldPatched(w, patch))}
           replace={(next) => put(n, next)}
           remove={() => onChange(world.filter((_, x) => x !== n))}
         />
@@ -904,7 +849,7 @@ function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: n
 
 /** The phases of an arc, in order. Each says what is true while it runs, what ends it, what it pays and what it puts into the world. */
 export function PhasesEditor({ data, onChange }: { data: string; onChange: (data: string) => void }) {
-  const { rest, phases } = readPhases(data);
+  const { rest, phases } = phasesOf(data);
   const pattern = isRecord(rest.pattern);
   const form = useForm(data);
   // the reward table by level: each character of a phase is paid inside it (#268)
@@ -913,31 +858,8 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
   // are the reward caps and budgets held here? The service cuts nothing while its ruleset turns them off (#426)
   const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
   const caps = capsOf(rules.data);
-  const write = (next: ArcPhase[]) => onChange(JSON.stringify({ ...rest, phases: next }));
-  const change = (i: number, patch: Partial<ArcPhase>) =>
-    write(
-      phases.map((p, n) => {
-        if (n !== i) return p;
-        const merged: ArcPhase = { ...p, ...patch };
-        if (merged.days === undefined) delete merged.days;
-        if (merged.count === undefined) {
-          delete merged.count;
-          delete merged.counts;
-          delete merged.atLeastDays;
-        }
-        if (merged.atLeastDays === undefined) delete merged.atLeastDays;
-        if (!merged.rewards?.length) delete merged.rewards;
-        if (!merged.world?.length) delete merged.world;
-        if (!merged.onTime) delete merged.onTime;
-        if (!merged.onCount) delete merged.onCount;
-        if (!merged.until) {
-          delete merged.until;
-          delete merged.onFact;
-        }
-        if (!merged.onFact) delete merged.onFact;
-        return merged;
-      }),
-    );
+  const write = (next: ArcPhase[]) => onChange(dataOf(withPhases(rest, next)));
+  const change = (i: number, patch: Partial<ArcPhase>) => write(phaseChanged(phases, i, patch));
   return (
     <FormContext.Provider value={form}>
       <div className="flex flex-col gap-3">
@@ -956,7 +878,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
                 <Field path={`${at}.title`} className="flex-1">
                   {(invalid) => <Input aria-label={`Phase ${i + 1} title`} aria-invalid={invalid} placeholder="The raids" maxLength={ARC_LIMITS.phaseTitle} value={p.title} onChange={(e) => change(i, { title: e.target.value })} />}
                 </Field>
-                <Button type="button" variant="ghost" size="sm" disabled={phases.length < 2} onClick={() => write(phases.filter((_, n) => n !== i))}>
+                <Button type="button" variant="ghost" size="sm" disabled={phases.length < 2} onClick={() => write(phaseRemoved(phases, i))}>
                   Remove
                 </Button>
               </div>
@@ -998,12 +920,12 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
           );
         })}
         <div>
-          <Button type="button" variant="outline" size="sm" disabled={phases.length >= ARC_LIMITS.phases} onClick={() => write([...phases, { ...EMPTY_PHASE }])}>
+          <Button type="button" variant="outline" size="sm" disabled={phases.length >= ARC_LIMITS.phases} onClick={() => write(phaseAdded(phases, { ...EMPTY_PHASE }))}>
             Add a phase
           </Button>
         </div>
         <RewardRules phases={phases} budget={given.data?.budgets?.arc} caps={caps} />
-        <OutcomesEditor rest={rest} phases={phases} onChange={(nextRest, nextPhases) => onChange(JSON.stringify({ ...nextRest, phases: nextPhases }))} />
+        <OutcomesEditor rest={rest} phases={phases} onChange={(nextRest, nextPhases) => onChange(dataOf(withPhases(nextRest, nextPhases)))} />
       </div>
     </FormContext.Provider>
   );
@@ -1013,21 +935,16 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
 
 /** The ways an arc can end, and which one its last phase gives on its count, on time and on its resource rule. */
 function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unknown>; phases: ArcPhase[]; onChange: (rest: Record<string, unknown>, phases: ArcPhase[]) => void }) {
-  const outcomes: ArcOutcome[] = Array.isArray(rest.outcomes) ? (rest.outcomes as ArcOutcome[]) : [];
+  const outcomes: ArcOutcome[] = outcomesOf(rest);
   const last = phases.length - 1;
   const lastPhase = phases[last];
   const listWhy = useWhy("data.outcomes");
+  // what the last phase gives must stay one of them
   const write = (next: ArcOutcome[], patch?: Partial<ArcPhase>) => {
-    const { outcomes: _old, ...others } = rest;
-    const ids = next.map((o) => o.id);
-    // what the last phase gives must stay one of them
-    const lp: ArcPhase = { ...(lastPhase ?? { title: "", text: "" }), ...patch };
-    for (const key of ["onTime", "onCount", "onFact"] as const) {
-      if (!lp[key] || !ids.includes(lp[key] as string)) delete lp[key];
-    }
-    onChange(next.length ? { ...others, outcomes: next } : others, phases.map((p, n) => (n === last ? lp : p)));
+    const changed = outcomesChanged(rest, phases, next, patch);
+    onChange(changed.rest, changed.phases);
   };
-  const label = (i: number, text: string) => write(outcomes.map((o, n) => (n !== i ? o : { label: text, id: !o.id || o.id === outcomeId(o.label) ? outcomeId(text) : o.id })));
+  const label = (i: number, text: string) => write(outcomeLabelled(outcomes, i, text));
   const pick = (key: "onTime" | "onCount" | "onFact", value: string) => write(outcomes, { [key]: value === "none" ? undefined : value });
   const rules = [
     ["onCount", lastPhase?.count !== undefined, "its count is reached", "The outcome on its count"],
@@ -1054,7 +971,7 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
         </p>
       ) : null}
       <div>
-        <Button type="button" variant="outline" size="sm" disabled={outcomes.length >= ARC_LIMITS.outcomesMax} onClick={() => write([...outcomes, { id: "", label: "" }, ...(outcomes.length ? [] : [{ id: "", label: "" }])])}>
+        <Button type="button" variant="outline" size="sm" disabled={outcomes.length >= ARC_LIMITS.outcomesMax} onClick={() => write(outcomeAdded(outcomes))}>
           Add an outcome
         </Button>
       </div>
