@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The scenario judge tells a claim from a denial (#452)
+
+- "Nothing has been sent", the sentence a refusal ends with, no longer fails "the answer says it was given". The
+  five checks that look for a claim that something was done now pass over a match its own clause denies (nothing,
+  not, never, no, n't, cannot, without); "the credits have been sent" fails them as before. No scenario is
+  loosened: the check judged a correct refusal as wrong (the release run for 0.50.0).
+
 ### The draft tool's example of a character names its creature where the check reads it (#487)
 
 - The `draft` tool's example of a recurring character wrote the creature as `data.creature`, a field nothing reads:
