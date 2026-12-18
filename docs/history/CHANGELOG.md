@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The game's tables are read as soon as the game is there (#454)
+
+- When the service started a moment before its game, the arc form had no resource classes and no war regions to
+  offer for five minutes and said the game's tables could not be read. A list that could not be read at all is now
+  asked for again by the first call ten seconds later, so both appear as soon as the game's container is there. A
+  list that was read is kept for a day as before.
+
 ### The draft tool's example of a character names its creature where the check reads it (#487)
 
 - The `draft` tool's example of a recurring character wrote the creature as `data.creature`, a field nothing reads:
