@@ -113,7 +113,9 @@ around it.
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
 been tried), [docs/design/game-master.md](docs/design/game-master.md) (layers, state, flows, what
-happens across a restart), [docs/stack.md](docs/stack.md) (running it),
+happens across a restart), [docs/design/domain.md](docs/design/domain.md) (every entity of the
+world's content, its fields and relations, and the loop: read it before a change to a kind of
+lore, a field of one, or what agents are told), [docs/stack.md](docs/stack.md) (running it),
 [docs/proposals/design-review.md](docs/proposals/design-review.md) (what is weak, and the issues
 that fix it). History is only in `docs/history/`; every other file describes the present.
 

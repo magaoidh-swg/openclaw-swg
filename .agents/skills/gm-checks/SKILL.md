@@ -64,6 +64,10 @@ error above its last line has failed.
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
   in a sequence diagram's message ends the statement, and a second `:` in a state diagram's
   transition label is an error; GitHub then shows the diagram as an error box. A flowchart node named `call` (or `click`, `style`, `end`) is a keyword and fails to parse: name it otherwise.
+- **The game map is not checked by any test either.** After a change to `docs/game-map/model.c4` or
+  `views.c4`: `npx -y likec4@latest validate docs/game-map`, and read its whole output. A description
+  is one text in single quotes: an apostrophe inside it ends it, and every element after it is then
+  unknown. Its README says how to add to the model without changing the views drawn before.
 
 ## Generated files
 
@@ -71,6 +75,8 @@ error above its last line has failed.
 |---|---|---|
 | `docs/tools/swg-source.md`, `docs/tools/core3.md` | The tools' descriptions and `tool-docs.ts` | `UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts` (and `drivers/core3/…`) |
 | `drivers/<driver>/guides.generated.ts` | `skills/<driver>/` and `prompts/<driver>.md` | `bun run gen` |
+| `apps/web/src/lib/content-form.generated.ts` | `packages/core/content-form.ts` | `bun run gen` |
+| The field tables of `docs/design/domain.md`, each between `<!-- fields:<name> -->` and `<!-- /fields:<name> -->` | `packages/core/content-form.ts` (`formDefinition`, `KIND_DATA_FIELDS`) and `PLAN_FIELDS` of `packages/core/plan.ts` | `bun run gen`. A new kind or a new part needs its two markers in the document first: the generator says which. A new field of `dataFields()` needs its kind in `KIND_DATA_FIELDS` |
 | `packages/core/game-lists.generated.ts` | The game's experience types and animation moods, read from the public fork of its data at one commit | `bun scripts/game-lists.mjs <commit>` (it reads `raw.githubusercontent.com`); `tests/game-lists.test.ts` holds the file to the generator's output |
 
 `tests/generated.test.ts` and the two `tool-docs.test.ts` fail when one is stale. Commit the
