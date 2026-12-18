@@ -1,7 +1,7 @@
 # The game's tables have Windows line endings
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [The game's tables have Windows line endings](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/tables-have-crlf.md). Read it there. This note
+kept in the shared skill: [The game's tables have Windows line endings](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/tables-have-crlf.md). Read it there. This note
 keeps what is specific to this product.
 
 **Seen with this product**, twice ([changelog](../history/CHANGELOG.md)): `find` dropped every

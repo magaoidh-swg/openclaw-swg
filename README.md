@@ -333,7 +333,7 @@ about the two game engines is in [docs/knowledge/](docs/knowledge/README.md).
 A coding agent gets the rest with one command, whatever the harness: `bun run agents:setup`. The
 repository declares two documentation servers (Context7 and the Strands Agents documentation, in
 `.mcp.json` and `.codex/config.toml`), offers Claude Code the shared SWG server skills
-([magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills)) in
+([magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills)) in
 `.claude/settings.json`, and the setup installs those skills and the pinned third-party skills of
 `scripts/agent-skills.json` (shadcn/ui, Docker). [AGENTS.md](AGENTS.md) section 3 has the detail.
 

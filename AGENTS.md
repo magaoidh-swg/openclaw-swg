@@ -144,10 +144,10 @@ clone, and again to update:
   Agents documentation server for `apps/studio` (needs `uv`). A harness asks you to approve them,
   and reads them only in a folder you trust.
 - **The shared SWG server skills**, the plugins `swg-source` and `core3` of
-  [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): what is
+  [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): what is
   true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
   you trust the folder; the setup installs them for this clone with the `claude` and `codex`
-  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-server-skills`.
+  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-agent-skills`.
 - **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
   and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
   git ignores them. To update one, change its commit there.
@@ -302,7 +302,7 @@ of your session: what is not in the repository is lost.
 
 | What you learned | Where it goes |
 |---|---|
-| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index. A fact true of any server, not only with this product, also goes to [swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills) by its own pull request, and the note here keeps what it means for us |
+| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index. A fact true of any server, not only with this product, also goes to [swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills) by its own pull request, and the note here keeps what it means for us |
 | A way of working: a command, a place a change must touch, a check that would have caught the mistake | The skill it belongs to in `.agents/skills/`. A new skill when none fits, with its pointer in `.claude/skills/` and its row in section 3 |
 | A decision, or a rule a mistake taught | The section of this file it belongs to: a principle in section 2, one line under "Rules that have cost us before", a row of section 7 |
 | A game system found or newly used | The table in section 7, and [docs/proposals/game-systems.md](docs/proposals/game-systems.md) |

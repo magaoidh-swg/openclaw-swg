@@ -9,8 +9,8 @@ import { basename } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SKILLS = ".agents/skills";
-/** Where the engine facts true of any server are kept: magaoidh-swg/swg-server-skills. */
-const SHARED_SKILL = "https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/";
+/** Where the engine facts true of any server are kept: magaoidh-swg/swg-agent-skills. */
+const SHARED_SKILL = "https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/";
 const POINTERS = ".claude/skills";
 
 /** The third-party skills bun run agents:setup copies in (scripts/agent-skills.json): not ours, and ignored by git. */

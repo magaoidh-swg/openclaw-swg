@@ -13,7 +13,7 @@ has it: [magaoidh-swg/swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Core3
 `magaoidh` at commit `00ffb11a4d`, the commit the deployment pins. A path written `src/...` or
 `bin/...` is under `MMOCoreORB/` there, and a line number is at that commit. The engine pitfalls are
 the shared plugin `core3` of
-[swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills) (skills `core3-lua`,
+[swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills) (skills `core3-lua`,
 `core3-server`). What could not be confirmed in a file is marked *unverified*.
 
 ## 1. The short version
