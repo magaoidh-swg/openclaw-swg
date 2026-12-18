@@ -6,6 +6,30 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Every list is the shared table: Feedback, Model use, Audit, World, Roadmap and Human approvals (#465)
+
+- **Human approvals**: "Decided" and "Ran without asking" are paged by the service. Before, each showed its
+  newest 100 and said nothing; now each reaches its first row, with a text filter, the selects How it ended,
+  Asked by and Tool, and sorting by number or by when. `/api/approvals` takes `offset`, `limit`, `q`, `sort`
+  and those selects as the lists of #455 do, and answers as before without `offset`. No store migration.
+- **Feedback** is filtered by words, verdict, what it is about and the agent, sorted newest or oldest first,
+  and paged. Open, used, dismissed or all is one select beside them.
+- **Model use**: By job, By agent answered in game, By model, By day and the price list each sort by any
+  column and filter by words; the agents' table by model, the price list by provider.
+- **Audit**: what was given by whom, each gift, the calls that changed the game, the test list's changes, the
+  team by account, their bazaar listings, the lines of the game's own logs and what the report cannot see
+  are tables with filters, sorting and pages. A call names its tool as the Tools page does.
+- **World**: the zones (by state and by whether they are used), what is in the world now, and what was taken
+  out again (by state, by what it is and by the arc it belongs to). "Taken out again" showed 30 of the
+  oldest 500 changes; it now reads the newest 500 that were taken out (`/api/world?removed=1`) and says so
+  when that many came back.
+- **Roadmap**: every arc of the year is filtered by words, state and planet, and sorted by start or title.
+- **Also on the shared table**: Given's "Largest receivers" (every receiver, where it showed ten) and "By
+  agent", the News page's "Waiting for you", the arcs on a character's page, "Agents made by hand" on Connect
+  a coding agent, and on Settings the holidays and the result of a voice exam.
+- **Left as they are**: the Glossary's table of the ten kinds of lore entry (a fixed reference in groups),
+  and the arc form's reward table.
+
 ### The Writer's thinking is shown in the Studio chat on a Claude model (#470)
 
 - The Studio chat showed no thinking above the Writer's answer on any current Claude model: those models return

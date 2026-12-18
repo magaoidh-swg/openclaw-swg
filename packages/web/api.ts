@@ -43,7 +43,7 @@ import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -690,6 +690,8 @@ export function createWeb(o: WebOptions): WebHandler {
     };
   };
   const NAME = /^[A-Za-z0-9_'-]{1,60}$/;
+  /** Who made a call, as a list's select sends it: an agent's id, or the role of a call no agent's key came with. */
+  const WHO = /^(a-[a-z0-9]{8}|[a-z]{1,20})$/;
   /** A name agents answer to in game, as a list is asked for it. */
   const CHAT_NAME = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
   const ID = /^[a-z0-9-]{3,48}$/;
@@ -1537,10 +1539,20 @@ export function createWeb(o: WebOptions): WebHandler {
       const state = q.get("state");
       const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
       const unasked = state === "unasked" ? true : state === "decided" ? false : undefined;
-      const rows = await store.approvals({ states, ...(unasked !== undefined ? { unasked } : {}), limit: limit(q, 100, 500) });
+      const scope = { states, ...(unasked !== undefined ? { unasked } : {}) };
       // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
+      const withPlans = (rows: Approval[]) => Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) })));
+      // What was decided and what ran without asking grow with the game's traffic: the service pages them (#465, as #455).
+      if (q.get("choices") === "1") return json(res, 200, await store.approvalChoices(scope));
+      const page = paging(q, APPROVAL_SORTS, { who: WHO, tool: /^[a-z_]{1,60}$/, ended: APPROVAL_STATES }, { state: ["waiting", "decided", "unasked", ...APPROVAL_STATES] });
+      if (page && "error" in page) return json(res, 400, page);
+      if (page) {
+        const found = await store.approvalsPage(scope, { ...(page.narrow.who ? { who: page.narrow.who } : {}), ...(page.narrow.tool ? { tool: page.narrow.tool } : {}), ...(page.narrow.ended ? { ended: page.narrow.ended as ApprovalState } : {}) }, page.ask);
+        return json(res, 200, { actions: o.approvals !== undefined, ...found, rows: await withPlans(found.rows) });
+      }
+      const rows = await store.approvals({ ...scope, limit: limit(q, 100, 500) });
       // With them, what waits for a person on this server and what does not: the page lists it before any call was made (#428).
-      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))), ...(o.waits?.(await capsOn()) ?? { waits: [], runs: [] }) });
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await withPlans(rows), ...(o.waits?.(await capsOn()) ?? { waits: [], runs: [] }) });
     }
 
     if (path === "/api/tickets") {
@@ -1829,7 +1841,8 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
-      const changes = await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {});
+      // removed=1: what was taken out again, the last taken out first (the World page's list; it grows, so the newest 500)
+      const changes = await store.worldChanges(q.get("removed") === "1" ? { states: ["removed"], limit: 500, newest: true } : all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {});
       const rows = changes.map(await namedRows(changes));
       return json(res, 200, await Promise.all(rows.map(async (row) => withMap(store, await withSaid(store, row)))));
     }
@@ -2020,7 +2033,7 @@ export function createWeb(o: WebOptions): WebHandler {
       };
       if (q.get("choices") === "1") return json(res, 200, await store.callChoices(scope));
       // of a page (#455), `tool`, `who` and `result` are the list's own selects, counted apart from what the address asks for
-      const page = paging(q, CALL_SORTS, { who: /^(a-[a-z0-9]{8}|[a-z]{1,20})$/, tool: /^[a-z_]{1,60}$/, result: ["ok", "failed"] }, { role: /^[a-z]{1,20}$/, agent: AGENT_ID, story: ID, player: NAME, since: WHEN });
+      const page = paging(q, CALL_SORTS, { who: WHO, tool: /^[a-z_]{1,60}$/, result: ["ok", "failed"] }, { role: /^[a-z]{1,20}$/, agent: AGENT_ID, story: ID, player: NAME, since: WHEN });
       if (page && "error" in page) return json(res, 400, page);
       if (page) return json(res, 200, await store.callsPage(scope, { ...(page.narrow.who ? { who: page.narrow.who } : {}), ...(page.narrow.tool ? { tool: page.narrow.tool } : {}), ...(page.narrow.result ? { result: page.narrow.result as "ok" | "failed" } : {}) }, page.ask));
       return json(res, 200, await store.calls({ ...scope, tool: text(q, "tool", /^[a-z_]{1,60}$/), limit: limit(q, 100, 500) }));

@@ -10,11 +10,12 @@ import { toast } from "sonner";
 import { Policy } from "@/components/agent-parts";
 import { KeyOnce } from "@/components/key-once";
 import { useAgain } from "@/components/password-again";
+import { DataTable } from "@/components/data-table";
 import { Empty, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { api, type Agent, type AgentList, type Mode, type ModeList, type NewAgent } from "@/lib/api";
 import { agentState, keyKindOf, keyUnderRules, splitAgents, type KeyKind } from "@/lib/agents";
 import { ago, when } from "@/lib/format";
@@ -222,6 +223,7 @@ export function ConnectPage() {
           const { coding, others } = splitAgents(list.agents);
           // programs a person made by hand with a key of their own, before every agent was the product's (from the Agents page, #328)
           const byHand = others.filter((a) => !a.defined);
+          const titleOf = (a: Agent) => modeList?.modes.find((m) => m.name === a.role)?.title ?? a.role;
           return (
             <>
               {made ? <KeyOnce made={made} onDone={() => setMade(undefined)} /> : null}
@@ -240,24 +242,25 @@ export function ConnectPage() {
               {byHand.length ? (
                 <Section title="Agents made by hand">
                   <p className="text-sm text-muted-foreground">Programs a person added with a key of their own. They keep working; a Tester or a Developer key above is the way to connect a new one.</p>
-                  <div className="rounded-lg border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Agent</TableHead>
-                          <TableHead>Works as</TableHead>
-                          <TableHead>State</TableHead>
-                          <TableHead>Last used</TableHead>
-                          <TableHead className="w-1/3" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {byHand.map((a) => (
-                          <ByHandRow key={a.id} agent={a} list={list} title={modeList?.modes.find((m) => m.name === a.role)?.title ?? a.role} onChanged={loaded.reload} />
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  <DataTable
+                    rows={byHand}
+                    rowKey={(a) => a.id}
+                    columns={[
+                      { id: "agent", head: "Agent", sort: (a) => a.name, cell: () => null },
+                      { id: "as", head: "Works as", sort: (a) => titleOf(a), cell: () => null },
+                      { id: "state", head: "State", sort: (a) => agentState(a), cell: () => null },
+                      { id: "used", head: "Last used", sort: (a) => a.lastUsed, first: "desc", cell: () => null },
+                      { id: "act", head: "", headClassName: "w-1/3", cell: () => null },
+                    ]}
+                    row={(a) => <ByHandRow agent={a} list={list} title={titleOf(a)} onChanged={loaded.reload} />}
+                    filters={[
+                      { id: "as", label: "Works as", value: (a) => titleOf(a) },
+                      { id: "state", label: "State", value: (a) => agentState(a) },
+                    ]}
+                    text={(a) => `${a.name} ${titleOf(a)}`}
+                    find="Agent, e.g. test runner"
+                    empty="No agent was made by hand."
+                  />
                 </Section>
               ) : null}
               {tests !== undefined ? (

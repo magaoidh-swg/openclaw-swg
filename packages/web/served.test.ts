@@ -195,6 +195,29 @@ describe("the lists the service pages (#455)", () => {
     expect(given.gifts).toHaveLength(1);
   });
 
+  it("gives what was decided and what ran without asking a page at a time, each with its plan, and the waiting list as before (#465)", async () => {
+    const { store, page, get } = await start();
+    const ask = { role: "support", client: "", reason: "over the reward table", expires: "2099-01-01T00:00:00.000Z" };
+    for (let i = 0; i < 30; i++) await store.addApproval({ ...ask, tool: i % 3 ? "grant" : "world", args: JSON.stringify({ player: i === 4 ? "tobin" : "kira" }) }, NOW, { state: i % 10 === 9 ? "failed" : "done", by: "operator", result: "ok" });
+    for (let i = 0; i < 28; i++) await store.addApproval({ ...ask, role: "storyteller", tool: "world", args: "{}" }, NOW, { state: "done", by: "storyteller", result: "ok", how: "autonomy" });
+    const waiting = await store.addApproval({ ...ask, tool: "grant", args: "{}" }, NOW);
+    const decided = (await page("approvals?state=decided&offset=25&limit=25")) as Page & { actions: boolean };
+    expect(decided).toMatchObject({ actions: false, offset: 25, matched: 30, total: 30 });
+    expect(decided.rows.at(-1)).toMatchObject({ id: 1, state: "done" });
+    expect(await page("approvals?state=decided&offset=0&ended=failed")).toMatchObject({ matched: 3, total: 30 });
+    expect(await page("approvals?state=decided&offset=0&tool=world&q=kira")).toMatchObject({ matched: 10, total: 30 });
+    expect(await page("approvals?state=decided&offset=0&q=tobin")).toMatchObject({ matched: 1, total: 30 });
+    expect(await page("approvals?state=unasked&offset=0&limit=100&sort=when")).toMatchObject({ matched: 28, total: 28 });
+    expect(await page("approvals?state=unasked&offset=0&who=support")).toMatchObject({ matched: 0, total: 28 });
+    expect((await get("approvals?state=unasked&choices=1")).body).toEqual({ who: [{ value: "storyteller", count: 28 }], tool: [{ value: "world", count: 28 }], ended: [{ value: "done", count: 28 }] });
+    expect(refusal(await get("approvals?state=sometimes&offset=0"))).toMatch(/^state: one of waiting, decided, unasked, /);
+    // without offset: the answer the page's "Waiting for you" and the count beside the menu read
+    const list = (await get("approvals?state=waiting")).body as { actions: boolean; approvals: Array<{ id: number }>; waits: unknown[]; runs: unknown[] };
+    expect(list.approvals.map((a) => a.id)).toEqual([waiting.id]);
+    expect(list).toMatchObject({ actions: false, waits: [], runs: [] });
+    expect(((await get("approvals?state=decided")).body as { approvals: unknown[] }).approvals).toHaveLength(30);
+  });
+
   it("gives the Stories page up to 500 stories, and the tools the 50 they always got", async () => {
     const { store, get } = await start();
     for (let i = 0; i < 60; i++) await store.openStory({ id: `tale-${String(i).padStart(3, "0")}`, player: `p${i}`, title: `Tale ${i}`, brief: "b" }, NOW);

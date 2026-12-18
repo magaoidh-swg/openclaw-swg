@@ -21,6 +21,24 @@ export function subjectWords(kind: string, subject: string): string {
   }
 }
 
+/** The kind of thing a piece of feedback is about, as the list's select "About" says it. */
+export function aboutWords(kind: string): string {
+  switch (kind) {
+    case "ticket":
+      return "a ticket";
+    case "story":
+      return "a story";
+    case "approval":
+      return "a call an agent made";
+    case "studio_turn":
+      return "a reply of the Studio";
+    case "turn":
+      return "an answer an agent gave in game";
+    default:
+      return kind;
+  }
+}
+
 /** Where the subject is shown in this application; undefined when it has no page of its own. */
 export function subjectLink(kind: string, subject: string): string | undefined {
   switch (kind) {

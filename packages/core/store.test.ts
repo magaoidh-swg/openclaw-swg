@@ -108,6 +108,69 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.calls({ player: who, turns: [] })).toEqual([]);
     });
 
+    it("pages what was decided and what ran without asking (#465): each to its first row, filtered and counted over all of it", async () => {
+      const s = await get();
+      const at = (m: number) => new Date(Date.parse("2026-12-18T10:00:00.000Z") + m * 60_000).toISOString();
+      // a role of this run's own: the store is shared with the other tests, and on PostgreSQL with earlier runs
+      const role = `r${run}`;
+      const agent = await s.addAgent({ id: `a-${[...run.padStart(8, "0").slice(-8)].reverse().join("")}`, name: `Helper ${run}`, role, tokenHash: `h${run}`.padEnd(64, "0") }, at(0));
+      const ask = { role, client: "", expires: at(600), reason: "over the reward table for the character's level" };
+      // 40 a person decided (30 ran, 6 failed, 4 refused), 33 that ran by a mode's autonomy, 3 still waiting
+      const ids: number[] = [];
+      for (let i = 0; i < 40; i++) {
+        const base = { ...ask, ...(i % 4 === 1 ? { agent: agent.id } : {}), tool: i % 5 ? "grant" : "world", args: JSON.stringify({ player: i === 7 ? "tobin" : "kira", amount: 100 + i }) };
+        if (i < 36) ids.push((await s.addApproval(base, at(i), { state: i % 6 === 5 ? "failed" : "done", by: "operator", result: i % 6 === 5 ? "error: the game did not answer" : "ok" })).id);
+        else {
+          const a = await s.addApproval(base, at(i));
+          expect(await s.decideApproval(a.id, "refused", "operator", at(i), "not this week")).toBe(true);
+          ids.push(a.id);
+        }
+      }
+      for (let i = 0; i < 33; i++) await s.addApproval({ ...ask, tool: "world", args: "{}" }, at(100 + i), { state: "done", by: role, result: "ok", how: "autonomy" });
+      const waiting: number[] = [];
+      for (let i = 0; i < 3; i++) waiting.push((await s.addApproval({ ...ask, tool: "grant", args: "{}" }, at(200 + i))).id);
+      const decided = { states: ["approved", "refused", "expired", "done", "failed"] as const, unasked: false, role };
+      const first = await s.approvalsPage(decided, {}, { offset: 0, limit: 25 });
+      expect(first).toMatchObject({ offset: 0, matched: 40, total: 40 });
+      const second = await s.approvalsPage(decided, {}, { offset: 25, limit: 25 });
+      // the newest first, to the first one ever decided, none twice and none left out
+      expect([...first.rows, ...second.rows].map((a) => a.id)).toEqual([...ids].reverse());
+      expect(first.rows[0]?.state).toBe("refused");
+      expect(second.rows.at(-1)).toMatchObject({ id: ids[0], state: "done", decidedBy: "operator" });
+      // the oldest decision first: by the time it was decided
+      expect((await s.approvalsPage(decided, {}, { offset: 0, limit: 3, sort: { by: "when", dir: "asc" } })).rows.map((a) => a.id)).toEqual(ids.slice(0, 3));
+      // the selects and the text reach all of it
+      expect(await s.approvalsPage(decided, { ended: "failed" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 6, total: 40 });
+      expect(await s.approvalsPage(decided, { ended: "refused", tool: "grant" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 4, total: 40 });
+      expect(await s.approvalsPage(decided, { who: agent.id }, { offset: 0, limit: 25 })).toMatchObject({ matched: 10, total: 40 });
+      expect(await s.approvalsPage(decided, { who: role }, { offset: 0, limit: 25 })).toMatchObject({ matched: 30, total: 40 });
+      expect(await s.approvalsPage(decided, {}, { offset: 0, limit: 25, q: "TOBIN" })).toMatchObject({ matched: 1, total: 40 });
+      expect(await s.approvalsPage(decided, {}, { offset: 0, limit: 25, q: `helper ${run} world` })).toMatchObject({ matched: 2, total: 40 });
+      expect(await s.approvalChoices(decided)).toEqual({
+        who: [
+          { value: role, count: 30 },
+          { value: agent.id, count: 10, word: `Helper ${run}` },
+        ],
+        tool: [
+          { value: "grant", count: 32 },
+          { value: "world", count: 8 },
+        ],
+        ended: [
+          { value: "done", count: 30 },
+          { value: "failed", count: 6 },
+          { value: "refused", count: 4 },
+        ],
+      });
+      // what ran without asking is a list of its own
+      const unasked = await s.approvalsPage({ unasked: true, role }, {}, { offset: 25, limit: 25 });
+      expect(unasked).toMatchObject({ offset: 25, matched: 33, total: 33 });
+      expect(unasked.rows).toHaveLength(8);
+      expect(unasked.rows.every((a) => a.how === "autonomy")).toBe(true);
+      // and the list the tools and the page's "waiting" read is as it was
+      expect((await s.approvals({ states: ["waiting"], role })).map((a) => a.id)).toEqual([...waiting].reverse());
+      expect(await s.approvals({ role, limit: 500 })).toHaveLength(76);
+    });
+
     it("pages events, turns, tells and gifts in the service (#455): no value sorts last, a row is found by its number, and each list counts its own choices", async () => {
       const s = await get();
       const ts = "2026-12-17T10:00:00.000Z";
