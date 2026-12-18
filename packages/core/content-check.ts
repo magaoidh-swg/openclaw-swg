@@ -14,6 +14,7 @@
 import { checkPhases, type ArcPhase } from "./arc.js";
 import { checkContent, ContentProblem, type ContentInput } from "./content.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameKind, type NameRef, type NameVerdict } from "./names.js";
+import { storyCastProblems } from "./cast.js";
 import { everyQuest, planRefs, type Plan } from "./plan.js";
 import { scheduleProblemsIn, scheduleRefusal } from "./schedule.js";
 import { scopeProblemsIn } from "./scope-store.js";
@@ -107,8 +108,12 @@ export async function checkDraft(deps: CheckDeps, body: Record<string, unknown>,
     if (e instanceof ContentProblem) return refused([e.message], e.message);
     throw e;
   }
-  if (input.kind === "story" && deps.verifyStory) {
-    const problems = await deps.verifyStory(JSON.parse(input.data) as Plan);
+  if (input.kind === "story") {
+    const plan = JSON.parse(input.data) as Plan;
+    // with a game, verifyStory (the driver's check) reads the cast entries; without one, the store still can
+    const castProblems = deps.verifyStory ? [] : (await storyCastProblems(plan, (id) => store.getContent(id))).problems;
+    const gameProblems = deps.verifyStory ? await deps.verifyStory(plan) : [];
+    const problems = [...castProblems, ...gameProblems];
     if (problems.length) return refused(problems, `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${numbered(problems)}`);
   }
   if (input.kind === "event" && deps.verifyEvent) {

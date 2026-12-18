@@ -32,10 +32,12 @@
  *
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
+import { castAppearance, castIds, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
 import { branchQuest, choiceOf, everyQuest, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
 import type { Store } from "../../packages/core/store.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
+import { knowsOf } from "./voice.js";
 import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../packages/core/zones.js";
 
 /** A comm relic that is a plain window: a message with no speaker's face. */
@@ -78,6 +80,12 @@ export interface RunState {
   version: number;
   player: string;
   plan: Plan;
+  /**
+   * What each cast entry a scene names resolved to when this plan was taken (#498): the creature, the
+   * title, the bearing, and who it is. A later edit of the entry does not change a story in play.
+   * Keyed by the entry's id. Absent when the plan names none, and on a run started before entries could be named.
+   */
+  faces?: Record<string, CastAppearance>;
   /** Which quest (from 0) and which of its journal tasks (from 1; 0 before the first opens). */
   quest: number;
   task: number;
@@ -165,7 +173,7 @@ export interface StoryRunDeps {
    * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
    * server has no model to ask, and the in-game agent is woken to answer as before.
    */
-  speak?: (ev: AgentEvent, part: { character: string; about: string; world: string; place: string; planet?: string; rehearsal?: boolean }) => Promise<void>;
+  speak?: (ev: AgentEvent, part: { character: string; about: string; knows?: string[]; world: string; place: string; planet?: string; rehearsal?: boolean }) => Promise<void>;
 }
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
@@ -395,15 +403,45 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
   }
 
+  /**
+   * What the plan's cast entries resolve to, keeping any resolution the run already holds. A new id is
+   * read now; one already resolved stays as it was, so a later edit of the entry does not change a run.
+   */
+  async function facesFor(plan: Plan, kept?: RunState["faces"]): Promise<RunState["faces"]> {
+    const out: NonNullable<RunState["faces"]> = { ...kept };
+    const needed = castIds(plan).filter((id) => !out[id]);
+    if (!needed.length) return Object.keys(out).length ? out : undefined;
+    const store = await d.store();
+    const { problems } = await storyCastProblems(plan, (id) => store.getContent(id));
+    const fresh = problems.filter((problem) => needed.some((id) => problem.includes(id)));
+    if (fresh.length) throw new Refusal(fresh.join("\n"));
+    for (const id of needed) {
+      const entry = await store.getContent(id);
+      if (!entry) throw new Refusal(`${id} is not an approved cast entry of the lore`);
+      const face = castAppearance(entry);
+      out[id] = { ...face, knows: knowsOf(entry.data) };
+    }
+    return out;
+  }
+
+  /** How one group is staged: its own creature, or the cast entry as it was resolved for this run. */
+  function stagedCast(run: RunState, group: PlanCast): { mobile: string; name?: string; mood?: string } {
+    if (group.creature) return { mobile: group.creature, name: group.name };
+    const face = group.cast ? run.faces?.[group.cast] : undefined;
+    if (!face) throw new Refusal(`${group.cast ?? group.id} is not an approved cast entry of the lore`);
+    return { mobile: face.mobile, name: group.name ?? face.title, ...(face.mood ? { mood: face.mood } : {}) };
+  }
+
   /** Spawn one cast group next to the player; the game takes six at a time. */
   async function enter(run: RunState, sceneId: string, group: PlanCast, hold: boolean): Promise<string[]> {
+    const look = stagedCast(run, group);
     const made: string[] = [];
     for (let left = group.count; left > 0; left -= SCENE_CALL_MAX) {
       const text = await d.scene({
         player: run.player,
         scene: sceneId,
-        mobile: group.creature,
-        name: group.name,
+        mobile: look.mobile,
+        name: look.name,
         count: Math.min(left, SCENE_CALL_MAX),
         radius: group.count > 1 ? 8 : 4,
         level: group.level,
@@ -413,7 +451,9 @@ export function createStoryRunner(d: StoryRunDeps) {
         // a rehearsal has no story record to log to
         ...(run.rehearsal ? {} : { story: run.story }),
       });
-      made.push(...oidsIn(text));
+      const ids = oidsIn(text);
+      if (look.mood) for (const oid of ids) await d.actor(oid, "mood", { text: look.mood });
+      made.push(...ids);
     }
     return made;
   }
@@ -798,8 +838,9 @@ export function createStoryRunner(d: StoryRunDeps) {
     const plan = JSON.parse(content.data) as Plan;
     const problems = await d.verify(plan);
     if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+    const faces = await facesFor(plan);
     const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan, d.speak !== undefined));
-    const run: RunState = { story, content: content.id, version: content.version, player, plan, quest: 0, task: 0, state: "running" };
+    const run: RunState = { story, content: content.id, version: content.version, player, plan, ...(faces ? { faces } : {}), quest: 0, task: 0, state: "running" };
     await save(run);
     await setActive(story, true);
     await note(story, "run", `started from ${content.id} (version ${content.version}) for ${player}: ${plan.quests.length} quest(s)`);
@@ -949,9 +990,10 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (!(await d.online(player))) throw new Refusal(`${player} is not online: a rehearsal is played for a character who is in the world`);
       const problems = await d.verify(plan);
       if (problems.length) throw new Refusal(`"${content.title}" cannot be rehearsed as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+      const faces = await facesFor(plan);
       const id = `rh-${Math.random().toString(36).slice(2, 12).padEnd(8, "0")}`;
       const until = new Date(Date.parse(d.iso()) + REHEARSAL_MINUTES * 60_000).toISOString();
-      const run: RunState = { story: id, content: content.id, version: content.version, player, plan, quest: step?.quest ?? 0, task: 0, state: "running", rehearsal: { mode: step ? "step" : "story", by, until, boot: await d.boot(), ...(step ? {} : { held: true }) } };
+      const run: RunState = { story: id, content: content.id, version: content.version, player, plan, ...(faces ? { faces } : {}), quest: step?.quest ?? 0, task: 0, state: "running", rehearsal: { mode: step ? "step" : "story", by, until, boot: await d.boot(), ...(step ? {} : { held: true }) } };
       await save(run);
       await setActive(id, true);
       await note(id, "run", `rehearsal of ${content.id} (version ${content.version}, ${content.state}) for ${player}, started by ${by}: ${step ? `step ${step.step + 1} of quest ${step.quest + 1} alone, no quest in the journal` : `the whole story, ${plan.quests.length} quest(s), nothing paid`}`);
@@ -1003,6 +1045,7 @@ export function createStoryRunner(d: StoryRunDeps) {
             const problems = same ? await d.verify(draft.plan) : [];
             if (same && !problems.length) {
               changed = ` from the draft as it is now (version ${draft.version}; it was version ${run.version})`;
+              run.faces = await facesFor(draft.plan, run.faces);
               run.plan = draft.plan;
               run.version = draft.version;
               await save(run);
@@ -1042,7 +1085,9 @@ export function createStoryRunner(d: StoryRunDeps) {
           if (problems.length) throw new Refusal(`the draft as it is now (version ${draft.version}) cannot be played as the game is now, so nothing was set up:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
         }
         const changed = draft.version !== run.version ? ` from the draft as it is now (version ${draft.version}; it was version ${run.version})` : "";
+        const faces = await facesFor(draft.plan, run.faces);
         await clear(run, true);
+        run.faces = faces;
         run.plan = draft.plan;
         run.version = draft.version;
         run.quest = q;
@@ -1112,13 +1157,19 @@ export function createStoryRunner(d: StoryRunDeps) {
               const quest = run.plan.quests[run.quest] as PlanQuest;
               const present = step.cast.filter((c) => (scene.actors[c.id] ?? []).length);
               const said = (ev.text ?? "").toLowerCase();
-              const lead = present.find((c) => c.name && said.includes(c.name.toLowerCase())) ?? present.find((c) => step.beats.some((b) => "actor" in b && b.actor === c.id)) ?? present[0];
+              const called = (c: PlanCast) => c.name ?? (c.cast ? run.faces?.[c.cast]?.title : undefined);
+              const lead = present.find((c) => {
+                const name = called(c);
+                return name !== undefined && said.includes(name.toLowerCase());
+              }) ?? present.find((c) => step.beats.some((b) => "actor" in b && b.actor === c.id)) ?? present[0];
               if (!lead || scene.actors[lead.id]?.[0] !== ev.actor) break;
               const lines = step.beats.flatMap((b) => ("say" in b && b.actor === lead.id ? [`"${b.say}"`] : []));
+              const face = lead.cast ? run.faces?.[lead.cast] : undefined;
               void d
                 .speak(ev, {
-                  character: lead.name ?? lead.creature.replaceAll("_", " "),
+                  character: lead.name ?? face?.title ?? (lead.creature ? lead.creature.replaceAll("_", " ") : lead.id),
                   about: [
+                    face?.about ?? "",
                     `A character in the story "${quest.title}": ${quest.text}`,
                     `This scene, "${step.title}": ${step.text}`,
                     lines.length ? `What you say in this scene: ${lines.join(" ")}` : "",
@@ -1127,6 +1178,7 @@ export function createStoryRunner(d: StoryRunDeps) {
                   ]
                     .filter(Boolean)
                     .join("\n"),
+                  ...(face ? { knows: face.knows } : {}),
                   // the service adds what anyone on the planet knows: the setting, its news, the arcs that ended there (#335)
                   world: "",
                   place: `${step.place}, on the planet ${step.planet}`,

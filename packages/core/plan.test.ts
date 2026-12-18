@@ -203,6 +203,20 @@ describe("a playable story", () => {
     expect(text).toContain("Pays: 4000 credits, item_stimpack_a_02_01 x2");
   });
 
+  it("a scene's group names a cast entry in place of a creature, and never both (#498)", () => {
+    const scene = (cast: Record<string, unknown>) => ({ quests: [{ title: "Hear her", text: "She waits at the well.", steps: [{ kind: "scene", title: "At the well", text: "Hear her out.", planet: "tatooine", x: 3470, z: -4850, place: "The well", cast: [cast], beats: [{ actor: "vess", say: "You came." }] }] }] });
+    const plan = checkPlan(scene({ id: "vess", cast: "vess-tarkin-k3f9" }));
+    const step = plan.quests[0]?.steps[0];
+    const group = step?.kind === "scene" ? step.cast[0] : undefined;
+    expect(group).toEqual({ id: "vess", cast: "vess-tarkin-k3f9", count: 1, fights: false, enters: "start" });
+    expect(planRefs(plan).creatures).toEqual([]);
+    expect(planOutline(plan)).toContain("Cast: cast vess-tarkin-k3f9 [cast vess-tarkin-k3f9]");
+    expect(planOutline(checkPlan(scene({ id: "vess", cast: "vess-tarkin-k3f9", name: "Vess" })))).toContain("Cast: Vess [cast vess-tarkin-k3f9]");
+    expect(() => checkPlan(scene({ id: "vess", creature: "noble", cast: "vess-tarkin-k3f9" }))).toThrow(/give creature .* or cast .* one of them/);
+    expect(() => checkPlan(scene({ id: "vess" }))).toThrow(/give creature .* or cast .* one of them/);
+    expect(() => checkPlan(scene({ id: "vess", cast: "Vess" }))).toThrow(/cast: the id of a cast entry of the lore/);
+  });
+
   it("names what must exist in the game, and maps steps to journal tasks", () => {
     const plan = checkPlan(PLAN);
     expect(planRefs(plan)).toEqual({ planets: ["tatooine"], creatures: ["smuggler", "thug"], items: ["item_stimpack_a_02_01"], buffs: [], relics: ["relic_comm_trandoshan_male"], templates: [] });

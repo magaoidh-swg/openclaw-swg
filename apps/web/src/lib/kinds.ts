@@ -80,7 +80,7 @@ export const KINDS: Record<ContentKind, KindWords> = {
     label: "character",
     what: "A recurring character of yours: who they are, how they talk, what they want and know.",
     reaches: "Nobody until it is placed. Then the one character a scene is staged for, or everyone who walks up to it where a world change put it.",
-    carriedBy: "A character spawned in the world: by an agent in a scene, or as a world change, such as one an arc's phase lists.",
+    carriedBy: "A character spawned in the world: by an agent in a scene, by a playable story's scene that names this entry, or as a world change, such as one an arc's phase lists.",
     sees: "A named character standing in the world, who speaks. One placed to answer replies to what a player says to it, a line at a time, from what its entry says it knows.",
     example: {
       title: "Vess Tarkin",

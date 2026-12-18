@@ -4073,7 +4073,8 @@ sequenceDiagram
 | The service restarts | Nothing is lost: the run is in the store. A scene whose lines were being said is set up again at the next login, or with `story action=restage` |
 | The player abandons the quest | Everything placed for it is taken out, and the story is closed as abandoned |
 | The character is offline when it is started | It starts at their next login |
-| Can a started story be changed? | No. A run keeps the plan as it was when it started; an edit of the lore changes the next start |
+| Can a started story be changed? | No. A run keeps the plan as it was when it started, and the cast entries it resolved then; an edit of the lore changes the next start |
+| A scene's character is a cast entry | The group names `cast`, the entry's id, instead of `creature` (never both). Save and approval refuse unless that entry exists, is a cast entry, is approved, names a creature, and is for the step's planet: the sentence names both planets. Staged, the character is that creature, under the entry's title unless the group gives a name, with the entry's bearing. One that answers by itself is told the entry's summary, its text and what it knows, as a placed character is. The run stores that resolution when it starts, with the plan, so a restart of the service keeps it and a later edit of the entry does not change the run |
 | What can a scene not do? | Branch on what the player says. The beats are played in order; anything the player says is answered by the in-game agent, outside the script. A story branches on a `choice`: what the player picks in a window |
 
 #### A choice

@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A playable story's scene names a cast entry of the lore (#498)
+
+- A scene's cast group takes `cast` (the id of a cast entry) in place of `creature`, never both.
+  Saving and approving check that the entry exists, is a cast entry, is approved, names a creature,
+  and is for the planet of the step. A step on another planet is refused with both planets in the sentence.
+- When the scene is staged, the character is that creature, under the entry's title unless the group
+  gives a name, with the entry's bearing. A character that answers by itself is told who it is from
+  the entry: its summary, its text and what it knows.
+- A story in play keeps that resolution from when it started. A later edit of the entry changes the
+  next start, not the run. The story form offers the lore's cast entries in the scene's cast group.
+- No store migration.
+
 ### Testing on a stack: what a check makes on a deployed server (documents only)
 
 - `gm-in-game-test` has one more rule that was broken once: what a check makes on a deployed server is removed by

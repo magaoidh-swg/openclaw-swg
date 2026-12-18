@@ -10,6 +10,7 @@ import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { SceneCastFields } from "@/components/scene-cast";
 import { catalogKindOf } from "@/lib/catalog";
 import { fieldsShown, isRecord, keepShown, oneOf, type FieldSpec } from "@/lib/schema";
 
@@ -156,15 +157,19 @@ export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "
   // Wherever a planet, an x and a z are asked for, the place can be picked from the game's own map.
   const placed = ["planet", "x", "z"].every((key) => visible.includes(key));
   const chosen = ["action", "kind"].map((key) => held[key]).filter((v): v is string => typeof v === "string");
+  // a scene's cast group: a creature of the game or a cast entry of the lore, one control for the two fields
+  const castPair = Boolean(properties.creature && properties.cast && /cast entry of the lore/.test(properties.cast.description ?? ""));
+  const write = (next: Record<string, unknown>) => onChange(all ? next : keepShown(properties, required, next));
   return (
     <div className="flex flex-col gap-4">
+      {castPair ? <SceneCastFields id={`${id}-who`} held={held} onChange={write} /> : null}
       {placed ? (
         <PlacePicker
           planet={typeof held.planet === "string" ? held.planet : undefined}
           onPick={(p) => onChange({ ...held, planet: p.planet, x: p.x, z: p.z, ...("place" in properties && !held.place ? { place: p.name.slice(0, 40) } : {}) })}
         />
       ) : null}
-      {visible.map((key) => (
+      {visible.filter((key) => !(castPair && (key === "creature" || key === "cast"))).map((key) => (
         <SchemaField key={key} path={`${id}-${key}`} name={key} spec={properties[key] ?? {}} required={required.includes(key)} value={held[key]} chosen={chosen} onChange={(v) => set(key, v)} />
       ))}
       {placed && held.kind !== "gcw" && held.kind !== "weather" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => onChange({ ...held, x, z })} /> : null}

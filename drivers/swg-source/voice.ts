@@ -24,6 +24,7 @@ import { phasesOf } from "../../packages/core/arc.js";
 import type { WriteNews } from "../../packages/core/news.js";
 import { CANON_STATES, type Store } from "../../packages/core/store.js";
 import { everyoneKnows, happenedHere, PAST_KEY, pastOf, type Ended } from "../../packages/core/voice-world.js";
+import { castAppearance } from "../../packages/core/cast.js";
 import { ANSWERS_ID, type WorldSpec } from "../../packages/core/world.js";
 import { forGameChat, type AgentEvent } from "./bridge.js";
 
@@ -139,19 +140,6 @@ interface Said {
 export function unsaidWhy(message: string, player: string): string {
   if (/target is not an online player/.test(message)) return `${player} is not online`;
   return `the game refused it: ${message.replace(/^the bridge refused actor:\s*/, "").slice(0, 200)}`;
-}
-
-/** The cast entry's own details ("owes: a smuggler"), as lines. The creature and its bearing are not about who it is. */
-function details(data: string): string {
-  try {
-    const value = JSON.parse(data) as Record<string, unknown>;
-    return Object.entries(value)
-      .filter(([key, held]) => key !== "mobile" && key !== "mood" && (typeof held === "string" || typeof held === "number" || typeof held === "boolean"))
-      .map(([key, held]) => `${key}: ${String(held)}`)
-      .join("\n");
-  } catch {
-    return "";
-  }
 }
 
 /** A list of facts as the Studio takes it: each one line, none empty, not too long and not too many. */
@@ -274,9 +262,10 @@ export function createVoice(d: VoiceDeps): Voice {
     const spec = JSON.parse(held.spec) as WorldSpec;
     if (!spec.answers) return undefined;
     const cast = spec.cast ? await store.getContent(spec.cast) : undefined;
+    const face = cast ? castAppearance(cast) : undefined;
     const character = spec.name ?? cast?.title ?? spec.mobile?.replaceAll("_", " ") ?? "someone";
     const own = aboutParts(spec.about);
-    const about = [cast ? [cast.summary, cast.text, details(cast.data)].filter(Boolean).join("\n") : "", own.who].filter(Boolean).join("\n");
+    const about = [face?.about ?? "", own.who].filter(Boolean).join("\n");
     const knows = facts([...(cast ? knowsOf(cast.data) : []), ...own.knows]);
     let world = "";
     if (held.arc) {
