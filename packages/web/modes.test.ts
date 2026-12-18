@@ -2,7 +2,7 @@
 // comes from, and a typed list of test characters.
 import { describe, expect, it } from "vitest";
 import { APPROVAL_POLICIES } from "../core/approvals.ts";
-import { autonomyConfirm, countLine, heldBy, modeTitle, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "../../apps/web/src/lib/modes.ts";
+import { countCap, countLine, heldBy, modeTitle, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "../../apps/web/src/lib/modes.ts";
 import { DEVELOPER, MODES } from "../../drivers/swg-source/roles.ts";
 
 /** The modes as /api/modes names them. */
@@ -19,10 +19,8 @@ describe("the Agents page", () => {
   it("names a mode's list and its counts before it acts alone, and today's use as a line", () => {
     const gm = MODES.find((m) => m.name === "gamemaster");
     const may = gm?.autonomy?.may.map((m) => m.words) ?? [];
-    const text = autonomyConfirm("Game master", may, gm?.autonomy?.counts ?? []);
-    expect(text.split("\n")[0]).toBe("Game master will do this with nobody asked:");
-    expect(text).toContain("while an approved arc's phase runs");
-    expect(text).toContain("At most 3 world changes placed by hand in a day; more wait for you.");
+    expect(may.join(" ")).toContain("while an approved arc's phase runs");
+    expect((gm?.autonomy?.counts ?? []).map(countCap)).toContain("At most 3 world changes placed by hand in a day; more wait for you.");
     expect(countLine({ words: "world changes placed by hand", perDay: 3, used: 1 })).toBe("1 of 3 world changes placed by hand today");
   });
 

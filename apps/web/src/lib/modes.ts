@@ -16,10 +16,8 @@ export const POLICY_WORDS: Record<Policy, { label: string; means: string }> = {
   all: { label: "Every change waits", means: "Reading runs at once. Anything that changes the game waits for you on the Approvals page." },
 };
 
-/** The sentence a person confirms before an agent acts alone: its list, in words. */
-export function autonomyConfirm(title: string, may: readonly string[], counts: ReadonlyArray<{ words: string; perDay: number }>): string {
-  return [`${title} will do this with nobody asked:`, ...may.map((m) => `- ${m}`), ...counts.map((c) => `At most ${c.perDay} ${c.words} in a day; more wait for you.`), "Everything held still waits for you. Go on?"].join("\n");
-}
+/** A count of a mode's autonomy as the cap a person confirms before the agent acts alone: "At most 3 world changes placed by hand in a day; more wait for you." */
+export const countCap = (c: { words: string; perDay: number }) => `At most ${c.perDay} ${c.words} in a day; more wait for you.`;
 
 /** A count of a mode's autonomy and today's use, as a line: "1 of 3 world changes placed by hand today". */
 export const countLine = (c: { words: string; perDay: number; used: number }) => `${c.used} of ${c.perDay} ${c.words} today`;

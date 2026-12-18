@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Mode, type ModeList } from "@/lib/api";
 import { when } from "@/lib/format";
-import { autonomyConfirm, countLine, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords } from "@/lib/modes";
+import { countCap, countLine, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords } from "@/lib/modes";
 import { useAgain } from "@/components/password-again";
 
 /** A part of an agent's settings: a small heading and what is under it. `aside`: a link or a count beside the heading. */
@@ -106,11 +106,22 @@ export function Policy({ mode, title, actions, onSaved, note }: { mode: Mode; ti
         <p className="text-sm font-medium">{words.label}</p>
       )}
       <AlertDialog open={confirming && Boolean(mode.autonomy)} onOpenChange={(open) => (open ? undefined : setConfirming(false))}>
-        <AlertDialogContent>
+        <AlertDialogContent className="data-[size=default]:sm:max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle>Let {named} act alone?</AlertDialogTitle>
-            <AlertDialogDescription className="whitespace-pre-line">{mode.autonomy ? autonomyConfirm(named, mode.autonomy.rules ? [...mode.autonomy.may, mode.autonomy.rules] : mode.autonomy.may, mode.autonomy.counts) : ""}</AlertDialogDescription>
+            <AlertDialogDescription>It does this with nobody asked. Everything held still waits for you.</AlertDialogDescription>
           </AlertDialogHeader>
+          {mode.autonomy ? (
+            <div className="flex max-h-[50vh] flex-col gap-2 overflow-y-auto">
+              <Marks items={mode.autonomy.may.map((text) => ({ text, mark: "yes" as const, key: text }))} />
+              {mode.autonomy.rules ? <p className="text-sm text-muted-foreground">{mode.autonomy.rules}</p> : null}
+              {mode.autonomy.counts.map((c) => (
+                <p key={c.words} className="text-sm text-muted-foreground">
+                  {countCap(c)}
+                </p>
+              ))}
+            </div>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
             <AlertDialogAction disabled={busy} onClick={() => void save("autonomous")}>

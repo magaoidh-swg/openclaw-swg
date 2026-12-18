@@ -112,6 +112,14 @@ game:
 5. Say in the pull request what you looked at, and what you could not: with no game no tool call
    succeeds.
 
+- **A control the open deployment refuses** (a policy that lets an agent act alone, a key, a prompt made live)
+  cannot be seen through with `SWG_MCP_WEB=open`: the service answers with what to set instead. To look at what
+  the page shows after it, start the service declared private for your own machine:
+  `SWG_MCP_WEB=private SWG_MCP_WEB_ALLOW=127.0.0.1 SWG_MCP_WEB_PROXIES=none` (it refuses to start with the
+  address list and no word about proxies).
+- **A page's Studio parts without a Studio** (an agent's model, the Writer's prompts): the page reads
+  `/studio/settings` and `/studio/prompts`. A few lines of `node:http` kept outside the repository that answer
+  those two with made-up models, on the port `GM_STUDIO_URL` names, are enough to look at them.
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and

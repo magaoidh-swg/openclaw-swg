@@ -122,8 +122,8 @@ export function modelOf(role: string, agents: readonly AgentModel[] | undefined,
   return { role, own: false, provider: answer.provider, model: answer.model, effort: answer.effort, ready: answer.ready, problem: answer.problem ?? null, warning: answer.warning ?? null, priced: answer.priced ?? false };
 }
 
-/** Whether the agent already runs the model recommended for it. */
-export const runsRecommended = (m: AgentModel): boolean => Boolean(m.recommended && m.own && m.recommended.provider === m.provider && m.recommended.model === m.model && m.recommended.effort === m.effort);
+/** Whether the agent's turns already run on the model recommended for it, its own or the job's it follows: nothing is recommended then. */
+export const runsRecommended = (m: AgentModel): boolean => Boolean(m.recommended && m.recommended.provider === m.provider && m.recommended.model === m.model && m.recommended.effort === m.effort);
 
 /** The switches of the ruleset that hold an agent, by its role: what its card shows as the ruleset's part. */
 const RULES_OF: Readonly<Record<string, readonly string[]>> = {

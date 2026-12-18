@@ -58,6 +58,10 @@ describe("the Agents page", () => {
     const follows = modelOf("support", [own], answer);
     expect(follows).toMatchObject({ role: "support", own: false, model: "claude-haiku-5-5", priced: true });
     expect(runsRecommended(follows as NonNullable<typeof follows>)).toBe(false);
+    // following the job on the very model that is recommended: nothing to recommend (#425); on another, there is
+    expect(runsRecommended({ ...own, own: false })).toBe(true);
+    expect(runsRecommended({ ...own, own: false, model: "claude-haiku-5-5" })).toBe(false);
+    expect(runsRecommended({ ...own, effort: "high" })).toBe(false);
     // a Studio older than a model for each agent lists none: the job's
     expect(modelOf("gamemaster", undefined, answer)?.model).toBe("claude-haiku-5-5");
     // a Studio that does not answer: nothing is said rather than a guess
