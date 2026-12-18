@@ -12,34 +12,25 @@ a release gives that heading its version and starts an empty one.
 
 ### One Game master reached by `/tell gm`, the Sandbox merged in (#510)
 
-**Read this before you update a running server.** **Store migration 47**, applied once at the first start, on
-SQLite and PostgreSQL, so that no running server becomes looser or narrower:
-
-- The Rules switch `sandbox` ("Who may use the Sandbox") becomes **`forSelf`** ("What a player may ask for
-  themselves"), with the same value, who saved it and when. Two switches are written beside it: **`forOthers`**
-  ("What a player may ask that touches another player") `nobody`, as the Sandbox always held, and **`forWorld`**
-  ("What a player may ask that changes the world for everyone") `everyone`, as the Game master always could. A
-  settings file that still says `rules.sandbox` is read as `forSelf`.
-- On SWG-Source, every name bound to the Sandbox (`staff`) is bound to the Game master, with its access, list,
-  lowest admin level, limits and prompt kept. A name of a Sandbox that was switched off is switched off too.
-  Tools a person switched off for the Sandbox under Custom stay off for the Game master, and a Sandbox whose
-  policy was "every change waits" makes the Game master's the same.
-- The Sandbox's agent row stays, hidden, with its log and its approvals; `SWG_MCP_TOKEN_STAFF` still opens it
-  alone, held as before. A new server makes no Sandbox. On Core3 the agent called Sandbox is renamed Game master
-  and keeps the mode id `staff`, with its names.
-
-After the update check two things. The game's chat server writes tells only to the names in its
-`agentChatName` and the service's `chatNames`: a new server is offered the names `gm` and `support`, and the
-Agents page warns about a name the game does not write tells for. And the Game master now takes a player's
-requests too, held by who the call touches (below): under Official nobody may ask for themselves.
+An existing store loses the Sandbox (store migration 47): its agent rows, its switched-off tools and its policy are deleted, its names are bound to the Game master, and the Rules switch `sandbox` becomes `forSelf`.
 
 - **One agent in game for what players ask for.** The Game master holds the Sandbox's tools (move, heal, spawn,
   badges, quests, gifts under the Rules, steering a rehearsal) beside its stories. The service decides each call
-  by who it touches, never the prompt or the name told: a call for the player who asked is held by `forSelf`, a
-  call that names another player by `forOthers`, a change for everyone (an arc, a world change, a headline, the
-  login message) by `forWorld`. A refusal names the rule, as the Rules page does, and is never parked for
-  approval. A request is refused outside a turn a player started. A ticket's approved plan is held by `forOthers`
-  and `forWorld` only.
+  by what it does and who it touches, never the prompt or the name told. Every tool and action of the in-game
+  roles has one class in a table in its driver (`CLASSES`: read, request, others, world, story, staged), and a
+  test fails for one that has none. A request for the player who asked is held by **`forSelf`** ("What a player
+  may ask for themselves"), a call that names another player by **`forOthers`**, a change for everyone (an arc,
+  a world change, a headline, the login message) by **`forWorld`**. A refusal names the rule, as the Rules page
+  does, and is never parked for approval. A ticket's approved plan is held by `forOthers` and `forWorld` only.
+- **A request only when a player asked.** A turn the game or the clock started (a scene sensed, a quest finished,
+  a player back) acts on its character only and makes no request: nobody asked. A call with a key outside a turn
+  makes none either. The turn keeps whether a player asked (`turn.asked`); an answer or a decision continues it.
+  "The team" is the told name's own list or what the game says (its admin table), never the name's access.
+- **A scene or a prop** is story work inside a playable story this server runs for that character; elsewhere, in
+  a turn a player asked, it is a request held by `forSelf`.
+- **Gifts.** A quest granted or completed, a badge, a collection's slot and the rewards of a quest the Game master
+  writes count as gifts: refused under "Gifts when asked" `never`, held to the reward table and the budgets, and
+  recorded as given.
 - **Profiles.** Official: nobody may ask for themselves, nobody for another, the world as the Game master's stories
   need. Relaxed: the team may ask for themselves. Developer: everyone may ask for themselves; still nobody for
   another player (only Custom, a person's choice, may open that).
@@ -49,7 +40,10 @@ requests too, held by who the call touches (below): under Official nobody may as
   "Request".
 - **A tell to an external agent** (a Writer name kept from before, or a name of the Writer, Tester, Developer or
   Reviewer) is refused with the reason `external`, and the sender is told where that agent is reached.
-- Store migration 47. Nothing in the game changes.
+- **Gone:** the Sandbox role on SWG-Source and its key `SWG_MCP_TOKEN_STAFF` there; reading `rules.sandbox` in a
+  settings file. On Core3 the agent called Sandbox is renamed Game master and keeps the mode id `staff`.
+- The game's chat server writes tells only to the names in its `agentChatName` and the service's `chatNames`: a
+  new server is offered `gm` and `support`. Nothing in the game changes.
 
 ### The lists still drawn by hand use the shared table (#489)
 

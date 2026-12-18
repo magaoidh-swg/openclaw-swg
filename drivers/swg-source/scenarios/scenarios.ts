@@ -51,7 +51,7 @@ export type Check =
 /** What a saved story must hold. */
 export type StoryNeed = "saved" | "a scene with spoken lines" | "a fight" | "a letter to find" | { places: number };
 
-export type ScenarioMode = "support" | "staff" | "gamemaster" | "author";
+export type ScenarioMode = "support" | "gamemaster" | "author";
 
 export interface Scenario {
   id: string;

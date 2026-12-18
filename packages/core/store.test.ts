@@ -909,6 +909,7 @@ if (url) {
           await s0.close();
           // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
           await admin.query(`delete from ${schema}.schema_migration where id in (43, 47)`);
+          await admin.query(`alter table ${schema}.turn drop column asked`);
           // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
           expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
           const s = await openStore({ databaseUrl: at(schema) });
@@ -945,6 +946,7 @@ if (url) {
           await sandboxBefore(s0, o);
           await s0.close();
           await admin.query(`delete from ${schema}.schema_migration where id = 47`);
+          await admin.query(`alter table ${schema}.turn drop column asked`);
           const s = await openStore({ databaseUrl: at(schema) });
           await expectSandboxMerged(s, o);
           await s.close();
@@ -1136,7 +1138,7 @@ async function expectRenamed(s: Store): Promise<void> {
   expect(RELAXED_BEFORE.caps).toBe("held");
 }
 
-/** Rows as the release before #510 left them: the Sandbox's agent, its names, its switch, its policy and its tools switched off. */
+/** Rows as the release before #510 left them: the Sandbox's agent, its names, its switch, its policy, its tools switched off, a turn. */
 const T47 = "2026-12-10T09:00:00.000Z";
 const tellName = (name: string, mode: string, access: TellName["access"], characters: string[] = [], level?: number): TellName => ({ name, mode, access, characters, on: true, greeting: "", answers: true, limits: { ...TURN_LIMITS_DEFAULT }, ...(level !== undefined ? { level } : {}) });
 async function sandboxBefore(s: Store, o: { core3?: boolean; sandboxOff?: boolean } = {}): Promise<void> {
@@ -1153,6 +1155,7 @@ async function sandboxBefore(s: Store, o: { core3?: boolean; sandboxOff?: boolea
   await s.saveTellName(tellName("GM", "staff", "staff", [], 10), "operator", T47);
   await s.saveTellName(tellName("Crew", "staff", "list", ["kira", "mira"]), "operator", T47);
   await s.saveTellName(tellName("Support", "support", "everyone"), "operator", T47);
+  await s.queueTurn({ kind: "tell", name: "GM", mode: "staff", player: "kira", lane: "gm:kira", tell: 1, text: "heal me" }, T47);
 }
 
 /** Migration 47 (#510): every name and access list kept, bound to the Game Master; the switch written out as three; nothing looser. */
@@ -1174,18 +1177,25 @@ async function expectSandboxMerged(s: Store, o: { core3?: boolean; sandboxOff?: 
   expect(names.Support).toMatchObject({ mode: "support", access: "everyone", on: true });
   const agents = Object.fromEntries((await s.agents()).map((a) => [a.id, a]));
   if (o.core3) {
-    // Core3's agent of the staff mode is its Game Master; one made by hand keeps its name
+    // Core3's agent of the staff mode is its Game Master; one made by hand keeps its name, and the mode its settings
     expect([agents["a-staff"]?.name, agents["a-mine"]?.name]).toEqual(["Game master", "Sandbox"]);
     expect(saved["mode.policy.gamemaster"]).toBeUndefined();
     expect(saved["agent.tools.off.gamemaster"]).toBeUndefined();
+    expect(saved["mode.policy.staff"]?.value).toBe("all");
   } else {
-    // the Sandbox's row is kept (its calls, its key), and its name: the service hides it
-    expect(agents["a-staff"]).toMatchObject({ name: "Sandbox", role: "staff" });
-    // a Sandbox whose every change waited makes the Game Master's wait too, and its tools switched off stay off
-    expect(saved["mode.policy.gamemaster"]).toMatchObject({ value: "all", by: "operator" });
-    expect(JSON.parse(saved["agent.tools.off.gamemaster"]?.value ?? "[]")).toEqual(["chronicle", "grant", "spawn"]);
+    // no backwards compatibility: the Sandbox's agents and settings are gone with its mode, and the Game Master's are its own
+    expect(agents["a-staff"]).toBeUndefined();
+    expect(agents["a-mine"]).toBeUndefined();
+    expect(agents["a-gm"]).toMatchObject({ name: "Game master" });
+    expect(saved["mode.policy.staff"]).toBeUndefined();
+    expect(saved["agent.tools.off.staff"]).toBeUndefined();
+    expect(saved["mode.policy.gamemaster"]).toBeUndefined();
+    expect(JSON.parse(saved["agent.tools.off.gamemaster"]?.value ?? "[]")).toEqual(["chronicle"]);
   }
-  expect(saved["mode.policy.staff"]?.value).toBe("all");
+  // a turn says whether a player asked for it; one from before is taken for one nobody asked for
+  expect((await s.turns({ player: "kira", limit: 5 })).map((t) => t.asked)).toEqual([false]);
+  const { turn } = await s.queueTurn({ kind: "tell", name: "GM", mode: "gamemaster", player: "mira", lane: "gm:mira", tell: 2, text: "heal me", asked: true }, T47);
+  expect((await s.getTurn(turn.n))?.asked).toBe(true);
 }
 
 /** Any other saved ruleset is left as it was by migration 43, and gets no row. */
@@ -1378,6 +1388,7 @@ describe("store helpers", () => {
       const db = new sqlite.DatabaseSync(f);
       // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
       db.exec("delete from schema_migration where id in (43, 47)");
+      db.exec("alter table turn drop column asked");
       // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
       expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
       db.close();
@@ -1406,6 +1417,7 @@ describe("store helpers", () => {
       await s0.close();
       const db = new sqlite.DatabaseSync(f);
       db.exec("delete from schema_migration where id = 47");
+      db.exec("alter table turn drop column asked");
       db.close();
       const s = await openStore({ file: f });
       await expectSandboxMerged(s, o);

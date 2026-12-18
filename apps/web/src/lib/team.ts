@@ -17,7 +17,7 @@ export type AgentGroup = "in-game" | "external";
 /**
  * The agents of the Agents pages, in the order of their tabs, with the title a person reads and their group. The Game
  * Master is the one agent a player tells for requests and stories (#510): Core3's has the mode id staff, which was the
- * Sandbox's, and the Sandbox of a server with a Game Master is merged into it and never listed.
+ * Sandbox's.
  */
 export const TEAM: ReadonlyArray<{ role: string; title: string; group: AgentGroup }> = [
   { role: "support", title: "Support", group: "in-game" },
@@ -47,7 +47,7 @@ export function groupOf(a: Pick<TeamAgentLike, "defined" | "inGame">): AgentGrou
 /**
  * The agents of one of this server's Agents pages (#510): the product's own that run in this application, of that group,
  * in the order of its tabs; with no group, both. The Tester and Developer keys are on Connect a coding agent; the hidden
- * ones (the narrator, the reviewer, a Sandbox merged into the Game Master) are never listed.
+ * ones (the narrator, the reviewer) are never listed.
  */
 export function teamAgents<T extends TeamAgentLike>(agents: readonly T[], group?: AgentGroup): T[] {
   const at = (a: T) => {
@@ -66,7 +66,7 @@ export const teamTitle = (role: string, name?: string): string => TEAM.find((t) 
 /**
  * Every role id as the pages name it (#330): the agents by their title on the Agents pages, and what the others are to a
  * person. The ids stay in the store, the log and the keys; a page never shows one. staff is the Game Master: Core3's
- * Game Master has that id, and on SWG-Source it was the Sandbox, merged into the Game Master (#510).
+ * Game Master has that id, which was the Sandbox's (#510).
  */
 export const ROLE_WORDS: Readonly<Record<string, string>> = {
   support: "Support",

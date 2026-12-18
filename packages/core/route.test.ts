@@ -1,6 +1,6 @@
 // Where a tell goes (route.ts), and how its line is read (tells.ts). Pure rules, no game.
 import { describe, expect, it } from "vitest";
-import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, teamName, turnMode, type TellName, type TellRules } from "./route.ts";
+import { checkName, NameProblem, needsSender, onList, refusalAnswer, routeTell, turnMode, type TellName, type TellRules } from "./route.ts";
 import { parseInboxLine, parseStaffFlags, tellKey } from "./tells.ts";
 import { limitsOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 
@@ -229,11 +229,14 @@ describe("the ruleset and the names (#324, #510)", () => {
     expect(routeTell({ from: "kira", to: "Nobody", text: "hi" }, NAMES, {}, held({ external })).reason).toBe("no_name");
   });
 
-  it("knows a sender who reached an agent through a name for the team as the team", () => {
-    expect(teamName([gm, open], "gm")).toBe(true);
-    expect(teamName([gm, open], "Genie")).toBe(false);
-    expect(teamName([gm, open], "Nobody")).toBe(false);
-    expect(teamName([name({ name: "Crew", mode: "gamemaster", access: "list", characters: ["Kira"] })], "Crew")).toBe(true);
+  it("knows a character on a name's own list as the team for it, and never reads the team from a name's access (#510)", () => {
+    const crew = name({ name: "Crew", mode: "gamemaster", access: "list", characters: ["kira"] });
+    expect(onList(crew, "Kira")).toBe(true);
+    expect(onList(crew, "tobin")).toBe(false);
+    // a name for the game's admins says nothing of the character: the game is asked on the call that needs it
+    expect(onList(gm, "kira")).toBe(false);
+    expect(onList(open, "kira")).toBe(false);
+    expect(onList(undefined, "kira")).toBe(false);
   });
 
   it("under 'the admin level counts: no' refuses a tell to a name for the team, other than one held by forSelf", () => {

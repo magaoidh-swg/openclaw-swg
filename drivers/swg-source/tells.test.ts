@@ -84,7 +84,7 @@ describe("the intake of tells under the ruleset (#324)", () => {
   const GM: TellName = { name: "GM", mode: "staff", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) };
   const asRuleset = (ruleset: "official" | "relaxed" | "developer" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "official" ? OFFICIAL : ruleset === "relaxed" ? RELAXED : ruleset === "developer" ? DEVELOPER : AS_BEFORE), ...switches } }, ["staff"]);
 
-  it("under Official a tell to a name kept on the Sandbox is refused with a sentence, also from an admin; under Relaxed, Developer and as before it is answered", async () => {
+  it("under Official a tell to a name of an agent that does nothing but requests (Core3's Game master) is refused with a sentence, also from an admin; under Relaxed, Developer and as before it is answered", async () => {
     for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["relaxed", "routed"], ["developer", "routed"], ["custom", "routed"]] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
@@ -111,7 +111,7 @@ describe("the intake of tells under the ruleset (#324)", () => {
     }
   });
 
-  it("under Developer a player who is not an admin reaches a Sandbox name for everyone; under Relaxed and under Custom for the team that name is refused", async () => {
+  it("under Developer a player who is not an admin reaches such a name for everyone; under Relaxed and under Custom for the team that name is refused", async () => {
     const open: TellName = { ...GM, name: "Genie", access: "everyone" };
     for (const [ruleset, expected] of [["developer", "routed"], ["relaxed", "refused (ruleset)"], ["custom", "refused (ruleset)"]] as const) {
       const g = game();

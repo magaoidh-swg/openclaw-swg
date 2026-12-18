@@ -7,7 +7,7 @@
  * that runs code is ever answered inside (issue #240: the owner's question, answered by its recommendation).
  */
 import type { McpOptions } from "../../packages/core/mcp.js";
-import { DEVELOPER_NAME, never, NO_CONTEXT, refusal, roleView, within, type Role, type RoleBook, type RoleContext } from "../../packages/core/roles.js";
+import { DEVELOPER_NAME, never, NO_CONTEXT, refusal, roleView, within, type ClassSpec, type Role, type RoleBook, type RoleContext, type TurnOf } from "../../packages/core/roles.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
@@ -81,7 +81,7 @@ export const STAFF: Role = {
   reads: "data",
   limits: [
     within("It changes the character of the member of the team who asked in game; another character only where the Rules let the team touch another player."),
-    never("A call the Rules refuse, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing."),
+    never("A call the Rules refuse, or one that names nobody, is refused, not kept for approval. Outside a turn a tell of the team started it changes nothing."),
     within("A player is warped on the planet they are on or to another one the server has loaded (asked of the server first, so a server that cannot moves nobody), or revived. Creatures are spawned around the one who asked, outdoors, and cleared with spawn action=clear."),
     never("A player is never killed, frozen or stripped of anything."),
     never("No Lua, no eval, no console, no database, no script, no override, no backup, no restart, no tell to anyone else."),
@@ -135,6 +135,23 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
  */
 const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = { player: "characters", spawn: "world" };
 
+/**
+ * What each tool of the Game master (`staff`) does (#510, `CallClass` in packages/core/roles.ts): every tool and action of
+ * it, one entry. staff.test.ts fails for one with none. Every change it makes is a request for the one who asked.
+ */
+export const CLASSES: Readonly<Record<string, ClassSpec>> = {
+  guide: "read",
+  approval: "read",
+  status: "read",
+  find: "read",
+  read: "read",
+  journal: "read",
+  inspect: "read",
+  player: { arg: "action", values: { warp: "request", revive: "request" } },
+  grant: "request",
+  spawn: { arg: "action", values: { list: "read", place: "request", clear: "request" } },
+};
+
 /** The modes of this driver. Its roles have no rule beyond those every driver's modes share. */
 export const BOOK: RoleBook = {
   modes: MODES,
@@ -142,15 +159,14 @@ export const BOOK: RoleBook = {
   group: (tool) => TOOL_GROUP[tool],
   // every way an agent gives a character something by its own call: credits, an item (#323)
   gives: (tool) => tool === "grant",
-  // what a player asks for a character (#510): every change of this driver's typed tools
-  requests: (tool, args) => changesSomething(tool, args) && ["grant", "player", "spawn"].includes(tool),
+  classes: CLASSES,
   // `find` searches the scripts only; `read` also reaches conf/, which a data role does not.
   reading: (role, tool) => (role.reads === "data" && tool.name === "read" ? dataOnly(tool) : tool),
 };
 
 /** Why this role may not make this call; undefined when it may. */
-export function refusalOf(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, asker?: string): Promise<string | undefined> {
-  return refusal(BOOK, role, tool, args, ctx, signal, planned, asker);
+export function refusalOf(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf): Promise<string | undefined> {
+  return refusal(BOOK, role, tool, args, ctx, signal, planned, turn);
 }
 
 /** The server as one role sees it. */

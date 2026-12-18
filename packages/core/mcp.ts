@@ -50,7 +50,7 @@ export interface McpOptions {
    * call it refuses is never parked and never run. `by.ticket` is set when the call is the next
    * call of that support ticket's approved plan, which only the service can say (`runTool`'s `by`).
    */
-  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number; team?: boolean; role?: string; person?: string }) => Promise<string | undefined> | string | undefined;
+  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number; asked?: boolean; team?: boolean; role?: string; person?: string }) => Promise<string | undefined> | string | undefined;
   /**
    * What of this view a client is told now, when that can change between two requests: the tools it lists and the
    * instructions, without the tools a person switched off for this agent (#427, `roleView` in roles.ts). Undefined,
@@ -248,11 +248,13 @@ export async function runTool(
     agent?: AgentRef;
     /** The support ticket whose approved plan this call is the next call of. Only the ticket's own service sets it. */
     ticket?: number;
-    /** The player whose tell started the turn this call is made in. Only a turn's token sets it (serveHttp). */
+    /** The character the turn this call is made in is about. Only a turn's token sets it (serveHttp). */
     asker?: string;
     /** That turn's number. */
     turn?: number;
-    /** The asker reached the agent through a name for the team (#510): they are on the team. Only the service sets it. */
+    /** That turn was started by the asker's tell, or continues one (#510): only then may it make a request. Only the service sets it. */
+    asked?: boolean;
+    /** The asker is on the told name's own list of characters (#510): on the team. Only the service sets it. */
     team?: boolean;
   },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
@@ -274,7 +276,7 @@ export async function runTool(
   } else {
     try {
       // The view's limits come first: what a role may never do is refused, not kept for a person.
-      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}), ...(by.team ? { team: true } : {}), role, ...(by.person !== undefined ? { person: by.person } : {}) });
+      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}), ...(by.asked ? { asked: true } : {}), ...(by.team ? { team: true } : {}), role, ...(by.person !== undefined ? { person: by.person } : {}) });
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";
       if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args, role)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");

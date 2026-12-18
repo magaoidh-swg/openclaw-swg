@@ -225,15 +225,6 @@ export type Switches = { [K in (typeof SWITCHES)[number] as K["id"]]: K["values"
 
 export const SWITCH_IDS: readonly SwitchId[] = SWITCHES.map((s) => s.id);
 
-/**
- * The switch named `sandbox` until #510 (who may use the Sandbox): the Sandbox is merged into the Game master, and its
- * value is what a player may ask for themselves (`forSelf`). A saved row is written out by store migration 47; a row or a
- * configuration that still says `sandbox` is read as `forSelf`, and the two switches it did not have are what they were:
- * another player never (`forOthers: nobody`), the world as the Game master always could (`forWorld: everyone`, which is
- * Official's). It is never a switch of its own again.
- */
-export const OLD_SANDBOX = "sandbox";
-
 /** What Official sets. */
 export const OFFICIAL: Switches = { forSelf: "nobody", forOthers: "nobody", forWorld: "everyone", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", caps: "held", code: "test", rehearsals: "off", testList: "held" };
 /**
@@ -336,8 +327,7 @@ export interface SettingRow {
 function customOf(given: (id: string) => unknown): Switches {
   const out = { ...OFFICIAL } as Record<SwitchId, string>;
   for (const id of SWITCH_IDS) {
-    // a value kept under the Sandbox's switch (#510) is what a player may ask for themselves
-    const v = id === "forSelf" && given(id) === undefined ? given(OLD_SANDBOX) : given(id);
+    const v = given(id);
     if (isSwitchValue(id, v)) out[id] = v as string;
   }
   return out as Switches;
@@ -351,8 +341,7 @@ export function rulesetConfig(ruleset: unknown, rules: unknown): RulesetConfig {
   if (typeof rules === "object" && rules !== null && !Array.isArray(rules)) {
     const given: Partial<Record<SwitchId, string>> = {};
     for (const id of SWITCH_IDS) {
-      // `sandbox` in a settings file from before #510 is what a player may ask for themselves
-      const v = id === "forSelf" && (rules as Record<string, unknown>)[id] === undefined ? (rules as Record<string, unknown>)[OLD_SANDBOX] : (rules as Record<string, unknown>)[id];
+      const v = (rules as Record<string, unknown>)[id];
       if (isSwitchValue(id, v)) given[id] = v as string;
     }
     if (Object.keys(given).length) out.rules = given;

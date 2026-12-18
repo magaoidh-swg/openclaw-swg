@@ -175,8 +175,8 @@ give, the reward caps and budgets (`caps`), what the Developer key may change (`
 draft in game, and who may be put on the test list. Official sets each to its strictest value and
 Developer to its loosest, but for the two switches of #510 that every profile sets as a server
 behaved before them: another player never (`forOthers: nobody`) and everyone as the Game master
-always could (`forWorld: everyone`). The first three replaced the Sandbox's switch `sandbox` (who may
-use the Sandbox), whose value is `forSelf`'s: see [One Game master](#one-game-master-510). Every value carries one short phrase, what it allows
+always could (`forWorld: everyone`). The first three replaced the Sandbox's switch `sandbox`, whose
+value store migration 47 writes as `forSelf`'s: see [One Game master](#one-game-master-510). Every value carries one short phrase, what it allows
 or what it refuses (`allows`, `refuses` in `packages/core/ruleset.ts`): the Rules page draws each
 profile's card and each switch's values from them, a tick or a cross, and writes none of its own.
 
@@ -483,8 +483,8 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | **Developer** (the main token) | The owner alone, on their own server | Everything, with `eval`, `sql`, `console`, `restart` | None | Nothing | Anyone |
 | **QA** | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | A change must name a test character | Nothing | Test characters only: a change to anyone else is refused, not parked |
 | **Support** | Any player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; grant, complete or clear a quest; advance a quest step; give a quest item back; `tell` | Never credits, skills, experience or an item that is not a quest item, whatever is approved. No change outside a ticket's approved plan | The plan of a ticket, as a whole ([A support ticket](#a-support-ticket)). Its `tell` to the player waits for nobody | Any player, through a ticket whose plan was approved |
-| **Sandbox** (id `staff`, merged into the Game master, #510) | On no list, bound to no name: kept for the key `SWG_MCP_TOKEN_STAFF` and the calls parked under it. On Core3 the Game master keeps this id | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | As the Game master's requests, and never outside a turn | The risky actions, and its own policy | The one who asked |
-| **Game master** | Every player and the team, by one name in game (`gm` on a new server): what they ask for and their stories (#510) | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the lore, the catalog, history, events; and the Sandbox's: move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart or backup; never kill, freeze or strip skills. A request (`requests` in the driver's book) only in a turn a player started, naming a character; every call of a turn held by who it touches: the one who asked (`forSelf`), another player (`forOthers`), everyone (`forWorld`), and refused with the rule named | The risky actions: a protected character, a large reward, an arc, the world | The one who asked, another player or everyone, as the Rules allow; any player as story |
+| **Game master on Core3** (id `staff`, the Sandbox's before #510) | The team, by a name for the team: Core3 has no story agent | Reads; warp and revive; grant; spawn | Every change is a request (`CLASSES` in `drivers/core3/roles.ts`): only in a turn a tell of the team started, held by `forSelf` | The risky actions, and its own policy | The one who asked |
+| **Game master** | Every player and the team, by one name in game (`gm` on a new server): what they ask for and their stories (#510) | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the lore, the catalog, history, events; and the requests: move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart or backup; never kill, freeze or strip skills. Every call has a class (`CLASSES` in the driver's `roles.ts`); a request only in a turn a player's tell started, naming a character; every call of a turn held by who it touches: the one who asked (`forSelf`), another player (`forOthers`), everyone (`forWorld`), and refused with the rule named | The risky actions: a protected character, a large reward, an arc, the world | The one who asked, another player or everyone, as the Rules allow; any player as story |
 | **Writer** (id `author`) | The people who write the world, in the web application only: the Studio chat and its writing jobs. No name in game is bound to it (#327) | The lore, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
 | **Narrator** (on no list: the words-only part of the Game Master, #326) | A player who asks where they stand, through a Game Master name set to start words only | The lore, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
 
@@ -556,7 +556,7 @@ an id, a name, one mode, a switch, at most one connection key (kept as its SHA-2
 added, when it was last used.
 
 **The product defines its agents.** `DEFINED_AGENTS` holds one for each mode: Game master,
-Support, Sandbox (kept and hidden since it was merged into the Game master, #510), Writer, the Reviewer (kept, and shown as the button Review feedback on the Feedback
+Support (on Core3 the Game master is the mode `staff`), Writer, the Reviewer (kept, and shown as the button Review feedback on the Feedback
 page, #327), QA, Developer, and the Narrator, which is kept and never
 listed (#326, [below](#a-game-master-name-that-starts-words-only)), each with what it is for and where
 it runs. A server gets those whose mode it has, made in the store when the service starts; nobody
@@ -1807,16 +1807,53 @@ before, is answered with where it is reached (below).
 Until 0.57 a server had two agents in game for two kinds of asking: the **Sandbox** (`staff`) did
 what the one who asked asked for, for them, and the **Game master** told stories. A player had to know
 which name to tell. Since #510 there is one: the Game master holds both, and **the service decides
-each call by who it touches**, never the prompt and never the name that was told.
+each call by what it does and who it touches**, never the prompt and never the name that was told.
 
 **The layers.** The tell intake routes a tell to a name and its mode (`routeTell`,
-`packages/core/route.ts`); the turn desk opens a turn with a token that names the player who asked
-(`asker`, `packages/core/desk.ts`), and whether that player reached the agent through a name for the
-team; every call made with that token goes through `refusal` (`packages/core/roles.ts`) before the
-approval policy and before the tool. The driver's book says what a call is: `requests(tool, args)`, a
-request a player makes for a character (a gift, a move or a heal, creatures spawned, a badge, a quest
-granted, steering a rehearsal), and `world(tool, args)`, a change for every player (an arc, a world
-change, a headline, the login message). The ruleset's three switches say who may ask what:
+`packages/core/route.ts`). The turn desk (`packages/core/desk.ts`) opens a turn with a token that
+names its character (`asker`) and says whether a player asked for it (`asked`):
+
+| The turn | `asker` | `asked` |
+|---|---|---|
+| A tell (`take`) | The sender | Yes |
+| An answer to a window the turn opened, a person's decision on a call it parked (`answer`, `decided`) | The character of the turn it continues | As that turn |
+| What the game or the clock started: a scene sensed, a quest finished, a story, a player back (`scene`, `quest`, `story`, `game`) | The character it is about | No |
+| A call with a key outside a turn: the web application, an external agent | None | No |
+
+`asked` is kept on the turn (column `turn.asked`), so a decision taken after a restart continues the
+turn the same way. Every call made with the token goes through `refusal` (`packages/core/roles.ts`)
+before the approval policy and before the tool.
+
+**Every call has a class.** One table in each driver, `CLASSES` (`drivers/swg-source/roles.ts`,
+`drivers/core3/roles.ts`), gives every tool and every action of a tool one class (`CallClass`), read
+by `classOf`. A test fails for a tool or an action of an in-game role that has none, and for a call
+classed `read` that changes something. A call whose class cannot be read is taken for a request.
+
+| Class | What it is | Held by |
+|---|---|---|
+| `read` | A read, or the service's own record (a note, a ticket) | Nothing |
+| `request` | What a player asks for a character: a gift, a move or a heal, creatures spawned, a badge, a quest granted or completed, a collection's slot, faction, lots, a rehearsal steered | `forSelf`, or `forOthers` when it names another character; only in a turn a player asked |
+| `others` | A call that reaches another character by what it is (`tell`) | `forOthers` |
+| `world` | A change for every player: an arc, a world change, a headline, the login message | `forWorld` |
+| `story` | The Game master's storytelling: a story of the lore started or restaged, a quest it writes, a waypoint, words, a window, an actor directed | Who it names |
+| `staged` | Something put beside a character: `scene`, `prop` | Story work inside a story this server runs for that character; elsewhere a request |
+
+A **staged** call is story work when the turn was not asked (the game started it, and it acts on its
+own character only), or when its `story` names a playable story the service runs for that character
+now (its run record is `running` for the same player, read through `storyRunning`; a phase of an
+approved arc runs its stories this way). The agent's own notebook (`story action=open`) is no story
+the server runs. Anywhere else, in a turn a player asked, it is a request: held by `forSelf`, and the
+refusal says that `story action=start` starts one of the lore. `actor` directs an actor that a scene
+placed, which was held when it was placed: it is story work, and a target other than the asker is
+another player. On Core3 every change the Game master can make is a request.
+
+**Gifts.** A quest granted or completed, a badge given, a collection's slot, and the rewards of a
+quest the Game master writes (`chronicle action=create` with `rewards` or `then`) are gifts, as a
+`grant` is: the driver's `gives` says so, `askedGifts: never` refuses them in a turn a player asked,
+and each is held to the reward table and the budgets and recorded as given (`givenByTheGame` in
+`drivers/swg-source/gm.ts`; a quest's rewards when it is written).
+
+The ruleset's three switches say who may ask what:
 
 | Switch | What it holds | Official | Relaxed | Developer |
 |---|---|---|---|---|
@@ -1824,26 +1861,32 @@ change, a headline, the login message). The ruleset's three switches say who may
 | `forOthers` | A call that names another player | nobody | nobody | nobody |
 | `forWorld` | A change for every player | everyone | everyone | everyone |
 
-"The team" is a sender who reached the agent through a name for the team (access `staff` or a list),
-or one the game says is an admin now (`ctx.team`: `inspect` on SWG-Source, the admin level on Core3,
-remembered three minutes); a game that cannot say is no yes. A request is never made outside a turn
-a player started, whatever key the call came with, and must name a character. A ticket's approved plan
-(Support) is a person's yes: it is held to `forOthers` and `forWorld`, not to `forSelf`.
+"The team" is a sender on the told name's own list (access `list`), or one the game says is an admin
+now (`ctx.team`: `inspect` on SWG-Source, the admin level on Core3, remembered three minutes); a game
+that cannot say is no yes. A name's access never makes anyone the team. **A request is made only in a
+turn a player asked**: a turn the game or the clock started acts on its character only, and its
+request is refused ("nobody asked, so it is refused, and not kept for approval"); a call with a key
+outside a turn makes none, whatever the key. A ticket's approved plan (Support) is a person's yes: it
+is held to `forOthers` and `forWorld`, not to `forSelf`.
 
 ```mermaid
 flowchart TD
-    call["A call in a turn<br/>(the token names the asker)"] --> others{"Does it name<br/>another player?"}
+    turnCall["A call in a turn<br/>(the token names its character)"] --> cls["Its class<br/>(CLASSES in the driver)"]
+    cls --> asked{"Did a player ask<br/>in this turn?"}
+    asked -- no --> other0{"Does it name<br/>another player?"}
+    other0 -- yes --> ref0["Refused: it acts on<br/>its character only"]
+    other0 -- no --> req0{"A request?<br/>(staged is story work here)"}
+    req0 -- yes --> refA["Refused: nobody asked<br/>not parked"]
+    req0 -- no --> policy
+    asked -- yes --> others{"Does it name<br/>another player?"}
     others -- yes --> fo{"forOthers"}
-    fo -- nobody --> refO["Refused: the rule named<br/>not parked"]
-    fo -- "the team" --> teamO{"Is the asker<br/>on the team?"}
-    teamO -- no / not known --> refO
-    teamO -- yes --> world
-    fo -- everyone --> world
-    others -- no --> world{"Does it touch<br/>everyone?"}
+    fo -- "refuses" --> refO["Refused: the rule named<br/>not parked"]
+    fo -- "allows the asker" --> world
+    others -- no --> world{"Class world?"}
     world -- yes --> fw{"forWorld"}
     fw -- "allows the asker" --> req
     fw -- "refuses" --> refW["Refused: the rule named"]
-    world -- no --> req{"Is it a request?"}
+    world -- no --> req{"A request, or staged<br/>outside a running story?"}
     req -- no --> policy["The approval policy<br/>then the tool"]
     req -- yes --> fs{"forSelf"}
     fs -- "allows the asker" --> policy
@@ -1853,8 +1896,9 @@ flowchart TD
 A refusal is the agent's answer to that call, a sentence that names the rule as the Rules page does
 (`the rule "What a player may ask that touches another player" (Nobody) of this server's ruleset
 (Relaxed)`), so the agent tells the player which rule. Nothing is parked for approval: a person
-changes the rule on the Rules page, never by approving a call. A story (a quest written, a scene, a
-waypoint) is no request: under Official the Game master still answers every player with stories.
+changes the rule on the Rules page, never by approving a call. A story (a quest written, a story of
+the lore started, a waypoint) is no request: under Official the Game master still answers every
+player with stories.
 
 **Names and routing.** A tell to a Game master name is routed under every ruleset: the agent tells
 stories too, and each request is decided when it is made. Core3 has no story agent: its Game master
@@ -1865,25 +1909,22 @@ Reviewer), is refused with the reason `external` and answered with where the age
 ("Writer is not in the game: Writer works in this server's web application (the Studio), with the
 people who write the world.", `externalAgents` in `packages/core/agents.ts`).
 
-**The upgrade (store migration 47).** At the first start, on SQLite and PostgreSQL, with literal
-values, once:
+**The upgrade (store migration 47).** At the first start, on SQLite and PostgreSQL, once. This
+early version keeps no backwards compatibility (AGENTS.md): what the Sandbox had that the Game master
+does not need is deleted, not carried.
 
-- the row `ruleset.sandbox` becomes `ruleset.forSelf` with the same value, who saved it and when, and
-  `ruleset.forOthers` (`nobody`) and `ruleset.forWorld` (`everyone`) are written beside it from the same
-  row; a configuration that still says `sandbox` is read as `forSelf` (`OLD_SANDBOX`). The server is
-  neither looser nor narrower than it was: the Sandbox acted on its asker only, and the Game master
-  could always change the world;
-- on a store with a Game master (SWG-Source), every name bound to `staff` is bound to `gamemaster`,
-  with its access, its list, its lowest admin level, its limits and its prompt kept; a name of a
-  Sandbox that was switched off is switched off too (`updated_by` `upgrade`), so nothing answers that
-  did not;
-- what a person switched off for the Sandbox under Custom stays off for the Game master, for each tool
-  the Game master gained from it; a Sandbox whose policy was "every change waits" makes the Game
-  master's the same;
-- the Sandbox's agent row stays, hidden: its calls in the log, its approvals and its key
-  (`SWG_MCP_TOKEN_STAFF` still opens the `staff` role alone, held as before, and a call parked under it
-  still runs when approved). A new server makes no Sandbox. On Core3 (no Game master row) the row named
-  Sandbox is renamed Game master, and the names stay on `staff`.
+- The row `ruleset.sandbox` becomes `ruleset.forSelf` with the same value, who saved it and when, and
+  `ruleset.forOthers` (`nobody`) and `ruleset.forWorld` (`everyone`) are written beside it; the old row
+  is deleted. A configuration that still says `sandbox` is not read.
+- On a store with a Game master (SWG-Source), every name bound to `staff` is bound to `gamemaster`,
+  with its access, its list, its lowest admin level, its limits and its prompt; a name of a Sandbox
+  that was switched off is switched off too (`updated_by` `upgrade`).
+- There, the Sandbox's agent rows, the tools a person switched off for it and its approval policy are
+  deleted. They are not carried over to the Game master: a person sets the Game master's on the
+  Agents page. The key `SWG_MCP_TOKEN_STAFF` opens nothing on SWG-Source.
+- On Core3 (no Game master row) the row named Sandbox is renamed Game master, and it keeps the mode
+  id `staff`, its names and its policy.
+- Every turn gets `asked` = no: a tell queued before the upgrade and not yet run makes no request.
 
 A restart after the migration changes nothing: every decision is read from the store on each call
 (the ruleset by `rulesetNow`, the names by the intake), and the migration is recorded as applied.
@@ -1897,7 +1938,7 @@ of the Rules: the three switches, gifts, the admin level and rehearsals.
 ### Who may use a name
 
 A mode that does nothing but give the one who asks what they ask for (`forStaff` in `roles.ts`:
-Core3's Game master, id `staff`; on SWG-Source the retired Sandbox) is bound no wider than the
+Core3's Game master, id `staff`) is bound no wider than the
 server's ruleset lets it (#324): under `forSelf` `nobody` (Official) `checkName` refuses such a name
 and `routeTell` refuses every tell to one kept from before, with the reason `ruleset` and a sentence
 for the sender ("GM is not available on this server: its rules let nobody ask for things for

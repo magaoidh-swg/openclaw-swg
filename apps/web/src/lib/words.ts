@@ -236,12 +236,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Request",
         means:
-          "What a player asks the Game Master to do: move me, heal me, give me this, spawn these around me. The Rules decide by who it touches: the one who asks, another player, or everyone. A request is made only in a turn of this application, for the player who asked; one the Rules refuse is refused with the rule named, and a gift over the reward table, a cap or a budget waits for a person. Example: under Relaxed mira, an admin, tells gm \"teleport me to Theed\" and is moved; \"teleport kira\" is refused by the rule \"What a player may ask that touches another player\".",
+          "What a player asks the Game Master to do: move me, heal me, give me this, spawn these around me. The Rules decide by who it touches: the one who asks, another player, or everyone. A request is made only in a turn a player's tell started, for the player who asked: a turn the game started makes none. One the Rules refuse is refused with the rule named, and a gift over the reward table, a cap or a budget waits for a person. Example: under Relaxed mira, an admin, tells gm \"teleport me to Theed\" and is moved; \"teleport kira\" is refused by the rule \"What a player may ask that touches another player\".",
       },
       {
         word: "Sandbox",
         means:
-          "The agent that did what the one who asked asked, for them, up to version 0.57. It is merged into the Game Master (#510): its names, its tool choices and its approval policy are the Game Master's, and who may ask what is the Rules' three switches about requests. Core3's Game Master keeps its id. Example: a name GM that was the Sandbox's is the Game Master's after the update.",
+          "The agent that did what the one who asked asked, for them, up to version 0.57. It is merged into the Game Master (#510): its names are the Game Master's, its tool choices and approval policy are gone, and who may ask what is the Rules' three switches about requests. Core3's Game Master keeps its id. Example: a name GM that was the Sandbox's is the Game Master's after the update.",
       },
       {
         word: "Lowest admin level",

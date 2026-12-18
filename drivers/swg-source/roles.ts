@@ -22,9 +22,11 @@ import {
   tokenVariable,
   within,
   type ActsOn,
+  type ClassSpec,
   type Role,
   type RoleBook,
   type RoleContext,
+  type TurnOf,
 } from "../../packages/core/roles.js";
 import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { changesSomething } from "./changes.js";
@@ -167,7 +169,9 @@ export const ROLES: readonly Role[] = [
     only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] } },
     limits: [
       within("What it does for whom is the server's Rules, checked on every call of a turn a player started: what a player may ask for themselves, what touches another player, and what touches everyone. A call the Rules refuse is answered with the rule, and nothing waits for approval."),
-      never("A request (a gift, a move, a heal, creatures spawned, a badge, a quest granted or cleared) is never made outside a turn a player started, and never with no character named."),
+      never("A request (a gift, a move, a heal, creatures spawned, a badge, a quest granted or cleared) is made only in a turn a player's tell started, or an answer or a decision that continues one: never in a turn the game started, never from outside a turn, and never with no character named."),
+      within("A scene or a prop beside a character is story work inside a story this server runs for them (a story of the lore, story action=start) and in a turn the game started; in a player's turn anywhere else it is a request, held like spawn."),
+      within("A quest granted or completed, a badge or a collection slot given, and a quest written with a reward are gifts: where the Rules give nothing because it was asked, none is made in a player's turn."),
       within("A player is moved, healed, revived, cleared of buffs or given a waypoint. Creatures are spawned around a character."),
       never("A player is never killed, frozen, made invulnerable or stripped of skills."),
       never("No code in the game, no database, no console, no backup, no restart, no change to a character's variables."),
@@ -209,45 +213,6 @@ export const ROLES: readonly Role[] = [
       "- A member of the team rehearsing a draft story (started from the web application) may ask you to play the step again where they stand, to go to the next step or back, or to end it: story action=rehearsal player=<them> move=again, next, back or end.",
       `- ${APPROVAL_LINE} What waits: a gift over the reward table, a cap or a budget, a story for a protected character, starting or cancelling an arc, a change to the world (one inside the running phase of an arc may not, when a person lets this mode act alone), a headline, the login message.`,
       "- Answer a request short and plain: what you did, or which rule refused it. Tell a story in the third person or in character, the Galactic Civil War, no modern idiom, no mention of tools or of being an AI.",
-    ].join("\n"),
-  },
-  {
-    name: "staff",
-    title: "Sandbox",
-    // merged into the Game master (#510): on no list, no name is bound to it; SWG_MCP_TOKEN_STAFF still opens it, and only it
-    retired: "gamemaster",
-    summary: "Merged into the Game master: did what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. Acts on the one who asked and nobody else.",
-    purpose: "Whoever the server's ruleset lets use it (nobody under Official; the team, or everyone, as a person chooses on the Rules page) tells its name in game (GM, for example) and asks for something for their own character: a teleport, a heal, an item, a badge, creatures to fight. On a server for the team, what they could do with the game's own admin commands, with a record.",
-    tools: [...READS, "notes", "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell", "story"],
-    reads: "data",
-    // story: the steering of the asker's own rehearsal of a draft (#334), and nothing else of it
-    only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] }, story: { arg: "action", values: ["rehearsal"] } },
-    limits: [
-      within("It changes only the character of the member of the team who asked in game."),
-      never("A call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing."),
-      within("A player is moved, healed, revived, cleared of buffs or given a waypoint. Creatures are spawned around the one who asked."),
-      never("A player is never killed, frozen, made invulnerable or stripped of skills."),
-      never("No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world."),
-      within("Of story it has the steering of the asker's own rehearsal of a draft (again, next, back, end)."),
-      never("It starts no story."),
-      within("A gift is counted on the Given page under the one who asked. One over the reward table, a cap or a budget waits for a person, and so does anything for a protected character."),
-      never("Never the blue frog or a terminal (the game's files say which templates are): a terminal works from an inventory for whoever holds it."),
-    ],
-    // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
-    policy: "risky",
-    acts: "asker",
-    actsText: "Only the one who asked, in game, and only for themselves. Anyone can be read.",
-    inside: true,
-    forStaff: true,
-    prompt: [
-      "You answer the team of <server name>, a Star Wars Galaxies server, in game. A member of the team tells you what they want for their own character, and you do it: move them, heal or revive them, give them an item, credits or a badge, grant or clear a quest, spawn creatures around them.",
-      "",
-      "- Everything is for the one who asked and nobody else. This server refuses a change to any other character: when they ask for someone else, say that the staff name acts for them only, and that they can use the game's own admin commands.",
-      "- Check a name against the game before you use it: items and creatures with catalog, places with catalog kind=place. Never guess a template or a coordinate.",
-      "- A warp needs a place a player can stand: take it from catalog kind=place.",
-      `- ${APPROVAL_LINE} What waits: a gift over the reward table, a cap or a budget, and anything for a protected character.`,
-      "- A member of the team rehearsing a draft story (started from the web application) may ask you to play the step again where they stand, to go to the next step or back, or to end it: story action=rehearsal player=<them> move=again, next, back or end. This server places what the step needs by rule.",
-      "- Answer short and plain: what you did, or why it could not be done. No markup.",
     ].join("\n"),
   },
   {
@@ -405,12 +370,71 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
   };
 }
 
-/** The tools whose changes are requests a player makes for a character (#510): everything of the Sandbox's that the Game master did not have, but the steering of a rehearsal and a tell. */
-const REQUEST_TOOLS: readonly string[] = ["grant", "spawn", "collection", "badge", "faction", "quest", "lots"];
-/** What of player is a waypoint, which a story gives: not a request. */
-const WAYPOINT_ACTIONS: readonly string[] = ["waypoint", "waypoint_remove", "waypoints"];
-/** The tools whose changes touch every player (#510). */
-const WORLD_TOOLS: readonly string[] = ["arc", "world", "news"];
+/**
+ * What each tool of this driver's in-game roles does (#510, `CallClass` in packages/core/roles.ts), one entry for every
+ * tool and every action: what the Rules decide by who it touches. roles.test.ts fails for a tool or an action of an
+ * in-game role that has none here, and for a class that says `read` of a call that changes something.
+ */
+export const CLASSES: Readonly<Record<string, ClassSpec>> = {
+  // reads, and the service's own records
+  guide: "read", approval: "read", online: "read", situation: "read", inspect: "read", catalog: "read", find: "read", read: "read", history: "read",
+  events: "read", journal: "read", inventory: "read", scene_events: "read", lore: "read", notes: "read", resources: "read", ticket: "read", logs: "read",
+  // everyone: a headline, the login message, an arc, a world change
+  news: { arg: "action", values: { read: "read", login_read: "read", add: "world", remove: "world", login_set: "world", login_clear: "world" }, absent: "read" },
+  arc: {
+    arg: "action",
+    values: { list: "read", read: "read", note: "read", roadmap: "read", start: "world", count: "world", credit: "world", advance: "world", suspend: "world", resume: "world", cancel: "world", schedule: "world", unschedule: "world", release: "world" },
+  },
+  world: { arg: "action", values: { list: "read", place: "world", remove: "world", sync: "world" }, absent: "read" },
+  // the game master's storytelling: a story of the lore started or restaged, a quest it writes, words, a window, an actor directed
+  story: {
+    arg: "action",
+    // a rehearsal is a person's (started on a story's page) and steered for the one who asked: a request, as it was the Sandbox's
+    values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "read", archive: "read", start: "story", restage: "story", rehearse: "request", rehearsal: "request" },
+  },
+  chronicle: { arg: "action", values: { status: "read", create: "story", advance: "story", abandon: "story" } },
+  narrate: "story",
+  ask: { arg: "action", values: { open: "story", answer: "read", list: "read" }, absent: "story" },
+  // directs an actor a scene placed (which was held when it was placed); a target other than the asker is another player
+  actor: "story",
+  // creatures or objects beside a character: story work inside a story this server runs for them, a request elsewhere
+  scene: "staged",
+  prop: "staged",
+  // a player's requests for a character
+  player: {
+    arg: "action",
+    values: {
+      waypoints: "read", waypoint: "story", waypoint_remove: "story",
+      heal: "request", revive: "request", warp: "request", clearbuffs: "request", revoke_skills: "request", kill: "request", freeze: "request", unfreeze: "request", invulnerable: "request", vulnerable: "request",
+    },
+  },
+  grant: "request",
+  spawn: "request",
+  collection: { arg: "action", values: { status: "read", slot: "read", add: "request" } },
+  badge: { arg: "action", values: { has: "read", grant: "request", revoke: "request" } },
+  faction: { arg: "action", values: { get: "read", set: "request", standing: "request" } },
+  quest: { arg: "action", values: { list: "read", status: "read", grant: "request", complete: "request", clear: "request" } },
+  lots: (args) => (args.delta === undefined || args.delta === null ? "read" : "request"),
+  // a tell reaches the character it names, who is someone else than the asker
+  tell: "others",
+};
+
+/** Does a chronicle's create promise a reward, its own or a quest's that follows it? */
+const promisesReward = (args: Record<string, unknown>): boolean => (Array.isArray(args.rewards) && args.rewards.length > 0) || (typeof args.then === "object" && args.then !== null);
+
+/**
+ * Every way an agent gives a character something by its own call (#323, #510): `true` for what is not earned (credits,
+ * items, experience, skills, a buff, a badge, a collection's slot, a quest completed); "earned" for what the game pays
+ * for something the character will do (a quest of the game granted, a quest written with a reward).
+ */
+export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
+  if (tool === "grant") return true;
+  if (tool === "quest") return args.action === "complete" ? true : args.action === "grant" ? "earned" : false;
+  if (tool === "badge") return args.action === "grant";
+  if (tool === "collection") return args.action === "add";
+  if (tool === "chronicle") return args.action === "create" && promisesReward(args) ? "earned" : false;
+  return false;
+}
 
 /** The roles that may write a headline and take one out. The others read the news. */
 const NEWS_WRITERS = ["developer", "gamemaster"];
@@ -464,13 +488,8 @@ export const BOOK: RoleBook = {
   changes: changesSomething,
   // the news is words to players for the roles that write a headline, and a read for the rest (`more` below)
   group: (tool, role) => (tool === "news" && role && !NEWS_WRITERS.includes(role.name) ? "reads" : TOOL_GROUP[tool]),
-  // every way an agent gives a character something by its own call: credits, items, experience, skills, a buff (#323)
-  gives: (tool) => tool === "grant",
-  // what a player asks an agent to do for a character (#510): the Sandbox's calls, merged into the Game master
-  // steering a rehearsal is one too: it was the Sandbox's, for the one who asked, as widely as the Sandbox was open
-  requests: (tool, args) => (tool === "story" && args.action === "rehearsal") || (changesSomething(tool, args) && (REQUEST_TOOLS.includes(tool) || (tool === "player" && !WAYPOINT_ACTIONS.includes(String(args.action ?? ""))))),
-  // what changes the world for every player (#510): an arc, a world change, a headline or the login message
-  world: (tool, args) => changesSomething(tool, args) && WORLD_TOOLS.includes(tool),
+  gives,
+  classes: CLASSES,
   reading: (role, tool) => (role.reads === "data" && READING_TOOLS.includes(tool.name) ? dataOnly(tool) : tool),
   async more(role, tool, args, ctx, signal) {
     // A crate of a resource is worth what crafters pay for it, which no budget can see: only the developer makes one.
@@ -483,7 +502,7 @@ export const BOOK: RoleBook = {
     }
     // A rehearsal (#334) is started by a person (the web application, the Developer key) and steered by the Game master for the asker.
     if (tool === "story" && args.action === "rehearse" && role.name !== DEVELOPER.name) return "a rehearsal is started by a person, from a story's page of the web application: no agent starts one";
-    if (tool === "story" && args.action === "rehearsal" && ![DEVELOPER.name, "gamemaster", "staff"].includes(role.name)) return "a rehearsal is steered by the person on its page, or in game by the Game master for the one who asked";
+    if (tool === "story" && args.action === "rehearsal" && ![DEVELOPER.name, "gamemaster"].includes(role.name)) return "a rehearsal is steered by the person on its page, or in game by the Game master for the one who asked";
     if (tool === "news" && !NEWS_WRITERS.includes(role.name) && changesSomething(tool, args)) return "writing or removing a headline is not this role's: the game master does it, or a person on the News page";
     if (role.name === "support" && tool === "grant") {
       // What is left after `only`: one object. It has to be a quest item, and one of it.
@@ -504,8 +523,8 @@ export const BOOK: RoleBook = {
  * with this driver's own rules). `planned`: the call is the next call of a support ticket's
  * approved plan (or is being checked as a call of a plan that is being written).
  */
-export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, asker?: string, team?: boolean): Promise<string | undefined> {
-  return refusalIn(BOOK, role, tool, args, ctx, signal, planned, asker, team);
+export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf): Promise<string | undefined> {
+  return refusalIn(BOOK, role, tool, args, ctx, signal, planned, turn);
 }
 
 /** The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is. */

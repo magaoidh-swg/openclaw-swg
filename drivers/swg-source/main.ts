@@ -173,6 +173,11 @@ async function main(): Promise<void> {
     templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
     // who is on the team, for the Rules that decide by who a call touches (#510): the game's admin table, as inspect reads it
     team: teamCheck(async (player, signal) => (game ? parseStaffFlags(await game.gm.inspect({ player }, signal)).admin : undefined)),
+    // a story of the lore this server runs for that character now (#510): a scene or a prop inside it is story work
+    storyRunning: async (story, player) => {
+      const run = await game?.gm.storyRun(story).catch(() => undefined);
+      return run !== undefined && run.state === "running" && run.player.toLowerCase() === player.trim().toLowerCase();
+    },
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
@@ -434,7 +439,7 @@ async function main(): Promise<void> {
                 chatNames: settings.chatNames,
                 actions: webActions,
                 // A name's prompt starts as the mode its turns run as, and its tool lessons are for that mode's tools.
-                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, ...(r.folded ? { folded: r.folded } : {}), ...(r.retired ? { retired: r.retired } : {}), prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: r.name === WAKES_MODE })),
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, ...(r.folded ? { folded: r.folded } : {}), prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: r.name === WAKES_MODE })),
                 // A Game Master name may be set to start words only: its turns run as the narrator's role (#326).
                 words: WORDS_ROLES,
               },

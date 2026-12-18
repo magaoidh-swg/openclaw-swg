@@ -3,7 +3,7 @@
  * tools, saved on the Rules page, recorded in the activity log. The rules themselves are agent-tools.ts; this file
  * is the store's side of them, the same for every driver.
  */
-import { DEFINED_AGENTS, shownDefinition } from "./agents.js";
+import { DEFINED_AGENTS } from "./agents.js";
 import { aboutLine, AgentToolsProblem, groupOf, mustStay, namesHeld, planTools, rowNames, TOOL_GROUPS, toolsLine, toolsOff, toolsOffKey, type ToolGroup, type ToolsChange, type ToolsPlan } from "./agent-tools.js";
 import type { Role, RoleBook } from "./roles.js";
 import { RULESET_WORDS, rulesetFrom, type RulesetConfig } from "./ruleset.js";
@@ -27,17 +27,11 @@ export async function toolsOffNow(settings: RulesetSettings, mode: string): Prom
  * mode's row; not the reviewer, which is a button and not an agent on a page.
  */
 export function narrowed(book: Pick<RoleBook, "modes">): Role[] {
-  return book.modes.filter((r) => r.tools !== "all" && !r.folded && !r.retired && DEFINED_AGENTS.some((d) => d.mode === r.name && !shownOf(book, d).hidden));
+  return book.modes.filter((r) => r.tools !== "all" && !r.folded && DEFINED_AGENTS.some((d) => d.mode === r.name && !d.hidden));
 }
 
-/** An agent's definition as this server shows it (#510): the Sandbox where there is no Game Master is Core3's Game Master. */
-const shownOf = (book: Pick<RoleBook, "modes">, d: (typeof DEFINED_AGENTS)[number]) => shownDefinition(d, (mode) => book.modes.some((r) => r.name === mode));
-
 /** An agent as the pages name it: the product's name for it (agents.ts: "Tester"), else its role's title. */
-const agentTitle = (role: Pick<Role, "name" | "title">, book: Pick<RoleBook, "modes">): string => {
-  const d = DEFINED_AGENTS.find((x) => x.mode === role.name);
-  return (d ? shownOf(book, d).name : undefined) ?? role.title;
-};
+const agentTitle = (role: Pick<Role, "name" | "title">): string => DEFINED_AGENTS.find((d) => d.mode === role.name)?.name ?? role.title;
 
 /** One tool of this server as a list of an agent's tools needs it. */
 export interface ToolWords {
@@ -92,7 +86,7 @@ export function webAgentTools(book: RoleBook, saved: Awaited<ReturnType<Store["s
     const mine = (role.tools as readonly string[]).filter((t) => words.has(t));
     return {
       mode: role.name,
-      title: agentTitle(role, book),
+      title: agentTitle(role),
       total: mine.length,
       off: off.filter((t) => mine.includes(t)).length,
       ...(row && off.length ? { by: row.by, at: row.updated } : {}),
@@ -136,7 +130,7 @@ export async function agentToolsPlan(book: RoleBook, settings: RulesetSettings, 
   if (!role) throw new AgentToolsProblem(`This server has no agent ${mode.slice(0, 40)} whose tools are chosen one by one.`, 404);
   const now = rulesetFrom(saved, configOf(settings));
   if (now.ruleset !== "custom") throw new AgentToolsProblem(`An agent's tools are chosen one by one under Custom only: ${RULESET_WORDS[now.ruleset].label} gives every agent its whole list. Choose Custom first.`);
-  return planTools(role, rowNames(saved[toolsOffKey(role.name)]?.value), change, agentTitle(role, book));
+  return planTools(role, rowNames(saved[toolsOffKey(role.name)]?.value), change, agentTitle(role));
 }
 
 /**
@@ -147,7 +141,7 @@ export async function toolsHeldOff(book: RoleBook, settings: RulesetSettings): P
   const saved = await (await storeOf(settings)).settings();
   const config = configOf(settings);
   return narrowed(book)
-    .map((role) => ({ title: agentTitle(role, book), tools: toolsOff(role, namesHeld(saved, config, role.name)) }))
+    .map((role) => ({ title: agentTitle(role), tools: toolsOff(role, namesHeld(saved, config, role.name)) }))
     .filter((a) => a.tools.length);
 }
 
@@ -163,7 +157,7 @@ export async function saveAgentTools(book: RoleBook, settings: RulesetSettings, 
   await s.setSetting(toolsOffKey(role.name), plan.write, by, now);
   const view = await agentToolsView(book, settings, tools);
   const agent = view.agents.find((a) => a.mode === role.name);
-  const line = toolsLine(agentTitle(role, book), plan, agent?.total ?? 0, agent?.off ?? 0);
+  const line = toolsLine(agentTitle(role), plan, agent?.total ?? 0, agent?.off ?? 0);
   await s.recordCall({ ts: now, role: by, client: "web", tool: "agent_tools", args: JSON.stringify({ agent: role.name, ...(plan.switchedOff.length ? { off: plan.switchedOff } : {}), ...(plan.switchedOn.length ? { on: plan.switchedOn } : {}) }), result: line, isError: false, ms: 0 });
   return { view, line };
 }

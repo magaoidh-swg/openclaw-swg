@@ -77,12 +77,6 @@ export interface AgentDefinition {
   inGame?: true;
   /** For an agent that is not told in game: where it is reached, as a tell to one of its names is answered (route.ts). */
   reached?: string;
-  /**
-   * Merged into the agent of this mode (#510): on a server that has that mode its row is kept hidden, so the calls it
-   * made still name it; on one that has not (Core3, whose one agent in game is the staff mode), it is that agent, with
-   * its name and what it is for.
-   */
-  mergedInto?: string;
 }
 
 /**
@@ -100,14 +94,13 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
     inGame: true,
   },
   { mode: "support", name: "Support", about: "Answers players' problems, reached by /tell support: looks them up, proposes a fix, and makes it once a person approves.", runs: "here", inGame: true },
+  // Core3's one agent in game (mode id `staff`): its game master, which does nothing but requests (#510)
   {
     mode: "staff",
-    name: "Sandbox",
-    about: "Merged into the Game master (#510): what a player asked it for themselves, the Game master does now, held by the Rules. Not listed: its row is kept so that what it did is still named. Kept for a key of the configuration made for it (SWG_MCP_TOKEN_STAFF).",
+    name: "Game master",
+    about: "The game master in game: does what a member of the team asks for their own character (look someone up, move me, revive me, give me this, spawn these around me). What it may do for whom is the server's Rules.",
     runs: "here",
-    hidden: true,
     inGame: true,
-    mergedInto: "gamemaster",
   },
   { mode: "narrator", name: "Narrator", about: "Words only: a recap, a letter, what an item is called, the news. Not listed: a Game Master name set to start words only runs with these tools, as the Game Master's. Kept for a key of the configuration made for it (SWG_MCP_TOKEN_NARRATOR).", runs: "here", hidden: true },
   {
@@ -122,18 +115,6 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   { mode: "qa", name: "Tester", about: "Reads everything, and changes the test characters only: the key for a coding agent's automated tests.", runs: "outside", reached: "is a program the people who run this server connect with its key, never from the game" },
   { mode: "developer", name: "Developer", about: "Everything, code in the game, the database and the console included: the owner's own coding agent. Give its key to nothing a player's message can reach.", runs: "outside", reached: "is a program the owner connects with its key, never from the game" },
 ];
-
-/**
- * The definition an agent is shown by on a server whose modes are `has` (#510): its own, or for one merged into a mode
- * the server does not have, that mode's (its name, what it is for, in game), listed.
- */
-export function shownDefinition(d: AgentDefinition, has: (mode: string) => boolean): AgentDefinition {
-  if (!d.mergedInto || has(d.mergedInto)) return d;
-  const into = DEFINED_AGENTS.find((x) => x.mode === d.mergedInto);
-  if (!into) return d;
-  const { hidden: _hidden, mergedInto: _into, ...rest } = d;
-  return { ...rest, name: into.name, about: into.about, ...(into.inGame ? { inGame: true as const } : {}) };
-}
 
 /**
  * The agents of this server that are not told in game, by mode (#510): a tell to one of their names (a name kept for
@@ -203,11 +184,9 @@ export function createAgents(o: AgentsOptions): Agents {
       const have = new Set((await store.agents()).map((a) => a.defined).filter(Boolean));
       for (const d of DEFINED_AGENTS) {
         if (have.has(d.mode) || !o.role(d.mode)) continue;
-        // merged into an agent this server has (#510): a new server gets none; a running one keeps its row, hidden
-        if (d.mergedInto && o.role(d.mergedInto)) continue;
         const id = `a-${randomBytes(4).toString("hex")}`;
         // Two processes may define it together: the store holds one agent for each mode, and the second insert is refused.
-        await store.addAgent({ id, name: shownDefinition(d, o.role).name, role: d.mode, defined: d.mode, tokenHash: NO_KEY + id }, iso()).catch(() => undefined);
+        await store.addAgent({ id, name: d.name, role: d.mode, defined: d.mode, tokenHash: NO_KEY + id }, iso()).catch(() => undefined);
       }
       // What is remembered is not dropped: every read of it waits for this first (load).
     })();
@@ -234,13 +213,8 @@ export function createAgents(o: AgentsOptions): Agents {
     return reading;
   };
 
-  /** The definition an agent is shown by on this server (#510): a merged one is the agent it merged into where that is not here. */
-  const shown = (a: Pick<Agent, "defined">): AgentDefinition | undefined => {
-    const d = definitionOf(a);
-    return d ? shownDefinition(d, o.role) : undefined;
-  };
   const view = (a: Agent): AgentView => {
-    const d = shown(a);
+    const d = definitionOf(a);
     return d ? { ...a, about: d.about, runs: d.runs, ...(d.inGame ? { inGame: true } : {}), ...(d.reached ? { reached: d.reached } : {}) } : a;
   };
   /** An agent that is there and not withdrawn, or the problem a person is told. */
@@ -267,7 +241,7 @@ export function createAgents(o: AgentsOptions): Agents {
       };
       // a stable sort keeps the store's newest-first among the agents made by hand; a hidden one is kept and listed only when asked (#326, #327)
       return [...all]
-        .filter((a) => hidden || !shown(a)?.hidden)
+        .filter((a) => hidden || !definitionOf(a)?.hidden)
         .sort((a, b) => order(a) - order(b))
         .map(view);
     },

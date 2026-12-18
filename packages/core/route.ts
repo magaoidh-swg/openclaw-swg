@@ -137,13 +137,11 @@ export const tellRules = (now: Pick<RulesetNow, "ruleset" | "switches">, forStaf
 });
 
 /**
- * Did the one who told this name reach it as the team (#510)? A name for the game's admins, or for the characters it
- * lists, lets in only those: whoever reached the agent through one is on the team. A name for everyone says nothing.
+ * Is this character on the told name's own list (#510)? A name for a list of characters is a person's choice of who
+ * the team is for it: one of them is on the team. A name for everyone or for the game's admins says nothing of the
+ * character: whether they are an admin is asked of the game (`RoleContext.team`), never read from the name's access.
  */
-export const teamName = (names: readonly TellName[], told: string): boolean => {
-  const n = findName(names, told);
-  return n !== undefined && n.access !== "everyone";
-};
+export const onList = (name: TellName | undefined, player: string): boolean => name !== undefined && name.access === "list" && name.characters.includes(characterKey(player));
 
 const rulesetOf = (rules: Pick<TellRules, "ruleset">) => `this server's ruleset (${RULESET_WORDS[rules.ruleset].label})`;
 

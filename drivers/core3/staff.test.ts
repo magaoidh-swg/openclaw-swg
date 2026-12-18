@@ -8,14 +8,14 @@ import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { offeredNow, runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
 import { policyNow, roleContext, saveMode } from "../../packages/core/modes.ts";
-import { insideModes, limitProblems, limitsText } from "../../packages/core/roles.ts";
+import { classOf, insideModes, limitProblems, limitsText } from "../../packages/core/roles.ts";
 import { groupOf, mustStay, switchedOffRefusal } from "../../packages/core/agent-tools.ts";
 import { narrowed } from "../../packages/core/agent-tools-now.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
 import { UNASKED } from "./held.ts";
-import { BOOK, changesSomething, DEVELOPER, MODES, roleOptions, STAFF } from "./roles.ts";
+import { BOOK, changesSomething, CLASSES, DEVELOPER, MODES, roleOptions, STAFF } from "./roles.ts";
 import { manualClock, type SwgSettings } from "./server.ts";
 import { ring, staffEvent } from "./staff.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
@@ -50,8 +50,8 @@ async function boot(prepare: (g: MadeUpCore3) => void = () => undefined, more: R
   let n = 0;
   /** A call in a turn of the runner that `asker` started: the service says who asked, never the model. */
   const inTurn = async (asker: string, tool: string, args: Record<string, unknown>) => {
-    const { turn } = await (await store()).queueTurn({ kind: "tell", name: "Holo", mode: "staff", player: asker, lane: laneOf("Holo", asker), text: "asked" }, "2026-12-11T00:00:00.000Z");
-    return runTool(staff, tool, args, { id: `t${++n}`, client: "runner", asker, turn: turn.n });
+    const { turn } = await (await store()).queueTurn({ kind: "tell", name: "Holo", mode: "staff", player: asker, lane: laneOf("Holo", asker), text: "asked", asked: true }, "2026-12-11T00:00:00.000Z");
+    return runTool(staff, tool, args, { id: `t${++n}`, client: "runner", asker, turn: turn.n, asked: true });
   };
   return { game, settings, options, staff, approvals, store, inTurn };
 }
@@ -140,6 +140,28 @@ describe("the staff mode in a turn", () => {
     expect(game.console).toEqual([]);
     // reading anyone is allowed
     expect((await inTurn("ann", "inspect", { player: "Bob" })).text).toMatch(/^Bob: naboo at x=0 y=0 \(outdoors\)/);
+    // a turn nobody's tell started (the game's, a decision on one of them) makes no request for its character (#510)
+    const unasked = await runTool(staff, "grant", { kind: "credits", player: "Ann", amount: 100 }, { id: "g", client: "runner", asker: "ann", turn: 999 });
+    expect(unasked.text).toMatch(/acts only for the member of the team who asked in game, in a turn their tell started/);
+    expect(unasked.isError).toBe(true);
+  });
+
+  it("gives every tool and action of the Game Master a class (#510): every change it makes is a request", () => {
+    const tools = createTools(resolveSettings(TEST_CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 }));
+    const missing: string[] = [];
+    for (const name of STAFF.tools as readonly string[]) {
+      if (!(name in CLASSES)) {
+        missing.push(name);
+        continue;
+      }
+      const props = (tools.find((t) => t.name === name)?.parameters as { properties?: Record<string, { enum?: string[] }> } | undefined)?.properties ?? {};
+      for (const args of props.action?.enum ? props.action.enum.map((action) => ({ action })) : [{}]) {
+        const kind = classOf(BOOK, name, args);
+        if (kind === undefined) missing.push(`${name} ${JSON.stringify(args)}`);
+        else expect(kind, `${name} ${JSON.stringify(args)}`).toBe(changesSomething(name, args) ? "request" : "read");
+      }
+    }
+    expect(missing).toEqual([]);
   });
 
   it("parks credits over the cap for a person, and runs them once approved", async () => {

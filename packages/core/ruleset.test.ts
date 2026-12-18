@@ -15,8 +15,8 @@ describe("the ruleset as it stands", () => {
     expect(rulesetFrom({}, { ruleset: "relaxed" })).toMatchObject({ ruleset: "relaxed", switches: RELAXED, from: "configuration" });
     // under Custom the configuration's rules, and Official's for a switch it leaves out
     expect(rulesetFrom({}, { ruleset: "custom", rules: { forSelf: "team" } }).switches).toEqual({ ...OFFICIAL, forSelf: "team" });
-    // a configuration written before #510 says sandbox: it is what a player may ask for themselves, and nothing more
-    expect(rulesetFrom({}, { ruleset: "custom", rules: { sandbox: "everyone" } as never }).switches).toEqual({ ...OFFICIAL, forSelf: "everyone" });
+    // no backwards compatibility (#510): the configuration's old key sandbox is not read
+    expect(rulesetFrom({}, { ruleset: "custom", rules: { sandbox: "everyone" } as never }).switches).toEqual(OFFICIAL);
     expect(rulesetFrom({ ruleset: row("official") }, { ruleset: "relaxed" })).toMatchObject({ ruleset: "official", from: "saved", by: "operator", configured: "relaxed" });
   });
 
@@ -26,17 +26,16 @@ describe("the ruleset as it stands", () => {
 
   it("reads a Custom switch with no row, or a value it does not know, as Official's", () => {
     expect(rulesetFrom({ ruleset: row("custom"), "ruleset.forSelf": row("everyone"), "ruleset.code": row("whatever") }).switches).toEqual({ ...OFFICIAL, forSelf: "everyone" });
-    // a row from before #510 (store migration 47 writes it out) reads as forSelf; a forSelf row beside it wins
-    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.sandbox": row("team") }).switches).toEqual({ ...OFFICIAL, forSelf: "team" });
-    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.sandbox": row("everyone"), "ruleset.forSelf": row("nobody") }).switches.forSelf).toBe("nobody");
+    // a row of the old switch sandbox is not read (#510: store migration 47 writes it out as forSelf)
+    expect(rulesetFrom({ ruleset: row("custom"), "ruleset.sandbox": row("team") }).switches).toEqual(OFFICIAL);
     // a ruleset it does not know is not a choice
     expect(rulesetFrom({ ruleset: row("lenient") }).ruleset).toBe("official");
   });
 
   it("takes from the configuration only what it knows", () => {
     expect(rulesetConfig(" Relaxed ", { forOthers: "team", code: "maybe", nothing: "x" })).toEqual({ ruleset: "relaxed", rules: { forOthers: "team" } });
-    // the old name of the switch is read as forSelf
-    expect(rulesetConfig("custom", { sandbox: "team" })).toEqual({ ruleset: "custom", rules: { forSelf: "team" } });
+    // the old name of the switch is not read (#510)
+    expect(rulesetConfig("custom", { sandbox: "team" })).toEqual({ ruleset: "custom" });
     expect(rulesetConfig("lenient", [])).toEqual({});
   });
 
