@@ -665,7 +665,8 @@ export const AGENT_ID = /^a-[a-z0-9]{8}$/;
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
-export const STORY_ID = /^[a-z0-9-]{3,48}$/;
+/** A story record's id: 3 to 60 characters, the length `doWake` accepts (`script/gm/gm_bridge.java`). */
+export const STORY_ID = /^[a-z0-9-]{3,60}$/;
 /** Longest result and argument text kept per call. */
 export const CALL_TEXT_MAX = 4000;
 

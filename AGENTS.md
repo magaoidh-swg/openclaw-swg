@@ -286,6 +286,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.
+- A rule of the service that starts a story makes its own checks. `story action=start` holds a start
+  to who an arc is for, the budgets, the reward table and a protected character, and those checks do
+  nothing inside `asService` (`holdToBudget` in `packages/core/gifts.ts`, `needsPerson` in
+  `packages/core/approvals.ts`).
 - A price is data with a date, and an unknown price is shown as unknown. Never write a price into
   `PRICES` (`apps/studio/src/studio/usage.py`) from memory
   ([`gm-studio`](.agents/skills/gm-studio/SKILL.md)).

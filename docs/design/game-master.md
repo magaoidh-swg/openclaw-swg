@@ -2832,6 +2832,7 @@ sequenceDiagram
 | The rules | `packages/core/arc-stories.ts` | `storyProblemsIn`: each story a phase names is in the lore, a playable story, approved, and played inside where the arc applies; asked on save (`checkDraft`, the agents' `draft`) and on approval (`POST /api/content/<id>/state`). `storyFinished`: the ledger line and the count. `namedStories`, `storiesGone`, `phaseStories`: what the pages and `situation` tell |
 | The runner | `finished` in `drivers/swg-source/storyrun.ts`, `storyDone` in `drivers/swg-source/gm.ts` | Called once a run is played to its end, never for a rehearsal or an abandoned run, before the story's record is closed: the story's log says what each arc did |
 | Who it is for | `heldToWho` at `story action=start`, `notFor` at the end | A story a running phase names starts only for a character the arc is for. At its end a character outside the arc, or one the game cannot say, takes no line; the arc's log says why, and a person may still `arc action=credit` |
+| One story of the phase at a time? | Nothing holds it | `start` refuses only the same story for the same character (`drivers/swg-source/storyrun.ts`). Another story the phase names still starts |
 | Counting by hand | `arc action=count` | Refused for a phase that counts by its stories: the service alone moves that count. Other phases count as before |
 | The pages | The arc form on the Lore page ("Its stories", a box "Its count is moved by its stories"); the arc's page under each phase | The page names a story that is not an approved story of the lore now |
 
@@ -3311,7 +3312,7 @@ flowchart TD
 
 | Question | Answer |
 |---|---|
-| Who counts as present? | A character within 16 m of the herald (the game's own trigger volume) for the event's minutes in all, or who says its word within earshot once. Time is added from `near` to `left`, or to their logout |
+| Who counts as present? | A character within 16 m of the herald (the game's own trigger volume) for the event's minutes in all, or who says its word once where ordinary speech is heard (50 m, [the distance](../knowledge/ordinary-speech-is-heard-at-50-m.md)). Time is added from `near` to `left`, or to their logout |
 | One person with two characters? | Paid once: the account is read from the game's table `players` and kept as a keyed hash. The character longest within reach is paid; the page says of the other that it is counted once, through another character of the same account |
 | What if the game's database cannot be read? | Without it the event is not opened (its page says why). An event that ended while it could not be read stays closing, and the clock tries again every minute |
 | An event that comes back every year? | Each window has a run of its own, kept under the event's id and the year its window began in (`the-fete@2027`; `runKey`, `packages/core/attendance.ts`): a new herald, a count from nothing, and one payout for each account that year. The event's page shows the newest run and what each earlier year came to. An event with one window keeps its id as the key |

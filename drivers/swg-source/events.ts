@@ -89,6 +89,7 @@ const rewardOf = (run: Pick<EventRun, "reward">): EventReward | undefined => {
     return undefined;
   }
 };
+/** The minutes use the 16 m volume. Saying the word is ordinary speech, heard at 50 m, not inside that volume. */
 const ruleWords = (r: AttendanceRule): string => `${r.minutes} minutes within ${HERALD_REACH_M} m of the herald${r.word ? `, or saying "${r.word}" to it once` : ""}`;
 
 /** The attendance an event of the lore asks for; undefined when it asks for none or its fields no longer pass. */
