@@ -40,6 +40,12 @@ What changed for a person:
 - `/api/ruleset` answers each profile's `lines` (and Developer's `holds`), the switches' `group`, `whenRefused` and
   `sets`, and each value's `allowed` and `line`; a switch's `refuses`, `official` and `relaxed` are gone.
 
+## Server 0.49.0
+
+A turn keeps what it was given for itself, and the Turns page shows it (#436). No game change: any GM bridge from 8
+works as with 0.48.0. **Store migration 44** adds one column (`turn.given`); no Studio migration (the Studio stays
+at 6). Update the service and the web image together. Turns from before the update say that nothing was kept.
+
 A turn keeps what it was given for itself, and the Turns page shows it (#436, #410): the turn's own part of the
 prompt as the service built it when the runner claimed the turn (who asked, the turn's limits, where the player
 stood, a rehearsal they have running, Support's open tickets, the notes about the player). It is on the turn's card
