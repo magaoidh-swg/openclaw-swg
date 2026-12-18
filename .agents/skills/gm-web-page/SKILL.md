@@ -61,7 +61,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
 - **A rule file a test imports must not import `apps/web/src/lib/api.ts`**, not even for a type: the root type
-  check (`npm run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
+  check (`bun run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
   build passes. Declare the small type in the rule file and let its test hold it equal to the service's
   (`kinds.ts`, `scope.ts`).
 - **`Expand` (`apps/web/src/components/rows.tsx`) is a `<details>` that renders its children while closed**: a
@@ -135,6 +135,21 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   three fields exactly so and a new form gets both. A planet that has not started is listed and
   cannot be chosen.
 
+- **One of the game's names is picked, never typed.** A field that holds a creature, an item, a buff,
+  an experience type, an object template, a lair type, a quest or a bearing is a
+  `CatalogSelect` (`apps/web/src/components/catalog-select.tsx`) with its `kind`: it searches
+  `GET /api/catalog?kind=&q=` as the person types, saves the row's `id` and shows its label. The kinds and
+  their words are `apps/web/src/lib/catalog.ts`; the route's rules are `packages/core/catalog.ts`.
+  A short list (`xp`, `mood`) is drawn as a plain select by the same component.
+- **In a form drawn from a schema the description picks it**: a field whose description says
+  `(catalog kind=creature)` is drawn as that select. A field whose kind depends on the group's `kind`
+  says so by value: `"static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp)."`
+  (`catalogKindOf`, tested in `packages/web/catalog.test.ts`). Do not name a field in `schema-form.tsx`.
+- **With no game the route answers `problem` and no rows**, and the field becomes a text box marked
+  "Not checked". To look at the select itself with no game, answer `**/api/catalog**` in the browser
+  with Playwright's `page.route`: rows for a search, and `{ state: "known", rows: [row] }` for `&id=`.
+  The two fixed kinds need no mock: the service ships their lists.
+
 ## A form with rules of its own
 
 - **The rules live in one file without React** (`apps/web/src/lib/arc-form.ts` for the arc form,
@@ -143,10 +158,10 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   that test until the form follows.
 - **No limit, list of choices or shape of a name is written in a rules file** (issue #433). They are
   described once, in `packages/core/content-form.ts`, from the constants the service's checks use,
-  and `npm run gen` writes them for the pages as `apps/web/src/lib/content-form.generated.ts` (the
+  and `bun run gen` writes them for the pages as `apps/web/src/lib/content-form.generated.ts` (the
   web application is built alone and cannot import `packages/core`). A rules file imports
   `CONTENT_FORM` from there; the Writer's `draft` tool takes its fields from the same file. After a
-  change to a limit: `npm run gen`, or `tests/generated.test.ts` fails. `packages/core/content-form.test.ts`
+  change to a limit: `bun run gen`, or `tests/generated.test.ts` fails. `packages/core/content-form.test.ts`
   tries every bound of the description against `checkContent`: at the bound taken, one past it refused.
 - **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers
   `{ok, saved: false, problems, unconfirmed}`: the save's own refusal in the same words, and the game
@@ -178,8 +193,8 @@ kept outside the repository (Playwright with a browser the machine already has w
 "Target page, context or browser has been closed"). Without a
 game:
 
-1. `npm run build`, then start the service with a state folder and the data API open:
-   `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> node dist/swg-source-mcp.mjs`.
+1. `bun run build`, then start the service with a state folder and the data API open:
+   `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> bun dist/swg-source-mcp.mjs`.
    It listens on port 8080 (`SWG_MCP_PORT`) and keeps its store as a SQLite file in that
    folder. `SWG_MCP_WEB=open` is for a machine nobody else reaches. With it, running tools from
    the pages is off: add `SWG_MCP_WEB_ACTIONS=on` to try a form that runs one.

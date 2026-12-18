@@ -1,6 +1,7 @@
 import type { Reach } from "./access";
 import type { Runs, Waits } from "./approvals";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
+import type { CatalogKind, CatalogRow, CatalogState } from "@/lib/catalog";
 import type { RulesView } from "@/lib/rules";
 import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
@@ -496,6 +497,26 @@ export interface PlaceCheck {
   near?: { x: number; z: number; metres: number; direction: string };
 }
 
+/** What a search of the game's names answers: `problem` is a sentence when the game could not be read (then `rows` is empty). */
+export interface CatalogAnswer {
+  kind: CatalogKind;
+  rows: CatalogRow[];
+  more: boolean;
+  problem?: string;
+  /** The rows are the list shipped with this version, because the game's own could not be read. */
+  shipped?: boolean;
+}
+
+/** What the game says about one name: `rows` holds its row when it is known, `close` the names like it when it is not. */
+export interface CatalogOne {
+  kind: CatalogKind;
+  id: string;
+  state: CatalogState;
+  rows: CatalogRow[];
+  close?: string[];
+  problem?: string;
+}
+
 /** Every planet's map, as this server read it from the game. */
 export interface Places {
   planets: Array<{ planet: string; read: string; places: MapPlace[] }>;
@@ -534,7 +555,7 @@ export interface WorldChange {
   updated: string;
   text: string;
   /** A character that answers by itself: the last lines said with it. */
-  said?: Array<{ t: number; who: string; text: string }>;
+  said?: Array<{ t: number; who: string; text: string; /** The game would not say it (#446): why. */ unsaid?: string }>;
   /** A change with a place on the planetary map: whether the game had it at the last look (null: it did not answer), and when. */
   map?: { on: boolean | null; at: string };
 }
@@ -1212,6 +1233,10 @@ export const api = {
   places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
   placeCheck: (planet: string, x: number, z: number) => request<PlaceCheck>(`/api/places/check?planet=${encodeURIComponent(planet)}&x=${x}&z=${z}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
+  /** The game's names of one kind that hold a text, for a form's select (#432); `problem` when the game is not answering. */
+  catalog: (kind: CatalogKind, text: string, limit?: number) => request<CatalogAnswer>(`/api/catalog?kind=${kind}${text ? `&q=${encodeURIComponent(text)}` : ""}${limit ? `&limit=${limit}` : ""}`),
+  /** Whether the game has one name, with its row when it does. Saves nothing. */
+  catalogOne: (kind: CatalogKind, id: string) => request<CatalogOne>(`/api/catalog?kind=${kind}&id=${encodeURIComponent(id)}`),
   /** The classes the game makes resource types of, by the name players see; `problem` when there is no list. */
   resourceClasses: () => request<{ classes: Array<{ name: string; label: string; planets: string[] }>; problem?: string }>("/api/resources/classes"),
   /** The game's war score categories, each with its planet; `problem` when there is no list. */

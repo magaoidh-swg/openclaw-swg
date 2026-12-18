@@ -1,4 +1,4 @@
-// npm run agents:setup: what an agent who works on this repository needs beyond what is in git.
+// bun run agents:setup: what an agent who works on this repository needs beyond what is in git.
 //
 // 1. The third-party skills pinned in scripts/agent-skills.json, fetched at their commit and
 //    copied into .agents/skills/ (Codex and the harnesses that read it) and .claude/skills/

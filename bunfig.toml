@@ -1,0 +1,4 @@
+# `bun test` is Bun's own test runner, and the tests here are vitest's: `bun run test` runs them
+# (in Bun). This makes `bun test` say so and stop, where it would report hundreds of failures.
+[test]
+preload = ["./scripts/not-bun-test.mjs"]

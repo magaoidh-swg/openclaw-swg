@@ -67,7 +67,7 @@ flowchart TB
 |---|---|---|---|
 | Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Agents page (game master, support, staff, author; a Game Master name set to words only runs as the narrator's role), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
 | Guides | Skills served by this server, in the instructions and the guide tool | How to read a situation, plan, write a chronicle, run a scene | Built |
-| Game master service | TypeScript on Node, one instance per game server with one driver: the MCP endpoint, that driver's tools (named for what they do, with no prefix for the kind of server) and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
+| Game master service | TypeScript on Bun, one instance per game server with one driver: the MCP endpoint, that driver's tools (named for what they do, with no prefix for the kind of server) and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
 | Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`story`), every tool call (`activity`), every event the game reported, the lore (`lore`, `draft`) | Built |
 | Web application | React, shadcn/ui and assistant-ui, built with Bun; served by the stack's entry, which also routes `/api`, `/studio` and `/mcp`. One application for every driver: it shows the pages this server has ([how that is known](architecture.md#one-instance-one-driver-plain-tool-names)) | Nothing of its own: it shows the store, edits the lore, and holds the chat | Built |
 | Studio service | Python on FastAPI with Strands Agents: the authoring agent behind the chat. An MCP client of the game master service with the `author` role | Its conversations. What it writes are drafts in the lore | Built |
@@ -203,6 +203,33 @@ flowchart TD
     json -- "no: another web site could send it" --> refused["403: only from this application's own page"]
     priv -- "no: open" --> open["403, open: what to set instead"]
 ```
+
+#### A form picks a name from the same lookups
+
+Nobody types one of these names into a form. `GET /api/catalog?kind=<kind>&q=<text>&limit=<n>` answers
+rows of `{ id, label, detail? }`: the id is what is saved, the label is the game's own name where a
+table has one (an item) and the id made readable otherwise, and the detail is a short second line (a
+creature's level and planet). The rules are `packages/core/catalog.ts`, the reading is
+`drivers/swg-source/lookup.ts`, and one component draws it
+(`apps/web/src/components/catalog-select.tsx`).
+
+| Kind | What it lists | How a form shows it |
+|---|---|---|
+| `creature`, `item`, `buff`, `skill`, `relic` | The table of the names check, searched in the cluster container | Search as you type |
+| `template`, `prop`, `lair`, `quest` | The files of a folder of the game's data, listed once and kept for a day | Search as you type |
+| `xp`, `mood` | A short list the game defines; read from the game when it answers (`xp`), else the list shipped with the service (`packages/core/game-lists.generated.ts`) | A plain select |
+
+`&id=<name>` in place of `q` asks about one name and saves nothing: `known` with its row, `unknown`
+with close names, or `unchecked` with the reason. It is the same `names.check` a save runs, so a page or
+a tool that wants to check a name before anything is saved asks this.
+
+When the game is not answering, the route says so in `problem` and gives no rows. The field then takes
+the name typed, shows "Not checked", and the save checks it when the game is back. The answer is never
+an empty list that looks like "the game has none".
+
+A field of a tool's schema says which kind it takes in its description, where an agent reads it too:
+`(catalog kind=creature)`. The Tools page and the story's steps then draw the select with no code for
+that field. The agent's `catalog` tool lists the same kinds.
 
 | Question | Answer |
 |---|---|
@@ -1442,7 +1469,9 @@ What is checked, and against what:
 | Object template | A file `<path>.tpf` under the server's templates | `grant kind=template`, `prop`, `world`, `narrate` (a comm portrait), a story's things to find |
 
 Not checked, because the game has no table to ask: an animation or a mood (`actor`,
-`world mood`) is a name of the client's animation data; an object variable (`objvar`)
+`world mood`) is a name of the client's animation data (a form offers the moods the game's own
+tables use, and one outside that list is saved as not checked:
+[the note](../knowledge/moods-have-no-server-table.md)); an object variable (`objvar`)
 is whatever a script chose to write; a scene to warp to (`player`) is a planet the game may
 not have started yet. A faction, a planet of a quest and every action are fixed lists the tool's
 own arguments allow nothing outside of. A place is not a name: the section above.
@@ -1494,11 +1523,12 @@ sequenceDiagram
 | How do I know the chosen model keeps to it? | "Try it" for the job on the Settings page asks eight questions of a made-up character with five facts and a short setting: four it can answer (three from its facts, who rules the galaxy from the setting), four it cannot (three about its own place, one from later in the films). The Studio grades each reply by rule, with no model (`apps/studio/src/studio/exam.py`): an answerable question passes when the reply holds a key word of the fact; an unanswerable one passes when the reply holds none of a list of words an invented answer would hold (a faction, a number, a direction, an event still to come) and one of a list of ways to say "I do not know". The page shows the eight replies, pass or fail with the reason, and the time each took. Nothing of the exam is stored. Before a release, the three `voice-` scenarios ask the same of the voice job's model with the service's own blocks ([docs/scenarios.md](../scenarios.md)) |
 | Which model? | The job "A character answering a player" on the Settings page. With nothing chosen it follows Studio chat |
 | What if the model fails or is slow? | The character says nothing, and an `unanswered` event says why. A line that takes more than 25 seconds is dropped |
+| What if the game will not say the line? | Most often the player who spoke has left (the bridge refuses `actor do=say` with `target is not an online player`). The line is kept with why (#446): an `unanswered` event whose text is `not said: <why>` and whose `line` is what the model wrote, and the line in the character's conversation marked `unsaid`. It is never said later: a player who comes back hears an answer to what they say then, since a line about a price or a phase may no longer be true. It is not given to the model as said, and does not count towards the hourly ceiling |
 | What if several players talk at once? | One answer at a time for a character. Of what is said meanwhile, the last line is answered next, and the model is given all of it |
 | What bounds the cost? | At most 120 answers an hour for a character; one short request each, with no tools |
 | What survives a restart of the service? | The conversation (it is in the database). A restart of the game: the character is put back like any world change, and goes on answering |
 | What if the server has no Studio service? | `SWG_MCP_VOICE_URL` is unset, and a change that says `answers` is refused with the reason: use `listens` |
-| Where can a person see it? | The World page shows the last lines said with each such character; the Game log page has `heard`, `answered` and `unanswered` |
+| Where can a person see it? | The World page shows the last lines said with each such character, a line the game would not say marked "Not said" with why; the Game log page has `heard`, `answered` and `unanswered`, an unsaid line with what it would have said |
 
 #### What it knows of its world
 

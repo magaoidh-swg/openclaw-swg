@@ -10,7 +10,7 @@ The driver in `drivers/core3` gives a game master the server's own Lua, with gua
 
 **How Core3 itself behaves is the shared plugin `core3`** of
 [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills), installed by
-`npm run agents:setup` (AGENTS.md section 3, "Agent setup"):
+`bun run agents:setup` (AGENTS.md section 3, "Agent setup"):
 [`core3-lua`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-lua/SKILL.md)
 for Lua and engine pitfalls,
 [`core3-server`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-server/SKILL.md)
@@ -72,7 +72,7 @@ what the driver adds.
   tell or mail to a name becomes a turn of the staff mode. Nothing else may read the same inbox:
   a poll drops what it acknowledged for every reader.
   **The Core3 guides** are in `skills/core3/`: they are served to in-game agents by `guide`, and
-  `npm run gen` bakes them into `drivers/core3/guides.generated.ts`. The driver's settings and
+  `bun run gen` bakes them into `drivers/core3/guides.generated.ts`. The driver's settings and
   what the server image must provide are in [core3.md](../../../docs/core3.md).
 
 ## What Core3 does not have
@@ -88,7 +88,7 @@ what the Pre-CU game has instead.
 ## Changing the driver
 
 1. Tools and their documentation: `drivers/core3/tools.ts`, `drivers/core3/tool-docs.ts`, then
-   `UPDATE_DOCS=1 npx vitest run drivers/core3/tool-docs.test.ts` (skill `gm-add-a-tool`,
+   `UPDATE_DOCS=1 bun run test drivers/core3/tool-docs.test.ts` (skill `gm-add-a-tool`,
    steps 1 to 3).
 2. Tests use the fake Docker engine, as the other driver's do: `drivers/core3/server.test.ts`,
    `gm.test.ts`, `admin.test.ts`, with settings from `drivers/core3/test-config.ts`. The made-up

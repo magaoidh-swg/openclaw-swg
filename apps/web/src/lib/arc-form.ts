@@ -2,7 +2,7 @@
 // person types, and the list that keeps the save button off. They say what the service refuses when an
 // arc is saved (packages/core: content.ts, arc.ts, world.ts, pattern.ts, schedule.ts), so the form never
 // takes what the service would reject. Every limit, choice and shape is read from the one description of
-// a content entry's fields (packages/core/content-form.ts, which `npm run gen` writes for the pages as
+// a content entry's fields (packages/core/content-form.ts, which `bun run gen` writes for the pages as
 // content-form.generated.ts): none is written here. Tested as it is (packages/web/arc-form.test.ts,
 // against the service's own checks).
 //

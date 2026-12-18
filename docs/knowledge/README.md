@@ -64,6 +64,7 @@ in `swgsource-src`.
 | Finding | In one line |
 |---|---|
 | [The game's tables have Windows line endings](tables-have-crlf.md) | Split on `\r?\n`, and keep CRLF when you edit one |
+| [No server table lists every animation mood, and names are in binary files](moods-have-no-server-table.md) | Two tables name 56 moods; only an item has a readable name in a table |
 | [Text for the client is a string id, and we cannot add one](client-strings-cannot-be-added.md) | Free text needs a window, chat, mail, or a string that takes a parameter |
 | [The planetary map lives in memory](planetary-map-in-memory.md) | On each planet's own game server; no file holds it |
 | [Which war regions and which resource classes the game really has](war-score-regions-and-resource-classes.md) | A region's planet can be only in a `GcwGroup` column; types are made of the tree's leaves; players' names for regions are not in the table |
@@ -103,6 +104,12 @@ in `swgsource-src`.
 |---|---|
 | [What small local models could not do](small-local-models.md) | A whole story, long structured tool calls, stopping when refused, and support: the models the Settings page warns about |
 | [The chat shows a box for typographic characters](the-chat-shows-a-box-for-typographic-characters.md) | A narrow no-break space and a non-breaking hyphen in a tell showed as boxes: the service sends plain characters |
+
+## The runtime
+
+| Finding | In one line |
+|---|---|
+| [Bun runs the service and the tests](bun-as-the-runtime.md) | Bun 1.4.5 has `node:sqlite` and runs everything unchanged; what differs is an upgraded socket in its HTTP server, `bun test`, and a script's `#!` line |
 
 ## More of the same kind
 

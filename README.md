@@ -22,7 +22,7 @@ records the story so another agent can continue it next week.
 
 | Part | What it does | Built with |
 |---|---|---|
-| **Game master service** | The MCP endpoint agents connect to: typed tools with guards, an activity log, a data API | TypeScript, Node, the official MCP SDK |
+| **Game master service** | The MCP endpoint agents connect to: typed tools with guards, an activity log, a data API | TypeScript, Bun, the official MCP SDK |
 | **Web application** | See what the AI is doing; write and approve the lore; chat with an authoring AI; step in: add a note to a story, end a scene, undo a change | React, shadcn/ui, assistant-ui, Bun |
 | **Studio service** | The authoring agent behind the chat: turns a story you tell it into a complete, playable one, and drafts themes, server events, arcs and characters. Its models are chosen in the chat, for each conversation, from the providers set up on the Settings page, which also holds what each job starts with | Python 3.15, FastAPI, Strands Agents |
 | **Database** | Everything the game master knows that the game does not | PostgreSQL |
@@ -300,9 +300,9 @@ docs/history/            decisions, earlier plans and release notes: the only pl
 ## Develop
 
 ```bash
-# the game master service (Node 22)
-npm ci && npm run typecheck && npm test      # the Docker tests need a Unix socket: Linux, macOS or WSL
-npm run gen                                  # after editing skills/ or prompts/
+# the game master service (Bun 1.4)
+bun install --frozen-lockfile && bun run typecheck && bun run test   # the Docker tests need a Unix socket: Linux, macOS or WSL
+bun run gen                                  # after editing skills/ or prompts/
 
 # the web application (Bun)
 cd apps/web && bun install && bun dev
@@ -311,11 +311,11 @@ cd apps/web && bun install && bun dev
 cd apps/studio && uv sync && uv run ruff check src tests && uv run ty check src tests && uv run pytest
 
 # the scenarios: what an agent does, with a real model (spends money; before a release)
-npm run build && npm run scenarios -- --help
+bun run build && bun run scenarios -- --help
 ```
 
 Tests keep the documentation honest: every tool must have a use case and examples that fit its
-schema, the pages in `docs/tools/` are generated from the tools (`UPDATE_DOCS=1 npm test`), every
+schema, the pages in `docs/tools/` are generated from the tools (`UPDATE_DOCS=1 bun run test`), every
 link must resolve, and nothing outside `docs/history/` may tell how the repository got here.
 
 Working on this repository, as a person or with a coding agent, starts at
@@ -324,7 +324,7 @@ guides are the skills in [`.agents/skills/`](.agents/skills/) (the checks, addin
 store, a page, the Studio, the GM bridge, trying a change in game), and what has been learned
 about the two game engines is in [docs/knowledge/](docs/knowledge/README.md).
 
-A coding agent gets the rest with one command, whatever the harness: `npm run agents:setup`. The
+A coding agent gets the rest with one command, whatever the harness: `bun run agents:setup`. The
 repository declares two documentation servers (Context7 and the Strands Agents documentation, in
 `.mcp.json` and `.codex/config.toml`), offers Claude Code the shared SWG server skills
 ([magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills)) in
@@ -332,7 +332,7 @@ repository declares two documentation servers (Context7 and the Strands Agents d
 `scripts/agent-skills.json` (shadcn/ui, Docker). [AGENTS.md](AGENTS.md) section 3 has the detail.
 
 Releases: a tag `v<version>` publishes the three images (`swg-gamemaster`, `swg-gamemaster-web`,
-`swg-gamemaster-studio`) under that version. `node scripts/bump-version.mjs <version>` sets the server's version in every file that
+`swg-gamemaster-studio`) under that version. `bun scripts/bump-version.mjs <version>` sets the server's version in every file that
 carries it.
 
 ## License

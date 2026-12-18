@@ -80,6 +80,11 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Scene: "stories",
   Quest: "stories",
   "World change": "world",
+  "The game's own name (of a creature, an item, an object)": "lore",
+  "Not checked": "lore",
+  Bearing: "lore",
+  "Experience type": "arcs",
+  "Lair type": "arcs",
   "War score": "world",
   "On the map": "world",
   Waypoint: "world",
@@ -487,6 +492,27 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "The planets a lore entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. Agents on those planets are told about it and agents elsewhere are not (in-game, a character in orbit counts as on the planet below); an arc still runs, counts and pays wherever a character takes part. The Lore page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the game master on Naboo is not told about it, and the Lore page lists it under Tatooine and Rori and not under Naboo.",
       },
       { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
+      {
+        word: "The game's own name (of a creature, an item, an object)",
+        means:
+          "What the game calls one of its things in its own tables: the name that is saved in a lore entry, and that nobody types. A field that takes one is a list searched in the running game as you type: you pick by the name players read where the game has one, or by the game's name made readable, and a second line says what it is. For example: you search for tusken and pick Tusken raider (level 22, tatooine); tusken_raider is saved.",
+      },
+      {
+        word: "Not checked",
+        means: "Said beside one of the game's own names when the game was not answering, so the list could not be read and the name was typed. It is kept as typed, and checked when the entry is saved with the game back. For example: The game is restarting: bantha_herd is typed as a lair type and marked not checked.",
+      },
+      {
+        word: "Bearing",
+        means: "How a character of the cast stands or sits when placed, or its mood, picked from the animation moods the game's own tables use. For example: Sitting on a chair, for an innkeeper behind a table.",
+      },
+      {
+        word: "Experience type",
+        means: "Which of the game's kinds of experience a reward pays, picked from the game's own list. For example: Quest combat, the kind the game's own quests pay for fighting.",
+      },
+      {
+        word: "Lair type",
+        means: "One of the game's own lairs: a den with the creatures that live around it and come back when killed. A world change of the kind lair places one, picked from the game's list. For example: Bantha herd.",
+      },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
       { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },
@@ -531,6 +557,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "A character that listens, or answers", means: "A character put into the world can be voiced. One that listens wakes the game master, who answers through it. One that answers speaks for itself: a fast model says one line back." },
       { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the lore, or the lines after the first of a world change's description. Of what happens on this server it knows these, its planet's news and what happened there, and asked for more it says it does not know. For example: The well went dry nine days ago." },
       { word: "What everyone knows", means: "What a character that answers by itself knows like any ordinary person of the galaxy: the approved settings and the themes in force for the planet it stands on, setting first. It knows them in its own voice and station, and nothing later in time. Without an approved setting it is told none of it. Its entry may say it knows less (knows nothing of politics), never more. For example: a farmer asked who rules the galaxy says the Empire, and has never seen Lord Vader." },
+      { word: "Not said", means: "A line a character that answers by itself was given by its model and the game would not say, most often because the player who spoke had left. It is kept with why: in the Game log as an unanswered line with what it would have said, and in the character's conversation on the World page. It is never said later, when the player is back: they hear an answer to what they say then. For example: Not said: Kira is not online." },
       { word: "What happened here", means: "The arcs that ended on a character's planet lately, each by the sentence it ended on, which a character that answers by itself still remembers after the headline has gone. Three arcs within ninety days unless the News page says otherwise; an arc a person cancelled is left out. For example: The Raids ended: Anchorhead held. 12 days ago." },
       { word: "Starting setting", means: "A draft the Lore page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
       { word: "Eight questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts and a setting is asked eight questions: four it can answer (three from its facts, who rules the galaxy from the setting) and four it cannot (three about its own place, one from later in the films). A reply passes when it gives the fact, or says it does not know without making up a name, a number, a place or an event still to come." },

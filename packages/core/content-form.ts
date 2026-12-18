@@ -4,7 +4,7 @@
  *   the checks' own constants (store.ts, content.ts, arc.ts, world.ts, pattern.ts, schedule.ts, attendance.ts)
  *     → CONTENT_FORM: every limit, every list of choices and every shape of a name
  *       → contentSchema(): the JSON Schema of an entry, read by the tool `draft` (its parameters)
- *       → apps/web/src/lib/content-form.generated.ts (`npm run gen`): the same two for the pages, which cannot
+ *       → apps/web/src/lib/content-form.generated.ts (`bun run gen`): the same two for the pages, which cannot
  *         import this package: the form's rules (arc-form.ts, lore-form.ts) and the form tools the Writer is
  *         offered read it there
  *
@@ -305,7 +305,7 @@ export function dataFields(): Json {
   return { ...arcFields(), ...otherFields() };
 }
 
-/** What the pages get (`npm run gen` writes it to apps/web/src/lib/content-form.generated.ts). */
+/** What the pages get (`bun run gen` writes it to apps/web/src/lib/content-form.generated.ts). */
 export function formDefinition(): Json {
   return {
     ...CONTENT_FORM,

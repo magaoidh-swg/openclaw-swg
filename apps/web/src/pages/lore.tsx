@@ -8,6 +8,8 @@ import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
 import { outsidePlanets, planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
 import { Group, Pairs } from "@/components/schema-form";
+import { CatalogSelect } from "@/components/catalog-select";
+import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
@@ -203,10 +205,10 @@ const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new 
 const fromLocal = (local: string) => (local ? new Date(local).toISOString() : undefined);
 
 /** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
-const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string }>>> = {
+const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string; catalog?: CatalogKind; optional?: boolean }>>> = {
   cast: [
-    { key: "mobile", label: "Appears as", help: "The game's name for the creature it is when placed.", placeholder: "noble" },
-    { key: "mood", label: "Bearing (optional)", help: "How it stands or sits, by the game's name.", placeholder: "npc_sitting_chair" },
+    { key: "mobile", label: "Appears as", help: "The creature it is when placed.", placeholder: "noble", catalog: "creature" },
+    { key: "mood", label: "Bearing (optional)", help: "How it stands or sits.", placeholder: "npc_sitting_chair", catalog: "mood", optional: true },
   ],
   place: [
     { key: "planet", label: "Planet", placeholder: "tatooine" },
@@ -341,7 +343,7 @@ function AttendanceEditor({ value, holiday, problems, onChange }: { value: unkno
           <div className="flex flex-wrap gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="herald-mobile">The herald&apos;s creature</Label>
-              <Input id="herald-mobile" className="w-48" placeholder="commoner" value={herald.mobile ?? ""} onChange={(e) => set({ herald: { ...herald, mobile: e.target.value.trim().toLowerCase() } })} />
+              <CatalogSelect id="herald-mobile" kind="creature" label="The herald's creature" value={herald.mobile || undefined} onChange={(mobile) => set({ herald: { ...herald, mobile: mobile ?? "" } })} />
               <Problem of={problemOf(problems, "herald-mobile")} />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -472,7 +474,7 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
   const lists = LISTS[kind] ?? [];
   // a list has rows of its own below: it is not one of the "other details"
   const known = [...(DETAILS[kind] ?? []), ...lists.map((list) => ({ ...list, number: false, list: true }))];
-  const fields = known.filter((field) => !("list" in field));
+  const fields = DETAILS[kind] ?? [];
   const write = (next: Record<string, unknown>) => onChange(JSON.stringify(next));
   const set = (key: string, value: unknown) => {
     const next = { ...held };
@@ -497,6 +499,8 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
               <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
               {field.key === "planet" ? (
                 <PlanetSelect id={`detail-${field.key}`} label={field.label} className="w-56" value={typeof held.planet === "string" ? held.planet : undefined} onChange={(planet) => set("planet", planet)} />
+              ) : field.catalog ? (
+                <CatalogSelect id={`detail-${field.key}`} kind={field.catalog} label={field.label} optional={field.optional} invalid={problemOf(problems, `detail-${field.key}`)?.empty === false} value={typeof held[field.key] === "string" ? (held[field.key] as string) : undefined} onChange={(v) => set(field.key, v)} />
               ) : field.number ? (
                 <Input id={`detail-${field.key}`} className="w-32" type="number" min={-8000} max={8000} step={1} placeholder={field.placeholder} aria-invalid={problemOf(problems, `detail-${field.key}`)?.empty === false} value={typeof held[field.key] === "number" ? (held[field.key] as number) : ""} onChange={(e) => set(field.key, e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value))} />
               ) : (

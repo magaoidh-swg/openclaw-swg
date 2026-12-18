@@ -17,4 +17,4 @@ How the pieces fit:
 - **Tools** document themselves, and **skills** ([`skills/`](../skills/README.md), or the guide
   tool) cover the multi-step work.
 
-After editing a prompt run `npm run gen`.
+After editing a prompt run `bun run gen`.

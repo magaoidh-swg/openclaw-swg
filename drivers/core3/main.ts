@@ -1,8 +1,8 @@
 /**
  * The MCP server for one Core3 (SWGEmu, Pre-CU) game server.
  *
- *   node core3-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
- *   node core3-mcp.mjs --stdio    stdio, for a client on the same machine
+ *   bun core3-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
+ *   bun core3-mcp.mjs --stdio    stdio, for a client on the same machine
  *
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts: container names, the console command, the script and backup
@@ -47,7 +47,7 @@ import { createServer, REQUIRED_KEYS } from "./server.js";
 import { createTools, OPERATOR_BLOCKED, resolveSettings, withDocs } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.49.0";
+export const VERSION = "0.50.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);

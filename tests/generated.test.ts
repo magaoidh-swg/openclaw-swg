@@ -1,5 +1,5 @@
 // drivers/<driver>/guides.generated.ts must be what scripts/gen.mjs makes from
-// skills/<driver>/ and prompts/<driver>.md (run `npm run gen` after editing them).
+// skills/<driver>/ and prompts/<driver>.md (run `bun run gen` after editing them).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -17,7 +17,7 @@ describe("generated guides", () => {
 });
 
 describe("the content form's fields for the pages", () => {
-  it("content-form.generated.ts is what packages/core/content-form.ts says now (npm run gen)", async () => {
+  it("content-form.generated.ts is what packages/core/content-form.ts says now (bun run gen)", async () => {
     expect(readFileSync(gen.CONTENT_FORM_FILE, "utf8").replace(/\r\n/g, "\n")).toBe(await gen.contentFormModule());
   });
 });

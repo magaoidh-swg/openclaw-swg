@@ -101,10 +101,10 @@ around it.
 
 | Part | Where | Notes |
 |---|---|---|
-| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
+| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Bun. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
 | Web application | `apps/web` | React, shadcn/ui, built with Bun |
 | Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent, a character's voice, and the runner that answers the names answered here |
-| Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
+| Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `bun run gen` after editing. Not the skills below |
 | The game's side | The GM bridge scripts live with the game's scripts, in the SWG Source forks; `bridge/` here says which files they are and cuts a release of them with an install step (`bridge/README.md`) | A change there needs a new game image and a restart, and a new release |
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
@@ -129,7 +129,7 @@ through the pointers in `.claude/skills/`). Load the one that fits before you st
 | [`core3-engine`](.agents/skills/core3-engine/SKILL.md) | Core3 as far as its driver needs |
 | [`gm-in-game-test`](.agents/skills/gm-in-game-test/SKILL.md) | Trying a change in the real game, and what went wrong before |
 
-**Agent setup**, the same for every coding harness. Run `npm run agents:setup` once after you
+**Agent setup**, the same for every coding harness. Run `bun run agents:setup` once after you
 clone, and again to update:
 
 - **Documentation servers**, declared in `.mcp.json` (Claude Code and others) and
@@ -141,7 +141,7 @@ clone, and again to update:
   [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): what is
   true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
   you trust the folder; the setup installs them for this clone with the `claude` and `codex`
-  command lines it finds on the PATH. Another harness: `npx skills add magaoidh-swg/swg-server-skills`.
+  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-server-skills`.
 - **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
   and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
   git ignores them. To update one, change its commit there.
