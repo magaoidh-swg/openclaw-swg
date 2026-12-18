@@ -172,6 +172,26 @@ export function planTools(role: Role, listed: readonly string[], change: ToolsCh
   return { mode: role.name, off: after, write: after.length ? JSON.stringify(after) : undefined, switchedOn, switchedOff };
 }
 
+/** The longest line a tool has in an agent's list. */
+export const ABOUT_MAX = 160;
+
+/**
+ * One line about a tool for an agent's list, from the description its agents read: the first sentence of its first
+ * line, without the "Read-only." some start with (the list has a heading for reads), cut at a word when it is long.
+ */
+export function aboutLine(description: string): string {
+  const line = (description.split("\n")[0] ?? "").trim().replace(/^Read-only\.\s*/i, "");
+  let sentence = /^.+?[.!?](?=\s+[A-Z(]|$)/.exec(line)?.[0] ?? line;
+  // a line that leads into a list ("… you wrote. how:", "…, in one call:") ends where its last whole sentence does
+  if (sentence.endsWith(":")) {
+    const whole = /^.*[.!?](?=\s)/.exec(sentence)?.[0];
+    sentence = whole ?? `${sentence.slice(0, -1)}.`;
+  }
+  if (sentence.length <= ABOUT_MAX) return sentence;
+  const cut = sentence.slice(0, ABOUT_MAX);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), ABOUT_MAX - 30)).replace(/[\s,;:(]+$/, "")}…`;
+}
+
 /** "14 of 16 tools": how many of a role's tools an agent has now. */
 export function countWords(total: number, off: number): string {
   return `${total - off} of ${total} ${total === 1 ? "tool" : "tools"}`;

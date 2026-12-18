@@ -120,6 +120,43 @@ export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | 
 ];
 
 /**
+ * The limits of a name's turns as its row lists them (#468): a few short lines, each with a tick, and a cross where
+ * the game's events start nothing. In place of one long sentence; the row's form shows each number when it is open.
+ * `events`: the name's agent takes the game's events. `kinds`: the events a name may choose, where the server has any.
+ */
+export function nameLimitLines(
+  name: { on: boolean; events?: string[]; limits: { seconds: number; calls: number; tokens?: number; perDay: number; dayTokens?: number; eventsPerDay?: number; cost?: number; dayCost?: number; keepTurns: number; summariseAfter: number; idleHours?: number; keepDays: number } },
+  o: { events?: boolean; kinds?: ReadonlyArray<{ kind: string; label: string }> } = {},
+): Array<{ text: string; key: string; mark: "yes" | "no" }> {
+  const l = name.limits;
+  // a number an older service did not send is read as 0, never a fault of the page
+  const n = (x: number | undefined) => (x ?? 0).toLocaleString("en");
+  const lines: Array<{ text: string; key: string; mark: "yes" | "no" }> = [];
+  const answer = [`${n(l.seconds)} seconds`, `${n(l.calls)} tool calls`, ...(l.tokens ? [`${n(l.tokens)} tokens`] : []), ...(l.cost ? [centsAsDollars(l.cost)] : [])];
+  lines.push({ key: "answer", mark: "yes", text: `One answer: at most ${answer.join(", ")}.` });
+  lines.push({ key: "player", mark: "yes", text: `One player: ${n(l.perDay)} answers in a day.` });
+  const day = [...(l.dayTokens ? [`${n(l.dayTokens)} tokens`] : []), ...(l.dayCost ? [centsAsDollars(l.dayCost)] : [])];
+  if (day.length) lines.push({ key: "day", mark: "yes", text: `The name in a day: at most ${day.join(" and ")}.` });
+  if (o.events) {
+    const chosen = (name.events ?? []).map((e) => o.kinds?.find((k) => k.kind === e)?.label.toLowerCase() ?? e);
+    if (!l.eventsPerDay) lines.push({ key: "events", mark: "no", text: "The game's events start no turn (0 in a day)." });
+    else if (o.kinds?.length && !chosen.length) lines.push({ key: "events", mark: "no", text: "The game's events start no turn: none is chosen." });
+    else
+      lines.push({
+        key: "events",
+        mark: "yes",
+        text: `The game's events${chosen.length ? ` (${chosen.join(", ")})` : ""}: at most ${n(l.eventsPerDay)} turns in a day, while its agent is on${name.on ? "" : "; switched off for players' tells, events still reach it"}.`,
+      });
+  }
+  lines.push({
+    key: "conversation",
+    mark: "yes",
+    text: `A conversation: its newest ${n(l.keepTurns)} turns word for word, the older ones summarised past ${n(l.summariseAfter)} turns${l.idleHours ? ` or after ${n(l.idleHours)} hours away` : ""}; forgotten after ${n(l.keepDays)} days unused.`,
+  });
+  return lines;
+}
+
+/**
  * Why a name's cents limits cannot be applied (#288): the model that answers players here has no price in
  * the Studio's list, so the runner refuses every turn of the name before it starts. Undefined: they hold, or
  * there is no cents limit, or the model is not known.

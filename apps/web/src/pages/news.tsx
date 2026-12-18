@@ -2,9 +2,12 @@
 // with where it came from, and a form to write one. Most headlines are written by rule when an arc
 // or a playable story moves; a person can write, change or remove any of them.
 import { useState, type FormEvent } from "react";
+import { useStore } from "zustand";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data-table";
+import { DescribeBox } from "@/components/describe-box";
+import { WriterMark, WriterMarks } from "@/components/writer-mark";
 import { Empty, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,13 +19,18 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Headline, type News } from "@/lib/api";
 import { loginKept, loginNow, loginWords, type LoginView } from "@/lib/login";
+import { createStoreOf } from "@/lib/form-store";
+import { applied, refusedAnswer, toolAnswer } from "@/lib/form-tools";
 import { modelWords, terminalWords, waitingOf, writtenBy } from "@/lib/news";
+import { EMPTY_NEWS, NEWS_LIMITS, newsEntry, newsForm, newsProblems, newsReadBack, newsRefusedLine, newsSetLine, newsTool, setNewsFields } from "@/lib/news-form";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import type { TableFilter } from "@/lib/table";
 import { NEWS_PLANETS, planetLabel } from "@/lib/words";
 
-const TEXT_MAX = 200;
+const TEXT_MAX = NEWS_LIMITS.text;
+/** The headline form's one tool: the planets are the ones its own list offers. */
+const NEWS_TOOLS = [newsTool(NEWS_PLANETS)];
 /** The planet menu's entry for a headline that is news on every planet. */
 const EVERYWHERE = "everywhere";
 
@@ -138,7 +146,7 @@ function HeadlineRow({ h, onChanged }: { h: Headline; onChanged: () => void }) {
             <Textarea aria-label="Headline" rows={2} maxLength={TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} />
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <PlanetMenu value={planet} onChange={setPlanet} also={h.planet} />
-              <Input aria-label="News for this many more days" className="w-56" type="number" min={1} max={60} placeholder="days from now (leave as it is)" value={days} onChange={(e) => setDays(e.target.value)} />
+              <Input aria-label="News for this many more days" className="w-56" type="number" min={1} max={NEWS_LIMITS.days} placeholder="days from now (leave as it is)" value={days} onChange={(e) => setDays(e.target.value)} />
               <Button size="sm" disabled={busy || !text.trim()} onClick={() => run(() => api.editNews(h.id, { text, planet, ...(days ? { days: Number(days) } : {}) }), "Headline changed")}>
                 Save
               </Button>
@@ -186,17 +194,41 @@ function HeadlineRow({ h, onChanged }: { h: Headline; onChanged: () => void }) {
 
 /** The form to write a headline: its words, where it is news, and for how long. */
 function WriteHeadline({ onWritten }: { onWritten: () => void }) {
-  const [text, setText] = useState("");
-  const [planet, setPlanet] = useState("");
-  const [days, setDays] = useState("7");
+  // The form is held in a store outside React (lib/form-store.ts): the Writer's form tool changes it from there (#433).
+  const [store] = useState(() => createStoreOf(newsForm, EMPTY_NEWS));
+  const draft = useStore(store, (state) => state.draft);
+  const steps = useStore(store, (state) => state.steps);
+  const turn = useStore(store, (state) => state.turn);
+  const marks = useStore(store, (state) => state.marks);
+  const set = store.getState().set;
   const [busy, setBusy] = useState(false);
+  const problems = newsProblems(draft, NEWS_PLANETS);
+  const wrong = (field: string) => problems.find((p) => p.field === field && !p.empty)?.problem;
+  /** The Writer sets fields of the headline: the form's rules, then the service's check that saves nothing. Nothing is published. */
+  async function writerRuns(_tool: string, args: unknown): Promise<string> {
+    const done = await applied({
+      now: () => store.getState().draft,
+      build: (form) => setNewsFields(form, args, NEWS_PLANETS),
+      check: (form) => api.checkNews(newsEntry(form)),
+    });
+    if (!done.ok) {
+      store.getState().refuse(newsRefusedLine(done.problems));
+      throw new Error(refusedAnswer(done.problems));
+    }
+    store.getState().write(done.draft, newsSetLine(done.set));
+    return toolAnswer(
+      Object.entries(newsReadBack(done.draft)).map(([name, value]) => `- ${name}: ${value}`),
+      done.set,
+      done.check,
+    );
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.addNews({ text, planet, days: Number(days) || 7 });
+      await api.addNews(newsEntry(draft));
       toast.success("Headline published");
-      setText("");
+      store.getState().saved({ ...draft, text: "" });
       onWritten();
     } catch (err) {
       toast.error(says(err));
@@ -210,29 +242,58 @@ function WriteHeadline({ onWritten }: { onWritten: () => void }) {
         <CardTitle className="text-base">Write a headline</CardTitle>
         <CardDescription>One or two sentences, as a NewsNet bulletin would put it. It is published at once: characters that answer know it, agents read it, and the NewsNet terminals show it.</CardDescription>
       </CardHeader>
-      <CardContent>
-        <form className="flex flex-col gap-3" onSubmit={submit}>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="news-text">Headline</Label>
-            <Textarea id="news-text" rows={2} maxLength={TEXT_MAX} placeholder="The harvest fair opens on the palace plaza in Theed." value={text} onChange={(e) => setText(e.target.value)} />
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {text.length} of {TEXT_MAX} characters
-            </span>
-          </div>
-          <div className="flex flex-wrap items-end gap-4">
+      <CardContent className="flex flex-col gap-3">
+        <WriterMarks marks={marks}>
+          <DescribeBox
+            form={() => ({ kind: "news", fields: newsReadBack(store.getState().draft) })}
+            job="chat"
+            tools={NEWS_TOOLS}
+            run={writerRuns}
+            steps={steps.filter((step) => step.turn === turn)}
+            onAsk={() => store.getState().ask()}
+            onUndo={(step) => store.getState().undo(step)}
+            onUndoAll={() => store.getState().undoTurn()}
+            placeholder="What happened, in a few words. For example: the harvest fair opens in Theed tomorrow, news on Naboo for three days."
+            after="publish it yourself"
+            title="Writing a headline"
+          />
+          <form className="flex flex-col gap-3" onSubmit={submit}>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="news-planet">Where it is news</Label>
-              <PlanetMenu id="news-planet" value={planet} onChange={setPlanet} />
+              <span className="flex items-baseline gap-2">
+                <Label htmlFor="news-text">Headline</Label>
+                <WriterMark part="text" />
+              </span>
+              <Textarea id="news-text" rows={2} maxLength={TEXT_MAX} placeholder="The harvest fair opens on the palace plaza in Theed." aria-invalid={Boolean(wrong("text"))} value={draft.text} onChange={(e) => set("text", e.target.value)} />
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {draft.text.length} of {TEXT_MAX} characters
+              </span>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="news-days">News for how many days</Label>
-              <Input id="news-days" className="w-28" type="number" min={1} max={60} value={days} onChange={(e) => setDays(e.target.value)} />
+            <div className="flex flex-wrap items-end gap-4">
+              <div className="flex flex-col gap-1">
+                <span className="flex items-baseline gap-2">
+                  <Label htmlFor="news-planet">Where it is news</Label>
+                  <WriterMark part="planet" />
+                </span>
+                <PlanetMenu id="news-planet" value={draft.planet} onChange={(planet) => set("planet", planet)} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="flex items-baseline gap-2">
+                  <Label htmlFor="news-days">News for how many days</Label>
+                  <WriterMark part="days" />
+                </span>
+                <Input id="news-days" className="w-28" type="number" min={1} max={NEWS_LIMITS.days} placeholder={String(NEWS_LIMITS.daysDefault)} aria-invalid={Boolean(wrong("days"))} value={draft.days} onChange={(e) => set("days", e.target.value)} />
+              </div>
+              <Button type="submit" disabled={busy || problems.length > 0}>
+                Publish
+              </Button>
             </div>
-            <Button type="submit" disabled={busy || !text.trim()}>
-              Publish
-            </Button>
-          </div>
-        </form>
+            {wrong("days") ? (
+              <p role="alert" className="text-xs text-destructive">
+                {wrong("days")}
+              </p>
+            ) : null}
+          </form>
+        </WriterMarks>
       </CardContent>
     </Card>
   );

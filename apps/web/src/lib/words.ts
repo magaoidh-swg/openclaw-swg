@@ -264,7 +264,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "The secret a program outside this application uses to act as one of its agents over MCP: your coding agent, or a test runner. Make one on Connect a coding agent and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you make a Tester key, paste the configuration into your test runner, and hide the key. If it is lost or leaked, make a new one: the old one stops working. The server's configuration calls it a token.",
       },
       {
-        word: "Switched off",
+        word: "Tool (of an agent)",
+        means:
+          "One thing an agent can do through this application: read a character, send a tell, give an item, place something in the world. Each agent has its own fixed list, shown on the Agents page; nothing a player or an agent says adds one to it. Under the Custom profile you can take single tools away on the Rules page. Example: Support has the tool that gives an item, held to quest items.",
+      },
+      {
+        word: "Switched off (a tool)",
+        means:
+          "A tool taken away from one agent on the Rules page, under the Custom profile. The agent is no longer told about the tool, and a call to it is refused with a sentence. Switching it back on asks for the web application's password again. Official, Relaxed and Developer give every agent all its tools; the choice is kept and holds again when Custom is chosen. A few tools cannot be switched off, and the list says why. Example: switch the logs off for Support, and it no longer reads this server's logs.",
+      },
+      {
+        word: "Switched off (an agent)",
         means: "An agent that may not act. Every request it makes is refused with a sentence, whatever key it connects with, until a person switches it on again on the Agents page. Nothing else is touched. Example: switch the Game master off while you change its instructions.",
       },
       {
@@ -482,7 +492,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Describe what you want",
         means:
-          "A box on top of the new lore entry form, on a server that has the Studio. You say what you want and the Writer fills in the title, the summary and the text of the form in front of you. It saves nothing and approves nothing: you read what it wrote, change it and save it yourself. A value the form's own rules refuse is not put in, and the box says why. Undo what the Writer set puts those fields back as they were before your last request. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
+          "A box on top of a lore entry's form, new or saved, and of the News page's headline form, on a server that has the Studio. You say what you want and the Writer fills in the form in front of you: the title, the summary and the text, where it applies, an event's dates, a place's planet and point, what a character appears as and knows. It saves nothing, approves nothing and publishes nothing: you read what it wrote, change it and save it yourself. Each thing it did is one line under the box with its own Undo, and Undo all takes back the whole request. A value the form's rules refuse, or one this application would refuse on save, is not put in, and the line says why. A field it set carries the mark Set by the Writer until you change it or save. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
       },
       { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
       { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },

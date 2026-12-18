@@ -223,7 +223,7 @@ export async function modesView(
       toolsOff: toolsOff(role, namesHeld(saved, config, toolsMode(role))),
       everyTool: role.tools === "all",
       only: Object.entries(role.only ?? {}).map(([tool, o]) => ({ tool, arg: o.arg, values: [...o.values] })),
-      limits: [...role.limits],
+      limits: role.limits.map((l) => ({ kind: l.kind, text: l.text })),
       acts: role.acts,
       actsText: role.actsText,
       policy,

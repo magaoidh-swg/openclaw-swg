@@ -30,6 +30,57 @@ a release gives that heading its version and starts an empty one.
 - **Left as they are**: the Glossary's table of the ten kinds of lore entry (a fixed reference in groups),
   and the arc form's reward table.
 
+### The Agents page: limits as ticks and crosses the service names (#468)
+
+No store migration, no game change. What the service refuses is as before.
+
+- **An agent's Limits are a list of red crosses and green ticks.** A cross stands beside what the agent may
+  never do, a tick beside what it does and how far. Before, the page guessed a refusal from a sentence's
+  first word and drew a dash beside every other line.
+- **Each limit of a role now says which it is**, in the role itself (`never(…)`, `within(…)` in
+  `packages/core/roles.ts` and each driver's `roles.ts`); `GET /api/modes` sends each limit as
+  `{ kind, text }` in place of a sentence. A limit that held both ("is moved, healed or revived; never
+  killed") is two lines. An agent is told the same limits in the same order, in these sentences.
+- **A name's row lists the limits of its turns** in a few short lines (one answer, one player, the name in a
+  day, the game's events, a conversation) in place of one long sentence, and not while its form is open.
+
+### The Writer fills in every lore form and the News page's headline (#433, step 5)
+
+- **Describe what you want** is now on every form of the Lore, for a new entry and for a saved one, and
+  on the News page's **Write a headline**. It saves and publishes nothing: you read, change and save.
+- The Writer sets more than the title, the summary and the text: where an entry applies, an event's
+  dates, holiday and attendance, a place's planet and point, what a character appears as, its bearing
+  and what it knows, who an arc is for; on the News page the headline, where it is news and for how
+  many days. This server's planets are given to it as the list to choose from.
+- **One line for each thing it did**, in words: "Set the title and the summary.", or "Refused: …"
+  with the reason. Each line has its own **Undo**, and **Undo all** takes back the whole request.
+- **A field the Writer set is marked** "Set by the Writer" until you change it, take it back or save.
+- A value is now refused when the service's check would refuse what it made of the form, not only
+  when the form's own rule does; the form is then left as it was. What the form lacked before the
+  call (a new entry has no text yet) refuses nothing and is told to the Writer.
+- `POST /api/news/check` answers whether a headline would be published, and publishes nothing.
+- A fact a character knows that runs over 300 characters, or a 21st fact, is now said on the field
+  when something other than typing put it there.
+- No store migration, no new tool of the game master's, nothing in the game.
+
+### The Rules page: Agents' tools (#427)
+
+The page for the choice the service has held since the entry below. No store migration, no game change.
+
+- **Rules, under Custom, has a section "Agents' tools"**: each agent this server has (Support, the Game Master,
+  the Sandbox, the Writer, the Tester key) with how many of its tools it has, "23 of 26 tools", and who last
+  changed them. **Choose tools** opens its list: a checkbox for each tool with one line about it, under the
+  headings the service names (Reads, Messages to players, Gifts, …), a filter, and **All** and **None** for a
+  heading. A click saves. Unticking asks nothing; ticking a tool again asks for the password.
+- A tool that cannot be switched off (Support's ticket and tell) is ticked and disabled, with why.
+- Under Official, Relaxed and Developer the section is one line, and only when a choice is kept: how many tools
+  are on again, and that the choice holds again under Custom.
+- **The Agents page** shows the same count on each agent's Tools, strikes through the ones switched off, and
+  under Custom links to the agent's list on the Rules page.
+- Glossary: "Tool (of an agent)", "Switched off (a tool)"; "Switched off" for an agent is now "Switched off (an
+  agent)".
+- A tool's line in that list is the first sentence of its description, without "Read-only." (`aboutLine`).
+
 ### The long lists are read to their end: the service pages them (#455)
 
 - **Activity, the Game log, Turns, Tells and each gift on Given are paged by the service.** Before, a page read

@@ -4,6 +4,7 @@ import type { Runs, Waits } from "./approvals";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { CatalogKind, CatalogRow, CatalogState } from "@/lib/catalog";
 import type { RulesView } from "@/lib/rules";
+import type { AgentToolsView, ToolsChange } from "@/lib/agent-tools";
 import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
@@ -1074,10 +1075,13 @@ export interface Mode {
   summary: string;
   purpose: string;
   tools: string[];
+  /** Of `tools`, the ones a person switched off for this agent, as held now: empty under every profile but Custom (#427). */
+  toolsOff?: string[];
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
   only: Array<{ tool: string; arg: string; values: string[] }>;
-  limits: string[];
+  /** Its limits, each saying whether it is a refusal or a bound (#468). A service from before it sends the sentences alone. */
+  limits: Array<{ kind: "refusal" | "bound"; text: string } | string>;
   /** anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;
@@ -1253,6 +1257,8 @@ export const api = {
   runPromptScenarios: (slot: string, version: number) => post<PromptScenarios>(`/api/prompts/${slot.replace(":", "/")}/scenarios`, { version }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
+  /** Would this headline be published? The save's own check; nothing is written (#433). */
+  checkNews: (headline: { text: string; planet: string; days: number }) => post<{ ok: boolean; saved: false; problems: string[] }>("/api/news/check", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
   keepSpot: (change: string, title?: string) => post<unknown>(`/api/world/${change}/spot`, title ? { title } : {}),
@@ -1276,6 +1282,10 @@ export const api = {
   ruleset: () => request<RulesView>("/api/ruleset"),
   /** Change the ruleset, or under Custom some switches. ruleset null: back to the configuration's. A change that loosens it carries the password. */
   saveRuleset: (change: { ruleset?: string | null; switches?: Record<string, string>; password?: string }) => post<RulesView>("/api/ruleset", change),
+  /** Each agent's tools under the service's headings, and which a person switched off (#427). Not there on a server from before it. */
+  agentTools: () => request<AgentToolsView>("/api/agent-tools"),
+  /** Switch tools of one agent off or back on. Switching one back on carries the password. */
+  saveAgentTools: (mode: string, change: ToolsChange & { password?: string }) => post<AgentToolsView>(`/api/agent-tools/${mode}`, change),
   /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
   modes: () => request<ModeList>("/api/modes"),
   /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */

@@ -25,9 +25,10 @@ import { ago, when } from "@/lib/format";
 import { LESSON_LIMITS, isNames, nameScope, SCOPES, scopeLine, toolOf } from "@/lib/lessons";
 import { useLoad } from "@/lib/live";
 import { toolLabel } from "@/lib/modes";
+import { agentToolsLink, toolsCount } from "@/lib/agent-tools";
 import { waitingNamesText } from "@/lib/names";
 import type { RulesView } from "@/lib/rules";
-import { agentElsewhere, isRefusal, lastAnswered, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentModel } from "@/lib/team";
+import { agentElsewhere, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentModel } from "@/lib/team";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
 import { LessonList } from "@/pages/memory";
@@ -459,6 +460,8 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
   const ruled = rulesFor(role, shared.rules).filter((r) => r.id !== "rehearsals" || shared.stories);
   const last = lastAnswered(shared.turns ?? [], shared.names?.names ?? [], shared.names?.words ?? {}, role);
   const only = new Map((mode?.only ?? []).map((o) => [o.tool, o]));
+  // the tools a person switched off for this agent on the Rules page, as the service holds them now (#427)
+  const off = new Set(mode?.toolsOff ?? []);
   const sandboxOff = role === "staff" && shared.rules?.switches.find((s) => s.id === "sandbox")?.value === "nobody";
   const chatNames = shared.names?.chatNames?.length ? shared.names.chatNames : shared.names?.chatName ? [shared.names.chatName] : [];
   const answered = names.filter((n) => n.answers);
@@ -517,14 +520,26 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
           {mode ? <Policy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} {...(role === "author" ? { note: "Every draft waits for you on the Lore page, whatever is chosen here." } : {})} /> : null}
           {mode ? <Autonomy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} /> : null}
           {mode ? (
-            <Part title="Tools">
-              <Expand summary={mode.tools.length === 1 ? "1 tool" : `${mode.tools.length} tools`}>
+            <Part
+              title="Tools"
+              {...(shared.rules?.ruleset === "custom" && !mode.everyTool
+                ? {
+                    aside: (
+                      <Link className={LINK} to={agentToolsLink(mode.name)}>
+                        Rules
+                      </Link>
+                    ),
+                  }
+                : {})}
+            >
+              <Expand summary={toolsCount(mode.tools.length, off.size)}>
                 <ul className="flex flex-col gap-1 text-sm">
                   {mode.tools.map((t) => (
-                    <li key={t}>
-                      <Link className="underline-offset-4 hover:underline" to={`/tools/${t}`}>
+                    <li key={t} className={off.has(t) ? "text-muted-foreground" : undefined}>
+                      <Link className={cn("underline-offset-4 hover:underline", off.has(t) && "line-through")} to={`/tools/${t}`}>
                         {toolLabel(t, shared.labels)}
                       </Link>
+                      {off.has(t) ? " · switched off" : null}
                       {only.has(t) ? (
                         <span className="text-muted-foreground">
                           {" "}
@@ -540,7 +555,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
           {keysToShow(agent, mode, shared.agents.fixed) ? <Keys agent={agent} mode={mode} shared={shared} /> : null}
         </Group>
         <Group title="Limits">
-          {mode ? <Marks items={mode.limits.map((text) => ({ text, key: text, ...(isRefusal(text) ? { mark: "no" as const } : {}) }))} /> : null}
+          {mode ? <Marks items={limitMarks(mode.limits)} /> : null}
           {ruled.length ? (
             <Part
               title="This server's ruleset"

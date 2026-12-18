@@ -11,7 +11,7 @@ import { guidePrompts, guideResources } from "./guides.ts";
 import { instructions } from "./instructions.ts";
 import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
 import { BOOK, DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.ts";
-import { roleTokensIn } from "../../packages/core/roles.ts";
+import { limitProblems, limitsText, roleTokensIn, type Role } from "../../packages/core/roles.ts";
 import { groupOf, mustStay, switchedOffRefusal, TOOL_GROUPS } from "../../packages/core/agent-tools.ts";
 import { narrowed, webAgentTools } from "../../packages/core/agent-tools-now.ts";
 import { offeredNow, runTool } from "../../packages/core/mcp.ts";
@@ -114,6 +114,24 @@ describe("modes", () => {
     expect(roleNamed("gm")).toBe(DEVELOPER);
   });
 
+  it("says of every limit of every role whether it is a refusal or a bound (#468)", () => {
+    expect(limitProblems(MODES)).toEqual([]);
+    // the check itself: a limit with no kind, a refusal that refuses nothing, a bound that opens with a refusal
+    const odd = { ...ROLES[0], name: "odd", limits: [{ text: "It reads." } as never, { kind: "refusal" as const, text: "It reads the logs." }, { kind: "bound" as const, text: "No credits." }] } as Role;
+    expect(limitProblems([odd])).toEqual([
+      'odd: "It reads." does not say whether it is a refusal or a bound',
+      'odd: "It reads the logs." is a refusal that does not say what is never done',
+      'odd: "No credits." is a bound that opens with what is never done',
+    ]);
+    // an agent is told every limit, in the role's order, whichever kind it is
+    for (const r of ROLES) expect(roleOptions(base, r).instructions, r.name).toContain(`Your limits, which this server enforces: ${limitsText(r)} Who you may act on:`);
+    // a sentence that held both is two limits, each with its kind: what Support does for a player, and what it never does
+    const kinds = (name: string) => Object.fromEntries((ROLES.find((r) => r.name === name)?.limits ?? []).map((l) => [l.text, l.kind]));
+    expect(kinds("support")["A player is never killed, frozen, made invulnerable or stripped of skills."]).toBe("refusal");
+    expect(kinds("support")["A player is moved, healed, revived or unfrozen, or given a waypoint."]).toBe("bound");
+    expect(kinds("gamemaster")["It does not heal, move, freeze or kill."]).toBe("refusal");
+  });
+
   for (const r of ROLES) {
     it(`${r.name}: its tools and no other, its limits and its prompt in what the agent is told`, () => {
       const view = roleOptions(base, r);
@@ -123,7 +141,7 @@ describe("modes", () => {
       expect(view.tools.length).toBeLessThan(base.tools.length);
       expect(view.role).toBe(r.name);
       expect(view.instructions.startsWith(`You are connected in the ${r.name} role`)).toBe(true);
-      expect(view.instructions).toContain(`Your limits, which this server enforces: ${r.limits[0]}`);
+      expect(view.instructions).toContain(`Your limits, which this server enforces: ${r.limits[0]?.text}`);
       expect(view.instructions).toContain(`Who you may act on: ${r.actsText}`);
       expect(view.instructions).toContain(instructions(settings));
       expect(view.prompts).toEqual([expect.objectContaining({ name: "system_prompt", text: r.prompt })]);
