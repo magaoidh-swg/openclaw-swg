@@ -22,8 +22,11 @@ describe("set_fields", () => {
     // each kind: the fields every entry has, where it applies, its dates, and the details of its kind
     expect(setFieldsTool("place").parameters.properties).toEqual({ ...commonFields(), ...pick(other, "planet", "x", "z") });
     expect(setFieldsTool("cast").parameters.properties).toEqual({ ...commonFields(), planets: placing.planets, ...pick(other, "mobile", "mood", "knows") });
-    expect(setFieldsTool("event").parameters.properties).toEqual({ ...commonFields(), ...placing, ...pick(other, "holiday", "attendance") });
-    expect(Object.keys(setFieldsTool("event").parameters.properties as object)).toEqual(["title", "summary", "text", "planets", "starts", "ends", "holiday", "attendance"]);
+    // an event's one word of when beside its dates: the schedule's repeat, as the service describes it, with "" to take it out
+    const repeat = { ...((arcFields() as { schedule: { properties: { repeat: Record<string, unknown> } } }).schedule.properties.repeat), enum: ["yearly", ""] };
+    expect(setFieldsTool("event").parameters.properties).toEqual({ ...commonFields(), ...placing, repeat, ...pick(other, "holiday", "attendance") });
+    expect(Object.keys(setFieldsTool("event").parameters.properties as object)).toEqual(["title", "summary", "text", "planets", "starts", "ends", "repeat", "holiday", "attendance"]);
+    expect(fieldNames("arc")).not.toContain("repeat");
     expect(setFieldsTool("arc").parameters.properties).toEqual({ ...commonFields(), ...placing, audience: (arcFields() as Record<string, unknown>).audience });
     expect(setFieldsTool("story").parameters.properties).toEqual(commonFields());
     expect(fieldNames("story")).toEqual(["title", "summary", "text"]);
@@ -67,6 +70,19 @@ describe("set_fields", () => {
     expect(setFields(set.draft, { ends: "" })).toEqual({ ok: false, problems: ["ends: Needed: the holiday is stopped then."] });
     expect(setFields(event, { starts: "next friday" })).toEqual({ ok: false, problems: ["starts: a date and time such as 2026-12-19T18:00:00Z."] });
     expect(setFields(event, { starts: "2026-12-19T18:00:00Z", ends: "2026-12-18T18:00:00Z" })).toEqual({ ok: false, problems: ["ends: Ends is before starts."] });
+    // every year: kept as the schedule's one word, read back under the name it was set by, and taken out by an empty text
+    const yearly = setFields(set.draft, { repeat: "yearly" });
+    if (!yearly.ok) throw new Error(yearly.problems.join(" "));
+    expect(entryOf(yearly.draft)).toMatchObject({ data: { holiday: "lifeday", schedule: { repeat: "yearly" } } });
+    expect(() => checkContent({ ...entryOf(yearly.draft), title: "T", summary: "S", text: "X" }, "an-event")).not.toThrow();
+    expect(setAnswer(yearly.draft, yearly.set, undefined)).toContain("- repeat: yearly");
+    expect(setAnswer(yearly.draft, yearly.set, undefined)).not.toContain("- schedule:");
+    expect(entryOf((setFields(yearly.draft, { repeat: "" }) as { draft: typeof event }).draft).data).toEqual({ holiday: "lifeday" });
+    expect(setFields(event, { repeat: "monthly" })).toEqual({ ok: false, problems: ['repeat: "yearly", or an empty text for an event that runs once.'] });
+    // what comes back is the time from starts to ends: without an end, or a year long, it is refused as the form says
+    expect(setFields(draft({ kind: "event", starts: "2026-12-19T18:00" }), { repeat: "yearly" })).toEqual({ ok: false, problems: ["repeat: Needs an end: the time from starts to ends is what comes back each year."] });
+    expect(setFields(yearly.draft, { ends: "2027-12-19T18:00:00Z" })).toMatchObject({ ok: true });
+    expect(setFields(yearly.draft, { ends: "2027-12-19T18:00:00Z", repeat: "yearly" })).toEqual({ ok: false, problems: ["repeat: From starts to ends must be less than a year: next year's would begin before this one ended."] });
     // a theme has no dates
     expect(setFields(draft(), { starts: "2026-12-19T18:00:00Z" })).toMatchObject({ ok: false });
   });

@@ -381,6 +381,11 @@ export function readBack(draft: LoreDraft): Record<string, string> {
     out.ends = fromLocal(draft.ends) ?? "(none)";
   }
   const { phases, outcomes, quests, ...rest } = details;
+  // a server event's schedule holds one word, read back under the name set_fields takes it by
+  if (draft.kind === "event" && isRecord(rest.schedule) && Object.keys(rest.schedule).every((key) => key === "repeat")) {
+    if (typeof rest.schedule.repeat === "string") out.repeat = rest.schedule.repeat;
+    delete rest.schedule;
+  }
   if (draft.kind === "arc") {
     out.phases = Array.isArray(phases) && phases.length ? (phases as ArcPhase[]).flatMap((phase, i) => phaseLines(isRecord(phase) ? (phase as unknown as ArcPhase) : { title: "", text: "" }, i)).join("\n") : "(none yet)";
     out.outcomes = Array.isArray(outcomes) && outcomes.length ? (outcomes as ArcOutcome[]).map((o) => `${o.id}: ${o.label}`).join("; ") : "(none)";

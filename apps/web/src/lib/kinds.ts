@@ -4,7 +4,8 @@
 //
 // Every sentence here is held to the service's code. Where each comes from:
 // - setting, theme: `lore` and `situation` in drivers/swg-source/gm.ts; `everyoneKnows` in packages/core/voice-world.ts.
-// - event: `appliesNow` in packages/core/content.ts (two weeks ahead); packages/core/holidays.ts; packages/core/attendance.ts.
+// - event: `inForce` and `toldAs` in packages/core/when.ts (two weeks ahead; every year); `endOver` in packages/core/when-clock.ts;
+//   packages/core/holidays.ts; packages/core/attendance.ts.
 // - cast: the world change's `cast` in drivers/swg-source/gm.ts; `answer` in drivers/swg-source/voice.ts.
 // - place: `canonPlaceLines` behind `catalog kind=place` in drivers/swg-source/gm.ts (approved places only).
 // - story: packages/core/plan.ts and drivers/swg-source/storyrun.ts.
@@ -66,9 +67,9 @@ export const KINDS: Record<ContentKind, KindWords> = {
   },
   event: {
     label: "server event",
-    what: "Something that happens on set dates: a festival, a race, a gathering.",
+    what: "Something that happens on set dates, once or every year: a festival, a race, a gathering.",
     reaches: "Nobody directly. Everyone when it names one of the game's holidays; those who come to its herald when it counts attendance.",
-    carriedBy: "None by itself: agents are told of it from two weeks before it starts until it ends. It can start one of the game's own holidays, and place a herald (a character spawned in the world).",
+    carriedBy: "None by itself: agents are told of it from two weeks before it starts until it ends, each year when it comes back every year. It can start one of the game's own holidays, and place a herald (a character spawned in the world).",
     sees: "Only what agents stage for it. With a holiday: the game's decorations, vendors and quests for its dates. With attendance: a herald at its place, and the event token at their next login after it ends.",
     example: {
       title: "The Boonta Eve races",

@@ -51,6 +51,32 @@ const onMap = (value: unknown): boolean => typeof value === "number" && Number.i
 const GAME_NAME = new RegExp(CONTENT_FORM.shapes.creature);
 const WORD = new RegExp(CONTENT_FORM.shapes.attendanceWord);
 
+/** Whether a server event's details say it comes back every year (`data.schedule.repeat`, packages/core/when.ts). */
+export const repeatsYearly = (data: string): boolean => record(details(data).schedule)?.repeat === "yearly";
+
+/** The same day and minute a year on, as the service counts it (packages/core/yearly.ts): 29 February falls on the 28th. */
+function yearOn(local: string): number {
+  const d = new Date(local);
+  const month = d.getMonth();
+  d.setFullYear(d.getFullYear() + 1);
+  // 29 February in a year without one rolls into March: back to the last day of February
+  if (d.getMonth() !== month) d.setDate(0);
+  return d.getTime();
+}
+
+const dayMonth = (local: string): string => new Date(local).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+
+/**
+ * What a server event's dates will do, in a sentence under them: once and then ended by the clock, each year by
+ * itself, or with no end. Undefined while there is no start to say it of.
+ */
+export function whenLine(draft: Pick<FormDraft, "kind" | "data" | "starts" | "ends">): string | undefined {
+  if (draft.kind !== "event" || !draft.starts) return undefined;
+  if (repeatsYearly(draft.data)) return draft.ends ? `In force each year from ${dayMonth(draft.starts)} to ${dayMonth(draft.ends)}, first in ${new Date(draft.starts).getFullYear()}. It starts and stops by itself each year and is never ended.` : undefined;
+  if (draft.ends) return "In force once, from its start to its end. After its end this application sets it to ended by itself.";
+  return "No end: it stays in force until a person ends it.";
+}
+
 function line(field: "title" | "summary", label: string, value: string, out: FieldProblem[]): void {
   const length = value.trim().length;
   if (!length) out.push({ field, label, problem: `${label} is required.`, empty: true });
@@ -96,6 +122,11 @@ export function formProblems(draft: FormDraft): FieldProblem[] {
     }
   }
   if (draft.starts && draft.ends && draft.ends < draft.starts) out.push({ field: "ends", label: "Ends", problem: "Ends is before starts.", empty: false });
+  // what comes back every year is the time from starts to ends: it needs both, and less than a year between them
+  if (draft.kind === "event" && repeatsYearly(draft.data)) {
+    if (!draft.ends) out.push({ field: "repeat", label: "Every year", problem: "Needs an end: the time from starts to ends is what comes back each year.", empty: false });
+    else if (draft.starts && new Date(draft.ends).getTime() >= yearOn(draft.starts)) out.push({ field: "repeat", label: "Every year", problem: "From starts to ends must be less than a year: next year's would begin before this one ended.", empty: false });
+  }
   if (draft.kind === "place") spot("detail-", "The place's", held, out);
   if (draft.kind === "cast") {
     for (const [key, label] of [["mobile", "Appears as"], ["mood", "Bearing"]] as const) {

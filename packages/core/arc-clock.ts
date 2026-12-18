@@ -13,7 +13,7 @@ import { patternOf, patternText } from "./pattern.js";
 import type { ResourceFacts } from "./arc.js";
 import { arcBudgetLine, arcCost, fmt } from "./budget.js";
 import { dateWords, type Facts, type RunFact } from "./conditions.js";
-import { appliesNow } from "./content.js";
+import { inForce, whenOf, windows } from "./when.js";
 import { arcPlanet, headlineFrom, postNews, type NewsOptions } from "./news.js";
 import { holdNow, mayStart, mustEnd, nextSince, runFacts, scheduleOf, type Schedule } from "./schedule.js";
 import { nextYear, yearlyDeclinedKey, yearlyKey, yearOn } from "./yearly.js";
@@ -183,18 +183,21 @@ async function factsNow(store: Store, nowMs: number): Promise<{ facts: Facts; co
   const arcs = await store.listContent({ kind: "arc" });
   const events = await store.listContent({ kind: "event" });
   const contents = new Map([...arcs, ...events].map((c) => [c.id, c]));
-  const inForce = events.filter((c) => (c.state === "approved" || c.state === "active") && appliesNow(c, nowMs) === "running");
+  const running = events.filter((c) => inForce(c, nowMs).state === "in_force");
   return {
     contents,
-    facts: { now: nowMs, runs: runFacts(await store.listArcRuns()), eventsInForce: new Set(inForce.map((e) => e.id)), titles: new Map([...contents.values()].map((c) => [c.id, c.title])) },
+    facts: { now: nowMs, runs: runFacts(await store.listArcRuns()), eventsInForce: new Set(running.map((e) => e.id)), titles: new Map([...contents.values()].map((c) => [c.id, c.title])) },
   };
 }
 
 /** When the end that was met was due (ms): its end by date, its most days, or its event's end. */
 function endDue(s: Schedule, self: RunFact, contents: ReadonlyMap<string, Content>, cause: "expired" | "event", nowMs: number): number | undefined {
   if (cause === "event") {
-    const ends = s.during ? contents.get(s.during)?.ends : undefined;
-    return ends ? Date.parse(ends) : undefined;
+    // the end of the event's last window: its `ends`, or, for one that comes back every year, this year's
+    const event = s.during ? contents.get(s.during) : undefined;
+    const when = event ? whenOf(event).when : undefined;
+    const ended = (when ? windows(when, 0, nowMs) : []).flatMap((x) => (x.to !== undefined && x.to <= nowMs ? [x.to] : []));
+    return ended.length ? Math.max(...ended) : undefined;
   }
   if (s.endBy && Date.parse(s.endBy) <= nowMs) return Date.parse(s.endBy);
   return s.maxDays ? Date.parse(self.started) + s.maxDays * DAY_MS : undefined;

@@ -789,6 +789,12 @@ export interface Store {
   getContent(id: string): Promise<Content | undefined>;
   listContent(filter: { kind?: ContentKind; states?: readonly ContentState[] }): Promise<Content[]>;
   setContentState(id: string, state: ContentState, by: string, now: string): Promise<void>;
+  /**
+   * Move an entry from the state it was read in to another, in one statement, and answer whether it moved. For a move
+   * decided from a read with nobody there (the clock ends an event whose time is over, #495): of two processes that
+   * share the store one writes, and an entry a person moved meanwhile is left as they put it.
+   */
+  moveContentState(id: string, from: ContentState, to: ContentState, by: string, now: string): Promise<boolean>;
   /** Earlier versions and state changes, newest first. */
   contentHistory(id: string): Promise<Array<{ ts: string; who: string; what: string; title: string; text: string }>>;
   /** Start a run of an arc at its first phase. One run per arc. */
@@ -2894,6 +2900,13 @@ function build(db: Db, kind: string, where: string): Store {
       if (!old) throw new Error(`no content ${id}`);
       await db.run("update content set state = ?, updated = ? where id = ?", [state, now, id]);
       await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${old.state} -> ${state}`, old.title, ""]);
+    },
+
+    async moveContentState(id, from, to, by, now) {
+      const moved = await db.all<{ title: string }>("update content set state = ?, updated = ? where id = ? and state = ? returning title", [to, now, id, from]);
+      if (moved.length !== 1) return false;
+      await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${from} -> ${to}`, moved[0]?.title ?? "", ""]);
+      return true;
     },
 
     async contentHistory(id) {

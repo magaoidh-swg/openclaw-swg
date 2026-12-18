@@ -1063,7 +1063,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             ...commonFields(),
             data: {
               type: "object",
-              description: "Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance.",
+              description: "Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance, and schedule with repeat only (yearly: its window comes back each year by itself).",
               additionalProperties: true,
               properties: {
                 ...dataFields(),

@@ -1,7 +1,8 @@
 // What the Lore form says is wrong while a person types (apps/web/src/lib/lore-form.ts, #430). The service decides
 // on save: what the form asks for is never more than `checkContent` asks, and its limits are the service's.
 import { describe, expect, it } from "vitest";
-import { formProblems, LIMITS, problemOf, stillNeeded, used, type FormDraft } from "../../apps/web/src/lib/lore-form.ts";
+import { formProblems, LIMITS, problemOf, repeatsYearly, stillNeeded, used, whenLine, type FormDraft } from "../../apps/web/src/lib/lore-form.ts";
+import { dataOf, detailsOf, repeatSet } from "../../apps/web/src/lib/form-changes.ts";
 import { KINDS } from "../../apps/web/src/lib/kinds.ts";
 import { checkContent } from "../core/content.ts";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "../core/store.ts";
@@ -42,6 +43,50 @@ describe("the Lore form's problems", () => {
     // a herald that is a character of the lore (an agent's draft) is left as it is
     const cast = { attendance: { herald: { planet: "tatooine", x: 1, z: 1, cast: "vess-tarkin" } } };
     expect(fields(draft({ kind: "event", starts: "2027-03-12T18:00", ends: "2027-03-14T18:00", data: JSON.stringify(cast) }))).toEqual([]);
+  });
+
+  it("holds an event that comes back every year to what the service asks: both dates, and less than a year between them (#495)", () => {
+    const yearly = JSON.stringify({ schedule: { repeat: "yearly" } });
+    const iso = (local: string) => (local ? new Date(local).toISOString() : undefined);
+    const cases: Array<[string, string, string | undefined]> = [
+      ["2026-12-20T12:00", "2027-01-06T12:00", undefined],
+      ["2026-12-20T12:00", "", "Needs an end: the time from starts to ends is what comes back each year."],
+      ["2026-12-20T12:00", "2027-12-19T12:00", undefined],
+      ["2026-12-20T12:00", "2027-12-20T12:00", "From starts to ends must be less than a year: next year's would begin before this one ended."],
+      ["2026-12-20T12:00", "2029-01-01T12:00", "From starts to ends must be less than a year: next year's would begin before this one ended."],
+      // 29 February: a year on is the 28th
+      ["2028-02-29T12:00", "2029-02-28T11:59", undefined],
+      ["2028-02-29T12:00", "2029-02-28T12:00", "From starts to ends must be less than a year: next year's would begin before this one ended."],
+    ];
+    for (const [starts, ends, problem] of cases) {
+      const d = draft({ kind: "event", starts, ends, data: yearly });
+      expect(problemOf(formProblems(d), "repeat")?.problem, `${starts} ${ends}`).toBe(problem);
+      const save = () => checkContent({ kind: "event", title: d.title, summary: d.summary, text: d.text, starts: iso(starts), ends: iso(ends), data: JSON.parse(yearly) }, "an-event");
+      if (problem) expect(save, `${starts} ${ends}`).toThrow(/comes back every year/);
+      else expect(save, `${starts} ${ends}`).not.toThrow();
+      // the same dates on an event that runs once are no problem of the form's
+      expect(problemOf(formProblems({ ...d, data: "" }), "repeat")).toBeUndefined();
+    }
+    expect(stillNeeded(formProblems(draft({ kind: "event", starts: "2026-12-20T12:00", data: yearly })))).toEqual(["Every year"]);
+    // no other kind's form looks at it
+    expect(formProblems(draft({ kind: "theme", data: yearly }))).toEqual([]);
+  });
+
+  it("ticks every year in and out of the event's details, and says under the dates what they will do", () => {
+    expect(repeatsYearly("")).toBe(false);
+    expect(repeatsYearly("not json")).toBe(false);
+    const ticked = dataOf(repeatSet(detailsOf(JSON.stringify({ holiday: "lifeday" })), true));
+    expect(JSON.parse(ticked)).toEqual({ holiday: "lifeday", schedule: { repeat: "yearly" } });
+    expect(repeatsYearly(ticked)).toBe(true);
+    expect(repeatSet(detailsOf(ticked), false)).toEqual({ holiday: "lifeday" });
+    expect(repeatSet({ schedule: { repeat: "yearly" } }, false)).toEqual({});
+    const event = (more: Partial<FormDraft>) => draft({ kind: "event", starts: "2026-12-20T12:00", ...more });
+    expect(whenLine(event({ ends: "2027-01-06T12:00", data: ticked }))).toBe("In force each year from 20 December to 6 January, first in 2026. It starts and stops by itself each year and is never ended.");
+    expect(whenLine(event({ ends: "2027-01-06T12:00" }))).toBe("In force once, from its start to its end. After its end this application sets it to ended by itself.");
+    expect(whenLine(event({}))).toBe("No end: it stays in force until a person ends it.");
+    expect(whenLine(event({ data: ticked }))).toBeUndefined();
+    expect(whenLine(event({ starts: "" }))).toBeUndefined();
+    expect(whenLine(draft({ kind: "theme", starts: "2026-12-20T12:00" }))).toBeUndefined();
   });
 
   it("asks a place for its planet and a spot on the map", () => {

@@ -667,6 +667,7 @@ stateDiagram-v2
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
 | An arc's place on the roadmap (armed by whom, why it waits, missed), the schedule's switch, how many at once, and the hold of Stop everything | The store (tables `arc_schedule`, `setting`) | Yes | Yes: what was due meanwhile is done at the first tick, late, or missed if its window closed | Yes: nothing starts by the schedule while the game does not answer |
 | A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
+| Whether a server event is in force, and which window of one that comes back every year | Nowhere: computed from the entry's dates on each read (`inForce`, `packages/core/when.ts`). The one thing written is the state `ended` of an event that is over for good | Yes: an event that ended meanwhile is ended at the first tick | Yes | Yes |
 | Which of the game's holidays run | Game memory only (the list on Tatooine's planet object is not saved) | **No**: the game's own controller starts a holiday whose key is on about ten minutes after a start, and the service, within a minute, stops it again if no event that names it is in force, or starts it if one is | Yes: it is asked again each minute | Yes |
 | The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
 | A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
@@ -3064,7 +3065,8 @@ flowchart TD
 
 | Question | Answer |
 |---|---|
-| When does it start and stop? | Within a minute of the event's start and end (`starts`, `ends`). An event that names a holiday needs both |
+| When does it start and stop? | Within a minute of the event's start and end (`starts`, `ends`). An event that names a holiday needs both. An event that comes back every year (`data.schedule.repeat: "yearly"`) starts and stops it each year, with nobody touching it: whether an event is in force is one function's answer (`inForce`, `packages/core/when.ts`) |
+| What when the event has ended? | The clock sets an event whose time cannot come again to `ended` (`packages/core/when-clock.ts`). An ended event still names its holiday and is never in force, so the holiday is stopped at its end, whichever of the two looks first, and again whenever the game is found running it. Archive the event to leave the holiday to the game |
 | What is checked when an event is saved? | The holiday's name, and, from the game, its key. A key that is off, or a bridge without the verb, refuses the save (and the approval) with the reason. A game that is not up lets it be saved: the clock does not start a holiday whose key is off, and the service log says so |
 | What survives a restart of the service? | Everything: the events are in the lore, and what runs is asked of the game each minute |
 | What survives a restart of the game? | Nothing in the game: the list of what runs is not saved. The game's controller starts a holiday whose key is on about ten minutes after a start, and the service then stops it again if no event is in force. During those minutes the holiday's decorations may stand |
@@ -3109,6 +3111,8 @@ flowchart TD
 | Who counts as present? | A character within 16 m of the herald (the game's own trigger volume) for the event's minutes in all, or who says its word within earshot once. Time is added from `near` to `left`, or to their logout |
 | One person with two characters? | Paid once: the account is read from the game's table `players` and kept as a keyed hash. The character longest within reach is paid; the page says of the other that it is counted once, through another character of the same account |
 | What if the game's database cannot be read? | Without it the event is not opened (its page says why). An event that ended while it could not be read stays closing, and the clock tries again every minute |
+| An event that comes back every year? | Each window has a run of its own, kept under the event's id and the year its window began in (`the-fete@2027`; `runKey`, `packages/core/attendance.ts`): a new herald, a count from nothing, and one payout for each account that year. The event's page shows the newest run and what each earlier year came to. An event with one window keeps its id as the key |
+| An event the clock ended? | Over, not taken out: its run closes at the end of its window and pays, whether the clock's end or the attendance looked first. Only an event sent back to draft, archived, or ended by a person before its end closes unpaid |
 | A second close? | Pays nothing: the run is closed, each account is marked paid, and the payout table keeps one row per character and event |
 | What survives a restart of the service? | Everything: the run and every presence are rows. Events the game wrote meanwhile are read from the saved place of the events file |
 | What survives a restart of the game? | The count. The herald is placed again within a minute. A presence that was open when the game went is closed at the minute the game was last seen up; a player still standing there is counted again from the new herald's first `near` |
@@ -3319,7 +3323,10 @@ stateDiagram-v2
 ```
 
 In-game agents see content that is approved or active. A server event is announced from two weeks
-before it starts until it ends. The authoring agent can read the game and write drafts; its role
+before it starts until it ends; one that comes back every year, from two weeks before each year's
+window until that window ends. After its end the clock sets an event that does not come back to
+ended, with a line in the activity by "clock": a person gives it new dates and switches it on again
+to run it once more ([the domain model](domain.md), 4.3). The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
 
 ### The Writer fills in a form

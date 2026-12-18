@@ -22,6 +22,7 @@ import { PATTERN_CLASS, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_S
 import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "./schedule.js";
 import { SCOPE_PLANETS_MAX } from "./scope.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "./store.js";
+import { wordsOf } from "./when.js";
 import { LAIR_TYPE, WORLD_ABOUT_MAX, WORLD_CAST, WORLD_CHANGES_MAX, WORLD_COORDINATE_MAX, WORLD_COUNT_MAX, WORLD_KINDS, WORLD_LEVEL_MAX, WORLD_MOBILE, WORLD_MOOD, WORLD_NAME_MAX, WORLD_PLANET, WORLD_POINTS_MAX, WORLD_RADIUS_MAX, WORLD_REGION, WORLD_RESPAWN_MAX, WORLD_RESPAWN_MIN, WORLD_SIDES, WORLD_TEMPLATE, WORLD_WEATHERS, WORLD_YAW_MAX, WORLD_YAW_MIN } from "./world.js";
 
 /** Every limit, choice and shape of a content entry's fields. Each value is a constant one of the checks uses. */
@@ -136,8 +137,8 @@ export function commonFields(): Json {
 /** When an entry runs and where it applies: beside its own fields, not in `data`. */
 export function placingFields(): Json {
   return {
-    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
-    ends: { type: "string", description: "Events and arcs: when it ends." },
+    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it." },
+    ends: { type: "string", description: "Events and arcs: when it ends. An event that does not repeat is ended by the clock then." },
     planets: {
       type: "array",
       maxItems: M.planets,
@@ -256,7 +257,7 @@ export function arcFields(): Json {
     audience: line(L.audience, `An arc: who it is for, one line of up to ${L.audience} characters.`),
     schedule: {
       type: "object",
-      description: "An arc: when it runs. A person still starts it. Not with pattern.",
+      description: "When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only.",
       additionalProperties: false,
       properties: {
         startBy: { type: "string", format: "date-time", description: "Not started by then, it is missed." },
@@ -272,7 +273,7 @@ export function arcFields(): Json {
         during: name(S.contentId, "The id of an event of the lore it runs during."),
         endsWithEvent: { type: "boolean", description: "It ends when that event ends. Needs during." },
         hold: { type: "object", required: ["playersBelow"], additionalProperties: false, description: "It stands still while few are online.", properties: { playersBelow: whole(1, L.schedulePlayers, "Fewer characters online than this."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
-        repeat: { type: "string", enum: ["yearly"] },
+        repeat: { type: "string", enum: ["yearly"], description: "Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve." },
       },
     },
     pattern: {
@@ -342,11 +343,14 @@ export function dataFields(): Json {
  * decide this kind by kind (checkContent); it is said once here for the field tables of docs/design/domain.md
  * (`bun run gen`), and tests/generated.test.ts holds it to the checks. A story is not here: its fields
  * are PLAN_FIELDS (plan.ts).
+ *
+ * `only`: a field several kinds share, of which this kind takes some of its own fields and is refused the rest. A
+ * server event's `schedule` is the words of when an event takes (when.ts, `WHEN_WORDS`): `repeat`.
  */
-export const KIND_DATA_FIELDS: Readonly<Record<Exclude<(typeof CONTENT_KINDS)[number], "story">, { fields: readonly string[]; required?: readonly string[] }>> = {
+export const KIND_DATA_FIELDS: Readonly<Record<Exclude<(typeof CONTENT_KINDS)[number], "story">, { fields: readonly string[]; required?: readonly string[]; only?: Readonly<Record<string, readonly string[]>> }>> = {
   setting: { fields: [] },
   theme: { fields: [] },
-  event: { fields: ["holiday", "attendance"] },
+  event: { fields: ["holiday", "attendance", "schedule"], only: { schedule: wordsOf("event") } },
   cast: { fields: ["mobile", "mood", "knows"] },
   place: { fields: ["planet", "x", "z"], required: ["planet", "x", "z"] },
   story_template: { fields: [] },

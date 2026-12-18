@@ -387,6 +387,8 @@ export interface Content {
   planets?: string[];
   /** A draft arc: what its dates overlap of what runs or is on the roadmap, in sentences (#318). Warnings, never refusals. */
   warnings?: string[];
+  /** A server event in the lore: whether it is in force now, in a few words ("in force until 2027-01-06"; packages/core/when.ts). */
+  when?: string;
   created: string;
   updated: string;
   version: number;
@@ -823,6 +825,16 @@ export interface RoadmapBar {
   warnings?: string[];
 }
 
+/** One window of a server event on the roadmap. `repeat`: it comes back every year. `ended`: the event is ended. */
+export interface RoadmapEvent {
+  id: string;
+  title: string;
+  from: number;
+  to?: number;
+  repeat?: boolean;
+  ended?: boolean;
+}
+
 /** The roadmap of a year (issue #191, slice 5). */
 export interface RoadmapView {
   actions: boolean;
@@ -831,7 +843,10 @@ export interface RoadmapView {
   schedule: { on: boolean; atOnce: number; held?: { why: string; by: string; since: string } };
   counts: { running: number; scheduled: number; waiting: number };
   bars: RoadmapBar[];
-  events: Array<{ id: string; title: string; from: number; to?: number }>;
+  /** A server event's windows that touch the year shown: one for dates that do not repeat, one a year for those that do (packages/core/when.ts). */
+  events: RoadmapEvent[];
+  /** The windows that begin the year after: what comes back. */
+  eventsNext: RoadmapEvent[];
   conflicts: string[];
   /** For an arc, the approved arcs that follow it (and those that follow them): what "Arm the chain" offers. */
   chains: Record<string, string[]>;

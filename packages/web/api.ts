@@ -33,6 +33,7 @@ import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
+import { forceWords, inForce, whenOf, windows } from "../core/when.js";
 import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
 import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
@@ -43,7 +44,7 @@ import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -546,6 +547,16 @@ async function promptsView(store: Store, slot: string) {
  * events of the lore on their own lane, the conflicts the service can see, the chains a person may
  * arm at once, and the arcs the year can archive. Patterns are never started, so they are not on it.
  */
+/**
+ * Whether a server event in the lore is in force now, in a few words for the Lore page: "in force until 2027-01-06",
+ * "begins 2026-12-20", "out of its time: comes back 2027-12-20". From the function every reader of an entry's time
+ * asks (packages/core/when.ts). A draft, an ended and an archived event say it with their state.
+ */
+function whenOfEntry(c: Content, nowMs: number): { when?: string } {
+  if (c.kind !== "event" || (c.state !== "approved" && c.state !== "active")) return {};
+  return { when: forceWords(inForce(c, nowMs)) };
+}
+
 async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean) {
   const settings = scheduleSettings(await store.settings());
   const arcs = await roadmapArcs(store);
@@ -553,10 +564,21 @@ async function roadmapView(store: Store, year: number, nowMs: number, withArchiv
   const shown = all.filter((b) => (withArchived || arcs.find((a) => a.id === b.id)?.state !== "archived") && (inYear(b, year) || (b.from === undefined && b.kind !== "ran")));
   // by when they start, those with no date last
   shown.sort((x, y) => (x.from ?? Number.POSITIVE_INFINITY) - (y.from ?? Number.POSITIVE_INFINITY) || x.title.localeCompare(y.title));
-  const events = (await store.listContent({ kind: "event" }))
-    .filter((e) => e.state !== "draft" && e.state !== "archived" && e.starts)
-    .map((e) => ({ id: e.id, title: e.title, from: Date.parse(e.starts as string), ...(e.ends ? { to: Date.parse(e.ends) } : {}) }))
-    .filter((e) => inYear(e, year));
+  // a server event's windows, from the function every reader of its time asks (when.ts): one for dates that do
+  // not repeat, one a year for those that do. The year shown, and the year after it for the list under it
+  const lore = (await store.listContent({ kind: "event" })).filter((e) => e.state !== "draft" && e.state !== "archived" && e.starts);
+  const eventsOf = (y: number) =>
+    lore
+      .flatMap((e) => {
+        const when = whenOf(e).when;
+        if (!when?.notBefore) return [];
+        return windows(when, Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1) - 1).flatMap((w) => (w.from === undefined ? [] : [{ id: e.id, title: e.title, from: w.from, ...(w.to !== undefined ? { to: w.to } : {}), ...(when.repeat ? { repeat: true } : {}), ...(e.state === "ended" ? { ended: true } : {}) }]));
+      })
+      .filter((e) => inYear(e, y))
+      .sort((x, y2) => x.from - y2.from || x.title.localeCompare(y2.title));
+  const events = eventsOf(year);
+  // a window over the new year is one window: it is this year's, and not said again as the next year's
+  const eventsNext = eventsOf(year + 1).filter((n) => !events.some((e) => e.id === n.id && e.from === n.from));
   const approved = new Set(arcs.filter((a) => a.state === "approved" && a.place?.state !== "armed" && !a.run).map((a) => a.id));
   return {
     year,
@@ -569,6 +591,7 @@ async function roadmapView(store: Store, year: number, nowMs: number, withArchiv
       return warnings.length ? { ...b, warnings } : b;
     }),
     events,
+    eventsNext,
     conflicts: conflicts(all, arcs, settings.atOnce, nowMs),
     // the approved arcs that follow each arc, and those that follow them: what "arm the chain" offers
     chains: Object.fromEntries(arcs.map((a) => [a.id, chainOf(a.id, arcs).filter((id) => approved.has(id))]).filter(([, c]) => c.length)),
@@ -1666,7 +1689,7 @@ export function createWeb(o: WebOptions): WebHandler {
           .filter((c) => matchesScope(c, planet))
           .map((c) => {
             const warnings = c.kind === "arc" && c.state === "draft" ? draftOverlaps(c.id, arcs, atOnce, now()) : [];
-            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}) };
+            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(c, now()) };
           }),
       );
     }
@@ -1675,7 +1698,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
       const warnings = await draftWarnings(store, content, now());
-      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
+      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(content, now()) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
     }
 
     if (path === "/api/runs") {

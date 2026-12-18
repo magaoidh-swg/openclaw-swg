@@ -34,6 +34,7 @@ import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { createAgents, offText } from "../../packages/core/agents.js";
 import { clockArcs } from "../../packages/core/arc-clock.js";
+import { endOver } from "../../packages/core/when-clock.js";
 import { isSlot, liveText } from "../../packages/core/prompts.js";
 import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
@@ -471,12 +472,17 @@ async function main(): Promise<void> {
         // The arcs: what their schedules expire, the phases that end (a phase that ends on a fact of the game reads
         // the resource report's newest reading), what the schedules start and miss. Without a game nothing is
         // started by a schedule (nothing answers), and the rest runs as always.
-        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
+        // Then the events: one whose time cannot come again (its end has passed, and it does not come back every
+        // year) is ended, with a line in the activity (packages/core/when-clock.ts).
+        if (game) return game.gm.clock();
+        const arcs = await clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
+        return { ...arcs, lore: await endOver(store, Date.now()) };
       })
-      .then(({ moves, schedule }) => {
+      .then(({ moves, schedule, lore }) => {
         clockWarned = false;
         for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);
         for (const m of schedule) console.error(`[swg-gamemaster] schedule: ${m.text}`);
+        for (const m of lore) console.error(`[swg-gamemaster] lore: ${m.text}`);
         // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
         // minutes the rest are looked at again: a login event that was missed must not cost a player.
         if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();

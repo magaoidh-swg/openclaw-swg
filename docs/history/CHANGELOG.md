@@ -6,6 +6,62 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### One vocabulary of when: a server event repeats each year and ends by itself (#495)
+
+A server event can come back every year, and an event that is over is set to ended by the application. Under
+both is one check of a schedule's words and one answer to "is it in force", for a theme, a server event and an
+arc. No store migration, no game change, no new setting. An arc is checked, started, ended and armed as before.
+
+**Read this before you update a running server.**
+
+- **At the first minute after the update, every server event that is approved or switched on and whose `ends`
+  has passed is set to `ended`.** Each gets one line in the Activity (by "clock", tool `lore`) and one in its own
+  History. Nothing a player sees changes by it: agents were not told of a past event before either, its holiday
+  was stopped at its end, and its attendance was closed and paid. An event with no `ends` is left as it is.
+- **An ended event still names its holiday.** A holiday that an approved, switched-on or ended event names is
+  this application's to start and stop: outside the event's dates it is stopped whenever the game is found
+  running it, as it was for a past event that stayed approved. So an event that a person ended by hand before
+  this update, and that names a holiday, now keeps that holiday stopped too. To leave a holiday to the game's own
+  controller again, archive its event.
+- **An event whose `data.schedule` cannot be read is not in force.** An event's `data` was not read before; if
+  one holds a `schedule` with anything but `repeat: "yearly"`, the Lore list now says "not in force: its schedule
+  cannot be read", agents are not told of it, its holiday is not started, and the clock never ends it. Take the
+  key out and save.
+- **To run an ended event again**: give it new dates, save, and press **Switch on again**. A save keeps the
+  state, so new dates alone leave it ended.
+
+What is new:
+
+- **Every year.** The event form has a box **Every year** under its dates (the tool `draft` and the Writer's
+  `set_fields` take the same as `data.schedule.repeat: "yearly"`, the Writer's as `repeat`). The time from
+  `starts` to `ends` then comes back on the same day and minute of each later year (UTC; 29 February falls on
+  the 28th), with nobody touching it: agents are told of it from two weeks before each year's window, its holiday
+  is started and stopped each year, and its attendance opens again each year with a new herald, a count from
+  nothing, and one token for each account that year. It needs a start and an end less than a year apart. A window
+  over the new year is one window. Such an event is never ended: it stays approved between its windows.
+- **An event's schedule takes that one word.** Any other word of an arc's schedule on an event is refused in a
+  sentence that says which kinds take it: "schedule.hold: a server event does not take it; only an arc does. The
+  schedule of a server event takes repeat".
+- **The Lore page** says of an event in the lore whether it is in force: "in force until 2027-01-06", "begins
+  2026-12-20", "out of its time: comes back 2027-12-20". Under an event's dates the form says what they will do.
+  An event's attendance of a yearly event shows the year of the run and what each earlier year came to.
+- **The Roadmap** draws one bar for each window of an event that touches the year shown, and lists the server's
+  events of that year and of the next under the arcs, on a phone too.
+- **Agents** read the same lines of `lore` and `situation` for an event that existed. An event that comes back is
+  told with the dates of the window it is in or that comes next, and ", every year".
+- **In the code**: `packages/core/when.ts` holds the words of when and the kinds that take each (`WHEN_WORDS`),
+  the shared check (`checkWhen`; an arc's `checkSchedule` calls it first and keeps `startBy`, `players`,
+  `notWith`, `hold` and `endsWithEvent` as its own) and the one answer (`inForce`: in force, coming, out of its
+  time, over, or unknown with the reason; unknown is never taken for in force). `lore`, `situation`, the holiday
+  sync, the attendance sync, the Lore list, the Roadmap and an arc's `during` ask it; `appliesNow` is gone.
+  `packages/core/when-clock.ts` is the clock's one write, through the store's new `moveContentState`, which moves
+  a state only from the state it was read in. A yearly event's attendance is kept under `<id>@<year>` (its run,
+  its rows, its herald, its payouts and gifts); an event with one window keeps its id, so no row changes.
+- **A theme's time is not read yet.** The check and the answer take a theme's words (`repeat`, `during`, `with`,
+  `follows`, `maxDays`, `until`) and are tested with them; a theme's save, its reads and its switch are #486.
+- **Glossary**: "Every year (a server event)", "In force (a server event)", "Ended (a server event)".
+
+
 ### The Studio's choice sits in the composer (#483)
 
 - On the **Studio** page the bar above the conversation is gone. What you are making and the model are in the

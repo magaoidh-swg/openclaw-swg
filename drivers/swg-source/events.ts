@@ -1,10 +1,12 @@
 /**
  * An event's attendance, run from the lore (issue #325; packages/core/attendance.ts has the rules):
  *
- *   every minute (main.ts) → sync: an approved event that counts attendance and is in force is opened (its reward and
- *     rule fixed, its herald placed as a world change `wh-…`); a game that started again closes the presences of the
- *     start before; the accounts of the characters seen are read from the game's database (read only), kept as a keyed
- *     hash; an event past its end is closed
+ *   every minute (main.ts) → sync: an approved event that counts attendance and is in force (`inForce`,
+ *     packages/core/when.ts) is opened (its reward and rule fixed, its herald placed as a world change `wh-…`); a game
+ *     that started again closes the presences of the start before; the accounts of the characters seen are read from
+ *     the game's database (read only), kept as a keyed hash; an event past the end of its window is closed. An event
+ *     that comes back every year has a run for each window (`runKey`, attendance.ts): it opens again each year, and
+ *     an account is paid once a year
  *   the event intake (server.ts → gm.gameEvents) → seen: the herald's near, left and heard, and every logout, as
  *     presence intervals in the store
  *   close (at the end, or a person on the Lore page) → one payout for each account that attended, paid at the
@@ -14,8 +16,10 @@
  * Everything the game is asked goes through the functions this is given, so the made-up game of the tests plays it.
  */
 import { randomBytes } from "node:crypto";
-import { accountKey, accountScript, attended, checkAttendance, closePresence, heraldId, HERALD_ID, HERALD_REACH_M, parseAccounts, payees, presentSeconds, rewardVerdict, rewardWords, saysWord, type AttendanceRule, type AttendanceSpec, type EventReward } from "../../packages/core/attendance.js";
+import { accountKey, accountScript, attended, checkAttendance, closePresence, eventOfRun, heraldId, runKey, yearOfRun, HERALD_ID, HERALD_REACH_M, parseAccounts, payees, presentSeconds, rewardVerdict, rewardWords, saysWord, type AttendanceRule, type AttendanceSpec, type EventReward } from "../../packages/core/attendance.js";
+import { repeats } from "../../packages/core/content.js";
 import { checkHoliday } from "../../packages/core/holidays.js";
+import { inForce, whenOf, windows } from "../../packages/core/when.js";
 import type { Attendance, Content, EventRun, Payout, Store } from "../../packages/core/store.js";
 import { worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { AgentEvent } from "./bridge.js";
@@ -23,7 +27,14 @@ import type { AgentEvent } from "./bridge.js";
 /** Where the service keeps the key of the accounts' hashes: made once, at the first account it reads. */
 export const ACCOUNT_KEY = "attendance:key";
 /** The herald's world change is kept under this key. */
-export const heraldKey = (event: string): string => `event:${event}`;
+export const heraldKey = (run: string): string => `event:${run}`;
+
+/**
+ * Whether an event's open run still stands, to be closed and paid at its window's end: the event is in the lore, or
+ * it is ended and its window is over (the clock ends an event only after its end). Any other is taken out while it
+ * ran, and nobody is paid: sent back to draft, archived, or ended by a person before its end.
+ */
+const stands = (c: Content, over: boolean): boolean => c.state === "approved" || c.state === "active" || (c.state === "ended" && over);
 
 export interface EventDeps {
   store: () => Promise<Store>;
@@ -55,6 +66,9 @@ export interface EventView {
   opened?: string;
   closed?: string;
   warning?: string;
+  /** For an event that comes back every year: the year the window shown began in, and the result of each year before it. */
+  year?: number;
+  earlier?: Array<{ year: number; result: string }>;
   /** By character, never by account. */
   attendees: Array<{ character: string; minutes: number; said: boolean; attended: boolean; here: boolean; paid: boolean; sameAccount: boolean }>;
   payouts: Array<{ character: string; paid?: string; result?: string }>;
@@ -124,8 +138,23 @@ export function createEvents(d: EventDeps) {
     }
   }
 
-  async function open(store: Store, c: Content, spec: AttendanceSpec, run: EventRun | undefined, now: string): Promise<string | undefined> {
-    const base = { event: c.id, reward: JSON.stringify(spec.reward), rule: JSON.stringify({ minutes: spec.minutes, ...(spec.word ? { word: spec.word } : {}) }) };
+  /** Every run of an event, the newest window first: one for an event with one window, one a year for one that comes back. */
+  async function runsOf(store: Store, event: string): Promise<EventRun[]> {
+    const one = await store.getEventRun(event);
+    const yearly = (await store.eventRuns({ limit: 2000 })).filter((r) => r.event !== event && eventOfRun(r.event) === event);
+    return [...yearly, ...(one ? [one] : [])].sort((a, b) => (yearOfRun(b.event) ?? 0) - (yearOfRun(a.event) ?? 0));
+  }
+
+  /** When the window an open run was opened in ends (ms). A window its event's dates no longer have ends now. */
+  function runEnds(c: Content, run: EventRun, t: number): number | undefined {
+    if (!repeats(c)) return c.ends ? Date.parse(c.ends) : undefined;
+    const when = whenOf(c).when;
+    const opened = run.opened ? Date.parse(run.opened) : t;
+    return (when ? windows(when, opened, opened)[0]?.to : undefined) ?? t;
+  }
+
+  async function open(store: Store, c: Content, key: string, spec: AttendanceSpec, run: EventRun | undefined, now: string): Promise<string | undefined> {
+    const base = { event: key, reward: JSON.stringify(spec.reward), rule: JSON.stringify({ minutes: spec.minutes, ...(spec.word ? { word: spec.word } : {}) }) };
     const wait = async (why: string) => {
       if (run?.state === "waiting" && run.result === why) return undefined;
       await store.putEventRun({ ...base, state: "waiting", result: why }, now);
@@ -137,7 +166,7 @@ export function createEvents(d: EventDeps) {
     if (unset || !d.sqlplus) return wait(`attendance is counted by account, which is read from the game's database, and this server does not read it: ${unset ?? "no database container"}`);
     const herald = heraldId();
     const heraldSpec: WorldSpec = { ...spec.herald, kind: "npc", listens: true, attackable: false };
-    await store.addWorldChange({ id: herald, key: heraldKey(c.id), kind: "npc", spec: JSON.stringify(heraldSpec) }, now);
+    await store.addWorldChange({ id: herald, key: heraldKey(key), kind: "npc", spec: JSON.stringify(heraldSpec) }, now);
     await store.putEventRun({ ...base, state: "open", herald, opened: now }, now);
     d.syncWorld();
     return `"${c.title}" (${c.id}) opened: its herald (${worldText(heraldSpec)}) counts ${ruleWords(ruleOf(base))}; every account that attends gets ${rewardWords(spec.reward)}`;
@@ -239,28 +268,33 @@ export function createEvents(d: EventDeps) {
           for (const c of events) {
             if (c.state !== "approved" && c.state !== "active") continue;
             const spec = attendanceOf(c);
-            if (!spec || !c.starts || !c.ends) continue;
-            const run = await store.getEventRun(c.id);
-            const inForce = Date.parse(c.starts) <= t && t < Date.parse(c.ends);
-            if (inForce && (!run || run.state === "waiting")) {
-              const line = await open(store, c, spec, run, now);
+            if (!spec) continue;
+            // in force by its dates, this year's window for one that comes back: each window has a run of its own
+            const force = inForce(c, t);
+            if (force.state !== "in_force" || force.to === undefined) continue;
+            const key = runKey(c.id, repeats(c), force.from);
+            const run = await store.getEventRun(key);
+            if (!run || run.state === "waiting") {
+              const line = await open(store, c, key, spec, run, now);
               if (line) did.push(line);
             }
           }
           const boot = await d.gameBoot(signal).catch(() => undefined);
           for (const run of await store.eventRuns({ states: ["open"] })) {
-            const c = byId.get(run.event);
-            const ends = c?.ends;
-            // taken out of the lore while it ran: it closes, and pays nothing
-            if (!c || (c.state !== "approved" && c.state !== "active") || !attendanceOf(c)) {
+            const c = byId.get(eventOfRun(run.event));
+            const ends = c ? runEnds(c, run, t) : undefined;
+            const over = ends !== undefined && t >= ends;
+            // taken out of the lore while it ran: it closes, and pays nothing. An event the clock ended is over, not
+            // taken out: its run closes at its end and pays, whichever of the two looks first
+            if (!c || !stands(c, over) || !attendanceOf(c)) {
               for (const a of await store.attendance(run.event)) if (a.since) await store.putAttendance(closePresence(a, now));
               if (run.herald) await d.dropWorld(heraldKey(run.event));
               await store.putEventRun({ ...run, state: "closed", closed: run.closed ?? now, result: "closed and NOT paid: the event was taken out of the lore while it ran" }, now);
               did.push(`${run.event} closed and NOT paid: it was taken out of the lore`);
               continue;
             }
-            if (run.closed || (ends && t >= Date.parse(ends))) {
-              did.push(await closeRun(store, run, run.closed ?? (ends && Date.parse(ends) < t ? ends : now), now, signal));
+            if (run.closed || over) {
+              did.push(await closeRun(store, run, run.closed ?? (ends !== undefined && ends < t ? new Date(ends).toISOString() : now), now, signal));
               continue;
             }
             // the game started again: what was open belonged to the start before, and ended when it was last seen up
@@ -283,7 +317,9 @@ export function createEvents(d: EventDeps) {
     async close(event: string, signal?: AbortSignal): Promise<string> {
       await seeing;
       const store = await d.store();
-      const run = await store.getEventRun(event);
+      // the run that is open now; of an event that comes back every year, else its newest
+      const runs = await runsOf(store, event);
+      const run = runs.find((r) => r.state === "open") ?? runs[0];
       if (!run) return `${event} has not opened: it counts attendance only while it is approved and in force`;
       const now = d.iso();
       return closeRun(store, run, run.closed ?? now, now, signal);
@@ -294,17 +330,21 @@ export function createEvents(d: EventDeps) {
       const store = await d.store();
       const c = await store.getContent(event);
       const spec = c ? attendanceOf(c) : undefined;
-      const run = await store.getEventRun(event);
+      // the window that is open or was last; of an event that comes back every year, the years before it as a line each
+      const runs = await runsOf(store, event);
+      const run = runs.find((r) => r.state === "open") ?? runs[0];
       if (!spec && !run) return undefined;
       const now = d.iso();
+      const year = run ? yearOfRun(run.event) : undefined;
+      const earlier = runs.flatMap((r) => (r !== run && yearOfRun(r.event) !== undefined ? [{ year: yearOfRun(r.event) as number, result: r.result ?? r.state }] : []));
       const rule = run ? ruleOf(run) : { minutes: spec?.minutes ?? 10, ...(spec?.word ? { word: spec.word } : {}) };
       const reward = run ? rewardOf(run) : spec?.reward;
       const at = run?.closed ?? now;
-      const rows = await store.attendance(event);
+      const rows = run ? await store.attendance(run.event) : [];
       // the one character each account is counted through: the one paid, or the one that would be paid now
       const through = new Set([...rows.filter((a) => a.paid).map((a) => a.player), ...payees(rows, rule, at).pay.map((a) => a.player)]);
       const counted = new Set(rows.filter((a) => through.has(a.player) && a.account).map((a) => a.account as string));
-      const payouts: Payout[] = await store.payouts({ arc: event });
+      const payouts: Payout[] = run ? await store.payouts({ arc: run.event }) : [];
       const verdict = reward ? rewardVerdict(reward, await d.ruleset()) : {};
       return {
         event,
@@ -316,6 +356,8 @@ export function createEvents(d: EventDeps) {
         ...(run?.opened ? { opened: run.opened } : {}),
         ...(run?.closed ? { closed: run.closed } : {}),
         ...(verdict.warning || verdict.refused ? { warning: verdict.refused ?? verdict.warning } : {}),
+        ...(year !== undefined ? { year } : {}),
+        ...(earlier.length ? { earlier } : {}),
         attendees: rows.map((a) => ({
           character: a.player,
           minutes: Math.floor(presentSeconds(a, at) / 60),

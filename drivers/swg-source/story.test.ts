@@ -6117,6 +6117,114 @@ describe("the game's shipped holidays as events of the lore (issue #154)", () =>
     expect(view.events.map((e) => `${e.id} ${e.inForce}`).sort()).toEqual(["life-day-later false", "moon true"]);
   });
 
+  // The made-up clock, a year on: the same day and minute of the next year.
+  const yearOn = (ms: number) => {
+    const d = new Date(ms);
+    d.setUTCFullYear(d.getUTCFullYear() + 1);
+    return d.getTime();
+  };
+  const short = (ms: number) => `${at(ms).slice(0, 16)}Z`;
+
+  it("an event that comes back every year is told, runs, is out of its time and runs again a year later; its holiday starts and stops both times (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-when-")), "store.db");
+    const game = await boot(file, ["kira"], false, { holidayVerb: true });
+    const store = await sharedStore({ file }, {});
+    const T0 = tick;
+    const MIN = 60_000;
+    try {
+      // a window of five minutes, two minutes from now, written by an agent with the one word an event's schedule takes
+      await expect(game.server.gm.draft({ ...event("lifeday", at(T0 + 2 * MIN), at(T0 + 7 * MIN)), data: { holiday: "lifeday", schedule: { repeat: "yearly", maxDays: 3 } } })).rejects.toThrow(/schedule.maxDays: a server event does not take it; only a theme and an arc do/);
+      const saved = await game.server.gm.draft({ ...event("lifeday", at(T0 + 2 * MIN), at(T0 + 7 * MIN)), title: "The lantern night", data: { holiday: "lifeday", schedule: { repeat: "yearly" } } });
+      const id = /draft (\S+) saved \(event, version 1\)/.exec(saved)?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", at(T0));
+      const line = (from: number) => `${id}  [event] The lantern night (${short(from)} to ${short(from + 5 * MIN)}, every year): The season.`;
+      const minute = async () => ({ ended: (await game.server.gm.clock()).lore, holidays: await game.server.gm.syncHolidays() });
+
+      // told before it begins
+      expect(await minute()).toEqual({ ended: [], holidays: [] });
+      expect(await game.server.gm.lore({})).toContain(`upcoming: ${line(T0 + 2 * MIN)}`);
+      expect(await game.server.gm.situation({ player: "kira" })).toContain(`upcoming event: The lantern night (${short(T0 + 2 * MIN)} to ${short(T0 + 7 * MIN)}, every year): The season.`);
+      expect(await game.server.gm.lore({ id })).toContain(`runs ${at(T0 + 2 * MIN)} to ${at(T0 + 7 * MIN)}, and again every year`);
+
+      // it runs: the holiday is started
+      tick = T0 + 3 * MIN;
+      expect(await minute()).toEqual({ ended: [], holidays: [`Life Day (lifeday) started for "The lantern night" (${id})`] });
+      expect(await game.server.gm.lore({})).toContain(`running: ${line(T0 + 2 * MIN)}`);
+      expect(await game.server.gm.situation({ player: "kira" })).toContain(`event: The lantern night (${short(T0 + 2 * MIN)} to ${short(T0 + 7 * MIN)}, every year): The season.`);
+
+      // out of its time: the holiday is stopped, the event is not ended and is told to nobody
+      tick = T0 + 7 * MIN;
+      expect(await minute()).toEqual({ ended: [], holidays: ["Life Day (lifeday) stopped: no event that names it is in force"] });
+      expect((await store.getContent(id))?.state).toBe("approved");
+      expect(await game.server.gm.lore({})).toContain("(none running or near)");
+      expect(await game.server.gm.situation({ player: "kira" })).not.toContain("The lantern night");
+      tick = T0 + 200 * DAY;
+      expect(await minute()).toEqual({ ended: [], holidays: [] });
+      expect(await game.server.gm.lore({})).toContain("(none running or near)");
+
+      // a year later it is told again with that year's dates, and runs again, with nobody touching it
+      tick = yearOn(T0);
+      expect(await minute()).toEqual({ ended: [], holidays: [] });
+      expect(await game.server.gm.lore({})).toContain(`upcoming: ${line(yearOn(T0 + 2 * MIN))}`);
+      tick = yearOn(T0 + 3 * MIN);
+      expect(await minute()).toEqual({ ended: [], holidays: [`Life Day (lifeday) started for "The lantern night" (${id})`] });
+      expect(await game.server.gm.lore({})).toContain(`running: ${line(yearOn(T0 + 2 * MIN))}`);
+      expect(game.world.holidays.running).toEqual(["lifeday"]);
+      tick = yearOn(T0 + 7 * MIN);
+      expect(await minute()).toEqual({ ended: [], holidays: ["Life Day (lifeday) stopped: no event that names it is in force"] });
+      expect(holidayCalls(game.calls)).toEqual(["start lifeday", "stop lifeday", "start lifeday", "stop lifeday"]);
+      expect(game.world.holidays.running).toEqual([]);
+      // it was never moved: one line in its history beside the draft
+      expect((await store.contentHistory(id)).map((h) => h.what)).toEqual(["draft -> approved", "created"]);
+      const view = (await game.server.gm.holidaysView()) as { events: Array<{ id: string; inForce: boolean }> };
+      expect(view.events).toEqual([expect.objectContaining({ id, inForce: false })]);
+    } finally {
+      tick = T0;
+    }
+  });
+
+  it("an event that does not come back is ended by the clock after its end, with nobody touching it, and its holiday is stopped (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-when-")), "store.db");
+    const game = await boot(file, ["kira"], false, { holidayVerb: true });
+    const store = await sharedStore({ file }, {});
+    const T0 = tick;
+    const MIN = 60_000;
+    try {
+      const e = event("lifeday", at(T0 - MIN), at(T0 + 5 * MIN));
+      await store.saveContent({ id: "one-night", kind: "event", title: "One night", summary: e.summary, text: e.text, data: JSON.stringify(e.data), author: "human", starts: e.starts, ends: e.ends }, "operator", at(T0));
+      await store.setContentState("one-night", "approved", "operator", at(T0));
+      expect((await game.server.gm.clock()).lore).toEqual([]);
+      expect(await game.server.gm.syncHolidays()).toEqual([`Life Day (lifeday) started for "One night" (one-night)`]);
+      expect(await game.server.gm.lore({})).toContain("running: one-night  [event] One night");
+
+      // its end: the clock says so, in the entry and in the activity
+      tick = T0 + 5 * MIN;
+      const text = `the server event "One night" (one-night) is ended: its time ended ${at(T0 + 5 * MIN).slice(0, 16).replace("T", " ")} UTC, and it does not repeat`;
+      expect((await game.server.gm.clock()).lore).toEqual([{ id: "one-night", kind: "event", title: "One night", what: "ended", text }]);
+      expect(await store.getContent("one-night")).toMatchObject({ state: "ended", version: 1 });
+      expect((await store.contentHistory("one-night"))[0]).toMatchObject({ who: "clock", what: "approved -> ended" });
+      expect((await store.calls({ tool: "lore", role: "service" })).map((c) => `${c.client}: ${c.result}`)).toEqual([`clock: ${text}`]);
+      // agents are told nothing of it any more
+      expect(await game.server.gm.lore({})).toContain("(none running or near)");
+      expect(await game.server.gm.lore({ kind: "event" })).toBe("(no event in the lore)");
+      expect(await game.server.gm.situation({ player: "kira" })).not.toContain("One night");
+      // the holiday it named is stopped, whichever of the two looked first; and again when the game is found running it
+      expect(await game.server.gm.syncHolidays()).toEqual(["Life Day (lifeday) stopped: no event that names it is in force"]);
+      tick = T0 + 6 * MIN;
+      expect((await game.server.gm.clock()).lore).toEqual([]);
+      expect(await game.server.gm.syncHolidays()).toEqual([]);
+      game.world.holidays.running.push("lifeday");
+      expect(await game.server.gm.syncHolidays()).toEqual(["Life Day (lifeday) stopped: no event that names it is in force"]);
+      // archived, it names nothing: the holiday is the game's own again
+      await store.setContentState("one-night", "archived", "operator", at(tick));
+      game.world.holidays.running.push("lifeday");
+      expect(await game.server.gm.syncHolidays()).toEqual([]);
+      expect(holidayCalls(game.calls)).toEqual(["start lifeday", "stop lifeday", "stop lifeday"]);
+    } finally {
+      tick = T0;
+    }
+  });
+
   it("on a game whose bridge has no verb, the clock sends nothing and the page says why", async () => {
     const game = await boot();
     const store = await sharedStore({ file: undefined }, game.settings);
@@ -6231,6 +6339,100 @@ describe("an event's attendance (#325)", () => {
     expect((await store.attendance("the-gathering"))[0]?.since).toBeUndefined();
     tick = T0 + 3_600_000 + 60_000;
     expect((await again.server.gm.syncEvents()).join("\n")).toContain("1 account(s) are paid");
+  });
+
+  it("an event that comes back every year has a new run each year, and pays an account once a year (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const { game, store, T0 } = await opened(file, { ...attendanceData(), schedule: { repeat: "yearly" } } as ReturnType<typeof attendanceData>);
+    const yearOn = (ms: number) => {
+      const d = new Date(ms);
+      d.setUTCFullYear(d.getUTCFullYear() + 1);
+      return d.getTime();
+    };
+    const year = new Date(T0 - 60_000).getUTCFullYear();
+    try {
+      // this year's window: a run of its own, named by the year its window began in
+      expect((await game.server.gm.syncEvents()).join("\n")).toMatch(/"The gathering" \(the-gathering\) opened/);
+      expect(await store.getEventRun("the-gathering")).toBeUndefined();
+      const first = await store.getEventRun(`the-gathering@${year}`);
+      expect(first).toMatchObject({ state: "open" });
+      expect((await store.worldChanges()).find((c) => c.id === first?.herald)).toMatchObject({ key: `event:the-gathering@${year}`, kind: "npc" });
+      await game.server.gm.gameEvents([scene(first?.herald ?? "", "near", "Kira", "101", T0), scene(first?.herald ?? "", "left", "Kira", "101", T0 + 660_000)]);
+      tick = T0 + 3_600_000 + 60_000;
+      expect((await game.server.gm.clock()).lore).toEqual([]);
+      expect((await game.server.gm.syncEvents()).join("\n")).toContain(`the-gathering@${year} closed: 1 character(s) attended by the rule`);
+      expect((await store.payouts({ arc: `the-gathering@${year}` })).map((p) => p.player)).toEqual(["kira"]);
+      await game.server.gm.payPending();
+      // between its windows: approved, nothing open, nothing placed
+      tick = T0 + 100 * 86_400_000;
+      expect(await game.server.gm.syncEvents()).toEqual([]);
+      expect((await store.getContent("the-gathering"))?.state).toBe("approved");
+      expect(await store.eventRuns({ states: ["open"] })).toEqual([]);
+
+      // a year later: it opens again by itself, with a herald of its own, and counts from nothing
+      tick = yearOn(T0);
+      expect((await game.server.gm.syncEvents()).join("\n")).toMatch(/"The gathering" \(the-gathering\) opened/);
+      const second = await store.getEventRun(`the-gathering@${year + 1}`);
+      expect(second).toMatchObject({ state: "open" });
+      expect(second?.herald).not.toBe(first?.herald);
+      expect(await store.attendance(`the-gathering@${year + 1}`)).toEqual([]);
+      // both characters of the account that was paid last year attend: the account is paid once this year
+      const T1 = yearOn(T0);
+      await game.server.gm.gameEvents([
+        scene(second?.herald ?? "", "near", "Kira", "101", T1),
+        scene(second?.herald ?? "", "heard", "Tobin", "102", T1 + 60_000, "present"),
+        scene(second?.herald ?? "", "left", "Tobin", "102", T1 + 120_000),
+        scene(second?.herald ?? "", "left", "Kira", "101", T1 + 660_000),
+      ]);
+      const during = await game.server.gm.eventView("the-gathering");
+      expect(during).toMatchObject({ state: "open", year: year + 1 });
+      expect(during?.earlier).toEqual([{ year, result: expect.stringContaining("closed: 1 character(s) attended") }]);
+      tick = yearOn(T0 + 3_600_000 + 60_000);
+      expect((await game.server.gm.syncEvents()).join("\n")).toContain(`the-gathering@${year + 1} closed: 2 character(s) attended by the rule`);
+      expect(await store.payouts({ arc: `the-gathering@${year + 1}` })).toHaveLength(1);
+      expect(await store.payouts({ arc: `the-gathering@${year}` })).toHaveLength(1);
+      await game.server.gm.payPending();
+      expect(game.calls.filter((c) => c.method === "badge")).toHaveLength(2);
+      expect((await store.gifts({})).filter((g) => g.source === "event").map((g) => g.arc).sort()).toEqual([`the-gathering@${year}`, `the-gathering@${year + 1}`]);
+      // a second look, and a person's close, pay nothing more
+      await game.server.gm.syncEvents();
+      expect(await game.server.gm.closeEvent("the-gathering")).toMatch(/already closed: nothing more is paid/);
+      expect(await store.payouts({})).toHaveLength(2);
+      expect(await game.server.gm.eventView("the-gathering")).toMatchObject({ state: "closed", year: year + 1 });
+    } finally {
+      tick = T0;
+    }
+  });
+
+  it("an event the clock ended before its attendance was closed is still closed at its end and paid (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const { game, store, T0 } = await opened(file);
+    try {
+      await game.server.gm.syncEvents();
+      const herald = (await store.getEventRun("the-gathering"))?.herald ?? "";
+      await game.server.gm.gameEvents([scene(herald, "near", "Kira", "101", T0)]);
+      // the service was down over the end: the clock ends the event first, then the attendance is looked at
+      tick = T0 + 3_600_000 + 5 * 60_000;
+      expect((await game.server.gm.clock()).lore.map((m) => `${m.id} ${m.what}`)).toEqual(["the-gathering ended"]);
+      expect((await game.server.gm.syncEvents()).join("\n")).toContain("the-gathering closed: 1 character(s) attended by the rule");
+      expect(await store.getEventRun("the-gathering")).toMatchObject({ state: "closed", closed: at(T0 + 3_600_000) });
+      expect((await store.payouts({ arc: "the-gathering" })).map((p) => p.player)).toEqual(["kira"]);
+      expect((await store.worldChanges()).find((c) => c.key === "event:the-gathering")).toBeUndefined();
+      // an event a person archives while it runs pays nobody, as before
+      const other = await opened(join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db"));
+      await other.game.server.gm.syncEvents();
+      await other.store.setContentState("the-gathering", "archived", "operator", at(tick));
+      expect((await other.game.server.gm.syncEvents()).join("\n")).toContain("the-gathering closed and NOT paid: it was taken out of the lore");
+      // and so does one a person ends before its end: ended while it ran is taken out, not over
+      tick = T0;
+      const early = await opened(join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db"));
+      await early.game.server.gm.syncEvents();
+      await early.store.setContentState("the-gathering", "ended", "operator", at(tick));
+      expect((await early.game.server.gm.syncEvents()).join("\n")).toContain("the-gathering closed and NOT paid: it was taken out of the lore");
+      expect(await early.store.payouts({ arc: "the-gathering" })).toEqual([]);
+    } finally {
+      tick = T0;
+    }
   });
 
   it("refuses a gear token under Official, warns of it under Custom, and pays a holiday's coin only on an event of that holiday", async () => {

@@ -25,7 +25,10 @@ server. The game's own database is read on request and never written.
   'waiting'`, `updateTicket` `where version = ?` when it is given the version it read (`was`), and each answers
   whether it wrote. A model sends several calls in one message and they run side by side: a close and a verify of
   one ticket both read it, and the later write left it "verified" and "closed" at once (#410). Read, check, write
-  with no check in the write is that race.
+  with no check in the write is that race. The clock's own writes follow it too: `moveContentState(id, from, to, by,
+  now)` moves an entry's state only from the state it was read in (`update … where id = ? and state = ? returning`)
+  and writes the history line only when it moved, so two clocks in one minute end an event once (#495).
+  `setContentState` is a person's move and checks nothing.
 - Queries are written once with `?` placeholders; `numbered` turns them into PostgreSQL's `$1`.
 - **A list the pages read to its end is paged here** (#455): `callsPage`, `eventsPage`, `turnsPage`, `tellsPage`,
   `giftsPage`, `approvalsPage` (#465), each on `pageOf`, with `…Choices` for the selects. The row's own number is the last key of every

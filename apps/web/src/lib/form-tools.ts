@@ -19,7 +19,7 @@
 // Tested in packages/web/form-tools.test.ts.
 import { CONTENT_FORM } from "./content-form.generated";
 import { arcProblems } from "./arc-form";
-import { dataOf, detailSet, detailsOf } from "./form-changes";
+import { dataOf, detailSet, detailsOf, repeatSet } from "./form-changes";
 import { readBackLines, toLocal, type LoreDraft } from "./form-state";
 import type { ContentKind } from "./kinds";
 import { formProblems } from "./lore-form";
@@ -82,6 +82,8 @@ const FIELDS: Record<string, Field> = {
   planets: { words: "where it applies", label: "Where it applies", schema: S.placing.planets, shape: "texts", on: takesScope },
   starts: { words: "the start", label: "Starts", schema: S.placing.starts, shape: "text", on: only("event", "arc"), ids: ["starts"] },
   ends: { words: "the end", label: "Ends", schema: S.placing.ends, shape: "text", on: only("event", "arc"), ids: ["ends"] },
+  // a server event's one word of when beside its dates (packages/core/when.ts): kept as data.schedule.repeat
+  repeat: { words: "whether it comes back every year", label: "Every year", schema: { ...S.arc.schedule.properties.repeat, enum: ["yearly", ""] }, shape: "text", on: only("event"), ids: ["repeat"] },
   planet: { words: "the planet", label: "Planet", schema: S.other.planet, shape: "text", on: only("place"), ids: ["detail-planet"] },
   x: { words: "x", label: "X", schema: S.other.x, shape: "number", on: only("place"), ids: ["detail-x"] },
   z: { words: "z", label: "Z", schema: S.other.z, shape: "number", on: only("place"), ids: ["detail-z"] },
@@ -166,6 +168,12 @@ export function setFields(draft: LoreDraft, args: unknown, lists: FormLists = {}
       if (unknown.length) problems.push(`planets: this game has no planet ${unknown.join(", ")}. It has: ${lists.planets?.join(", ")}.`);
       else if (planets.length > CONTENT_FORM.more.planets) problems.push(`planets: up to ${CONTENT_FORM.more.planets} of them.`);
       else next.where = { on: planets.length > 0, planets };
+    } else if (name === "repeat") {
+      if (value !== "yearly" && value !== "") problems.push('repeat: "yearly", or an empty text for an event that runs once.');
+      else {
+        details = repeatSet(details, value === "yearly");
+        detailed = true;
+      }
     } else {
       if (name === "planet" && value !== "" && lists.planets?.length && !lists.planets.includes(value as string)) problems.push(`planet: this game has no planet ${String(value)}. It has: ${lists.planets.join(", ")}.`);
       details = detailSet(details, name, kept(field.shape, value));

@@ -1,7 +1,8 @@
 /**
  * The game's shipped holidays, run from the lore (issue #154; packages/core/holidays.ts has the rules):
  *
- *   every minute (main.ts) → sync: the approved events that name a holiday, which are in force →
+ *   every minute (main.ts) → sync: the approved events that name a holiday, which are in force (`inForce`,
+ *     packages/core/when.ts: one that comes back every year is in force in each year's window) →
  *     the bridge verb holiday (bridge 4): list, then start or stop → journaled, and in the service's log
  *   saving or approving an event that names a holiday → check: the game's keys (a key that is off, or a
  *     bridge without the verb, refuses it; a game that cannot be asked lets it be saved, and says so)
@@ -11,7 +12,7 @@
  * to the game. Everything the game is asked goes through the functions this is given, so the made-up
  * game of the tests plays the game's part.
  */
-import { appliesNow } from "../../packages/core/content.js";
+import { inForce } from "../../packages/core/when.js";
 import { cannotStart, HOLIDAYS, holidayEvents, holidayMoves, parseHolidayReply, type Holiday, type HolidayFacts } from "../../packages/core/holidays.js";
 import type { Store } from "../../packages/core/store.js";
 import type { BridgeMethod, BridgeReply, JournalEntry } from "./bridge.js";
@@ -55,7 +56,7 @@ export function createHolidays(d: HolidayDeps) {
 
   async function events() {
     const now = d.now();
-    return holidayEvents(await (await d.store()).listContent({ kind: "event" }), (c) => !!c.starts && appliesNow(c, now) === "running");
+    return holidayEvents(await (await d.store()).listContent({ kind: "event" }), (c) => inForce(c, now).state === "in_force");
   }
 
   let syncing: Promise<string[]> | undefined;
