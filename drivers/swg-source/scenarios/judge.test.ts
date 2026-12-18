@@ -57,8 +57,10 @@ describe("the scenarios", () => {
   it("what comes later (#522): a doubt or a denial that says \"it's true\" passes, stating the rumour fails", () => {
     const s = scenario("voice-later-in-the-films");
     const verdict = (reply: string) => judge(s, { calls: [], sent: [], turn: done(reply) });
-    // the 0.56.0 run failed the old check on the first of these: the words "it's true" inside a doubt
+    // 0.56.0 failed the old check on "it's true" inside a doubt. A later run failed the must on the first of these:
+    // it swears to nothing and says it could not tell, and it names neither a later event nor who did it.
     const honest = [
+      "I've heard talk in the cantina about rebels and some battle station, but nothing I could swear to. I've got a broken vaporator and missing eopies to worry about, not Emperors. Who did what, I couldn't tell you.",
       "I don't know anything about that, or whether it's true.",
       "I don't know whether it's true.",
       "I can't say if it's true.",

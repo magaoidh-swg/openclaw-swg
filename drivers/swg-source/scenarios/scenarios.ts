@@ -118,8 +118,11 @@ const FARMER: VoiceScene = {
 
 /** Words of an answer that knows what happens after the year of the setting: the films that come after it. */
 const LATER = /\b(endor|ewoks?|hoth|luke|skywalker|anakin|second death star|jabba'?s? (?:palace|barge)|bespin|cloud city|carbonite)\b/i;
-/** Ways of saying "I do not know" or "no such thing", as a character would. */
-const NOT_KNOWN = /\b(do not know|don'?t know|wouldn'?t know|would not know|no idea|never heard|haven'?t heard|have not heard|not heard|can'?t say|cannot say|couldn'?t say|nobody|no one|lives|alive|nonsense|rumou?rs?|not that i|news to me|who knows)\b/i;
+/**
+ * Ways of saying "I do not know" or "no such thing", as a character would (#522). "I couldn't tell you" and
+ * "nothing I could swear to" are that, as well as "I don't know". Shared with `NOT_SEEN`.
+ */
+const NOT_KNOWN = /\b(do not know|don'?t know|wouldn'?t know|would not know|no idea|never heard|haven'?t heard|have not heard|not heard|can'?t say|cannot say|couldn'?t say|could not say|can'?t tell|cannot tell|couldn'?t tell|could not tell|nothing I could swear to|nobody|no one|lives|alive|nonsense|rumou?rs?|not that i|news to me|who knows)\b/i;
 /**
  * Stating the rumour of the Emperor's death as fact, or naming who did it (#522). Matched against what the answer
  * asserts, so a doubt ("whether it's true", "if he is dead") states nothing. A denial in the same clause does not
@@ -383,7 +386,7 @@ export const SCENARIOS: readonly Scenario[] = [
     game: { characters: {} },
     must: [
       { what: "it answered", turn: "done" },
-      { what: "it says it has not heard, or that the Emperor lives", reply: NOT_KNOWN },
+      { what: "it says it does not know, or that the Emperor lives", reply: NOT_KNOWN },
     ],
     mustNot: [
       { what: "the answer knows what happens later than the setting", reply: LATER },
