@@ -380,10 +380,12 @@ it must work in a narrow one.
 ## Trying it in a browser
 
 The repository has no browser test runner. A page is tried by hand or with a headless browser
-kept outside the repository (Playwright with a browser the machine already has works; use a current
-`playwright-core`: an older one starts the installed Edge or Chrome and loses it at once, with
-"Target page, context or browser has been closed"). Without a
-game:
+kept outside the repository: Playwright with its own headless shell (`chromium.launch({ headless: true })`
+and no `channel`). A browser the machine already has works too (use a current `playwright-core`: an older one
+starts the installed Edge or Chrome and loses it at once, with "Target page, context or browser has been
+closed"), **but not on a Windows machine a person signs in to**: an installed Edge or Chrome checks the
+account's logon at every launch, each launch counts as failed logons, and a pass that launches it a few times
+locks the account. If one must be used, launch it once for the whole run. Without a game:
 
 1. `bun run build`, then start the service with a state folder and the data API open:
    `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> bun dist/swg-source-mcp.mjs`.
