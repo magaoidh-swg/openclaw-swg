@@ -327,7 +327,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Declared private",
         means:
-          "The person who runs the server set SWG_MCP_WEB=private in this application's configuration: this web application has no password, and only the owner can reach it, for example on a home network nobody else uses. Then the eight things a password is asked for again work without one, from this page only (a request another web site makes in your browser is refused). It is set only in this application's configuration, never on a page; Settings shows it. Where anyone else can reach the address, it must not be set: use a password. Example: declared private, Make live on an agent's prompt version makes it live at once.",
+          "The person who runs the server set SWG_MCP_WEB=private in this application's configuration: this web application has no password, and only the owner can reach it, for example on a home network nobody else uses. Then the eight things a password is asked for again work without one, from this page only (a request another web site makes in your browser is refused). It is set only in this application's configuration, never on a page; Settings shows it. Where anyone else can reach the address, it must not be set: use a password. This application cannot know who reaches it: with no list of allowed addresses, every machine and container that can connect to the port is treated as the owner, and Settings says so. Example: declared private, Make live on an agent's prompt version makes it live at once.",
+      },
+      {
+        word: "Allowed addresses",
+        means:
+          "The client addresses this web application is served to, set by the person who runs it in SWG_MCP_WEB_ALLOW (addresses and ranges) and nowhere else. A request from any other address gets \"not served\" before anything runs, on the pages, the data API and the Studio; the MCP endpoint (/mcp), which coding agents reach with their keys, is not covered. It is what makes \"declared private\" true on a host others share. Settings shows the list and the address your page was seen from. Example: SWG_MCP_WEB_ALLOW=192.168.1.0/24,100.64.0.0/10 serves the home network and a tailnet, and a container elsewhere on the same host is refused.",
       },
       { word: "A person here (operator)", means: "You, or anyone using this web application. The records show it as a person here; the log keeps the word operator. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },

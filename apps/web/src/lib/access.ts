@@ -57,3 +57,38 @@ export function accessOf(view: { access?: unknown; open?: unknown; auth?: unknow
   if (view.open === false || view.auth === true) return "password";
   return undefined;
 }
+
+/** Who may reach this web application (#419): the addresses it is served to, and the one this page was reached from. */
+export interface Reach {
+  /** SWG_MCP_WEB_ALLOW as written; null: every address that can connect to the port. */
+  allow: string[] | null;
+  /** The address the service judged this page's request by. */
+  from?: string;
+}
+
+export interface ReachWords {
+  /** Under private with no list: what that means, plainly, and what to set. */
+  warning?: string;
+  /** The list, when there is one. */
+  list?: string;
+  /** The address this page was reached from, to help choose the list. */
+  seen?: string;
+}
+
+/** The words for the reach of this web application under its access state. No list under private is a warning. */
+export function reachWords(access: WebAccess | undefined, reach: Reach | undefined): ReachWords {
+  if (!reach) return {};
+  const seen = reach.from ? `This application saw this page's request come from ${reach.from}.` : undefined;
+  if (reach.allow?.length)
+    return {
+      list: `Served only to these addresses (SWG_MCP_WEB_ALLOW): ${reach.allow.join(", ")}. Any other machine or container gets "not served" before anything runs, on the pages, the data API and the Studio. The MCP endpoint (/mcp) is not covered: coding agents reach it from anywhere, with their keys.`,
+      ...(seen ? { seen } : {}),
+    };
+  if (access === "private")
+    return {
+      warning:
+        "No address list is set, so every machine and container that can connect to this web application's port is treated as the owner: on a shared host that includes other containers and virtual machines, and anything on the network the port is published on. Each can do all the owner can here, a Developer key included. Set SWG_MCP_WEB_ALLOW to the addresses the owner uses (for example 192.168.1.0/24), with SWG_MCP_WEB_PROXIES naming this stack's web and studio containers.",
+      ...(seen ? { seen } : {}),
+    };
+  return seen ? { seen } : {};
+}

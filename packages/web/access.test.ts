@@ -1,6 +1,6 @@
 // How the web application is reached, in the pages' words (#386): apps/web/src/lib/access.ts.
 import { describe, expect, it } from "vitest";
-import { ACCESS_WORDS, accessOf, OWNER_CONTROLS } from "../../apps/web/src/lib/access.ts";
+import { ACCESS_WORDS, accessOf, OWNER_CONTROLS, reachWords } from "../../apps/web/src/lib/access.ts";
 
 describe("who can reach this web application, in words", () => {
   it("names each state's variable, and what each lets this page do", () => {
@@ -24,5 +24,26 @@ describe("who can reach this web application, in words", () => {
     expect(accessOf({ auth: true })).toBe("password");
     expect(accessOf({ access: "sideways" })).toBeUndefined();
     expect(accessOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("who may reach it: the address list (#419)", () => {
+  it("under private with no list, says plainly that whoever can connect is the owner, and recommends the list", () => {
+    const w = reachWords("private", { allow: null, from: "172.18.0.1" });
+    expect(w.warning).toMatch(/every machine and container that can connect to this web application's port is treated as the owner/);
+    expect(w.warning).toContain("SWG_MCP_WEB_ALLOW");
+    expect(w.seen).toBe("This application saw this page's request come from 172.18.0.1.");
+    expect(w.list).toBeUndefined();
+  });
+  it("with a list, names it and what it does not cover", () => {
+    const w = reachWords("private", { allow: ["192.0.2.0/24", "100.64.0.0/10"], from: "192.0.2.7" });
+    expect(w.warning).toBeUndefined();
+    expect(w.list).toContain("192.0.2.0/24, 100.64.0.0/10");
+    expect(w.list).toMatch(/\/mcp\) is not covered/);
+  });
+  it("behind a password or open with no list, warns of nothing", () => {
+    expect(reachWords("password", { allow: null }).warning).toBeUndefined();
+    expect(reachWords("open", { allow: null }).warning).toBeUndefined();
+    expect(reachWords("private", undefined)).toEqual({});
   });
 });

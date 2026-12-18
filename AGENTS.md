@@ -227,6 +227,11 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   only #386's eight were held before (#415). A new route needs nothing; a path that takes its own key on
   every request is added to `keyed` (the Studio's `KEYED_PATHS`), and a test's POST sends
   `content-type: application/json`.
+- The service cannot know who reaches its port: "declared private" is held only by `SWG_MCP_WEB_ALLOW`,
+  judged by the router (`packages/core/reach.ts`, #419). A forwarded address is read only from the
+  containers `SWG_MCP_WEB_PROXIES` names, and a request carrying one from any other peer is refused. A
+  new way into the pages (a new upstream in `apps/web/Caddyfile`) asks `/api/reach` first. Docker shows
+  the host and another container reaching a published port as the same gateway address: never trust it.
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.

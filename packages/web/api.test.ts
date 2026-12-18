@@ -229,7 +229,7 @@ describe("web application", () => {
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: true, auth: false, access: "open" });
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: true, auth: false, access: "open", reach: { allow: null } });
     expect((await fetch(`${base}/api/overview`)).status).toBe(200);
     expect((await fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "theme", title: "T", summary: "S", text: "X" }) })).status).toBe(200);
     // the MCP endpoint still needs its token
@@ -239,7 +239,7 @@ describe("web application", () => {
   it("answers nothing from the store without signing in, and refuses a wrong password", async () => {
     const { base } = await start();
     for (const path of ["overview", "stories", "stories/the-well-0000", "calls", "events", "characters", "stream"]) expect((await fetch(`${base}/api/${path}`)).status, path).toBe(401);
-    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false, auth: true, access: "password" });
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false, auth: true, access: "password", reach: { allow: null } });
     expect((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "wrong horse battery" }) })).status).toBe(401);
     expect((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: "not json" })).status).toBe(401);
     expect((await fetch(`${base}/api/overview`, { headers: { cookie: "gm_session=forged" } })).status).toBe(401);
@@ -251,7 +251,7 @@ describe("web application", () => {
     expect(cookie).toMatch(/^gm_session=[0-9a-f]{64}$/);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
-    expect(await get("me")).toEqual({ signedIn: true, auth: true, access: "password" });
+    expect(await get("me")).toEqual({ signedIn: true, auth: true, access: "password", reach: { allow: null } });
     const overview = await get("overview");
     expect(overview).toMatchObject({ version: "9.9.9", tools: 3, store: { kind: "memory" }, last24h: { openStories: 1, calls: 2, failedCalls: 1, events: 2 } });
     expect((await get("stories?status=open")).map((s: { id: string }) => s.id)).toEqual(["the-well-0000"]);

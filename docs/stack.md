@@ -321,6 +321,50 @@ from the pages is on under `private` unless `SWG_MCP_WEB_ACTIONS=off`. The Setti
 of the three this server is, and the first-run setup explains them. At start the service logs
 `the web application is declared PRIVATE (SWG_MCP_WEB=private): ...`.
 
+### Who may reach it: an address list
+
+The service cannot know who reaches its port, so "only the owner" is held by nothing unless you say
+which addresses that is. `SWG_MCP_WEB_ALLOW` (`GM_WEB_ALLOW` in `.env`) lists the client addresses
+the web application is served to: addresses and CIDR ranges, for example
+`192.168.1.0/24,100.64.0.0/10` for a home network and a tailnet. It works in all three states, and
+with `private` it is what makes the declaration true. A request from any other address gets `403`
+"This web application is not served to ..." before anything runs: the pages, `/api/…` and the
+Studio's `/studio/…`. **Not covered:** `/mcp` (coding agents reach it from anywhere, with their keys),
+`/healthz`, `/healthz/web`, `/studio/health` and `/runner` (keyed).
+
+How the address is known:
+
+- **The service judges the address that connected to it.** The web container proxies `/api`, so a
+  request through it comes from the web container. `SWG_MCP_WEB_PROXIES` names this stack's own
+  containers that pass a person's request on (`web,studio` in the compose file). From them, and only
+  from them, the service reads the client's address in `X-Forwarded-For`: the rightmost entry, the
+  one the web container wrote. Caddy writes it from the address it saw and replaces one a client
+  sent. A request with that header from any other peer is refused, so a forged header does not help,
+  and a proxy that is named wrongly fails closed (the log says the name does not resolve).
+  `SWG_MCP_WEB_PROXIES=none` is for a service people reach directly. With a list and no proxies set,
+  `core` does not start.
+- **The pages and `/studio` ask first.** The web container serves the pages itself and proxies
+  `/studio` to the Studio, so for those it asks the service (`forward_auth` to `/api/reach`) before it
+  answers. The list is kept in one place.
+- **What the service sees is what Docker shows it.** From the network, a client's own address
+  arrives. From the host itself, and from **another container reaching a published port**, Docker
+  shows the bridge network's gateway (for example `172.19.0.1`), the same for both, even with the port
+  published on `127.0.0.1` only. Never put the gateway or the stack's own network in the list: that
+  admits every container on the host. Settings says which address it saw this page come from, to help
+  choose the list.
+
+**Publish the port on one address only** where you can: `"192.168.1.10:8080:8080"` (the host's address
+on the home network) in place of `"8080:8080"`, which publishes it on every address of the host,
+VPNs and container bridges included.
+
+Under `private` with no list, the Settings card "Who can reach this web application" and the first-run
+setup say plainly that every machine and container that can connect to the port is treated as the
+owner, and recommend the list. The service logs one `WARNING: the web application is declared
+PRIVATE with no SWG_MCP_WEB_ALLOW: ...` line at start. It still starts: on a machine whose port is
+published on `127.0.0.1` only, the service sees the owner's browser and any other container on the
+host as the same gateway address, so a list could not tell them apart, and requiring one would only
+make that install write down an address that admits both.
+
 ### A request from another web site
 
 In every state (password, private, open), every request that changes something is taken only from

@@ -235,6 +235,41 @@ key. A DNS rebinding attack or a program on the network is not stopped by this r
 | What survives a restart? | Nothing is kept: the rule is code |
 | How is it tested? | `packages/web/cross-site.test.ts` reads every route of `packages/web/api.ts` from its source; `apps/studio/tests/test_same_origin.py` reads the Studio's routes from its OpenAPI description. A new route is in both by itself |
 
+### Who may reach it: the address list
+
+The service cannot know who connects to its port. On a shared host, the network, a VPN, and every
+container and VM on the host may connect; under `private` each would be the owner. `SWG_MCP_WEB_ALLOW`
+lists the client addresses the web application is served to (#419). The rule is `createReach` in
+`packages/core/reach.ts`, asked by the router (`serveHttp`) before any route and before #415's guard,
+for every path but `/mcp`, `/healthz` and `keyed`.
+
+```mermaid
+flowchart TD
+    req["A request to the pages, /api or /studio"] --> web{"Through the web container?"}
+    web -- "pages and /studio" --> fa["Caddy asks the service: GET /api/reach (forward_auth)"]
+    web -- "/api" --> core["The service"]
+    fa --> core
+    web -- "no: the service's own port" --> core
+    core --> peer{"Is the peer one of SWG_MCP_WEB_PROXIES?"}
+    peer -- yes --> fwd["Judge the rightmost X-Forwarded-For, which Caddy wrote; none: the proxy's own call goes on"]
+    peer -- no --> hdr{"Does it carry X-Forwarded-For?"}
+    hdr -- yes --> refused["403: not served through it"]
+    hdr -- no --> own["Judge the peer's own address"]
+    fwd --> list{"On SWG_MCP_WEB_ALLOW?"}
+    own --> list
+    list -- yes --> go["The route runs"]
+    list -- no --> notserved["403: not served to this address"]
+```
+
+| Question | Answer |
+|---|---|
+| Where is it set? | `SWG_MCP_WEB_ALLOW` and `SWG_MCP_WEB_PROXIES` on the service, read once at start (`webEnv`). A bad entry, or a list with no proxies named (`none` for none), stops the start |
+| Which proxies' header is read? | Only the named containers' addresses, resolved on the stack's network and kept for 10 s. A name that does not resolve is trusted for nothing and logged once |
+| What survives a restart? | Nothing is kept: the list and the resolved names are read again |
+| What is not covered? | `/mcp` (keys), `/healthz`, `/runner` (key), and in the web container `/healthz/web` and `/studio/health` |
+| What do the pages see? | `/api/me` and `/api/setup` answer `reach`: the list (`null`: none) and the address this request was judged by. Settings and the setup show both, and under `private` with no list a warning |
+| Why does `private` not require it? | Docker shows the host's own browser and another container reaching a published port as the same gateway address, also when the port is published on loopback only: a list cannot tell them apart there, and requiring one would make an honest single-machine install list the gateway, which admits both. So the service warns, at start and on both pages |
+
 What the switches of #323 do, and where. "Earned" is what the game's own systems pay for something
 done: a quest's own reward (a chronicle's or a playable story's, paid by the story runner), an arc's
 payout, a ticket's one quest item. Nothing else is given by an agent under Official.

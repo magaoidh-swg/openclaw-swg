@@ -15,7 +15,7 @@ import { liveText } from "../core/prompts.ts";
 import { MODES, OPERATOR_BLOCKED } from "../../drivers/swg-source/roles.ts";
 import { BOOK as CORE3, MODES as CORE3_MODES } from "../../drivers/core3/roles.ts";
 import { OPERATOR_BLOCKED as CORE3_BLOCKED } from "../../drivers/core3/tools.ts";
-import { accessOf, againCheck, openKeyRefusal, openWebLine, PRIVATE_NOT_JSON, privateWebLine, webStartLines } from "./again.ts";
+import { accessOf, againCheck, openKeyRefusal, openWebLine, PRIVATE_NOT_JSON, privateNoAllowLine, privateWebLine, webStartLines } from "./again.ts";
 import { createWeb, webEnv } from "./api.ts";
 import { OPERATOR_ROLE } from "../core/roles.ts";
 import type { RulesetPlan } from "../core/ruleset.ts";
@@ -209,18 +209,18 @@ describe("the data API, open and behind a password", () => {
 describe("declared private (#386): only the owner can reach it, so the owner's controls work with no password", () => {
   it("is set only by SWG_MCP_WEB=private, never with a password, and says so at start", () => {
     const read = () => "";
-    expect(webEnv({ SWG_MCP_WEB: "private" }, read)).toEqual({ on: true, declaredPrivate: true, actions: true });
-    expect(webEnv({ SWG_MCP_WEB: " Private " , SWG_MCP_WEB_ACTIONS: "off" }, read)).toEqual({ on: true, declaredPrivate: true, actions: false });
+    expect(webEnv({ SWG_MCP_WEB: "private" }, read)).toEqual({ on: true, declaredPrivate: true, actions: true, proxies: [] });
+    expect(webEnv({ SWG_MCP_WEB: " Private " , SWG_MCP_WEB_ACTIONS: "off" }, read)).toEqual({ on: true, declaredPrivate: true, actions: false, proxies: [] });
     // nothing set changes nothing: open as before, a password as before
-    expect(webEnv({ SWG_MCP_WEB: "open" }, read)).toEqual({ on: true, declaredPrivate: false, actions: false });
-    expect(webEnv({ SWG_MCP_WEB_PASSWORD: PASSWORD }, read)).toEqual({ on: true, password: PASSWORD, declaredPrivate: false, actions: true });
-    expect(webEnv({}, read)).toEqual({ on: false, declaredPrivate: false, actions: false });
+    expect(webEnv({ SWG_MCP_WEB: "open" }, read)).toEqual({ on: true, declaredPrivate: false, actions: false, proxies: [] });
+    expect(webEnv({ SWG_MCP_WEB_PASSWORD: PASSWORD }, read)).toEqual({ on: true, password: PASSWORD, declaredPrivate: false, actions: true, proxies: [] });
+    expect(webEnv({}, read)).toEqual({ on: false, declaredPrivate: false, actions: false, proxies: [] });
     expect(() => webEnv({ SWG_MCP_WEB: "private", SWG_MCP_WEB_PASSWORD: PASSWORD }, read)).toThrow(/both set: choose one/);
     expect(() => createWeb({ password: PASSWORD, declaredPrivate: true, store: async () => { throw new Error("unused"); }, info: async () => ({}) })).toThrow(/choose one/);
     expect(accessOf(undefined, true)).toBe("private");
     expect(accessOf(PASSWORD, true)).toBe("password");
     expect(accessOf(undefined, false)).toBe("open");
-    expect(webStartLines({ on: true, password: false, declaredPrivate: true, actions: true })).toEqual([expect.stringContaining("declared PRIVATE"), privateWebLine]);
+    expect(webStartLines({ on: true, password: false, declaredPrivate: true, actions: true })).toEqual([expect.stringContaining("declared PRIVATE"), privateWebLine, privateNoAllowLine]);
     expect(webStartLines({ on: true, password: false, declaredPrivate: false, actions: true })).toEqual([expect.stringContaining("OPEN: no sign-in"), openWebLine]);
     expect(webStartLines({ on: true, password: true, declaredPrivate: false, actions: true })).toHaveLength(1);
     expect(webStartLines({ on: false, password: false, declaredPrivate: false, actions: false })[0]).toContain("SWG_MCP_WEB=private");

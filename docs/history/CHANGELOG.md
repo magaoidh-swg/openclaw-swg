@@ -6,6 +6,37 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Who may reach the web application: an address list (`SWG_MCP_WEB_ALLOW`) makes "declared private" true** (#419).
+  Read this before you update a running server:
+  - **Nothing is refused until the list is set.** Unset, every address that can connect is served, as before.
+  - **A server declared private with no list now logs a `WARNING` line at start**, and its Settings card "Who can
+    reach this web application" and the first-run setup say that every machine and container that can connect
+    to the port is treated as the owner. It still starts (why: below).
+  - **Update the service and the web image together.** The new web image asks the service before it serves a page
+    or a `/studio` route (`/api/reach`); an older service answers that with 404, and the pages are not served. An
+    older web image with the new service works, but its pages and `/studio` are not covered by the list (`/api`
+    is). The web image's own health check is now `/healthz/web`.
+  - **To set it:** `SWG_MCP_WEB_ALLOW` on the service, the addresses the owner uses (for example
+    `192.168.1.0/24,100.64.0.0/10`), and `SWG_MCP_WEB_PROXIES` naming this stack's web and Studio containers by
+    their service names (`web,studio` in the compose file). With a list and no proxies named, the service does not
+    start and says so. Settings shows the address it saw your page come from. Never list the Docker network's
+    gateway or the stack's own network. Recreate the service only.
+
+  The service could not know who reaches its port: on a shared host, every container and VM can connect to a port
+  published on all addresses, and under `private` each was the owner. With the list, a request from any other
+  address gets `403` before anything runs: the pages, `/api` and `/studio`. `/mcp` (keys), `/healthz` and `/runner`
+  are not covered. The service judges the address that connected to it. Only from the named proxies does it read
+  the rightmost `X-Forwarded-For` (which Caddy writes itself). A request that carries that header from any other
+  peer is refused, so a forged header does not help, and a proxy named wrongly fails closed. Seen with containers:
+  a client on the list is served through the web container and on the service's own port. One elsewhere on the
+  same host is refused on both, with and without a forged header.
+
+  **Why `private` does not require the list:** Docker shows the host's own browser and another container that
+  reaches a published port as the same address (the bridge network's gateway), even with the port published on
+  `127.0.0.1` only. For that honest single-machine install a list cannot tell the two apart, and requiring one would
+  only make it list the gateway, which admits both. So it warns instead. The compose file now also shows how to
+  publish the port on one host address only.
+
 - **A request from another web site is refused everywhere, not only for the eight controls of #386** (#415).
   Read this before you update a running server:
   - **A script that POSTs to `/api/…` or `/studio/…` must send `content-type: application/json`**, and no

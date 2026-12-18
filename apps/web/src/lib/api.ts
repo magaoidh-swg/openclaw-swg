@@ -1,3 +1,4 @@
+import type { Reach } from "./access";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { RulesView } from "@/lib/rules";
 import type { LoginView } from "./login";
@@ -1206,7 +1207,7 @@ export const api = {
   setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
   /** access: how this web application is reached (#386): behind a password, declared private, or open. */
-  me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open" }>("/api/me"),
+  me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open"; reach?: Reach }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
   saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),
