@@ -62,6 +62,7 @@ class ScriptedRunner:
         choice: ModelChoice,
         instructions: str | None = None,
         lessons: Sequence[str] = (),
+        page: object = None,
     ) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
         self.instructions.append(instructions)

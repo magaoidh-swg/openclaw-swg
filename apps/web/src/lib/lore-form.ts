@@ -1,11 +1,15 @@
 // What is wrong with a lore entry's form as it stands, field by field, so that the page can say it while the
 // person types (#430). The service decides when it is saved (`checkContent` in packages/core/content.ts): this
 // says the same things earlier, for the fields that are not an arc's own. No React; tested in
-// packages/web/lore-form.test.ts, which holds the limits equal to the service's.
+// packages/web/lore-form.test.ts. Every limit and shape is read from the one description of an entry's fields
+// (packages/core/content-form.ts, written for the pages as content-form.generated.ts): none is written here.
+import { CONTENT_FORM } from "./content-form.generated";
 import type { ContentKind } from "./kinds";
 
 /** The longest a title, a summary and a text may be: the service's CONTENT_TITLE_MAX, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX. */
-export const LIMITS = { title: 80, summary: 300, text: 8000 } as const;
+export const LIMITS = { title: CONTENT_FORM.limits.title, summary: CONTENT_FORM.limits.summary, text: CONTENT_FORM.limits.text } as const;
+const MAP = CONTENT_FORM.limits.coordinate;
+const MINUTES = CONTENT_FORM.more.attendanceMinutes;
 
 export interface FormDraft {
   kind: ContentKind;
@@ -40,23 +44,25 @@ const details = (data: string): Record<string, unknown> => {
 };
 
 const record = (value: unknown): Record<string, unknown> | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
-const onMap = (value: unknown): boolean => typeof value === "number" && Number.isFinite(value) && value >= -8000 && value <= 8000;
+const onMap = (value: unknown): boolean => typeof value === "number" && Number.isFinite(value) && value >= -MAP && value <= MAP;
 /** A name the game's tables use: lower-case letters, digits and _. */
-const GAME_NAME = /^[a-z0-9_]{1,64}$/;
-const WORD = /^[A-Za-z][A-Za-z'-]{1,29}$/;
+const GAME_NAME = new RegExp(CONTENT_FORM.shapes.creature);
+const WORD = new RegExp(CONTENT_FORM.shapes.attendanceWord);
 
 function line(field: "title" | "summary", label: string, value: string, out: FieldProblem[]): void {
   const length = value.trim().length;
   if (!length) out.push({ field, label, problem: `${label} is required.`, empty: true });
   else if (length > LIMITS[field]) out.push({ field, label, problem: `${length - LIMITS[field]} over the ${LIMITS[field]} characters a ${field} may have.`, empty: false });
+  // a typed value cannot hold a line break; one set by the Writer or pasted by a script can, and the service refuses it
+  else if (/[\r\n]/.test(value)) out.push({ field, label, problem: `A ${field} is one line: take the line break out.`, empty: false });
 }
 
 /** A coordinate pair's problems: `prefix` names the fields (`detail-` for a place, `herald-` for a herald). */
 function spot(prefix: string, who: string, at: Record<string, unknown>, out: FieldProblem[]): void {
   if (typeof at.planet !== "string" || !at.planet) out.push({ field: `${prefix}planet`, label: `${who} planet`, problem: "Choose a planet.", empty: true });
   for (const k of ["x", "z"] as const) {
-    if (at[k] === undefined || at[k] === null || at[k] === "") out.push({ field: `${prefix}${k}`, label: `${who} ${k}`, problem: "A number from -8000 to 8000.", empty: true });
-    else if (!onMap(at[k])) out.push({ field: `${prefix}${k}`, label: `${who} ${k}`, problem: "Off the map: from -8000 to 8000.", empty: false });
+    if (at[k] === undefined || at[k] === null || at[k] === "") out.push({ field: `${prefix}${k}`, label: `${who} ${k}`, problem: `A number from -${MAP} to ${MAP}.`, empty: true });
+    else if (!onMap(at[k])) out.push({ field: `${prefix}${k}`, label: `${who} ${k}`, problem: `Off the map: from -${MAP} to ${MAP}.`, empty: false });
   }
 }
 
@@ -83,7 +89,7 @@ export function formProblems(draft: FormDraft): FieldProblem[] {
       } else if (typeof herald.mobile !== "string" || !herald.mobile) out.push({ field: "herald-mobile", label: "The herald's creature", problem: "Name a creature of the game.", empty: true });
       else if (!GAME_NAME.test(herald.mobile)) out.push({ field: "herald-mobile", label: "The herald's creature", problem: "The game's name for it: lower-case letters, digits and _.", empty: false });
       const minutes = attendance.minutes;
-      if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > 240)) out.push({ field: "attendance-minutes", label: "Minutes within reach", problem: "A whole number from 1 to 240.", empty: false });
+      if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > MINUTES)) out.push({ field: "attendance-minutes", label: "Minutes within reach", problem: `A whole number from 1 to ${MINUTES}.`, empty: false });
       if (typeof attendance.word === "string" && attendance.word && !WORD.test(attendance.word)) out.push({ field: "attendance-word", label: "The herald's word", problem: "One word of 2 to 30 letters.", empty: false });
     }
   }

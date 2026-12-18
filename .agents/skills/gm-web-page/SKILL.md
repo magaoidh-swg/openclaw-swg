@@ -152,10 +152,29 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 
 ## A form with rules of its own
 
-- **The rules live in one file with no imports** (`apps/web/src/lib/arc-form.ts` for the arc form),
-  and a test in `packages/web/` holds them to the service's own check: every limit equal to the
-  service's constant, and every "one wrong thing" case refused by both. A rule changed in
-  `packages/core` then fails that test until the form follows.
+- **The rules live in one file without React** (`apps/web/src/lib/arc-form.ts` for the arc form,
+  `lore-form.ts` for the other kinds), and a test in `packages/web/` holds them to the service's own
+  check: every "one wrong thing" case refused by both. A rule changed in `packages/core` then fails
+  that test until the form follows.
+- **No limit, list of choices or shape of a name is written in a rules file** (issue #433). They are
+  described once, in `packages/core/content-form.ts`, from the constants the service's checks use,
+  and `bun run gen` writes them for the pages as `apps/web/src/lib/content-form.generated.ts` (the
+  web application is built alone and cannot import `packages/core`). A rules file imports
+  `CONTENT_FORM` from there; the Writer's `draft` tool takes its fields from the same file. After a
+  change to a limit: `bun run gen`, or `tests/generated.test.ts` fails. `packages/core/content-form.test.ts`
+  tries every bound of the description against `checkContent`: at the bound taken, one past it refused.
+- **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers
+  `{ok, saved: false, problems, unconfirmed}`: the save's own refusal in the same words, and the game
+  names it could not confirm (`checkDraft` in `packages/core/content-check.ts`, which the save itself
+  runs before it writes). Use it where a value is set by something other than a person typing.
+- **A value an agent sets in a form** goes through the form's rules like a typed one
+  (`apps/web/src/lib/form-tools.ts`), with one difference: a typed value that breaks a rule stays
+  with its reason beside it, a set value that breaks one is refused whole and the form left as it
+  was. What it replaced is kept for one step back. How the Writer reaches the form is in the skill
+  `gm-studio` ("Form tools").
+- **`ref.current.x = await …` writes to the object the ref held before the wait.** A ref that a
+  render replaces with a new object (`ref.current = {...}`) loses that write. Keep what outlives a
+  render in a ref of its own.
 - A problem carries the path of its field (`data.phases.0.rewards.1.count`), its reason, and whether
   it is only an empty field: a wrong value is said on the field at once, an empty one after the
   person has left it, and all of them in the list under the save button, which stays off until

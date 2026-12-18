@@ -1,5 +1,5 @@
 // The lore: what people and the Writer have written about the world, and its state.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { DataList } from "@/components/data-table";
@@ -14,6 +14,8 @@ import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
 import { formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
+import { DescribeBox, FormToolRefusal, type FormToolAnswer } from "@/components/describe-box";
+import { fieldsOf, refusedAnswer, refusedLine, rememberFor, setAnswer, setFields, setLine, undone, type Undo } from "@/lib/form-tools";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -597,12 +599,36 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
   const arcNeeded = useArcNeeded(draft);
   const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
+  /** The form as a save sends it. Throws when an arc's details cannot be read. */
+  const entryOf = (d: Draft) => {
+    const data = d.kind === "arc" ? (d.data.trim() ? (JSON.parse(d.data) as unknown) : undefined) : tidy(readDetails(d.data));
+    const scope = d.kind === "place" || d.kind === "story" || !d.where.on ? null : scopeFor(d.where.planets);
+    return { id, kind: d.kind, title: d.title, summary: d.summary, text: d.text, data, starts: fromLocal(d.starts), ends: fromLocal(d.ends), scope };
+  };
+  // What the Writer set since the last ask, as it was before: one step back (#433).
+  const [undo, setUndo] = useState<Undo>();
+  const live = useRef(draft);
+  live.current = draft;
+  /** The Writer sets fields of this form (the form tool set_fields): the form's rules, then the service's check that saves nothing. */
+  async function writerSets(args: unknown): Promise<FormToolAnswer> {
+    const before = live.current;
+    const outcome = setFields(before, args);
+    if (!outcome.ok) throw new FormToolRefusal(refusedAnswer(outcome.problems), refusedLine(outcome.problems));
+    const check = await Promise.resolve()
+      .then(() => api.checkContent(entryOf(outcome.draft)))
+      .catch(() => undefined);
+    const changes = fieldsOf(outcome.draft);
+    const set = Object.fromEntries(outcome.set.map((field) => [field, changes[field]]));
+    // only the fields set: what the person typed elsewhere while the check ran stays
+    live.current = { ...live.current, ...set };
+    setDraft((d) => ({ ...d, ...set }));
+    setUndo((kept) => rememberFor(kept, before, outcome.set));
+    return { answer: setAnswer(outcome.draft, outcome.set, check), line: setLine(outcome.set) };
+  }
   async function save() {
     setSaving(true);
     try {
-      const data = draft.kind === "arc" ? (draft.data.trim() ? (JSON.parse(draft.data) as unknown) : undefined) : tidy(readDetails(draft.data));
-      const scope = draft.kind === "place" || draft.kind === "story" || !draft.where.on ? null : scopeFor(draft.where.planets);
-      const saved = await api.saveContent({ id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends), scope });
+      const saved = await api.saveContent(entryOf(draft));
       toast.success(id ? "Saved as a new version" : "Draft created");
       onSaved(saved);
     } catch (e) {
@@ -616,6 +642,22 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
       <KindCard kind={draft.kind} />
       <Card>
         <CardContent className="flex flex-col gap-4">
+          {id ? null : (
+            <DescribeBox
+              kind={draft.kind}
+              fields={() => fieldsOf(live.current)}
+              apply={writerSets}
+              onAsk={() => setUndo(undefined)}
+              undo={
+                undo
+                  ? () => {
+                      setDraft((d) => undone(d, undo));
+                      setUndo(undefined);
+                    }
+                  : undefined
+              }
+            />
+          )}
           {id ? null : (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="kind">Kind</Label>

@@ -1,77 +1,52 @@
 // The arc form's rules, without React: what each field of an arc may hold, said on the field while a
-// person types, and the list that keeps the save button off. They mirror what the service refuses
-// when an arc is saved (packages/core: content.ts, arc.ts, world.ts, pattern.ts, schedule.ts), so the
-// form never takes what the service would reject. No imports, so it is tested as it is
-// (packages/web/arc-form.test.ts, against the service's own checks).
+// person types, and the list that keeps the save button off. They say what the service refuses when an
+// arc is saved (packages/core: content.ts, arc.ts, world.ts, pattern.ts, schedule.ts), so the form never
+// takes what the service would reject. Every limit, choice and shape is read from the one description of
+// a content entry's fields (packages/core/content-form.ts, which `bun run gen` writes for the pages as
+// content-form.generated.ts): none is written here. Tested as it is (packages/web/arc-form.test.ts,
+// against the service's own checks).
 //
 // One function answers for a whole arc: `arcProblems`. Each problem names its field by a path into
 // the arc as the service stores it (`data.phases.1.rewards.0.count`), so anything that builds an arc
 // (the form, or a tool that fills the form) can ask the same question and say where the answer
 // belongs.
+import { CONTENT_FORM } from "./content-form.generated";
 
-/** The limits of an arc's fields. Each is the service's own constant: the test holds them equal. */
-export const ARC_LIMITS = {
-  title: 80,
-  summary: 300,
-  text: 8000,
-  /** The arc's structured fields together, as the service stores them. */
-  data: 8000,
-  audience: 200,
-  phases: 12,
-  phaseTitle: 80,
-  phaseText: 1500,
-  phaseDays: 60,
-  count: 100_000,
-  counts: 60,
-  rewards: 5,
-  rewardCount: 2_000_000_000,
-  untilDays: 21,
-  outcomesMin: 2,
-  outcomesMax: 6,
-  outcomeLabel: 60,
-  worldChanges: 8,
-  worldCount: 8,
-  worldRadius: 60,
-  worldName: 40,
-  worldAbout: 1000,
-  warPoints: 20_000,
-  level: 90,
-  coordinate: 8000,
-  yawMin: -180,
-  yawMax: 360,
-  patternClasses: 20,
-  patternDays: 21,
-  /** The fewest days left a pattern asks of a type when it names none. */
-  patternDaysDefault: 3,
-  scheduleMaxDays: 365,
-  schedulePlayers: 10_000,
-  scheduleMinutes: 1440,
-  scheduleAfterDays: 365,
-  scheduleFollows: 6,
-  scheduleNotWith: 12,
-} as const;
+/** The limits of an arc's fields: the service's own constants. */
+export const ARC_LIMITS = CONTENT_FORM.limits;
 
-export const ARC_REWARD_KINDS = ["credits", "xp", "static_item", "buff"] as const;
-export const ARC_WORLD_KINDS = ["npc", "object", "lair", "weather", "gcw"] as const;
-export const ARC_SIDES = ["imperial", "rebel"] as const;
-export const ARC_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
+/** The service's choices, in the order the form offers them; one the form does not know yet comes last. */
+function offered<T extends string>(choices: readonly T[], order: readonly string[]): readonly T[] {
+  const at = (c: string) => (order.includes(c) ? order.indexOf(c) : order.length);
+  return [...choices].sort((a, b) => at(a) - at(b));
+}
+
+export const ARC_REWARD_KINDS = offered(CONTENT_FORM.choices.rewardKinds, ["credits", "xp", "static_item", "buff"]);
+export const ARC_WORLD_KINDS = offered(CONTENT_FORM.choices.worldKinds, ["npc", "object", "lair", "weather", "gcw"]);
+export const ARC_SIDES = CONTENT_FORM.choices.sides;
+export const ARC_WEATHERS = CONTENT_FORM.choices.weathers;
 /** The slots a pattern's words may hold, in the order the form offers them. */
-export const ARC_SLOTS = ["{type}", "{class}", "{planet}", "{x}", "{z}", "{density}"] as const;
+export const ARC_SLOTS = CONTENT_FORM.choices.slots;
+
+const shape = (source: string): RegExp => new RegExp(source);
 
 /** The shapes the service takes a name in. A name that passes is still looked up in the game when the arc is saved. */
 export const ARC_SHAPES = {
   /** An item, an experience type or a buff, as a reward names it. */
-  rewardName: /^[A-Za-z0-9_./:-]{1,200}$/,
-  creature: /^[a-z0-9_]{1,64}$/,
-  cast: /^[a-z0-9-]{3,60}$/,
-  template: /^object\/(static|tangible)\/[a-z0-9_/]{1,140}\.iff$/,
-  lair: /^[a-z0-9_]{1,64}$/,
-  planet: /^[a-z0-9_]{2,32}$/,
-  region: /^[a-z0-9_]{3,64}$/,
-  resourceType: /^[A-Za-z0-9_]{1,60}$/,
-  resourceClass: /^[a-z0-9_]{2,64}$/,
-  outcomeId: /^[a-z0-9-]{1,40}$/,
-  contentId: /^[a-z0-9-]{3,60}$/,
+  rewardName: shape(CONTENT_FORM.shapes.rewardName),
+  creature: shape(CONTENT_FORM.shapes.creature),
+  cast: shape(CONTENT_FORM.shapes.cast),
+  template: shape(CONTENT_FORM.shapes.template),
+  lair: shape(CONTENT_FORM.shapes.lair),
+  planet: shape(CONTENT_FORM.shapes.planet),
+  region: shape(CONTENT_FORM.shapes.region),
+  mood: shape(CONTENT_FORM.shapes.mood),
+  resourceType: shape(CONTENT_FORM.shapes.resourceType),
+  /** A planet as a resource rule or a pattern names it. */
+  resourcePlanet: shape(CONTENT_FORM.shapes.resourcePlanet),
+  resourceClass: shape(CONTENT_FORM.shapes.resourceClass),
+  outcomeId: shape(CONTENT_FORM.shapes.outcomeId),
+  contentId: shape(CONTENT_FORM.shapes.contentId),
 } as const;
 
 /** One thing the service would refuse: where it is, and why, in words for the field. */
@@ -198,7 +173,7 @@ function untilProblems(value: unknown, path: string, where: string, add: Add): v
   const u = rec(value);
   if (!u || u.kind !== "resource") return add(`${path}.type`, where, "choose the resource type");
   if (typeof u.type !== "string" || !ARC_SHAPES.resourceType.test(u.type.trim())) add(`${path}.type`, where, "the resource type: its name as the resource report gives it, such as Oxaxis");
-  if (given(u.planet) && (typeof u.planet !== "string" || !/^[a-z][a-z0-9_]{1,31}$/.test(u.planet.trim().toLowerCase()))) add(`${path}.planet`, where, "choose a planet of this game");
+  if (given(u.planet) && (typeof u.planet !== "string" || !ARC_SHAPES.resourcePlanet.test(u.planet.trim().toLowerCase()))) add(`${path}.planet`, where, "choose a planet of this game");
   if (given(u.days) && !whole(u.days, 1, ARC_LIMITS.untilDays)) add(`${path}.days`, where, `days left: a whole number from 1 to ${ARC_LIMITS.untilDays}`);
 }
 
@@ -266,8 +241,8 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
     for (const key of ["attackable", "wander", "listens", "answers"] as const) {
       if (given(w[key]) && typeof w[key] !== "boolean") add(`${at}.${key}`, what, `${key}: on or off`);
     }
-    if (given(w.respawn) && !whole(w.respawn, 30, 3600)) add(`${at}.respawn`, what, "back after a defeat: a whole number of seconds from 30 to 3,600");
-    if (given(w.mood) && (typeof w.mood !== "string" || !/^[a-z0-9_]{1,40}$/.test(w.mood.trim()))) add(`${at}.mood`, what, "mood: lower-case letters, digits and _");
+    if (given(w.respawn) && !whole(w.respawn, CONTENT_FORM.more.respawnMin, CONTENT_FORM.more.respawnMax)) add(`${at}.respawn`, what, `back after a defeat: a whole number of seconds from ${CONTENT_FORM.more.respawnMin} to ${n(CONTENT_FORM.more.respawnMax)}`);
+    if (given(w.mood) && (typeof w.mood !== "string" || !ARC_SHAPES.mood.test(w.mood.trim()))) add(`${at}.mood`, what, "mood: lower-case letters, digits and _");
     const many = typeof w.count === "number" && w.count > 1;
     if (w.listens === true && w.answers === true) add(`${at}.answers`, what, "it answers by itself or an agent speaks through it, not both");
     for (const [key, words] of [["listens", "one an agent speaks through"], ["answers", "one that answers by itself"]] as const) {
@@ -345,7 +320,7 @@ function patternProblems(data: Rec, input: ArcInput, add: Add): void {
     const odd = classes.find((c) => typeof c !== "string" || !ARC_SHAPES.resourceClass.test(c.trim()) || (input.lists?.classes?.length ? !input.lists.classes.includes(c.trim()) : false));
     if (odd !== undefined) add("data.pattern.classes", where, `${String(odd)} is not a class this game makes resource types of: remove it`);
   }
-  if (given(p.planet) && (typeof p.planet !== "string" || !/^[a-z][a-z0-9_]{1,31}$/.test(p.planet.trim().toLowerCase()))) add("data.pattern.planet", where, "choose a planet of this game");
+  if (given(p.planet) && (typeof p.planet !== "string" || !ARC_SHAPES.resourcePlanet.test(p.planet.trim().toLowerCase()))) add("data.pattern.planet", where, "choose a planet of this game");
   if (given(p.rare) && typeof p.rare !== "boolean") add("data.pattern.rare", where, "rare only: on or off");
   if (given(p.minDays) && !whole(p.minDays, 1, ARC_LIMITS.patternDays)) add("data.pattern.minDays", where, `days left: a whole number from 1 to ${ARC_LIMITS.patternDays}`);
   if (data.schedule !== undefined || input.starts || input.ends) add("data.schedule", where, "an arc started from the resource market has no schedule and no dates: each draft gets its own");

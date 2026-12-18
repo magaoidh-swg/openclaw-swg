@@ -19,6 +19,9 @@ export type ResourceFacts = Pick<Facts, "resource" | "resourceRead">;
 /** A resource type's name as the game makes it, or the slot of a pattern it is filled from. */
 const UNTIL_TYPE = /^(?:[A-Za-z0-9_]{1,60}|\{type\})$/;
 const UNTIL_PLANET = /^(?:[a-z][a-z0-9_]{1,31}|\{planet\})$/;
+/** The same two without a pattern's slot: what a filled arc holds (the form's rules and the draft's schema: content-form.ts). */
+export const RESOURCE_TYPE = /^[A-Za-z0-9_]{1,60}$/;
+export const RESOURCE_PLANET = /^[a-z][a-z0-9_]{1,31}$/;
 
 /** A phase's `until`, checked. Throws ArcProblem naming what is wrong. */
 export function checkUntil(raw: unknown, what: string): ResourceCondition {
@@ -50,6 +53,9 @@ export const ARC_COUNT_MAX = 100_000;
 export const ARC_COUNTS_MAX = 60;
 export const ARC_REWARDS_MAX = 5;
 /** What a phase can pay those who took part: the same kinds a quest can pay. */
+/** The most a reward's count may be, and the shape of the item, experience type or buff it names. */
+export const ARC_REWARD_COUNT_MAX = 2_000_000_000;
+export const ARC_REWARD_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
 export const ARC_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
 
 export interface ArcReward {
@@ -161,12 +167,12 @@ function checkRewards(value: unknown, n: number): ArcReward[] {
     if (typeof r.kind !== "string" || !(ARC_REWARD_KINDS as readonly string[]).includes(r.kind)) throw new ArcProblem(`${what} kind must be one of ${ARC_REWARD_KINDS.join(", ")}`);
     const kind = r.kind as ArcReward["kind"];
     const count = typeof r.count === "string" && /^[0-9]+$/.test(r.count.trim()) ? Number(r.count) : r.count;
-    if (count !== undefined && count !== null && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 2_000_000_000)) throw new ArcProblem(`${what} count: a whole number of 1 or more`);
+    if (count !== undefined && count !== null && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > ARC_REWARD_COUNT_MAX)) throw new ArcProblem(`${what} count: a whole number of 1 or more`);
     if (kind === "credits") {
       if (typeof count !== "number") throw new ArcProblem(`${what}: credits need count, the amount`);
       return { kind, count };
     }
-    if (typeof r.name !== "string" || !/^[A-Za-z0-9_./:-]{1,200}$/.test(r.name.trim())) throw new ArcProblem(`${what} name: the item, xp type or buff`);
+    if (typeof r.name !== "string" || !ARC_REWARD_NAME.test(r.name.trim())) throw new ArcProblem(`${what} name: the item, xp type or buff`);
     if (kind === "xp" && typeof count !== "number") throw new ArcProblem(`${what}: xp needs count, the amount`);
     return { kind, name: r.name.trim(), ...(typeof count === "number" && kind !== "buff" ? { count } : {}) };
   });

@@ -62,12 +62,13 @@ import {
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
+import { commonFields, dataFields } from "../../packages/core/content-form.js";
 import { LOOKUP_QUERY, rowLines, type LookupKind } from "../../packages/core/catalog.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
 import { MAP_CATEGORIES } from "../../packages/core/places.js";
 import { PLAN_STEP_KINDS } from "../../packages/core/plan.js";
 import { ASK_WAIT_DEFAULT_S, ASK_WAIT_MAX_S } from "./verbs.js";
-import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
+import { CONTENT_KINDS, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { A_FEW, CRATE_REFUSAL, LEAVING_DAYS, RESOURCE_CRATE_FOLDER, RESOURCE_FLOOR, RESOURCE_KEEP_DAYS, RESOURCE_MINUTES_DEFAULT, RESOURCE_TIME_SCALE_DEFAULT } from "../../packages/core/resources.js";
 import { RESOURCE_ACTIONS } from "./resources.js";
 import { GROUND_ACTIONS } from "./ground.js";
@@ -1058,14 +1059,14 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           properties: {
             id: { type: "string", description: "The id of a draft to rewrite. Leave out for a new draft." },
             kind: { type: "string", enum: [...CONTENT_KINDS], description: "Required for a new draft." },
-            title: { type: "string", description: `Up to ${CONTENT_TITLE_MAX} characters.` },
-            summary: { type: "string", description: `One or two sentences, up to ${CONTENT_SUMMARY_MAX} characters.` },
-            text: { type: "string", description: `The content, up to ${CONTENT_TEXT_MAX} characters.` },
+            // an entry's own fields and its structured ones are described once, for this tool and for the pages' forms (packages/core/content-form.ts)
+            ...commonFields(),
             data: {
               type: "object",
-              description: "Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them).",
+              description: "Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance.",
               additionalProperties: true,
               properties: {
+                ...dataFields(),
                 for: { type: "string", description: "A story: the first name of the character it is written for, when it is for one." },
                 by: { type: "string", description: "A story: whose name its quests carry in the journal (letters, 2 to 31 characters)." },
                 level: { type: "integer", minimum: 1, maximum: 90, description: "A story: the level it is written for, here beside quests. Its rewards are held to the reward table for it; with no level, to the table for level 1." },

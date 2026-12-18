@@ -12,7 +12,8 @@
  *
  * A pattern is never started itself. Pure: no I/O.
  */
-import { ArcProblem, checkAudience, checkOutcomes, checkPhases, type ArcPhase } from "./arc.js";
+import { ArcProblem, checkAudience, checkOutcomes, checkPhases, RESOURCE_PLANET, type ArcPhase } from "./arc.js";
+import { RESOURCE_DAYS_MAX } from "./conditions.js";
 import { LEAVING_DAYS, type TypeView } from "./resources.js";
 import type { Content } from "./store.js";
 
@@ -20,6 +21,8 @@ export const PATTERN_SLOTS = ["{type}", "{class}", "{planet}", "{x}", "{z}", "{d
 /** Slots that need the richest point of the type, asked of the planet's game server. */
 export const PLACE_SLOTS = ["{x}", "{z}", "{density}"] as const;
 export const PATTERN_CLASSES_MAX = 20;
+/** A resource class as the game's tables name it. */
+export const PATTERN_CLASS = /^[a-z0-9_]{2,64}$/;
 /** The fewest days left a type may have and still be drafted: one that is about to leave makes no story. */
 export const PATTERN_MIN_DAYS_DEFAULT = LEAVING_DAYS + 1;
 
@@ -62,12 +65,12 @@ export function checkPattern(data: unknown): ArcPattern {
   const raw = (data as { pattern?: unknown }).pattern;
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem("data.pattern: {classes, planet?, rare?, minDays?}: which new resource types make a draft of this arc");
   const r = raw as Record<string, unknown>;
-  if (!Array.isArray(r.classes) || r.classes.length < 1 || r.classes.length > PATTERN_CLASSES_MAX || r.classes.some((c) => typeof c !== "string" || !/^[a-z0-9_]{2,64}$/.test(c.trim()))) {
+  if (!Array.isArray(r.classes) || r.classes.length < 1 || r.classes.length > PATTERN_CLASSES_MAX || r.classes.some((c) => typeof c !== "string" || !PATTERN_CLASS.test(c.trim()))) {
     throw new ArcProblem(`data.pattern classes: 1 to ${PATTERN_CLASSES_MAX} resource classes as the game's tables name them, such as iron_kammris`);
   }
   const out: ArcPattern = { classes: [...new Set((r.classes as string[]).map((c) => c.trim()))], minDays: PATTERN_MIN_DAYS_DEFAULT };
   if (r.planet !== undefined && r.planet !== null && r.planet !== "") {
-    if (typeof r.planet !== "string" || !/^[a-z][a-z0-9_]{1,31}$/.test(r.planet.trim().toLowerCase())) throw new ArcProblem("data.pattern planet: a planet as the game names it, such as tatooine; leave it out for any");
+    if (typeof r.planet !== "string" || !RESOURCE_PLANET.test(r.planet.trim().toLowerCase())) throw new ArcProblem("data.pattern planet: a planet as the game names it, such as tatooine; leave it out for any");
     out.planet = r.planet.trim().toLowerCase();
   }
   if (r.rare !== undefined && r.rare !== null) {
@@ -75,7 +78,7 @@ export function checkPattern(data: unknown): ArcPattern {
     if (r.rare) out.rare = true;
   }
   if (r.minDays !== undefined && r.minDays !== null && r.minDays !== "") {
-    if (typeof r.minDays !== "number" || !Number.isInteger(r.minDays) || r.minDays < 1 || r.minDays > 21) throw new ArcProblem("data.pattern minDays: the fewest days left a type may have, 1 to 21");
+    if (typeof r.minDays !== "number" || !Number.isInteger(r.minDays) || r.minDays < 1 || r.minDays > RESOURCE_DAYS_MAX) throw new ArcProblem(`data.pattern minDays: the fewest days left a type may have, 1 to ${RESOURCE_DAYS_MAX}`);
     out.minDays = r.minDays;
   }
   const filled = fillData(data, { ...SAMPLE, planet: out.planet ?? SAMPLE.planet });

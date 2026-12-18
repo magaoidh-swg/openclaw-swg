@@ -1249,6 +1249,9 @@ export const api = {
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
   saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),
+  /** What the service would refuse of an entry, and the game names it could not confirm. Saves nothing (#433). */
+  checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) =>
+    post<{ ok: boolean; saved: false; problems: string[]; unconfirmed: Array<{ kind: string; name: string; why: string }> }>("/api/content/check", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
   /** Close an event that counts attendance before its end (#325): it pays every account that came, once. */
   closeEvent: (id: string) => post<{ text: string }>(`/api/events/${id}/close`, {}),
