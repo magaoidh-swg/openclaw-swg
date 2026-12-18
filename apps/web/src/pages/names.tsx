@@ -8,6 +8,7 @@ import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data-table";
 import { serveOf } from "@/lib/serve";
+import { Marks } from "@/components/agent-parts";
 import { Page, PlayerLink } from "@/components/rows";
 import { scopeOf, SERVED } from "@/lib/served";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
 import { nameAnchor, teamTitle } from "@/lib/team";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
@@ -270,21 +271,8 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
           ) : null}
         </p>
       ) : null}
-      {name.answers ? (
-        <p className="text-sm text-muted-foreground">
-          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${centsAsDollars(name.limits.cost)}` : ""}; {name.limits.perDay} answers for one player in a day
-          {name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}
-          {name.limits.dayCost ? `; ${centsAsDollars(name.limits.dayCost)} a day for the name` : ""}
-          {mode?.events && list.eventKinds?.length
-            ? `; the game's events: ${name.events?.length ? name.events.map((e) => list.eventKinds?.find((k) => k.kind === e)?.label.toLowerCase() ?? e).join(", ") : "none chosen"}`
-            : ""}
-          {mode?.events
-            ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
-            : ""}
-          . A conversation keeps its newest {name.limits.keepTurns} turns word for word and is summarised past {name.limits.summariseAfter}
-          {name.limits.idleHours ? `, or when a player is back after ${name.limits.idleHours} hours` : ""}; one nobody used for {name.limits.keepDays} days is forgotten.
-        </p>
-      ) : null}
+      {/* its limits as a list (#468); the open form shows each number, so the list is not there beside it */}
+      {name.answers && !editing ? <Marks items={nameLimitLines(name, { ...(mode?.events ? { events: true } : {}), ...(list.eventKinds ? { kinds: list.eventKinds } : {}) })} /> : null}
       {name.answers ? null : (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
           {waitingText(name)}

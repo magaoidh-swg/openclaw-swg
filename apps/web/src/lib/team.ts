@@ -293,8 +293,10 @@ export function tabOf(hash: string, roles: readonly string[], names: ReadonlyArr
 }
 
 /**
- * Whether one of an agent's limits is a refusal (#425): the page marks it with a cross. This application writes each
- * limit as a sentence. One that opens with what the agent never does is a refusal; every other says how far something
- * goes and is listed without a mark, so that a cross never stands beside something the agent does.
+ * An agent's limits as the page lists them (#425, #468): a cross beside what it may never do, a tick beside what it
+ * does and how far. Which is which is the service's word (`kind`, written in the role), never read out of the
+ * sentence. A service from before #468 sends the sentences alone: they are listed without a mark.
  */
-export const isRefusal = (limit: string): boolean => /^(?:no|never|nobody|nothing|not)\b|^it (?:does not|cannot|never)\b/i.test(limit.trim());
+export function limitMarks(limits: ReadonlyArray<{ kind: "refusal" | "bound"; text: string } | string>): Array<{ text: string; key: string; mark?: "yes" | "no" }> {
+  return limits.map((l) => (typeof l === "string" ? { text: l, key: l } : { text: l.text, key: l.text, mark: l.kind === "refusal" ? ("no" as const) : ("yes" as const) }));
+}

@@ -228,8 +228,11 @@ export interface WebMode {
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
   only: Array<{ tool: string; arg: string; values: string[] }>;
-  /** Its limits, in words. The service enforces each. */
-  limits: string[];
+  /**
+   * Its limits, in words, each saying which it is: a refusal (what it may never do) or a bound (what it does, and how
+   * far). The service enforces each; a page draws a cross or a tick from `kind`, never from the words (#468).
+   */
+  limits: Array<{ kind: "refusal" | "bound"; text: string }>;
   /** Who it may act on: anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;

@@ -1080,7 +1080,8 @@ export interface Mode {
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
   only: Array<{ tool: string; arg: string; values: string[] }>;
-  limits: string[];
+  /** Its limits, each saying whether it is a refusal or a bound (#468). A service from before it sends the sentences alone. */
+  limits: Array<{ kind: "refusal" | "bound"; text: string } | string>;
   /** anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;
