@@ -83,6 +83,11 @@ export interface ReachVerdict {
   viaProxy: boolean;
   /** Refused because a peer that is not one of them sent a forwarded address. */
   forged?: true;
+  /**
+   * The peer passed the request on (it sent a forwarded address) and is not named in SWG_MCP_WEB_PROXIES: `client` is
+   * that proxy's address, not the person's. With no list it goes on, and the pages say so; with one it is refused.
+   */
+  unnamedProxy?: true;
 }
 
 /**
@@ -117,7 +122,7 @@ export function createReach(o: { allow: AllowList | undefined; proxies: readonly
     // the rightmost address is the one the proxy itself wrote; what a client sent sits to its left, if anywhere
     const forwarded = viaProxy ? plainAddress(header?.split(",").pop()) : "";
     const client = forwarded || peer;
-    if (!o.allow) return { ok: true, client, viaProxy };
+    if (!o.allow) return { ok: true, client, viaProxy, ...(!viaProxy && header?.trim() ? { unnamedProxy: true as const } : {}) };
     if (viaProxy && !forwarded) return { ok: true, client, viaProxy };
     if (!viaProxy && header?.trim()) return { ok: false, client, viaProxy, forged: true };
     return { ok: o.allow.has(client), client, viaProxy };

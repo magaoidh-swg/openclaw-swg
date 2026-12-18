@@ -64,6 +64,8 @@ export interface Reach {
   allow: string[] | null;
   /** The address the service judged this page's request by. */
   from?: string;
+  /** `from` passed the request on and is not named in SWG_MCP_WEB_PROXIES: it is a proxy's address, not this page's. */
+  unnamedProxy?: boolean;
 }
 
 export interface ReachWords {
@@ -78,7 +80,11 @@ export interface ReachWords {
 /** The words for the reach of this web application under its access state. No list under private is a warning. */
 export function reachWords(access: WebAccess | undefined, reach: Reach | undefined): ReachWords {
   if (!reach) return {};
-  const seen = reach.from ? `This application saw this page's request come from ${reach.from}.` : undefined;
+  const seen = reach.from
+    ? reach.unnamedProxy
+      ? `This application saw this page's request come through ${reach.from}, which passed it on and is not named in SWG_MCP_WEB_PROXIES: that is a proxy's address, not yours. Name this stack's web and studio containers there, and this line shows the address your page is seen from.`
+      : `This application saw this page's request come from ${reach.from}.`
+    : undefined;
   if (reach.allow?.length)
     return {
       list: `Served only to these addresses (SWG_MCP_WEB_ALLOW): ${reach.allow.join(", ")}. Any other machine or container gets "not served" before anything runs, on the pages, the data API and the Studio. The MCP endpoint (/mcp) is not covered: coding agents reach it from anywhere, with their keys.`,

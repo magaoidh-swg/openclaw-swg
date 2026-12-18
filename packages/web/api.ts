@@ -636,7 +636,8 @@ export function createWeb(o: WebOptions): WebHandler {
       return true;
     }
     // reach: the addresses it is served to (null: any that reaches the port) and the one this request was judged by
-    const reach = { allow: o.allow ? [...o.allow] : null, ...(seenFrom.get(req) ? { from: seenFrom.get(req)?.client } : {}) };
+    const seen = seenFrom.get(req);
+    const reach = { allow: o.allow ? [...o.allow] : null, ...(seen ? { from: seen.client } : {}), ...(seen?.unnamedProxy ? { unnamedProxy: true } : {}) };
     if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined, access, reach });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
     // The Studio asks here before it saves a provider's key or address: the password again, from a signed-in browser.
