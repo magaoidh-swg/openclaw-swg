@@ -310,11 +310,7 @@ and the service believes it: whoever reaches the port can do everything the owne
 Developer key (as good as a shell on the host) included. Where anyone else can reach the port, set a
 password instead. What it still holds:
 
-- **Only the page itself.** Each of the owner's controls is taken only as JSON
-  (`content-type: application/json`). A browser sends that to another site's address only after
-  asking it first (a CORS preflight), and the service never says yes, so a web page open in the
-  owner's browser cannot make the call. A program on the network, or a DNS rebinding attack, is
-  not stopped by this: the declaration says there is none.
+- **Only the page itself**, as in every state (below, "A request from another web site").
 - **The audit report** is shown with no password. Behind a password it is asked every time because a
   signed-in session could be someone else's; declared private, there is no secret to ask.
 - **A saved key is never shown**, in any of the three.
@@ -324,6 +320,22 @@ With both a password and `private` set, `core` does not start and says to choose
 from the pages is on under `private` unless `SWG_MCP_WEB_ACTIONS=off`. The Settings page says which
 of the three this server is, and the first-run setup explains them. At start the service logs
 `the web application is declared PRIVATE (SWG_MCP_WEB=private): ...`.
+
+### A request from another web site
+
+In every state (password, private, open), every request that changes something is taken only from
+the web application's own page: as JSON (`content-type: application/json`) and from the same origin
+(the browser's `Sec-Fetch-Site`, or its `Origin`). A browser sends JSON to another site's address only
+after asking it first (a CORS preflight), and neither the service nor the Studio ever says yes, so a
+web page open in the owner's browser cannot run a tool, approve a call or change a setting here; it
+gets `403` "This is done only from this web application's own page". The service asks this before
+any route runs (#415). `/mcp` and the Studio's runner (`/runner`) are not held to it: each takes a key
+on every request, which another site cannot send either.
+
+A script of your own that POSTs to `/api/…` sends `content-type: application/json` (and no foreign
+`Origin`); one that sends a form or plain text is refused. A program on the network, or a DNS
+rebinding attack, is not stopped by this: that is what a password, or declared private with an allow
+list, is for.
 
 ### What asks for the password again
 

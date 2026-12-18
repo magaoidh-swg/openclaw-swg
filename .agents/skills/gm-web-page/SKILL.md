@@ -26,6 +26,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   the page sends): a test of such a control sends that header, and one without it is refused (#386). A page
   that says what the web application does without a password reads `access` (`password`, `private`, `open`)
   and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`).
+- **Every request that changes something is JSON from the page's own origin**, or the router refuses it
+  before any route runs, in every access state (#415, `packages/core/same-origin.ts`; the Studio's
+  `same_origin.py`). The page's `post` and `send` (`apps/web/src/lib/api.ts`) send the header; a request
+  of its own, even a DELETE with no body, uses them. A test that POSTs sends `content-type: application/json`
+  (Node's `fetch` sends `text/plain` for a string body). A new route needs nothing more:
+  `packages/web/cross-site.test.ts` reads every route of `api.ts` from its source and sends each the
+  requests another site could.
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
 

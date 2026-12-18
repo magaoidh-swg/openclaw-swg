@@ -449,7 +449,8 @@ export interface WebOptions {
 export type WebHandler = (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): true {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }).end(JSON.stringify(body));
+  // never read by another site through a tag (#415): a GET of this API answers only its own pages
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", ...headers }).end(JSON.stringify(body));
   return true;
 }
 

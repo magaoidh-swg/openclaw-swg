@@ -191,6 +191,50 @@ flowchart TD
 | What does `private` not change? | `/mcp` needs a key in every state; a saved provider key is never shown; behind a password nothing changes |
 | What can the pages tell? | `GET /api/me`, `/api/setup`, `/api/ruleset` and `/api/agents` answer `access` (`password`, `private` or `open`); Settings shows it, the setup explains the three |
 
+### A request from another web site
+
+A page on any web site can make the owner's browser send a POST to the web application's address
+without asking it first: as `text/plain`, as a form, or with no content type. The browser keeps the
+answer from that page, but the request has run. So every request that changes something (any method
+but GET and HEAD) is refused before any route runs, in every access state (#415), unless it comes
+from the web application's own page as JSON. The rule is `crossSite` in `packages/core/same-origin.ts`;
+the router asks it (`serveHttp` in `packages/core/mcp.ts`) for every path but `/mcp` and the paths that
+take a key of their own on every request (`keyed`: the runner's `/runner`), so a new route of the data
+API cannot forget it. The Studio holds the same rule for its routes under `/studio`
+(`apps/studio/src/studio/same_origin.py`), with the three routes that take the service's key as its
+exceptions.
+
+```mermaid
+flowchart TD
+    req["A request to the service or the Studio"] --> read{"GET or HEAD?"}
+    read -- yes --> route["The route runs"]
+    read -- no --> keyed{"/mcp, or a path with a key of its own?"}
+    keyed -- yes --> key["The route checks its key"]
+    keyed -- no --> site{"Sec-Fetch-Site sent?"}
+    site -- "same-origin or none" --> type{"content-type application/json?"}
+    site -- "cross-site or same-site" --> refused["403: only from this application's own page"]
+    site -- "not sent" --> origin{"Origin sent and not this host?"}
+    origin -- yes --> refused
+    origin -- no --> type
+    type -- yes --> route
+    type -- no --> refused
+```
+
+A browser sends JSON, or any request with an `Authorization` header, to another origin only after a
+preflight, which the service never answers yes to (it sends no CORS header). A program, not a browser
+(the Studio asking `/api/again`, curl), sends no `Origin` and goes on as JSON. A read is never refused
+here: another site cannot read its answer, and the data API's answers carry
+`Cross-Origin-Resource-Policy: same-origin` and `X-Content-Type-Options: nosniff`, so no tag of
+another page reads one either. No GET of the data API or the Studio changes anything or answers a
+key. A DNS rebinding attack or a program on the network is not stopped by this rule.
+
+| Question | Answer |
+|---|---|
+| Where is it decided? | `crossSite` (`packages/core/same-origin.ts`), asked by the router before any route; `SameOriginOnly` in the Studio |
+| Which paths are the exceptions? | `/mcp` and `keyed` (`/runner`) on the service; `KEYED_PATHS` (`/studio/voice`, `/studio/news`, `/studio/scenarios/turns`) on the Studio. Each checks a key on every request |
+| What survives a restart? | Nothing is kept: the rule is code |
+| How is it tested? | `packages/web/cross-site.test.ts` reads every route of `packages/web/api.ts` from its source; `apps/studio/tests/test_same_origin.py` reads the Studio's routes from its OpenAPI description. A new route is in both by itself |
+
 What the switches of #323 do, and where. "Earned" is what the game's own systems pay for something
 done: a quest's own reward (a chronicle's or a playable story's, paid by the story runner), an arc's
 payout, a ticket's one quest item. Nothing else is given by an agent under Official.

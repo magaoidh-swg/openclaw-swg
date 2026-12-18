@@ -221,6 +221,12 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   for the password again in the service (`asked` in `packages/web/api.ts`, the rules in
   `packages/web/again.ts`), an open deployment refuses it with what to set instead, and one declared private
   (`SWG_MCP_WEB=private`, set only in the environment) takes it as JSON from its own page only (#386).
+- Another web site can make the owner's browser POST to the web application. Every request that changes
+  something is refused by the router before any route runs unless it is JSON from the page's own origin
+  (`crossSite` in `packages/core/same-origin.ts`, the Studio's `same_origin.py`), in every access state:
+  only #386's eight were held before (#415). A new route needs nothing; a path that takes its own key on
+  every request is added to `keyed` (the Studio's `KEYED_PATHS`), and a test's POST sends
+  `content-type: application/json`.
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.

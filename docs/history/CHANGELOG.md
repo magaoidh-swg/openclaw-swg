@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A request from another web site is refused everywhere, not only for the eight controls of #386** (#415).
+  Read this before you update a running server:
+  - **A script that POSTs to `/api/…` or `/studio/…` must send `content-type: application/json`**, and no
+    `Origin` of another site. One that sends a form, plain text or no content type now gets `403` "This is done
+    only from this web application's own page". The pages already send JSON. `/mcp` and `/runner` are unchanged:
+    they take their keys.
+  - **Update the service, the Studio and the web image together.** A new Studio with an old web image refuses
+    deleting a conversation (the old page sent that DELETE with no content type); everything else works with
+    either alone.
+
+  A page on any web site could make the owner's browser send a POST to the web application without asking first
+  (`text/plain`, a form, or no content type), and the data API read its body as JSON whatever its type. Only the
+  eight controls of #386, and only under `private`, checked the type: under every access state another site
+  could run any tool the Tools page offers, approve or refuse what waits, and change names, modes, budgets, news
+  and models' jobs. Now the router asks before any route runs (`crossSite` in `packages/core/same-origin.ts`,
+  `serveHttp` in `packages/core/mcp.ts`): a request that is not GET or HEAD goes on only as JSON and from the same
+  origin (`Sec-Fetch-Site` `same-origin` or `none`; without it an `Origin` naming this host). The exceptions are
+  an explicit list: `/mcp` and `/runner`, which check a key on every request. The Studio holds the same rule for
+  its routes (`apps/studio/src/studio/same_origin.py`), with its three routes that take the service's key as its
+  exceptions. The data API's answers also carry `Cross-Origin-Resource-Policy: same-origin` and
+  `X-Content-Type-Options: nosniff`. No GET of either changes anything or answers a key (checked).
+
 - **A ticket closed stays closed, and Support is given the player's open tickets with every turn** (#410).
   Read this before you update a running server:
   - **Store migration 42**: a column `version` on `ticket`; applied at the first start. It also closes again

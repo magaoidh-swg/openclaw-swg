@@ -26,7 +26,7 @@ import { loosens, modesView, roleContext, saveMode, testListChange } from "../..
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { webStartLines } from "../../packages/web/again.js";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
-import { createTurnDesk, runnerRoutes, studioJobs } from "../../packages/core/desk.js";
+import { createTurnDesk, RUNNER_PATH, runnerRoutes, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { CORE3_EVENT_KINDS } from "./events.js";
@@ -270,7 +270,7 @@ async function main(): Promise<void> {
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes, keyed: [RUNNER_PATH] });
   // The staff's tells and mail to the agent's name: kept, routed by the names table, and answered here when the name is.
   if (settings.tellIntake !== "off") {
     if (!chat) console.error("[swg-gamemaster] tellIntake is on, but the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN): the inbox is not read");

@@ -45,11 +45,11 @@ async function start(o: { password?: string; settings?: RulesetSettings; upgrade
   const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   let cookie = "";
   if (o.password) {
-    const r = await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: o.password }) });
+    const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: o.password }) });
     cookie = (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   }
   const get = async () => json(await fetch(`${base}/api/ruleset`, { headers: { cookie } }));
-  const post = (body: unknown) => fetch(`${base}/api/ruleset`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+  const post = (body: unknown) => fetch(`${base}/api/ruleset`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
   return { store, get, post, base };
 }
 
@@ -131,7 +131,7 @@ describe("the ruleset in the data API", () => {
   it("answers nothing without signing in", async () => {
     const { base } = await start({ password: PASSWORD });
     expect((await fetch(`${base}/api/ruleset`)).status).toBe(401);
-    expect((await fetch(`${base}/api/ruleset`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/ruleset`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
   });
 });
 
@@ -188,8 +188,8 @@ describe("what the ruleset holds in the data API (#323)", () => {
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     let cookie = "";
-    if (password) cookie = ((await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password }) })).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
-    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    if (password) cookie = ((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) })).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
     return { store, post, s };
   }
 

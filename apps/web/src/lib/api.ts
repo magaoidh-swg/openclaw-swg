@@ -1412,5 +1412,5 @@ export const studio = {
   failing: () => request<FailingJob[]>("/studio/usage/failing"),
   conversations: () => request<Conversation[]>("/studio/conversations"),
   create: (title: string) => post<Conversation>("/studio/conversations", { title }),
-  remove: (id: string) => request<{ deleted: boolean }>(`/studio/conversations/${id}`, { method: "DELETE" }),
+  remove: (id: string) => send<{ deleted: boolean }>("DELETE", `/studio/conversations/${id}`),
 };
