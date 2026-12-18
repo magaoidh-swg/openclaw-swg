@@ -34,6 +34,7 @@ import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
+import { capsOf } from "@/lib/rules";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { endedLine, endedOf, planSteps, rehearsalLine, rehearsalsOn, type Rehearsal } from "@/lib/rehearsal";
@@ -293,6 +294,7 @@ function AttendanceEditor({ value, holiday, problems, onChange }: { value: unkno
   const set = (next: Partial<AttendanceFields>) => onChange({ ...a, ...next });
   const tokens = tokensFor(holiday);
   const token = EVENT_TOKEN_OPTIONS.find((t) => t.kind === reward.kind && t.name === reward.name);
+  const caps = capsOf(useLoad(() => api.ruleset().catch(() => undefined), []).data);
   return (
     <div className="flex flex-col gap-3 rounded-md border p-3">
       <label className="flex items-center gap-2 text-sm font-medium">
@@ -367,9 +369,12 @@ function AttendanceEditor({ value, holiday, problems, onChange }: { value: unkno
               </div>
             ) : null}
           </div>
-          <p className="max-w-2xl text-xs text-muted-foreground">
-            {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets.` : "This token is not one this page offers: saving says whether the ruleset allows it."}
-          </p>
+          {/* a token's worth counts against a budget only while the server holds its budgets (#426, #456) */}
+          {token && !caps.held ? null : (
+            <p className="max-w-2xl text-xs text-muted-foreground">
+              {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets.` : "This token is not one this page offers: saving says whether the ruleset allows it."}
+            </p>
+          )}
         </>
       ) : null}
     </div>

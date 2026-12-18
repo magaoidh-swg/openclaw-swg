@@ -64,6 +64,8 @@ one can be taken back without losing what was typed elsewhere. No store migratio
   over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
   nothing is cut on this server and under which profile, with a link to the Rules page.
 - The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- An event's attendance token no longer says its worth "counts against the budgets" while the caps are off; the
+  select still shows what each token is worth.
 - With the caps held, nothing changes. No store migration, no tool, nothing in the game.
 
 ### `news action=read` names each headline's source as the News page does (#447)
