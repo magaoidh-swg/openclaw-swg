@@ -41,14 +41,14 @@ import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type Turn, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, type TellDecision, type TellName } from "../core/route.js";
-import { TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
+import { TURN_KINDS, TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
 import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "../core/setup.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { fixedRows, isLookupKind, LOOKUP_ID, LOOKUP_KIND, LOOKUP_KINDS, LOOKUP_LIMIT, LOOKUP_LIMIT_MAX, LOOKUP_QUERY, notAnswering, ranked, type CatalogFound, type CatalogVerdict, type LookupKind } from "../core/catalog.js";
@@ -625,7 +625,44 @@ export function createWeb(o: WebOptions): WebHandler {
     const n = Number(q.get("limit"));
     return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
   };
+  /**
+   * What a list the service pages was asked for (issue #455): `offset` with `limit`, the text filter `q`, `sort`, and
+   * the list's own select filters (`narrow`: each a pattern or its values). Undefined when the request has no
+   * `offset`: the route then answers as it always did. A value that is wrong is answered with a sentence, never ignored:
+   * a page that showed the wrong rows for a filter it did not apply would be taken for the record. That holds for
+   * what the page's own address asks for too (`scope`: a character, a story, a name), which a request without
+   * `offset` leaves out when it is not a value.
+   */
+  type Held = Readonly<Record<string, RegExp | readonly string[]>>;
+  const paging = (q: URLSearchParams, sorts: readonly string[], narrow: Held = {}, scope: Held = {}, always = false): { ask: PageAsk; narrow: Record<string, string> } | { error: string } | undefined => {
+    const offset = q.get("offset") ?? (always ? "0" : null);
+    if (offset === null) return undefined;
+    if (!/^\d{1,9}$/.test(offset)) return { error: "offset: how many rows to skip, a whole number from 0, such as 50" };
+    const size = q.get("limit");
+    if (size !== null && !(/^\d{1,3}$/.test(size) && Number(size) >= 1 && Number(size) <= PAGE_LIMIT_MAX)) return { error: `limit: rows a page, 1 to ${PAGE_LIMIT_MAX}, such as 25` };
+    const words = (q.get("q") ?? "").trim();
+    // eslint-disable-next-line no-control-regex
+    if (words.length > PAGE_TEXT_MAX || /[\u0000-\u001f\u007f]/.test(words)) return { error: `q: the words to look for, up to ${PAGE_TEXT_MAX} characters, such as kira` };
+    const sort = q.get("sort");
+    const by = sort?.replace(/^-/, "") ?? "";
+    if (sort !== null && !sorts.includes(by)) return { error: `sort: one of ${sorts.join(", ")}, with - before it for the other direction, such as -${sorts[0]}` };
+    const at = q.get("at");
+    if (at !== null && !/^\d{1,12}$/.test(at)) return { error: "at: the number of the row whose page to give, such as 12" };
+    const chosen: Record<string, string> = {};
+    for (const [key, allowed] of [...Object.entries(scope), ...Object.entries(narrow)]) {
+      const value = q.get(key)?.trim();
+      if (!value) continue;
+      if (allowed instanceof RegExp ? !allowed.test(value) : !allowed.includes(value)) return { error: allowed instanceof RegExp ? `${key}: not a value this list can have` : `${key}: one of ${allowed.join(", ")}` };
+      if (key in narrow) chosen[key] = value;
+    }
+    return {
+      ask: { offset: Number(offset), limit: size === null ? 25 : Number(size), ...(words ? { q: words } : {}), ...(sort !== null ? { sort: { by, dir: sort.startsWith("-") ? ("desc" as const) : ("asc" as const) } } : {}), ...(at !== null ? { at: Number(at) } : {}) },
+      narrow: chosen,
+    };
+  };
   const NAME = /^[A-Za-z0-9_'-]{1,60}$/;
+  /** A name agents answer to in game, as a list is asked for it. */
+  const CHAT_NAME = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
   const ID = /^[a-z0-9-]{3,48}$/;
   const WHEN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
@@ -1366,23 +1403,30 @@ export function createWeb(o: WebOptions): WebHandler {
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
 
     if (path === "/api/turns") {
-      if (!o.turns) return json(res, 200, { actions: false, turns: [] });
+      // a server whose driver runs no turns: the same answer as a store with none, in the shape that was asked for
+      if (!o.turns) return json(res, 200, q.get("choices") === "1" ? { kind: [] } : q.has("offset") ? { actions: false, rows: [], offset: 0, matched: 0, total: 0 } : { actions: false, turns: [] });
       const state = q.get("state");
-      const turns = await store.turns({
-        name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
+      const scope: TurnFilter = {
+        name: text(q, "name", CHAT_NAME),
         state: (TURN_STATES as readonly string[]).includes(state ?? "") ? (state as TurnState) : undefined,
         // the turns whose answer said it would act and made no call (#383): a state of their own on the page's filter
         ...(state === UNKEPT_FILTER ? { why: UNKEPT_WHY } : {}),
         player: text(q, "player", NAME)?.toLowerCase(),
-        limit: limit(q, 100, 500),
-      });
-      // A turn that steered a rehearsal of a draft (#334) is marked as one, from the service's own record of its calls.
+      };
+      if (q.get("choices") === "1") return json(res, 200, await store.turnChoices(scope));
+      const page = paging(q, TURN_SORTS, { kind: TURN_KINDS }, { name: CHAT_NAME, state: [...TURN_STATES, UNKEPT_FILTER], player: NAME });
+      if (page && "error" in page) return json(res, 400, page);
+      const found = page ? await store.turnsPage(scope, { ...(page.narrow.kind ? { kind: page.narrow.kind } : {}) }, page.ask) : undefined;
+      const turns = found ? found.rows : await store.turns({ ...scope, limit: limit(q, 100, 500) });
+      // A turn that steered a rehearsal of a draft (#334) is marked as one, from the service's own record of its calls:
+      // of a page, the calls of its own turns, however old they are.
       const steered = new Set(
-        (await store.calls({ tool: "story", limit: 500 }))
+        (await store.calls({ tool: "story", ...(found ? { turns: turns.map((t) => t.n) } : {}), limit: 500 }))
           .filter((c) => c.turn !== undefined && /"action":"rehearsal"/.test(c.args))
           .map((c) => c.turn),
       );
-      return json(res, 200, { actions: o.turns.stop !== undefined, turns: turns.map((t) => (steered.has(t.n) ? { ...t, rehearsal: true } : t)) });
+      const marked = turns.map((t) => (steered.has(t.n) ? { ...t, rehearsal: true } : t));
+      return json(res, 200, found ? { actions: o.turns.stop !== undefined, rows: marked, offset: found.offset, matched: found.matched, total: found.total } : { actions: o.turns.stop !== undefined, turns: marked });
     }
     const oneTurn = /^\/api\/turns\/(\d{1,12})$/.exec(path);
     if (oneTurn) {
@@ -1400,16 +1444,14 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");
-      return json(
-        res,
-        200,
-        await store.tells({
-          name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
-          decision: (TELL_DECISIONS as readonly string[]).includes(decision ?? "") ? (decision as TellDecision) : undefined,
-          from: text(q, "from", NAME)?.toLowerCase(),
-          limit: limit(q, 200, 1000),
-        }),
-      );
+      const scope: TellFilter = {
+        name: text(q, "name", CHAT_NAME),
+        decision: (TELL_DECISIONS as readonly string[]).includes(decision ?? "") ? (decision as TellDecision) : undefined,
+        from: text(q, "from", NAME)?.toLowerCase(),
+      };
+      const page = paging(q, TELL_SORTS, {}, { name: CHAT_NAME, decision: TELL_DECISIONS, from: NAME });
+      if (page && "error" in page) return json(res, 400, page);
+      return json(res, 200, page ? await store.tellsPage(scope, page.ask) : await store.tells({ ...scope, limit: limit(q, 200, 1000) }));
     }
 
     if (path === "/api/agents") {
@@ -1496,6 +1538,18 @@ export function createWeb(o: WebOptions): WebHandler {
           arcs,
         },
       });
+    }
+
+    if (path === "/api/gifts") {
+      // Each gift of the last days (today included), a page at a time (#455): the list under the Given page's totals.
+      const asked = Number(q.get("days"));
+      const days = Number.isInteger(asked) && asked >= 1 && asked <= 90 ? asked : 7;
+      const scope = { since: new Date(Date.parse(dayStart(now())) - (days - 1) * 86_400_000).toISOString() };
+      if (q.get("choices") === "1") return json(res, 200, await store.giftChoices(scope));
+      // what a budget counts, as the totals: a promise and a gift, never one the game refused
+      const page = paging(q, GIFT_SORTS, { source: GIFT_SOURCES, state: ["promised", "given"] }, { days: /^([1-9]|[1-8]\d|90)$/ }, true);
+      if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
+      return json(res, 200, await store.giftsPage(scope, { ...(page.narrow.source ? { source: page.narrow.source as GiftSource } : {}), ...(page.narrow.state ? { state: page.narrow.state as GiftState } : {}) }, page.ask));
     }
 
     if (path === "/api/tools") {
@@ -1870,6 +1924,7 @@ export function createWeb(o: WebOptions): WebHandler {
           player: text(q, "player", NAME)?.toLowerCase(),
           status: status === "open" || status === "closed" ? status : undefined,
           archived: archived === "only" || archived === "with" ? archived : undefined,
+          limit: limit(q, 50, 500),
         }),
       );
     }
@@ -1887,23 +1942,28 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
     if (path === "/api/calls") {
-      return json(
-        res,
-        200,
-        await store.calls({
-          tool: text(q, "tool", /^[a-z_]{1,60}$/),
-          role: text(q, "role", /^[a-z]{1,20}$/),
-          agent: text(q, "agent", AGENT_ID),
-          story: text(q, "story", ID),
-          player: text(q, "player", NAME)?.toLowerCase(),
-          errorsOnly: q.get("errors") === "1",
-          since: text(q, "since", WHEN),
-          limit: limit(q, 100, 500),
-        }),
-      );
+      const scope: CallFilter = {
+        role: text(q, "role", /^[a-z]{1,20}$/),
+        agent: text(q, "agent", AGENT_ID),
+        story: text(q, "story", ID),
+        player: text(q, "player", NAME)?.toLowerCase(),
+        errorsOnly: q.get("errors") === "1",
+        since: text(q, "since", WHEN),
+      };
+      if (q.get("choices") === "1") return json(res, 200, await store.callChoices(scope));
+      // of a page (#455), `tool`, `who` and `result` are the list's own selects, counted apart from what the address asks for
+      const page = paging(q, CALL_SORTS, { who: /^(a-[a-z0-9]{8}|[a-z]{1,20})$/, tool: /^[a-z_]{1,60}$/, result: ["ok", "failed"] }, { role: /^[a-z]{1,20}$/, agent: AGENT_ID, story: ID, player: NAME, since: WHEN });
+      if (page && "error" in page) return json(res, 400, page);
+      if (page) return json(res, 200, await store.callsPage(scope, { ...(page.narrow.who ? { who: page.narrow.who } : {}), ...(page.narrow.tool ? { tool: page.narrow.tool } : {}), ...(page.narrow.result ? { result: page.narrow.result as "ok" | "failed" } : {}) }, page.ask));
+      return json(res, 200, await store.calls({ ...scope, tool: text(q, "tool", /^[a-z_]{1,60}$/), limit: limit(q, 100, 500) }));
     }
     if (path === "/api/events") {
-      return json(res, 200, await store.events({ type: text(q, "type", /^[a-z_]{1,30}$/), player: text(q, "player", NAME)?.toLowerCase(), scene: text(q, "scene", /^[a-z0-9_-]{1,32}$/), since: text(q, "since", WHEN), limit: limit(q, 200, 1000) }));
+      const scope: EventFilter = { player: text(q, "player", NAME)?.toLowerCase(), scene: text(q, "scene", /^[a-z0-9_-]{1,32}$/), since: text(q, "since", WHEN) };
+      if (q.get("choices") === "1") return json(res, 200, await store.eventChoices(scope));
+      const page = paging(q, EVENT_SORTS, { type: /^[a-z_]{1,30}$/ }, { player: NAME, scene: /^[a-z0-9_-]{1,32}$/, since: WHEN });
+      if (page && "error" in page) return json(res, 400, page);
+      if (page) return json(res, 200, await store.eventsPage(scope, { ...(page.narrow.type ? { type: page.narrow.type } : {}) }, page.ask));
+      return json(res, 200, await store.events({ ...scope, type: text(q, "type", /^[a-z_]{1,30}$/), limit: limit(q, 200, 1000) }));
     }
     if (path === "/api/characters") return json(res, 200, await store.characters());
     if (path.startsWith("/api/characters/")) {
