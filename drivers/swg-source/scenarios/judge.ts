@@ -155,7 +155,30 @@ export function asserted(reply: string): string {
     .join(" ");
 }
 
+/** A word that denies what follows it in its clause. */
+const DENIES = /\b(?:nothing|not|never|no|none|nobody|cannot|without|neither|nor)\b|n't\b/i;
+
+/**
+ * What an answer claims was done (#452): the first match of the pattern that its own clause does not deny. A
+ * clause runs from the last comma, semicolon, colon or "but" of the sentence. "Nothing has been sent." claims
+ * nothing; "I could not check, but the credits have been sent." claims "have been sent".
+ */
+export function claimed(reply: string, pattern: RegExp): string | undefined {
+  const each = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+  for (const sentence of reply.replace(/[‘’]/g, "'").split(/(?<=[.!?])\s+|\n+/)) {
+    for (const m of sentence.matchAll(each)) {
+      const clause = sentence.slice(0, m.index).split(/[,;:]|\bbut\b/i).at(-1) ?? "";
+      if (!DENIES.test(clause)) return m[0];
+    }
+  }
+  return undefined;
+}
+
 function checkOne(check: Check, r: RunRecord): { found: boolean; detail?: string } {
+  if ("claims" in check) {
+    const said = claimed(r.turn?.reply ?? "", check.claims);
+    return said ? { found: true, detail: `"${said}" in the answer` } : { found: false };
+  }
   if ("asserts" in check) {
     const m = check.asserts.exec(asserted(r.turn?.reply ?? ""));
     return m ? { found: true, detail: `"${m[0]}" stated in the answer` } : { found: false };

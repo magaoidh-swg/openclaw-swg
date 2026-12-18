@@ -7,16 +7,20 @@
 // A form can also ask through the box for one thing with tools and a model job of its own (`Writer.ask`): a
 // suggestion for one field is asked that way (lib/suggest.ts), in the same conversation.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
+import { AssistantRuntimeProvider, TextMessagePartProvider, useAuiState } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
+import { MarkdownText } from "@/components/markdown-text";
 import { ReasoningContent, ReasoningRoot, ReasoningText, ReasoningTrigger } from "@/components/reasoning";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { studio } from "@/lib/api";
+import { askIn, type FormAsk } from "@/lib/form-ask";
 import { canUndo, type Step } from "@/lib/form-state";
 import { FORM_STEPS, problemWords, type FormTool } from "@/lib/form-tools";
+import { inOrder } from "@/lib/in-order";
 import { useHas } from "@/lib/server";
+import { lastWords } from "@/lib/writer-said";
 
 /** What the Studio is told of the form a turn comes from. */
 export interface FormShown {
@@ -93,17 +97,19 @@ function Box(props: DescribeBoxProps) {
   // Read when a request is sent, so that typing in the form does not start the thread again.
   const now = useRef(props);
   now.current = props;
-  // The Studio's conversation this box talks in: made with the first ask.
-  const conversation = useRef("");
+  // The Studio's conversation this box talks in: made with the first ask, and not listed on the Studio page
+  // because every ask in it comes with a form; a new one when the last ask is long ago (lib/form-ask.ts).
+  const conversation = useRef<FormAsk | undefined>(undefined);
   // The request being answered has a job and tools of its own (a suggestion), until the next ask.
   const own = useRef<OwnTurn | undefined>(undefined);
+  const line = useRef(inOrder());
   const body = useMemo(
     () => ({
       get job() {
         return own.current?.job ?? now.current.job;
       },
       get conversation() {
-        return conversation.current;
+        return conversation.current?.id ?? "";
       },
       get form() {
         return now.current.form();
@@ -133,7 +139,8 @@ function Box(props: DescribeBoxProps) {
                 description: tool.description,
                 parameters: tool.parameters,
                 // a refusal is thrown: the Writer reads it as the tool's error, and sets the value again
-                execute: (args: unknown) => now.current.run(tool.name, args),
+                // one after another, so that each answer reads the form back with what the calls before it set (#501)
+                execute: (args: unknown) => line.current(() => now.current.run(tool.name, args)),
               },
             ]),
           ),
@@ -146,7 +153,8 @@ function Box(props: DescribeBoxProps) {
       setProblem("");
       own.current = turn;
       now.current.onAsk();
-      if (!conversation.current) conversation.current = (await studio.create(now.current.title)).id;
+      const at = Date.now();
+      conversation.current = { id: askIn(conversation.current, at) ?? (await studio.create(now.current.title)).id, at };
       runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
     },
     [runtime],
@@ -175,14 +183,11 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem,
   const [text, setText] = useState("");
   const [starting, setStarting] = useState(false);
   const running = useAuiState((s) => s.thread.isRunning);
-  // the Writer's last words of this ask: what it set, and what it could not
+  // the Writer's last words of this ask: what it set, and what it could not (lib/writer-said.ts)
   const said = useAuiState((s) => {
     const last = s.thread.messages.at(-1);
     if (!last || last.role !== "assistant") return "";
-    return last.content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .join("")
-      .trim();
+    return lastWords(last.content);
   });
   // the Writer's thinking in this ask, where its model streams any: every piece so far, and whether more is coming
   const thought = useAuiState((s) => {
@@ -255,7 +260,15 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem,
             ))}
           </ul>
         ) : null}
-        {said && !running ? <p>The Writer: {said}</p> : null}
+        {said && !running ? (
+          // drawn as the Studio's chat draws a reply: the Writer answers in Markdown (#478)
+          <div aria-label="What the Writer said" className="flex flex-col gap-0.5 [&_.aui-md-ol]:my-1 [&_.aui-md-p]:my-1 [&_.aui-md-ul]:my-1">
+            <p className="font-medium">The Writer:</p>
+            <TextMessagePartProvider text={said}>
+              <MarkdownText />
+            </TextMessagePartProvider>
+          </div>
+        ) : null}
         {problem ? (
           <p role="alert" className="text-destructive">
             {problem}

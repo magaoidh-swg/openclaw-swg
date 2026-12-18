@@ -1,9 +1,24 @@
 // drivers/<driver>/guides.generated.ts must be what scripts/gen.mjs makes from
 // skills/<driver>/ and prompts/<driver>.md (run `bun run gen` after editing them).
+// The same for the pages' copy of the content form, and for the field tables of docs/design/domain.md.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { checkContent } from "../packages/core/content.js";
+import { dataFields, KIND_DATA_FIELDS } from "../packages/core/content-form.js";
+import { PLAN_FIELDS } from "../packages/core/plan.js";
+import { CONTENT_KINDS } from "../packages/core/store.js";
 
-const gen = (await import("../scripts/gen.mjs" as string)) as { DRIVERS: string[]; guidesModule: (driver: string) => string; CONTENT_FORM_FILE: string; contentFormModule: () => Promise<string> };
+const gen = (await import("../scripts/gen.mjs" as string)) as {
+  DRIVERS: string[];
+  guidesModule: (driver: string) => string;
+  CONTENT_FORM_FILE: string;
+  contentFormModule: () => Promise<string>;
+  DOMAIN_FILE: string;
+  ENTRY_REQUIRED: string[];
+  domainFieldBlocks: () => Promise<Record<string, string>>;
+  domainMarkers: (text: string) => string[];
+  domainDocument: (text: string, blocks: Record<string, string>) => string;
+};
 
 describe("generated guides", () => {
   it("there is at least one driver with skills", () => {
@@ -19,5 +34,56 @@ describe("generated guides", () => {
 describe("the content form's fields for the pages", () => {
   it("content-form.generated.ts is what packages/core/content-form.ts says now (bun run gen)", async () => {
     expect(readFileSync(gen.CONTENT_FORM_FILE, "utf8").replace(/\r\n/g, "\n")).toBe(await gen.contentFormModule());
+  });
+});
+
+// docs/design/domain.md says, for every kind of the lore, which fields it has. Those tables are written by
+// `bun run gen` from what the forms and the tool `draft` read, so the document cannot say less than the code.
+describe("the domain model's field tables", () => {
+  const text = readFileSync(gen.DOMAIN_FILE, "utf8").replace(/\r\n/g, "\n");
+
+  it("docs/design/domain.md is what the code describes now (bun run gen)", async () => {
+    expect(gen.domainDocument(text, await gen.domainFieldBlocks())).toBe(text);
+  });
+
+  it("has a table for every kind of the lore, and for each part that has fields of its own", async () => {
+    const blocks = await gen.domainFieldBlocks();
+    const marked = gen.domainMarkers(text);
+    for (const name of [...CONTENT_KINDS, "entry", "phase", "reward", "world_change", "headline"]) {
+      expect(Object.keys(blocks), name).toContain(name);
+      expect(marked, name).toContain(name);
+    }
+    expect([...marked].sort()).toEqual(Object.keys(blocks).sort());
+  });
+
+  it("every field the form describes belongs to a kind, and every field of a kind is in its table", async () => {
+    const blocks = await gen.domainFieldBlocks();
+    const held = Object.values(KIND_DATA_FIELDS).flatMap((k) => [...k.fields]);
+    expect([...held].sort()).toEqual(Object.keys(dataFields()).sort());
+    for (const [kind, { fields }] of Object.entries(KIND_DATA_FIELDS)) for (const field of fields) expect(blocks[kind], `${kind}.${field}`).toContain(`| \`data.${field}\` |`);
+    for (const fields of Object.values(PLAN_FIELDS)) for (const field of fields) expect(blocks.story, field).toContain(`\`${field}\``);
+  });
+
+  it("a kind or a field the code gains and the document lacks fails", async () => {
+    const blocks = await gen.domainFieldBlocks();
+    // a new kind, or a new part: there is no marker for its table
+    expect(() => gen.domainDocument(text, { ...blocks, faction: "| `data.side` |" })).toThrow(/no field table for: faction/);
+    // a new field of a kind there is: its table is another, so the document is stale
+    expect(gen.domainDocument(text, { ...blocks, cast: `${blocks.cast}\n| \`data.voice\` | text | no | its type only | - |` })).not.toBe(text);
+    // a table the code has nothing for
+    expect(() => gen.domainDocument(`${text}\n<!-- fields:ghost -->\n<!-- /fields:ghost -->\n`, blocks)).toThrow(/nothing for: ghost/);
+  });
+
+  it("a save refuses an entry without what the tables say it needs", () => {
+    const entry = { kind: "setting", title: "The year", summary: "A year after Yavin.", text: "The Empire rules." };
+    expect(() => checkContent(entry, "the-year")).not.toThrow();
+    for (const field of gen.ENTRY_REQUIRED) expect(() => checkContent({ ...entry, [field]: undefined }, "the-year"), field).toThrow();
+    const spot = { planet: "tatooine", x: 10, z: 20 };
+    expect(() => checkContent({ ...entry, kind: "place", data: spot }, "a-spot")).not.toThrow();
+    for (const field of KIND_DATA_FIELDS.place.required ?? []) expect(() => checkContent({ ...entry, kind: "place", data: { ...spot, [field]: undefined } }, "a-spot"), field).toThrow();
+    expect(KIND_DATA_FIELDS.arc.required).toEqual(["phases"]);
+    expect(() => checkContent({ ...entry, kind: "arc", data: {} }, "an-arc")).toThrow(/phases/);
+    // the kinds with no field of their own take anything in data today: the tables say that nothing reads it
+    for (const kind of CONTENT_KINDS.filter((k) => k !== "story" && !KIND_DATA_FIELDS[k].fields.length)) expect(() => checkContent({ ...entry, kind, data: { anything: 1 } }, "an-entry"), kind).not.toThrow();
   });
 });

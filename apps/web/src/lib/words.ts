@@ -528,6 +528,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Lair type",
         means: "One of the game's own lairs: a den with the creatures that live around it and come back when killed. A world change of the kind lair places one, picked from the game's list. For example: Bantha herd.",
       },
+      { word: "Season", means: "Two to six arcs linked one after the other over a few months, written from one theme. In the Studio, Write a season under the greeting of a new conversation, or A season where you say what you are making, asks for the theme, the first and last month and how many arcs; the Writer saves each arc as a draft, and you approve them and arm the first on the Roadmap page. Example: \"The smugglers of Tatooine are squeezed by the Empire\", January to May, three arcs." },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
       { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },
@@ -656,7 +657,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Effort",
-        means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio's chat. Example: a story on high effort, a quick question on low.",
+        means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio, where the composer shows it beside the model's name (claude-sonnet-5-5 · Low). Example: a story on high effort, a quick question on low.",
       },
       {
         word: "Thinking",

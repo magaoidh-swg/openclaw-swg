@@ -1,18 +1,19 @@
-// The studio: a chat with the authoring agent, which drafts content for the lore. The model, its effort and
-// thinking are chosen in the chat, for each conversation; Settings holds the keys and what a new one starts with.
+// The studio: a chat with the authoring agent, which drafts content for the lore. What a person is making and the
+// model, its effort and thinking are chosen in the composer, for each conversation (#483); Settings holds the keys
+// and what a new one starts with.
 import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { Thread } from "@/components/thread.aui";
+import { ChoiceProblem, MakingSelect, ModelMenu } from "@/components/composer-choice";
+import { Thread, type ThreadComponents } from "@/components/thread.aui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { studio, type Conversation, type StudioInfo, type StudioSettings } from "@/lib/api";
-import { EFFORT_WORDS, MAKING, THINKING_WORDS, missing, starting, switchJob, switchProvider, usable, type ChatChoice, type Thinking } from "@/lib/chat-choice";
+import { starting, switchJob, type ChatChoice } from "@/lib/chat-choice";
+import { NOTHING_CHOSEN } from "@/lib/composer-choice";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FeedbackBox } from "@/components/feedback";
@@ -89,122 +90,49 @@ function RepliesFeedback({ conversation, turns }: { conversation: string; turns:
   );
 }
 
-/** The model's list from its provider; a box to type an id in when the provider cannot list them. */
-function ModelPicker({ provider, value, onChange }: { provider: string; value: string; onChange: (model: string) => void }) {
-  const [models, setModels] = useState<string[]>();
-  useEffect(() => {
-    let current = true;
-    setModels(undefined);
-    studio.models(provider as never).then(
-      (list) => current && setModels(list.models),
-      () => current && setModels([]),
-    );
-    return () => {
-      current = false;
-    };
-  }, [provider]);
-  if (models === undefined) return <span className="text-xs text-muted-foreground">Listing its models…</span>;
-  if (!models.length) return <Input className="h-8 w-56" aria-label="Model" placeholder="The model's id" value={value} onChange={(e) => onChange(e.target.value)} />;
-  const list = value && !models.includes(value) ? [value, ...models] : models;
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger size="sm" className="max-w-64" aria-label="Model">
-        <SelectValue placeholder="Choose a model" />
-      </SelectTrigger>
-      <SelectContent>
-        {list.map((m) => (
-          <SelectItem key={m} value={m}>
-            {m}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+/** What the composer's controls of the open conversation read and change. Without the Settings there is nothing to choose from. */
+interface Composing {
+  choice: ChatChoice | undefined;
+  onChange: (c: ChatChoice) => void;
+  settings: StudioSettings | undefined;
+  /** Opens the season's form. */
+  season: () => void;
 }
 
-/** What the person is making, and the provider, model, effort and thinking of this conversation. */
-function ChoiceBar({ choice, onChange, settings }: { choice: ChatChoice | undefined; onChange: (c: ChatChoice) => void; settings: StudioSettings | undefined }) {
-  const providers = settings?.providers ?? [];
-  const jobs = settings?.jobs ?? [];
-  const job = choice?.job ?? "chat";
-  const kind = providers.find((p) => p.id === choice?.provider);
-  const offered = providers.filter((p) => usable(p) || p.id === choice?.provider);
-  const problem = settings ? missing(choice, providers) : undefined;
+const ComposingContext = createContext<Composing>({ choice: undefined, onChange: () => undefined, settings: undefined, season: () => undefined });
+
+/** Beside the attach button: what the person is making. */
+function Making() {
+  const { choice, onChange, settings, season } = useContext(ComposingContext);
+  return settings ? <MakingSelect choice={choice} onChange={onChange} onSeason={season} jobs={settings.jobs} providers={settings.providers} /> : null;
+}
+
+/** Before the send button: the model of this conversation. */
+function Model() {
+  const { choice, onChange, settings } = useContext(ComposingContext);
+  return settings ? <ModelMenu choice={choice} onChange={onChange} providers={settings.providers} /> : null;
+}
+
+/** Under the composer: what stops a send. */
+function Problem() {
+  const { choice, settings } = useContext(ComposingContext);
+  return settings ? <ChoiceProblem choice={choice} providers={settings.providers} /> : null;
+}
+
+/** An empty conversation: the thread's own greeting, and under it what can be started from a form. */
+function Welcome() {
+  const { settings, season } = useContext(ComposingContext);
   return (
-    <div className="flex flex-col gap-1 border-b px-4 py-2 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground">I am making</span>
-        <div className="inline-flex overflow-hidden rounded-md border" role="radiogroup" aria-label="What you are making">
-          {MAKING.map((m) => (
-            <button
-              key={m.job}
-              role="radio"
-              aria-checked={job === m.job}
-              title={m.hint}
-              className={cn("px-3 py-1", job === m.job ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
-              onClick={() => choice && onChange(switchJob(choice, m.job, jobs, providers))}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-        {choice ? (
-          <>
-            <Select value={choice.provider} onValueChange={(v) => onChange(switchProvider(choice, v, providers))}>
-              <SelectTrigger size="sm" aria-label="Provider">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {offered.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <ModelPicker provider={choice.provider} value={choice.model} onChange={(model) => onChange({ ...choice, model })} />
-            {kind && kind.efforts.length > 1 ? (
-              <Select value={choice.effort} onValueChange={(effort) => onChange({ ...choice, effort })}>
-                <SelectTrigger size="sm" aria-label="Effort">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {kind.efforts.map((e) => (
-                    <SelectItem key={e} value={e}>
-                      {EFFORT_WORDS[e] ?? e}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
-            {kind?.thinking ? (
-              <Select value={choice.thinking} onValueChange={(t) => onChange({ ...choice, thinking: t as Thinking })}>
-                <SelectTrigger size="sm" aria-label="Thinking">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(THINKING_WORDS) as Thinking[]).map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {THINKING_WORDS[t]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-      <span className="text-xs text-muted-foreground">
-        {problem ? <span className="text-destructive">{problem} </span> : null}
-        {MAKING.find((m) => m.job === job)?.hint} Chosen for this conversation; new ones start from the models on the{" "}
-        <Link className="underline" to="/settings">
-          Settings
-        </Link>{" "}
-        page, where the keys are.
-      </span>
+    <div className="aui-thread-welcome-root mb-6 flex flex-col items-start gap-3 px-2">
+      <p className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-2xl font-medium tracking-tight duration-200 motion-reduce:animate-none">How can I help you today?</p>
+      <Button variant="outline" size="sm" disabled={!settings} onClick={season}>
+        Write a season
+      </Button>
     </div>
   );
 }
+
+const THREAD: ThreadComponents = { Welcome, ComposerExtra: Making, ComposerEnd: Model, ComposerNote: Problem };
 
 function Chat({ conversation, initial, stored, onTurn, settings }: { conversation: string; initial: ThreadMessageLike[]; stored: unknown; onTurn: () => void; settings: StudioSettings | undefined }) {
   const [choice, setChoice] = useState<ChatChoice | undefined>(() => (settings ? starting(stored, settings.jobs, settings.providers) : undefined));
@@ -237,18 +165,20 @@ function Chat({ conversation, initial, stored, onTurn, settings }: { conversatio
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
   // Write a season (issue #191, slice 7): the arc job is chosen for it, and the message is sent as the person's own.
+  const [seasonOpen, setSeasonOpen] = useState(false);
   const season = (text: string) => {
-    if (!choice || !settings) return;
-    const arc = switchJob(choice, "arc", settings.jobs, settings.providers);
+    if (!settings) return;
+    const arc = switchJob(choice ?? NOTHING_CHOSEN, "arc", settings.jobs, settings.providers);
     chosen.current = arc;
     setChoice(arc);
     runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
   };
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ChoiceBar choice={choice} onChange={setChoice} settings={settings} />
-      <SeasonForm onSend={season} disabled={!choice || !settings} />
-      <Thread />
+      <ComposingContext.Provider value={{ choice, onChange: setChoice, settings, season: () => setSeasonOpen(true) }}>
+        <Thread components={THREAD} />
+      </ComposingContext.Provider>
+      <SeasonForm open={seasonOpen} onOpenChange={setSeasonOpen} onSend={season} />
     </AssistantRuntimeProvider>
   );
 }
@@ -349,7 +279,9 @@ export function StudioPage() {
           .
         </p>
       </aside>
-      <section className="flex min-h-[70svh] min-w-0 flex-col md:h-svh">
+      {/* An open conversation has a height of its own at every width: the thread keeps the newest turn at its top by
+          reserving a screen of room under it, and in a section that grows with its content that room grew without end. */}
+      <section className={cn("flex min-w-0 flex-col md:h-svh", conversation ? "h-svh" : "min-h-[70svh]")}>
         {conversation ? (
           ready ? (
             <>

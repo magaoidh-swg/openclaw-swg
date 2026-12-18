@@ -24,6 +24,7 @@ import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from pydantic import BaseModel, Field, JsonValue
@@ -53,6 +54,10 @@ FORM_TOOLS = frozenset(
 WITHHELD = frozenset({"draft"})
 # The kind a form names when it holds a headline of the news, not a lore entry.
 NEWS_FORM = "news"
+# How long a conversation in which every ask came from a form's box is kept after its last ask (#480): the box is
+# working memory, not a conversation a person opened (ONLY_FORM_ASKS in db.py). The page starts a new one well
+# before (apps/web/src/lib/form-ask.ts).
+FORM_ASK_KEPT = timedelta(days=1)
 # How long a parked turn waits for the page's answer before it is ended and stored.
 FORM_WAIT_S = 120.0
 # The most of one field of the form the Writer is shown, and of one answer of a form tool. The page cuts a long

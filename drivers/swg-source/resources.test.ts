@@ -10,6 +10,7 @@ import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply } from "../../packages/docker-engine/fake-docker.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { CRATE_REFUSAL, resourceScript } from "../../packages/core/resources.ts";
+import { TABLES_RETRY_MS } from "./resources.ts";
 import { answer, DISTRIBUTION_TAB, GAME_TIME, madeUpGame, OXAXIS, QUADRENE, TREE_TAB, VENDU, type MadeUpGame } from "../../packages/core/resources.fixture.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { changesSomething } from "./changes.ts";
@@ -233,9 +234,19 @@ describe("the report an agent reads", () => {
     dark.state.tables = false;
     expect(await dark.resources.classes()).toEqual([]);
     expect(await dark.server.warRegions()).toEqual([]);
-    // a table that could not be read is asked for again five minutes later, not kept for the day
+    // the service started before its game (#454): the tables are there a moment later. An empty list is kept for a
+    // few seconds, so that a page's calls do not each go to the game, and the first call after that reads them
     dark.state.tables = true;
+    dark.state.now += TABLES_RETRY_MS / 2;
+    expect(await dark.resources.classes()).toEqual([]);
+    expect(await dark.server.warRegions()).toEqual([]);
+    dark.state.now += TABLES_RETRY_MS / 2;
+    expect(await dark.resources.classes()).toHaveLength(3);
+    expect(await dark.server.warRegions()).toHaveLength(2);
+    // read once, they are the day's: a game that goes away does not empty the lists
+    dark.state.tables = false;
     dark.state.now += 6 * MIN;
+    expect(await dark.resources.classes()).toHaveLength(3);
     expect(await dark.server.warRegions()).toHaveLength(2);
     expect(state.tables).toBe(true);
   });

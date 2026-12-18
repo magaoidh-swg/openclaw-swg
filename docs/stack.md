@@ -98,7 +98,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
+| Studio | Conversations with the authoring agent. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form |
 | Lore | The lore entries of this server, by kind and state. The form groups the ten kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. A template's page has Use this template, which opens a new playable story with its words. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
 
 **Team**: who works on this server, and what it allows at all.
@@ -195,10 +195,14 @@ In the Studio you say what you are making (anything, a story, an arc), and that 
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
 has one: higher thinks longer and costs more.
 
-**The chat chooses its own model.** Above each conversation in the Studio are what you are making,
-the provider, the model (listed by the provider, or typed when it cannot list them), the effort,
-and for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
-key or address set are offered: keys are entered on the Settings page, never in the chat. A new
+**The chat chooses its own model.** The composer of each conversation in the Studio holds two
+controls in its bottom row. Beside the attach button is what you are making, each choice with what
+it is for. Before the send button is the model, which reads as the model and its effort
+("claude-sonnet-5-5 · Low"; the provider's own effort is not named) and opens the four choices: the
+provider, the model (listed by the provider, or typed when it cannot list them), the effort, and
+for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
+key or address set are offered: keys are entered on the Settings page, never in the chat; a
+conversation whose provider is no longer set up says so in a line under the composer. A new
 conversation starts from the job's model here; choosing what you are making moves the model to
 that job's. The choice is kept with the conversation and shown again when it is opened. The
 Studio checks it on every turn and refuses an effort or a switch the provider does not take, in a
@@ -479,7 +483,9 @@ call (`set_story`: every quest with its steps), which a refusal makes the model 
 so the model for **Writing a story** must hold a long, nested call together. **Suggest** beside a
 field is a turn of the same chat with the model of **Suggesting a value for one field**, whatever kind
 of entry the form holds. Where the model streams its
-thinking, the box shows it folded, as the Studio page does.
+thinking, the box shows it folded, as the Studio page does. The asks from a form are not among the
+Studio page's conversations: the Studio keeps a box's asks for a day after the last one and then
+removes them, and every one stays counted on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the

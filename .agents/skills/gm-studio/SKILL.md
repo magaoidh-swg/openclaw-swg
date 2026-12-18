@@ -146,7 +146,7 @@ them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the name
 `test_the_form_tools_of_a_request` holds it to that list: a new form tool is added to both, and
 nothing that saves, approves, starts or publishes ever is.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
-Studio's side, headless Edge on the page's).
+Studio's side, a headless browser on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
@@ -174,6 +174,10 @@ Studio's side, headless Edge on the page's).
     (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`, 40: an arc is written row by row, a call
     each). A turn that runs out of steps is not posted again and waits until `STUDIO_FORM_WAIT_S`
     ends it.
+  - **A model may call two form tools in one step, and the page runs them one after another**
+    (`inOrder` in `apps/web/src/lib/in-order.ts`, used by the box): each answers with the form
+    read back, and started together the one that ends first answers without what the other set,
+    which the Writer then reports to the person as a fault of the form.
 - **A turn with many form tool calls** (an arc: `test_an_arc_is_filled_in_row_by_row_in_one_turn`)
   is still one turn: each call ends a request, the page's answer begins the next, and a refused
   call is told to the model as a failed tool call so that it makes it again. The Writer is told
@@ -186,11 +190,24 @@ Studio's side, headless Edge on the page's).
   `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
   `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
   `agent.py` reads.
+- **One answer is one message of many parts** in the page: the words before a tool call, the calls, the
+  words after. The box shows as the Writer's words only the text after the newest tool call
+  (`lastWords` in `apps/web/src/lib/writer-said.ts`, #478), drawn as Markdown with assistant-ui's
+  `TextMessagePartProvider` around the chat's own `MarkdownText`: that provider is how a plain string
+  is drawn as a reply outside a thread's message.
 - **What the second request carries.** The conversation again, ending in
   `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
   with a result for every tool call of the message, the game master's included: only the ids of this
   turn's form tool calls are taken (`FormTurn.calls`). A tool that threw arrives as
   `output.type` `error-text` or `error-json`, and the Writer reads it as a failed call.
+- **A box's asks are a conversation nobody lists** (#480). The chat route stores the message of a turn
+  that comes with a form with the part `FORM_PART` (`db.py`); `ONLY_FORM_ASKS` is the one rule for
+  "every ask in it came from a form": `list_conversations` leaves such a conversation out and
+  `forget_form_asks` removes it `FORM_ASK_KEPT` (a day) after its last ask, called when the next ask
+  from a form is stored. There is no column for it: a turn says where it came from, a conversation
+  does not, so a conversation that also holds a message typed on the Studio page is a person's. The
+  page gives up a box's conversation after half that time (`apps/web/src/lib/form-ask.ts`, held to
+  `FORM_ASK_KEPT` by `packages/web/form-ask.test.ts`).
 - **One turn, however many requests**: stored once and its model use recorded once, by the turn's
   own task as it ends, without the time the page took. A page that never answers ends it after
   `STUDIO_FORM_WAIT_S` (120 seconds), and it is still stored; an answer that comes later gets 409
@@ -230,13 +247,27 @@ No test calls a real model, and none needs a key.
   collected by pytest: everything else is real (the database, the service's tools over MCP, the
   stream). It sets every field the form's tool offers, read from the tool's own schema, so a new
   field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
-  long", "two steps", "only the summary"; on an arc's form "wrong name", on a story's "wrong step").
+  long", "two steps", "only the summary", "as a model writes" for a sentence before each tool call and a
+  closing summary in Markdown; on an arc's form "wrong name", on a story's "wrong step").
   On a story's form it writes a story of two quests with `set_story` (`story`), each step with the
   fields of its kind only. Asked for a suggestion it suggests one value for the field the tool names
   (`suggest_step`); the page writes that request itself, so the trial is steered by the form: "refuse
   first" typed into a field makes the first suggestion one the form refuses. Start it beside the service to try a form's turn in a browser; its head says how. The
   service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
   `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
+- **The Studio page's chat with that trial** (the model choice of a conversation, #483): a message typed on the
+  Studio page comes with no form, and the scripted model answers it with one fixed sentence, which is enough for
+  a conversation with messages and for reading back what it keeps (`GET /studio/conversations/<id>`, `choice`).
+  To have a second provider to change to with no key anywhere, give "Another OpenAI-compatible server" an address
+  as the Settings page would, by a row in the trial's own database
+  (`insert into studio.provider (id, base_url, key, updated) values ('compatible', 'http://other.invalid/v1', null, now())`):
+  an open deployment refuses to save an address from the page. Its list of models fails at once, so the page
+  offers a box to type a model's id in, and it takes four efforts. **Thinking cannot be kept without a key**:
+  only Anthropic has the switch, and `picked` refuses a provider with no key. Answer `**/studio/settings` in the
+  browser with Anthropic's `has_key` set and its list of models made up, and read the body the page posts to
+  `/studio/chat`; the Studio then refuses the turn in its own sentence. It checks thinking off against the
+  model's effort before it looks for the key (`thinking_off`: off only at effort high or below). That a choice
+  with thinking is kept is held by `test_app.py`.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn
   against a running service and model. Use it when you change how Strands is called, and say in
   the pull request which model answered.

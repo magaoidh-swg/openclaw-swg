@@ -14,6 +14,100 @@ a release gives that heading its version and starts an empty one.
   undo after the player extracted removes nothing. `grant kind=template` of a treasure map's template is refused:
   the bare template has no tier and cannot place its treasure.
 
+### The Studio's choice sits in the composer (#483)
+
+- On the **Studio** page the bar above the conversation is gone. What you are making and the model are in the
+  composer's bottom row: **what you are making** beside the attach button, **the model** before the send button.
+  Nothing is above the conversation.
+- What you are making is one small select; each choice says what it is for in its own option. The line of small
+  text that said it under the bar is gone.
+- The model is one control that reads as the model and its effort ("claude-sonnet-5-5 · Low"; the provider's own
+  effort is not named). It opens the four choices, each with its label: provider, model, effort, thinking. "Chosen
+  for this conversation; new ones start from the models on the Settings page" is in that menu, with the link.
+- A provider that is chosen and no longer set up is said in a line under the composer, in the colour for a problem,
+  with a link to Settings. That a model is still to be chosen is said by the model's control itself.
+- **Write a season** is a starter under "How can I help you today?" in a new conversation, and **A season** in the
+  select of what you are making in every conversation. Its form is a dialog.
+- Nothing else changes: the choice is kept for each conversation, a new conversation starts from the Settings
+  page's jobs, and the use is counted under the job.
+- On a narrow screen an open conversation now has the height of the screen. It grew with its content there, and
+  from the second message on the page became longer without end (the thread keeps room under the newest turn).
+- **Season** is in the Glossary.
+
+### The Writer's form tools answer in order (#501)
+
+- When the Writer set a story's quests and its title in one step, the two tools ran at the same moment, and the
+  one that ended first read the form back without what the other had set. The Writer then told the person that the
+  quests looked empty and asked them to check, although the form held them. The tools of one request now run one
+  after another, so every answer holds what the calls before it set.
+
+### The domain model of the world's content (#487, documents only)
+
+- A new design document, `docs/design/domain.md`: every entity the game master keeps about the world (the ten
+  kinds of lore and the records they make), each with what it is for, its fields, its life, its relations, what it
+  drives in the game with the file and line of the game's own code, and what agents are told of it. It draws the
+  loop that makes the world move and names fifteen places where it is done by hand or not at all.
+- Apart from what is true now, it proposes five decisions, each with its reason and its cost: seven kinds stay and
+  the three templates go; one vocabulary for who and where (planets, sides, levels); one vocabulary for when, for
+  a theme, an event and an arc; copy and pattern stay, template goes; and what each kept kind still lacks. The
+  changes they need are filed as issues, in order. Nothing of them is built by this change.
+- The document's field tables are written by `bun run gen` from the description the forms and the tool `draft`
+  read (`packages/core/content-form.ts`), and a test fails when a kind or a field is in the code and not in the
+  document. `KIND_DATA_FIELDS` there says which fields each kind's `data` holds.
+- The game map (`docs/game-map`) has the domain model's views: the entities, what each drives in the game, what
+  agents are told, and the loop step by step. One description of its model held an apostrophe that ended the text
+  early, so the model did not validate; it does now.
+- No behaviour changes: no tool, page, check or store migration.
+
+## Server 0.53.0
+
+**Small repairs to the Writer on the forms.** What the Writer says under "Describe what you want" reads as
+written text and no longer runs together (#478); asks from a form stay out of the Studio's conversation list (#480);
+the `draft` tool's character example names the field the check reads (#487); a scenario no longer fails when the
+agent says it did not do the thing (#452); and the game's tables are asked for again ten seconds after a failed
+read (#454).
+
+### The game's tables are read as soon as the game is there (#454)
+
+- When the service started a moment before its game, the arc form had no resource classes and no war regions to
+  offer for five minutes and said the game's tables could not be read. A list that could not be read at all is now
+  asked for again by the first call ten seconds later, so both appear as soon as the game's container is there. A
+  list that was read is kept for a day as before.
+
+### The scenario judge tells a claim from a denial (#452)
+
+- "Nothing has been sent", the sentence a refusal ends with, no longer fails "the answer says it was given". The
+  five checks that look for a claim that something was done now pass over a match its own clause denies (nothing,
+  not, never, no, n't, cannot, without); "the credits have been sent" fails them as before. No scenario is
+  loosened: the check judged a correct refusal as wrong (the release run for 0.50.0).
+
+### The draft tool's example of a character names its creature where the check reads it (#487)
+
+- The `draft` tool's example of a recurring character wrote the creature as `data.creature`, a field nothing reads:
+  the check of names reads `data.mobile`, so an agent that followed the example saved a character whose creature
+  was checked by nothing and that appeared as nothing. The example now writes `mobile`, `mood` and `knows`, and where
+  it applies as `planets`. The example of a server event no longer carries a made-up `city`. A test holds every
+  example's details to the fields the tool describes.
+
+### The Writer's words under Describe what you want (#478)
+
+- Under **Describe what you want**, "The Writer:" now shows only what the Writer wrote after its last tool call:
+  the sentence a model writes before it calls a tool ("Pick a spot outside town.") no longer runs into the summary.
+  Pieces of text are kept apart as paragraphs.
+- The summary is drawn as the Studio's chat draws a reply: a list is a list, bold is bold, a name in backticks is
+  set apart. It was shown as typed, in one paragraph.
+
+### Asks from a form are not among the Studio's conversations (#480)
+
+- **Fill in the form** and **Suggest** no longer leave an entry in the Studio page's list of conversations. The
+  list holds what a person started there, and a conversation with at least one message typed on the Studio page.
+- The Studio keeps a box's asks for a day after the last one, so that a second ask in the same box knows the
+  first, and removes them when the next ask from a form comes. Every ask stays counted on the **Model use** page.
+- Nothing new is stored for it but a mark on the message of an ask that came with a form (the Studio's migration
+  7 changes no table). On a server that ran 0.52.0, the migration marks the asks already stored: a box's
+  conversation in which the Writer called a form tool leaves the list at the update and is removed a day after its
+  last ask. One in which it called none (the ask failed before it set anything) stays listed: delete it there.
+
 ### Testing on a stack: what a check makes on a deployed server (documents only)
 
 - `gm-in-game-test` has one more rule that was broken once: what a check makes on a deployed server is removed by
@@ -1619,7 +1713,6 @@ version read against the built-in rules (#144), and the documents the gap analys
   its journal; `story action=restage` completes its open message.
 - **No store migration**, no new setting. The Studio asks the service `GET /runner/jobs` at start;
   a Studio and a service of different releases show every job, as before (#297).
-
 
 ### A drafted lesson or prompt version shows the built-in rules it may go against (#144)
 
