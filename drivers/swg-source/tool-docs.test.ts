@@ -14,6 +14,18 @@ describe("tool documentation", () => {
     expect(docProblems(tools, TOOL_DOCS)).toEqual([]);
   });
 
+  it("an example of a lore entry writes its details only in fields the tool describes: a field nothing reads is checked by nothing", () => {
+    // `data` takes what it is given, so the schema check above passes a made-up field: an example once wrote a
+    // character's creature as `creature` where the check of names reads `mobile` (#487)
+    const draft = tools.find((t) => t.name === "draft");
+    const described = Object.keys((draft?.parameters as { properties: { data: { properties: Record<string, unknown> } } }).properties.data.properties);
+    expect(described).toContain("mobile");
+    for (const example of TOOL_DOCS.draft?.examples ?? []) {
+      const data = (example.args as { data?: Record<string, unknown> }).data ?? {};
+      expect(Object.keys(data).filter((field) => !described.includes(field)), example.ask).toEqual([]);
+    }
+  });
+
   it(`${PAGE} is what the tools say`, () => {
     const page = renderToolDocs(tools, TOOL_DOCS, "SWG Source driver", "UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts");
     if (process.env.UPDATE_DOCS) {
