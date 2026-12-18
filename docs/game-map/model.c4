@@ -110,6 +110,10 @@ specification {
     color gray
     line dotted
   }
+  relationship proposed {
+    color gray
+    line dashed
+  }
 }
 
 model {
@@ -610,7 +614,7 @@ model {
         }
         theater = gameSystem 'Theaters' {
           #game #unused-by-us
-          description 'A table of objects placed together as one set piece. dsrc/script/library/theater.java, dsrc/datatables/theater/'
+          description 'The engine theater: every object of a table under one hidden master, destroyed with it, never saved (createTheater, dsrc/script/base_class.java:6816-6817; src/engine/server/library/serverGame/src/shared/object/IntangibleObject.cpp:238, 356-382). The event perk deeds place 24 such tables (dsrc/datatables/event_perk/perk_data.tab:36-96). The camps of dsrc/script/library/theater.java are another system, reached by a lair type (npc_lair.java:33-44).'
           style {
             color gray
             border dashed
@@ -986,6 +990,14 @@ model {
   domain.agents_told.situation -> gm.studio.runner 'tool situation'
   domain.agents_told.lore_read -> gm.studio.author 'tool lore'
   gm.studio.runner -> domain.records.story_run 'starts a story, writes a quest, stages a scene (a model)'
+
+  // where six game systems not driven yet would sit (proposed: docs/design/domain.md, D6). Not built.
+  domain.records.world_change -[proposed]-> game.zone.unused.theater 'proposed (D6, #398): a world change of kind theater, after its spike'
+  domain.records.ledger -[proposed]-> game.zone.items.treasure 'proposed (D6, #400): a reward of kind treasure_map, its tier from the level of the character paid'
+  domain.lore.cast -[proposed]-> game.zone.ui.convo 'proposed (D6, #397): its greeting and topics, wherever it is placed, after the spike'
+  domain.records.arc_run -[proposed]-> game.zone.ui.sui_more 'proposed (D6, #396): the last hour of a phase that ends by days, as the countdown bar'
+  domain.records.headline -[proposed]-> game.zone.news.gm_news 'proposed (D6, #395): a new headline, the terminal calls out once (fly text)'
+  domain.records.headline -[proposed]-> game.zone.news.terminal 'proposed (D6, #394): the edition cleared when the service stops or a planet is switched off, so the war headline shows'
 
   // ------------------------------------------------------------------ relationships
   // -[command]-> goes into the game. -[event]-> comes out of it. -[reads]-> reads a file or table.
