@@ -1,7 +1,69 @@
 // World changes: what one may say, and how it reads.
 import { MAP_CATEGORIES } from "./places.ts";
 import { describe, expect, it } from "vitest";
-import { checkWorld, checkWorldSpec, townNear, worldId, worldText, WorldProblem } from "./world.ts";
+import { checkWorld, checkWorldSpec, parseWarRegions, regionWords, townNear, worldId, worldText, WorldProblem } from "./world.ts";
+
+describe("the game's war score table", () => {
+  // the table as the game ships it: a header, a row of types, the categories; CRLF
+  const head = ["CategoryName", "CategoryScoreWeight", "RegionPlanet", "GcwRegionDefender", "NotifyOnPercentileChange", "GcwGroup1", "GcwGroup2", "Comment"];
+  const tab = [
+    head.join("\t"),
+    "s\ti[0]\ts\tb[0]\tb[0]\ts\ts\tc",
+    "tatooine_pvp\t100000\t\t\t\tgalaxy\ttatooine\t",
+    "gcw_region_tatooine_9\t100000\ttatooine\t1\t\tgalaxy\ttatooine\ta comment",
+    "gcw_region_tatooine_12\t100000\t\t1\t\tgalaxy\ttatooine:250000\t",
+    "space_naboo_space_pve\t100000\t\t\t\tgalaxy\t\t",
+    "",
+  ].join("\r\n");
+
+  it("is read as each category's name, its planet and whether it is a region of a planet", () => {
+    expect(parseWarRegions(tab)).toEqual([
+      { name: "tatooine_pvp", planet: "tatooine", region: false },
+      { name: "gcw_region_tatooine_9", planet: "tatooine", region: true },
+      // not on the planetary map, so the table names no RegionPlanet: its planet is the group it counts for
+      { name: "gcw_region_tatooine_12", planet: "tatooine", region: true },
+      { name: "space_naboo_space_pve", region: false },
+    ]);
+    // every name it lists is one a gcw change may give as its region
+    for (const r of parseWarRegions(tab)) expect(checkWorldSpec({ kind: "gcw", side: "rebel", points: 100, region: r.name }).region).toBe(r.name);
+  });
+
+  it("gives each category the name the game's own string file has for it, and none where the file has none", () => {
+    // the strings of gcw_regions, by category, as parseStf reads the file
+    const names = new Map([
+      ["tatooine_pvp", "Tatooine Player vs. Player"],
+      ["gcw_region_tatooine_9", " Tatooine Bestine "],
+      ["gcw_region_naboo_1", "Naboo Theed"],
+      ["space_naboo_space_pve", "two\nlines"],
+    ]);
+    expect(parseWarRegions(tab, names)).toEqual([
+      { name: "tatooine_pvp", planet: "tatooine", region: false, label: "Tatooine Player vs. Player" },
+      { name: "gcw_region_tatooine_9", planet: "tatooine", region: true, label: "Tatooine Bestine" },
+      // the file does not name it: listed by its id, never with a made-up name
+      { name: "gcw_region_tatooine_12", planet: "tatooine", region: true },
+      // a string that is not one line of a name is not taken as a label
+      { name: "space_naboo_space_pve", region: false },
+    ]);
+    expect(parseWarRegions(tab, new Map([["gcw_region_tatooine_9", "x".repeat(81)]])).every((r) => r.label === undefined)).toBe(true);
+    // with no names the list is as it was
+    expect(parseWarRegions(tab, new Map())).toEqual(parseWarRegions(tab));
+  });
+
+  it("words a push on the war score with the game's name and the id it holds", () => {
+    const push = checkWorldSpec({ kind: "gcw", side: "rebel", points: 5000, region: "gcw_region_tatooine_9" });
+    expect(worldText(push)).toBe("5000 war points for the Rebellion in gcw_region_tatooine_9");
+    expect(worldText(push, (id) => (id === "gcw_region_tatooine_9" ? "Tatooine Bestine" : undefined))).toBe("5000 war points for the Rebellion in Tatooine Bestine (gcw_region_tatooine_9)");
+    expect(worldText(push, () => undefined)).toBe("5000 war points for the Rebellion in gcw_region_tatooine_9");
+    // a push named by a place has no region to name
+    expect(worldText(checkWorldSpec({ kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: 10, z: -20 }), () => "never asked")).toBe("100 war points for the Empire in the war region on naboo at 10 -20");
+    expect([regionWords("gcw_region_naboo_1", "Naboo Theed"), regionWords("gcw_region_naboo_1", undefined)]).toEqual(["Naboo Theed (gcw_region_naboo_1)", "gcw_region_naboo_1"]);
+  });
+
+  it("is nothing when the text is not that table", () => {
+    expect(parseWarRegions("")).toEqual([]);
+    expect(parseWarRegions("INDEX\tENUM\r\ni\ts\r\n1\tresource\r\n")).toEqual([]);
+  });
+});
 
 describe("a world change", () => {
   it("is a character kept at a place, an object, or a push on a war score", () => {

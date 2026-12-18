@@ -8,6 +8,8 @@
  */
 import { NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
 import type { GiftKeeper } from "../../packages/core/gifts.js";
+import { rulesetNow } from "../../packages/core/ruleset-now.js";
+import { capsHeld } from "../../packages/core/ruleset.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { luaString } from "./gm.js";
 import type { SwgServer, SwgSettings } from "./server.js";
@@ -125,6 +127,8 @@ export function ring(x: number, y: number, count: number, distance: number): Arr
 }
 
 export function createStaffTools(settings: SwgSettings, server: Server, gifts: GiftKeeper): ToolDefinition[] {
+  /** Are gifts held to the reward caps and the budgets now (the ruleset's switch `caps`, #426)? */
+  const capsNow = async (): Promise<boolean> => capsHeld(await rulesetNow(settings));
   async function look(name: string, signal?: AbortSignal): Promise<Described> {
     const { result } = await server.act(`inspect ${name}`, () => `return inspect(${luaString(name)}, 0)`, { read: true }, signal);
     const why = failure(result);
@@ -263,7 +267,7 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
           const amount = typeof p.amount === "number" && Number.isInteger(p.amount) ? p.amount : NaN;
           if (!(amount >= 1 && amount <= CREDITS_MAX)) throw new StaffRefusal(`credits: amount, a whole number from 1 to ${CREDITS_MAX}`);
           guard(name, `a gift of ${amount} credits`);
-          if (amount > settings.creditsCap) needsPerson(`${amount} credits to ${name} is above the cap of ${settings.creditsCap}`);
+          if (amount > settings.creditsCap && (await capsNow())) needsPerson(`${amount} credits to ${name} is above the cap of ${settings.creditsCap}`);
           await gifts.holdToBudget(name, [{ what: `${amount} credits`, gifts: [{ kind: "credits", amount }] }], undefined, signal);
           const { result } = await server.act(`grant ${amount} credits to ${name}`, (m) => `return ${m}:_give({player = ${luaString(name)}, credits = ${amount}})`, { allowProtected: isProtected(settings, name) }, signal);
           const why = failure(result);
@@ -279,7 +283,7 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
         if (!(count >= 1 && count <= ITEMS_MAX)) throw new StaffRefusal(`item: count, from 1 to ${ITEMS_MAX}`);
         if (!(await server.scriptExists(template.replace(/\.iff$/, ".lua"), signal))) throw new StaffRefusal(`the server's scripts do not define ${template}: look it up with find path=object first`);
         guard(name, `a gift of ${count} ${template}`);
-        if (count > settings.bulkCount) needsPerson(`${count} objects to ${name} is a bulk grant (more than ${settings.bulkCount})`);
+        if (count > settings.bulkCount && (await capsNow())) needsPerson(`${count} objects to ${name} is a bulk grant (more than ${settings.bulkCount})`);
         await gifts.holdToBudget(name, [{ what: `${count} ${template}`, gifts: [{ kind: "item", name: template, amount: count }] }], undefined, signal);
         const { result } = await server.act(
           `grant ${count} ${template} to ${name}`,

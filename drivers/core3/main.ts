@@ -1,8 +1,8 @@
 /**
  * The MCP server for one Core3 (SWGEmu, Pre-CU) game server.
  *
- *   node core3-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
- *   node core3-mcp.mjs --stdio    stdio, for a client on the same machine
+ *   bun core3-mcp.mjs            Streamable HTTP on SWG_MCP_PORT, bearer token required
+ *   bun core3-mcp.mjs --stdio    stdio, for a client on the same machine
  *
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts: container names, the console command, the script and backup
@@ -16,6 +16,8 @@
  * (packages/web/api.ts). The web application shows what this driver's tools make possible.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
+import { configuredNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { readFileSync } from "node:fs";
 import { createAgents, offText } from "../../packages/core/agents.js";
@@ -25,11 +27,14 @@ import { withModeApprovals } from "../../packages/core/mode-approvals.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "../../packages/core/modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { webStartLines } from "../../packages/web/again.js";
+import { createReach } from "../../packages/core/reach.js";
+import { lookup } from "node:dns/promises";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
-import { createTurnDesk, runnerRoutes, studioJobs } from "../../packages/core/desk.js";
+import { createTurnDesk, RUNNER_PATH, runnerRoutes, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { CORE3_EVENT_KINDS } from "./events.js";
+import { waitsFor } from "./held.js";
 import { createCore3Intake } from "./intake.js";
 import { BOOK, CORE3_RULESET_NOTE, DEVELOPER, MODES, onlyLooks, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
@@ -43,7 +48,7 @@ import { createServer, REQUIRED_KEYS } from "./server.js";
 import { createTools, OPERATOR_BLOCKED, resolveSettings, withDocs } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.46.0";
+export const VERSION = "0.52.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -108,6 +113,9 @@ async function main(): Promise<void> {
   if (env.SWG_MCP_DATABASE_URL?.trim()) config.databaseUrl = env.SWG_MCP_DATABASE_URL.trim();
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
+  // `relaxed` unlocked everything until 0.49 and names a stricter profile now (#426): said in the log, never refused
+  const renamed = configuredNote(config.ruleset);
+  if (renamed) console.error(`[swg-gamemaster] ${renamed}`);
   if (env.SWG_MCP_STATE_DIR) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   const settings = resolveSettings(config);
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
@@ -143,7 +151,7 @@ async function main(): Promise<void> {
     tokens[role.name] = {};
     return { name: role.name, token, options: viewOf(role.name)! };
   });
-  // An agent's own key (made on the Team page) opens the view of the agent's mode, and names the agent in every record.
+  // An agent's own key (made on the Agents page) opens the view of the agent's mode, and names the agent in every record.
   const agents = createAgents({ store, role: (name) => MODES.some((r) => r.name === name) });
   const agentOf = async (token: string) => {
     const agent = await agents.find(token);
@@ -215,7 +223,7 @@ async function main(): Promise<void> {
     void desk.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] turns: ${e instanceof Error ? e.message : String(e)}`));
   }, 60_000).unref();
   // The web application: the same data API as every driver. What it shows is what these tools make possible.
-  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
+  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions, allow: webAllow, proxies: webProxies } = webEnv(env, (file) => readFileSync(file, "utf8"));
   const game = createServer(settings, docker);
   let runs = 0;
   const web = webOn
@@ -223,6 +231,7 @@ async function main(): Promise<void> {
         driver: "core3",
         password: webPassword,
         declaredPrivate: webPrivate,
+        ...(webAllow ? { allow: webAllow.entries } : {}),
         store,
         info: async () => ({
           version: VERSION,
@@ -236,7 +245,9 @@ async function main(): Promise<void> {
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         budgets: () => ({ characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc }),
-        // The Team page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
+        // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
+        waits: (capped) => waitsFor(options.tools.map((t) => t.name), settings, capped),
+        // The Agents page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(BOOK, settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
@@ -245,7 +256,14 @@ async function main(): Promise<void> {
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
         ruleset: { view: () => rulesetView(settings, [CORE3_RULESET_NOTE]), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString(), [CORE3_RULESET_NOTE]) } : {}) },
-        // The Team page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
+        // The Rules page under Custom: each agent's tools, switched off and on one by one (#427). Switching one back on asks for the password again.
+        agentTools: {
+          view: () => agentToolsView(BOOK, settings, options.tools),
+          plan: (mode, change) => agentToolsPlan(BOOK, settings, mode, change),
+          heldOff: () => toolsHeldOff(BOOK, settings),
+          ...(webActions ? { save: (mode, change) => saveAgentTools(BOOK, settings, mode, change, OPERATOR_ROLE, new Date().toISOString(), options.tools) } : {}),
+        },
+        // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
           fixed: () => Object.keys(tokens).map((role) => ({ role, variable: tokenVariable(role) })),
@@ -270,7 +288,7 @@ async function main(): Promise<void> {
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes, keyed: [RUNNER_PATH], ...(web ? { reach: createReach({ allow: webAllow, proxies: webProxies, resolve: async (name) => (await lookup(name, { all: true })).map((a) => a.address), warn: (line) => console.error(`[swg-gamemaster] ${line}`) }) } : {}) });
   // The staff's tells and mail to the agent's name: kept, routed by the names table, and answered here when the name is.
   if (settings.tellIntake !== "off") {
     if (!chat) console.error("[swg-gamemaster] tellIntake is on, but the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN): the inbox is not read");
@@ -288,7 +306,7 @@ async function main(): Promise<void> {
       console.error(`[swg-gamemaster] reading the game's agent inbox (${settings.tellIntake}): another reader of the same inbox would lose messages`);
     }
   }
-  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions })) console.error(`[swg-gamemaster] ${line}`);
+  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions, ...(webAllow ? { allow: webAllow.entries } : {}), proxies: webProxies })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

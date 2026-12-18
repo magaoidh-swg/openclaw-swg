@@ -19,7 +19,7 @@ edited by hand. If one fails for you, that is worth an issue.
 | An MCP endpoint at `http://<host>:8080/mcp` | The application's own agents use it; your coding agent can too, with a key that carries its mode |
 | Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
 | Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
-| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Team page (step 7) |
+| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Agents page (step 7) |
 
 ## What you need
 
@@ -94,7 +94,7 @@ docker exec <cluster container> sh -c 'cd /swg-main/exe/linux && printf "%s\n" "
 
 The answer holds `OK h1 protocol=2 bridge=6 verbs=…`: the version and every verb the bridge
 answers. Nothing, after the game has started, means the scripts are not in the running game. Once
-the stack runs (step 5), `docker compose exec core node /app/swg-source-mcp.mjs --bridge-check`
+the stack runs (step 5), `docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check`
 says the same and whether it is everything this service uses.
 
 ### 2. The stack
@@ -157,7 +157,7 @@ curl -fsS http://localhost:8080/studio/health
 Both answer when their service is up. `healthz` says nothing about the game. Then the bridge:
 
 ```bash
-docker compose exec core node /app/swg-source-mcp.mjs --bridge-check
+docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check
 ```
 
 It prints the bridge the running game reports and ends with `ok` when it is everything this
@@ -175,7 +175,7 @@ Then open `http://<host>:8080/`:
 | Tools, then `inspect` | With your test character online, give its first name. An answer with level, profession and place has gone through the bridge and back. "Is the GM bridge deployed?" means step 1 is not done |
 | Settings | "Try it" beside Studio chat: the model answers one sentence |
 | Studio | Ask for a short theme for your server. The agent looks at the lore and saves a draft; the Lore page shows it for you to approve |
-| What the words mean | Every term the pages use |
+| Glossary | Every term the pages use |
 
 ### 6. Connect an agent of your own (optional)
 
@@ -285,7 +285,7 @@ STEP 3: CHECK
 - Ask me to open http://<host>:8080/ and run "status" on the Tools page, or connect yourself
   over MCP if I give you a QA key (GM_TOKEN_QA in .env, not the main token), and call status.
   Read every line of the answer: a part that says unknown has a reason; fix what it names.
-- docker compose exec core node /app/swg-source-mcp.mjs --bridge-check, and show me its output.
+- docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check, and show me its output.
 - If the bridge is there: ask me to log in with my test character, then run "inspect" for it.
   An answer with its level and place has been through the bridge.
 - Ask me to click "Try it" on the Settings page for Studio chat.

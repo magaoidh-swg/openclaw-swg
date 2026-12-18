@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A quest step that waits for a signal can be woken (needs GM bridge 9, which is not in a game yet)
+
 - **Wake a quest step that waits for a signal** (#391). Needs the GM bridge at swgsource-dsrc `gm-bridge-9` or later;
   an older game refuses the action before anything is sent. `quest action=status` lists each step of a ground
   quest that waits for a signal (its signal names and how many it has); `quest action=signal name=<quest>
@@ -14,6 +16,698 @@ a release gives that heading its version and starts an empty one.
   waiting step of the character listens for it too (the game would wake them all). Journalled, not undoable,
   guarded for protected characters; Support may propose it in a ticket's plan, which a person approves. A player stuck on a waiting step
   keeps the rest of the quest, where `complete` skipped it.
+
+### Testing on a stack: what a check makes on a deployed server (documents only)
+
+- `gm-in-game-test` has one more rule that was broken once: what a check makes on a deployed server is removed by
+  its own id, counted before and after, and nothing else is touched. Its rule about restarting the game no longer
+  names the owner: an agent restarts it, with nobody online, after a backup, and only when a release needs it.
+
+## Server 0.52.0
+
+**The Writer fills in every form, and every list reaches its first row.** On every lore form (#433, steps 4 to 8) the
+box **Describe what you want** now writes the whole entry: a character, an arc row by row, a playable story with its
+steps, and the News page's headline, each line with its own Undo, and a **Suggest** button beside a field offers one
+value. Its thinking is shown folded, in the form and in the Studio chat (#470). The long lists are paged by the
+service (#455) and every other list is the same table with a filter, sorting and pages (#465). An agent's tools can
+be switched off one by one on the Rules page (#427); the Agents page draws limits as ticks and crosses (#468); a war
+region is shown by the game's own name (#459); the arc form follows the switch "Reward caps and budgets" (#456);
+`news action=read` names each headline's source (#447). **No store migration** (the store stays at 44, the Studio
+at 6), no game change: any GM bridge from 8 works as with 0.51.0.
+
+**Update the three images together** (the pages call `/api/agent-tools`, `/api/war-regions`, `/api/gifts` and the
+paged lists, which only this service answers, and the Studio's form tools are on this service's list). **A new job
+on the Settings page**, "Suggesting a value for one field": with no model chosen it follows Studio chat, so nothing
+has to be set. **To go back**, pin the 0.51.0 images again and recreate the three game master containers: with no
+migration in this release, 0.51.0 reads the store as 0.52.0 leaves it. A choice of an agent's tools saved under
+0.52.0 is not read by 0.51.0: every agent has its whole list again there.
+
+**Seen on a test stack against a running game** (the `sha-` images of this release's commit): the 30 pages load with
+no error in the browser's console; the Writer wrote a story (1 quest, 3 steps, 18 s), an arc (2 phases, a world
+change, rewards and outcomes, 23 s), a character (9 s) and a headline (4 s) into the forms with a creature and a
+point the game confirmed, and saved nothing; Suggest answered in 1.4 s and the value entered the form only on Use;
+a tool switched off for the Tester key left its `tools/list` (37 to 36), a call to it was refused with the reason,
+and it came back when switched on; the paged lists answered `rows`, `matched` and `total` to their last page and
+refused `limit=500`; `/api/war-regions` gave 186 regions their names from the game's string file; the arc form's
+wording followed the caps switch both ways; one tell was answered by one turn in 4.5 s. Not tried: a game client, so
+nothing a player sees, and no list on a store with real volume.
+
+### The agents' workflow: merges, releases and deploys are the agent's (documents only)
+
+- `gm-workflow` and AGENTS.md said a merge and a release were the owner's decision. They are the agent's: a pull
+  request is merged by the agent that made it once CI is green and the change was tried, a release is made whenever
+  `main` holds changes that passed the test stack, and every release is deployed in the same pass. The owner files
+  issues. The care stays: a backup read back before a deploy, only the game master's services recreated, a deployed
+  server given health checks and one smoke check.
+
+### The game map: how the game master sits on a SWG Source server (documents only)
+
+- `docs/game-map/` draws which of the game's systems the game master drives, through which of
+  the three channels, and which it does not use yet: NewsNet terminals, journal quests and the
+  comm window, dialog windows, items and rewards, quest chaining, and the overall picture. Every
+  box and arrow names the file and line it was read from; what was not confirmed is listed.
+- Nothing in the service, the web application or the game changes.
+- The README said 52 tools for the SWG Source driver; the generated reference has 53.
+
+### Suggest beside a field: one value, shown with Use and Dismiss (#433, step 8)
+
+- On a lore entry's form, a small **Suggest** button beside the title, the summary and the text of
+  every kind, what a character appears as and its bearing, and who an arc is for. The Writer
+  suggests one value for that field; it is shown under the field with **Use** and **Dismiss** and
+  is not in the form until you press Use.
+- A suggested value is held to the form's rules and to what this application would refuse on
+  save, like a value the Writer sets: a creature this game does not have is not shown, and the
+  line under the box says why.
+- **A new job on the Settings page: Suggesting a value for one field.** It has its own model and
+  its line on the Model use page. Recommended with an Anthropic key: `claude-haiku-5-5` at low
+  effort; with only an xAI key: `grok-4.3`. Both were already on the price list; no price changed.
+  With no model chosen for it, it follows Studio chat.
+- One more form tool for the page, on the Studio's fixed list: `suggest_field`. It sets nothing.
+- The service lists the new job among the Studio's (`GET /runner/jobs`), on a server that has an
+  author mode. A Studio beside a service from before this change does not show the row.
+- Not on other fields, an arc's rows, a story's steps or the News page's headline.
+- No store migration, no new tool of the game master's, nothing in the game.
+
+### The Writer writes a playable story into the form (#433, step 7)
+
+- On a story's form, **Describe what you want** now writes the story itself: its quests with every
+  step of each, the level it is written for, who it is for and whose name its quests carry. It
+  still saves nothing and starts nothing: you read, change and save.
+- **The steps open by themselves** once the Writer wrote them, with the mark **Set by the Writer**
+  beside the button that closes them. One line says what it did, "Wrote the story: 2 quests with 4
+  steps. Set the level it is written for.", with its own **Undo**.
+- **What is refused, and said**: a creature or an item this game does not have, a point where no
+  player can stand, a reward above what the game's own quests pay at the story's level, and what
+  the story's form itself could not hold, such as a creature on a step that only goes somewhere
+  ("Refused: quest 2, step 2: creature is for kind hunt, not for find. Leave it out.").
+- One more form tool for the page, on the Studio's fixed list: `set_story`. Its arguments are cut
+  from the description of a story the form itself is drawn from, with this server's planets as the
+  choices of every step's planet.
+- A reason the service gives without a full stop now ends with one, under the box and in what the
+  Writer reads.
+- No store migration, no new tool of the game master's, nothing in the game.
+
+### The Writer writes an arc into the form, row by row (#433, step 6)
+
+- On an arc's form, **Describe what you want** now fills in the whole arc: its phases, what each
+  puts into the world and pays, how the arc can end and which outcome its last phase gives, when it
+  runs, and the resource market it starts from. It still saves nothing: you read, change and save.
+- **One line for each row**: "Added phase 2: The siege.", "Added a world change to phase 1:
+  characters.", "Set what phase 2 pays: 1 reward.", "Set how it can end.", or "Refused: …" with the
+  reason, such as a creature this game does not have or a point where no player can stand.
+- **Each row the Writer set is marked** by itself: a phase, its rewards, each world change, the
+  outcomes, the schedule. **Undo** takes one row back and leaves the others.
+- A row is known by its number, so taking back an added phase takes back what was done to the
+  phases after it. Once you add or remove a row yourself, the Writer's lines for the rows after it
+  keep their words and lose **Undo**, with the reason beside them.
+- **The Writer's thinking** is one folded line above its lines, **Reasoning**, where the model
+  shows any: closed until you click it, shown as it happens and kept nowhere, as on the Studio page.
+- Eight form tools for the page, on the Studio's fixed list: `add_phase`, `change_phase`,
+  `remove_phase`, `add_world_change`, `change_world_change`, `remove_world_change`, `set_rewards`,
+  `set_arc_plan`. Their arguments are cut from the one description of an arc's fields.
+- A turn may now take 40 form tool calls (it was 12), and the Studio shows the Writer up to 10,000
+  characters of one field of the form: an arc's phases are one field.
+- No store migration, no new tool of the game master's, nothing in the game.
+
+### Every list is the shared table: Feedback, Model use, Audit, World, Roadmap and Human approvals (#465)
+
+- **Human approvals**: "Decided" and "Ran without asking" are paged by the service. Before, each showed its
+  newest 100 and said nothing; now each reaches its first row, with a text filter, the selects How it ended,
+  Asked by and Tool, and sorting by number or by when. `/api/approvals` takes `offset`, `limit`, `q`, `sort`
+  and those selects as the lists of #455 do, and answers as before without `offset`. No store migration.
+- **Feedback** is filtered by words, verdict, what it is about and the agent, sorted newest or oldest first,
+  and paged. Open, used, dismissed or all is one select beside them.
+- **Model use**: By job, By agent answered in game, By model, By day and the price list each sort by any
+  column and filter by words; the agents' table by model, the price list by provider.
+- **Audit**: what was given by whom, each gift, the calls that changed the game, the test list's changes, the
+  team by account, their bazaar listings, the lines of the game's own logs and what the report cannot see
+  are tables with filters, sorting and pages. A call names its tool as the Tools page does.
+- **World**: the zones (by state and by whether they are used), what is in the world now, and what was taken
+  out again (by state, by what it is and by the arc it belongs to). "Taken out again" showed 30 of the
+  oldest 500 changes; it now reads the newest 500 that were taken out (`/api/world?removed=1`) and says so
+  when that many came back.
+- **Roadmap**: every arc of the year is filtered by words, state and planet, and sorted by start or title.
+- **Also on the shared table**: Given's "Largest receivers" (every receiver, where it showed ten) and "By
+  agent", the News page's "Waiting for you", the arcs on a character's page, "Agents made by hand" on Connect
+  a coding agent, and on Settings the holidays and the result of a voice exam.
+- **Left as they are**: the Glossary's table of the ten kinds of lore entry (a fixed reference in groups),
+  and the arc form's reward table.
+
+### The Writer's thinking is shown in the Studio chat on a Claude model (#470)
+
+- The Studio chat showed no thinking above the Writer's answer on any current Claude model: those models return
+  their thinking with empty text unless the request asks for a summary, and the Studio did not ask. It asks now
+  (`thinking.display: "summarized"`), so the thinking arrives as it happens and the chat shows it folded shut:
+  one line to open.
+- Nothing changes in how much a model thinks, what a turn costs, or what is stored: the thinking is shown and
+  not kept with the turn, as before. A model left at the default that thinks only when told (an older Claude
+  model) is sent nothing, as before. "Off" is unchanged.
+- No store migration, no setting, no change to the pages.
+
+### The Agents page: limits as ticks and crosses the service names (#468)
+
+No store migration, no game change. What the service refuses is as before.
+
+- **An agent's Limits are a list of red crosses and green ticks.** A cross stands beside what the agent may
+  never do, a tick beside what it does and how far. Before, the page guessed a refusal from a sentence's
+  first word and drew a dash beside every other line.
+- **Each limit of a role now says which it is**, in the role itself (`never(…)`, `within(…)` in
+  `packages/core/roles.ts` and each driver's `roles.ts`); `GET /api/modes` sends each limit as
+  `{ kind, text }` in place of a sentence. A limit that held both ("is moved, healed or revived; never
+  killed") is two lines. An agent is told the same limits in the same order, in these sentences.
+- **A name's row lists the limits of its turns** in a few short lines (one answer, one player, the name in a
+  day, the game's events, a conversation) in place of one long sentence, and not while its form is open.
+
+### The Writer fills in every lore form and the News page's headline (#433, step 5)
+
+- **Describe what you want** is now on every form of the Lore, for a new entry and for a saved one, and
+  on the News page's **Write a headline**. It saves and publishes nothing: you read, change and save.
+- The Writer sets more than the title, the summary and the text: where an entry applies, an event's
+  dates, holiday and attendance, a place's planet and point, what a character appears as, its bearing
+  and what it knows, who an arc is for; on the News page the headline, where it is news and for how
+  many days. This server's planets are given to it as the list to choose from.
+- **One line for each thing it did**, in words: "Set the title and the summary.", or "Refused: …"
+  with the reason. Each line has its own **Undo**, and **Undo all** takes back the whole request.
+- **A field the Writer set is marked** "Set by the Writer" until you change it, take it back or save.
+- A value is now refused when the service's check would refuse what it made of the form, not only
+  when the form's own rule does; the form is then left as it was. What the form lacked before the
+  call (a new entry has no text yet) refuses nothing and is told to the Writer.
+- `POST /api/news/check` answers whether a headline would be published, and publishes nothing.
+- A fact a character knows that runs over 300 characters, or a 21st fact, is now said on the field
+  when something other than typing put it there.
+- No store migration, no new tool of the game master's, nothing in the game.
+
+### The Rules page: Agents' tools (#427)
+
+The page for the choice the service has held since the entry below. No store migration, no game change.
+
+- **Rules, under Custom, has a section "Agents' tools"**: each agent this server has (Support, the Game Master,
+  the Sandbox, the Writer, the Tester key) with how many of its tools it has, "23 of 26 tools", and who last
+  changed them. **Choose tools** opens its list: a checkbox for each tool with one line about it, under the
+  headings the service names (Reads, Messages to players, Gifts, …), a filter, and **All** and **None** for a
+  heading. A click saves. Unticking asks nothing; ticking a tool again asks for the password.
+- A tool that cannot be switched off (Support's ticket and tell) is ticked and disabled, with why.
+- Under Official, Relaxed and Developer the section is one line, and only when a choice is kept: how many tools
+  are on again, and that the choice holds again under Custom.
+- **The Agents page** shows the same count on each agent's Tools, strikes through the ones switched off, and
+  under Custom links to the agent's list on the Rules page.
+- Glossary: "Tool (of an agent)", "Switched off (a tool)"; "Switched off" for an agent is now "Switched off (an
+  agent)".
+- A tool's line in that list is the first sentence of its description, without "Read-only." (`aboutLine`).
+
+### The long lists are read to their end: the service pages them (#455)
+
+- **Activity, the Game log, Turns, Tells and each gift on Given are paged by the service.** Before, a page read
+  the newest 500 calls or turns, or the newest 1,000 events or tells, and nothing older could be reached. Now
+  the pager reaches the first row ever written, and the text filter, the selects and the sorting look at the
+  whole record, not at the rows of one page. Such a list sorts and filters only by what the service does
+  over the whole record: Activity by when, tool, how long it took and who it was for; the Game log by when,
+  type, character and scene; Tells by when, sender and name; each gift by when, receiver and worth; Turns
+  newest or oldest first.
+- **Activity** has the selects Who, Tool and Result, each with its count, in place of the Agent select, the
+  "Failed only" box and the typed character and story. A link from a character or a story shows what it
+  narrowed to ("Only character kira") with a cross that removes it. An address from before (`?agent=`,
+  `?errors=1`) opens as the same view.
+- **A link to one turn** (`/turns#turn-12`) opens the page that turn is on, however old the turn.
+- **Stories** reads up to 500 stories and says so when that many came back. Before, it showed the 50 with the
+  latest activity and said nothing.
+- **The data API**: `/api/calls`, `/api/events`, `/api/turns`, `/api/tells` and the new `/api/gifts` take
+  `offset` with `limit` (1 to 100), `q`, `sort` (`-when` for the other direction) and the list's own filters,
+  each checked and refused with a sentence, and answer `rows`, `offset`, `matched` and `total`; `choices=1`
+  answers what each select can be set to, counted. A request without `offset` is answered as before. Rows
+  that sort alike (two calls in one millisecond) are neither repeated nor skipped from one page to the next.
+  No store migration and no new index: the text filter and a sort other than by time read the whole table,
+  which has not been tried on a store with real volume. What a tool returns to an agent is unchanged.
+- **Read whole in the browser, as before**: Changes (the journal keeps its newest 500 lines), Characters,
+  notes, Lore, Tickets, the News headlines, and the tables inside a record. The totals on Given are still
+  added up from at most 5,000 gifts of the days chosen.
+
+### A war region is shown by the game's own name (#459)
+
+- The arc form's region of a push on the war score is picked by the name the game gives it ("Tatooine
+  Bestine"), with its id (`gcw_region_tatooine_9`) as the second line. The id is still what is saved and sent
+  to the game. A line about such a world change, on the World page and an arc's page, reads "Tatooine Bestine
+  (gcw_region_tatooine_9)".
+- The names are the game's own: its string file `gcw_regions`, which the server ships and its scripts read
+  (`serverdata/string/en/gcw_regions.stf`), read in the cluster container beside the war score table.
+  `GET /api/war-regions` gives each region its `label`. A game whose string file cannot be read lists its
+  regions by id, as before.
+- Nothing changes in the game: no bridge verb, no script. No store migration.
+
+### An agent's tools can be switched off one by one: the service's side (#427)
+
+Under the Custom profile of the ruleset, a person can take single tools away from an agent and give them back.
+This change is the service's side and the data API; the Rules page's section follows. Nothing changes for a
+server until a person switches a tool off: no store migration, no game change, no new setting in a file.
+
+- **What is kept is what is taken away**: one row of the `setting` table for each agent
+  (`agent.tools.off.<mode>`), a list of tool names. A tool outside an agent's role is refused when saved and
+  ignored when read, so nothing here can give an agent more than its role. A tool a later version adds to a
+  role is on.
+- **A tool that is off is not offered and is refused when called.** It is in neither the tools an MCP client
+  lists nor a turn's "Your tools are …", from the agent's next request, with no restart. A call to it answers
+  "the tool grant is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for
+  approval": also for a client with an old list, for a call parked before the change and approved after it, and
+  for a support ticket's plan (refused when written; a plan written before stops at that call).
+- **Only under Custom.** Official, Relaxed and Developer give every agent its role's whole list. The rows are
+  kept while another profile is chosen, and hold again under Custom.
+- **Switching a tool back on asks for the web application's password again**; an open web application refuses it
+  and says what to set. Choosing another profile while a tool is off gives it back, so it asks too. Switching
+  off asks nothing. Each change is a line in the activity log (tool `agent_tools`).
+- **What cannot be switched off**: Support's `ticket` and `tell`. The Developer key holds every tool and is not
+  offered the choice; a Game Master name set to start words only follows the Game Master's choice.
+- **If the store cannot be read**, every call of an agent whose tools are chosen is refused until it can.
+- `GET /api/agent-tools` and `POST /api/agent-tools/<mode>` (`{ "off": ["grant"] }`, `{ "on": ["grant"] }`);
+  each mode of `GET /api/modes` has `toolsOff`. Each tool comes with the heading it stands under (Reads,
+  Messages to players, Gifts, …), said by the service.
+- A new tool of a driver gets its heading in the driver's `TOOL_GROUP` (`roles.ts`); the role tests fail on one
+  without.
+
+### The lore form's state is held in one place (#433, step 4)
+
+Nothing a person sees changes. The lore form's fields were the state of one component, and an arc's
+phases, rewards and world changes were rewritten inside each editor. They are now held in a store
+outside React (`apps/web/src/lib/form-store.ts`), and every change is a function that a test calls
+(`form-changes.ts`, `form-state.ts`): a button of the form and a form tool of the Writer's go through
+the same one. What the Writer set is kept as steps, each with the parts of the entry it changed, so
+one can be taken back without losing what was typed elsewhere. No store migration, no game change.
+
+### The arc form asks the switch "Reward caps and budgets" (#456)
+
+- On a server whose rules turn the reward caps and budgets off (the Developer profile, or a Custom one with
+  that switch off), the arc form no longer shows cuts the service does not make. Its table of what each level
+  is paid is one line for every level, paid as written; the two "not paid" lines say what is true; an arc
+  over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
+  nothing is cut on this server and under which profile, with a link to the Rules page.
+- The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- An event's attendance token no longer says its worth "counts against the budgets" while the caps are off; the
+  select still shows what each token is worth.
+- With the caps held, nothing changes. No store migration, no tool, nothing in the game.
+
+### `news action=read` names each headline's source as the News page does (#447)
+
+- A headline made by rule from the resource report was read to an agent as "written by an agent". It now says
+  "made by rule from the resource report, about <type>", and every source uses the News page's words: "made by rule
+  from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
+  rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
+
+## Server 0.51.0
+
+**The service image now runs on Bun** (#444): `oven/bun:1.4.5-alpine`, started with `bun /app/<driver>-mcp.mjs`. Nothing
+to set: the compose file, the port, `/state`, the settings, the keys and the health check are as they were, and a
+command of your own that says `node /app/…` still works (the image's `node` is Bun). The web and Studio images are
+built as before. **No store migration** (the store stays at 44, the Studio at 6), no game change: any GM bridge from 8
+works as with 0.50.0. Also in it: a name of the game's picked from a list in every lore, story and arc form (#432,
+`GET /api/catalog`), the Writer filling in the new lore entry form (#433, steps 1 to 3; `POST /api/content/check`,
+`STUDIO_FORM_WAIT_S`), and a character's line the game would not say kept with why (#446).
+
+**Update the three images together** (the web pages call `/api/catalog` and `/api/content/check`, which only this
+service answers). **To go back**, pin the 0.50.0 images again and recreate the three game master containers: with no
+migration in this release, 0.50.0 reads the store as 0.51.0 leaves it.
+
+**Seen on a test stack against a running game** (the `sha-` image of this release's commit, beside the 0.50.0 image on
+the same stack): the bridge (status, inspect, the console, read-only queries, the resource report and its refresh, an
+eval, a world change placed and removed) gave the same answers at the same speed; two tells, the service stopped and
+started between them, were each taken once and answered by one turn, and the inbox's read position survived; the
+minute's clock and the readings of the resource report ran on time over the 40 minutes watched, with no error in the log;
+`docker stop` ended the service in under a second with exit code 0. The service's memory stayed in the range Node's
+does (87 to 111 MB resident over the 40 minutes, with no rise). What was measured: #444.
+
+### The Writer fills in the form you have open: the first part (#433)
+
+- **Describe what you want.** On the new lore entry form, on a server that has the Studio, a box takes a
+  sentence and the Writer fills in the title, the summary and the text. It saves nothing: on such a turn
+  the Writer does not hold the tool that saves a draft. A value the form's rules refuse is not put in,
+  and the box says why. **Undo what the Writer set** puts those fields back as they were. Phases, world
+  changes and rewards are not filled in yet.
+- **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers what the
+  service would refuse, in the save's own words, and which game names it could not confirm.
+- **A character of the lore whose creature the game does not have is now refused on save**, with the
+  close names, when a game answers. Before, the web application saved it.
+  With no game to ask, nothing changes.
+- A title or a summary with a line break is now said on the field. The service always refused it.
+- The limits and choices of a lore entry's fields are described once (`packages/core/content-form.ts`):
+  the forms' rules and the Writer's `draft` tool read them and no longer hold copies.
+- `STUDIO_FORM_WAIT_S` (default 120): how long the Studio waits for the page during such a turn.
+
+### Bun installs, builds, tests and runs the service (#444)
+
+The service is installed, built, tested and run with Bun, not Node and npm (#444). Nothing changes for an agent,
+a player or a page; no store migration, no game change.
+
+**Read this before you update a running server.**
+
+- **The image's base is `oven/bun:1.4.5-alpine`** (it was `node:22-alpine`), and the service is started with
+  `bun /app/<driver>-mcp.mjs`. The stack's compose file needs no change: the port, `/state`, the settings and the
+  health check (`wget`, which the new base has) are as they were. A compose file or a script of your own that
+  overrides the command with `node /app/…` still works, because the image's `node` is Bun; write `bun` there.
+- **The documented check of the bridge is `docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check`.**
+  On an image from before this change, `node` in place of `bun`.
+- **Without a container**: `bun install --frozen-lockfile && bun run build`, then `bun dist/<driver>-mcp.mjs`.
+  `package-lock.json` is gone and `bun.lock` takes its place, with the same version of each of the 208 packages.
+  The built file still starts on Node 22.13 or newer; the tests no longer run there.
+
+Measured on one machine, the Bun image against the Node image of 0.49.0: 179 MB against 244 MB; about 72 MB of
+memory against 96 MB when idle; a start on an existing SQLite store answers `/healthz` after 210 to 280 ms against
+170 to 250 ms, and a first start on an empty one after about 3 s on both (the migrations on the disk).
+
+For who works on the repository: `bun run typecheck`, `bun run test` (vitest, run in Bun; `bun test` is another
+runner and says so), `bun run gen`, `bun run build`, `bun run scenarios`, `bun run agents:setup`. CI installs with
+`bun install --frozen-lockfile` and runs the tests in Bun 1.4.5, the version of the image; a test holds the pins
+together. What differs in Bun and how it was tried: `docs/knowledge/bun-as-the-runtime.md`.
+
+### A name of the game's is picked from a list, never typed (#432)
+
+- **Every lore, story and arc field that holds one of the game's names is a select.** A character entry's
+  "Appears as" and an event's herald search the game's creatures as you type; an arc's reward searches
+  items and buffs and offers the experience types as a list; an arc's world change searches creatures,
+  objects and lair types; a character's Bearing is a list of the moods the game's own tables use. A row
+  shows a name and a second line (a creature's level and planet, an item's id), and the game's own name is
+  what is saved. A saved name shows its label when the entry is opened again, and one the game does not
+  have is marked with the close names.
+- **A form drawn from a tool's schema picks the select by itself.** A field whose description says
+  `(catalog kind=creature)` is drawn as that select on the Tools page and in a story's steps written by
+  hand: a hunt's creature, a reward's item, experience type or buff, a thing's template, a speaker's
+  relic, `grant`, `spawn`, `world`, `prop`, `narrate`.
+- **One route: `GET /api/catalog?kind=<kind>&q=<text>&limit=<n>`**, with rows of `{ id, label, detail? }`.
+  Kinds: `creature`, `item`, `buff`, `skill`, `relic`, `xp`, `template`, `prop`, `lair`, `quest`,
+  `mood`. `&id=<name>` asks about one name and saves nothing. Every value is checked by pattern.
+- **When the game is not answering the form says so.** The field becomes a text box marked "Not checked",
+  takes the name typed, and the save checks it when the game is back. The experience types and the moods
+  are shipped with the service, so those two selects work with no game.
+- **The agent's `catalog` tool lists the same kinds**: `xp`, `template`, `prop`, `lair`, `quest` and
+  `mood` are new there.
+- Nothing changes in what a save accepts, and no store migration.
+
+### A character's line the game would not say is kept, with why (#446)
+
+- When a character that answers by itself has a line from its model and the game refuses to say it (most often:
+  the player who spoke has left), the line is no longer dropped without a record. The Game log has an
+  `unanswered` event that says `not said: <why>` (for example "Kira is not online") and what it would have said;
+  the World page shows the line in the character's conversation, marked "Not said" with why.
+- **It is not said later**, when the player comes back: a stale answer (a price, a phase that has moved on) is worse
+  than none, and the player hears an answer to what they say then. The model is not told it said the line.
+- A runner's turn whose reply cannot be sent was already kept as Not delivered on the Turns page, with why; that is
+  unchanged.
+
+## Server 0.50.0
+
+The web application's pages, and the Rules page's four profiles (#425, #426, #428, #429, #430, #431). No game change:
+any GM bridge from 8 works as with 0.49.0. **Store migration 43** (it arrives after 44); no Studio migration (the
+Studio stays at 6). **Update the service and the web image together:** the new pages read what only the new service
+answers (each profile's lines on `/api/ruleset`, the two lists on `/api/approvals`, `GET /api/resources/classes`,
+`GET /api/war-regions`, `capped` on `/api/given`).
+
+What an upgrading server sees:
+
+- **Store migration 43 runs at the first start, also on a store that has applied 44 already.** A server whose saved
+  ruleset is Relaxed reads **Custom** after it, with every switch as the old Relaxed set it and the new switch
+  "Reward caps and budgets" held: what it allows is unchanged. Who chose Relaxed and when are kept, the upgrade is
+  recorded as `ruleset.was = relaxed` (by `upgrade`), and the Rules page shows one note until a profile is chosen.
+  A store with any other ruleset, or none, is not touched.
+- **`relaxed` in the configuration** (`SWG_MCP_RULESET=relaxed`, or `ruleset: "relaxed"` in the settings file) now
+  means the new, stricter Relaxed: the Sandbox for the team, the Developer key on test characters only. The service
+  starts and says so in one line of its log and on the Rules page. Write `developer` to keep everything unlocked.
+- **No update sets Developer.** It is the only profile that lifts the reward caps and budgets, and only a person
+  chooses it (or turns the switch off under Custom), with the password again where there is one.
+- **Pages and addresses renamed; the old addresses still open them.** The Team page is the **Agents page** at
+  `/agents` (`/team`, `/modes`, `/names` and their `#` anchors open the same agent or name); the service's
+  refusals, the Studio's messages and the guides say "Agents page". "What the words mean" is the **Glossary**
+  (`/words`, and `/glossary`). The Approvals page is headed **Human approvals**. The arc form's resource part is
+  "Start this arc from the resource market".
+- **Lists:** most list pages share one table with a filter, sorting and pages kept in the address. The service
+  still gives each list its newest rows only, and the list says so when that limit is reached.
+
+### The Rules page: four profiles, each a list of ticks and crosses (#426)
+
+**Read this before you update a running server.**
+
+- **A server whose saved ruleset is Relaxed: nothing changes in what it allows.** Store migration 43 runs at the
+  first start (also on a store that has applied 44 already: each missing number is applied, lowest first). It
+  rewrites the saved `relaxed` as Custom with every switch as the old Relaxed set it, and keeps who chose it and
+  when. The Rules page shows one note: "This server had the old Relaxed. Its switches are unchanged and shown as
+  Custom. Choose Developer for no caps, or Relaxed for the new milder set." A store with another ruleset is not
+  touched.
+- **A server with no ruleset saved and none configured: nothing changes.** It is held to Official, and the reward
+  caps and budgets hold as before.
+- **`SWG_MCP_RULESET=relaxed` (or `ruleset: "relaxed"` in the settings file) now means the new, stricter
+  Relaxed.** A server that has no saved choice and reads this from its configuration is stricter after the update:
+  the Sandbox for the team and not for every player, and the Developer key on test characters only. The service
+  starts, writes one line about it in its log, and the Rules page shows the same note while the configuration is
+  the source. To keep everything unlocked, write `developer`.
+- **The profiles.** Relaxed is for a small private server or for testing: the Sandbox for the team, gifts when
+  asked, a person's grant free, names for the team alone, anything an agent's tools give, rehearsals on, the test
+  list as any setting, the Developer key on test characters only, the reward caps and budgets held. Developer sets
+  every switch to its loosest.
+- **A ninth switch, "Reward caps and budgets" (`caps`: `held` or `off`), and Developer turns it off.** Off, no
+  gift is cut, parked or refused for its size: the cap of one grant, the reward table for a character's level, the
+  budgets of a character's day, an agent's day and an arc. Everything given is still recorded on the Given page and
+  in the activity log, and can still be undone. It is `held` under Official, under Relaxed and after every update;
+  only a person turns it off, by choosing Developer or the switch under Custom, with the password again. Under
+  every profile an agent asked by a player still acts on that player only, and a change to a protected character
+  still waits for a person.
+
+What changed for a person:
+
+- The Rules page shows four profile cards. Each has one line saying who it is for and a list from the service: a
+  green tick for what the profile allows, a red cross for what it refuses. Developer also lists the two things
+  that still hold.
+- The switches are compact rows under three headings (Who agents answer, Gifts, Development and testing): the value
+  as a select under Custom or a badge otherwise, each value with its tick or cross, and one line for what a person
+  sees when it refuses. The paragraphs about the password are one line.
+- Choosing a profile that loosens a switch asks for the password again, as before; from Developer, Relaxed and
+  Official are stricter and ask nothing.
+- While the caps are off, the Approvals page's "Waits for a person" lists no cap and no budget.
+- `/api/ruleset` answers each profile's `lines` (and Developer's `holds`), the switches' `group`, `whenRefused` and
+  `sets`, each value's `allowed` and `line`, and `configNote` while the configuration says `relaxed`; a switch's
+  `refuses`, `official` and `relaxed` are gone. `/api/given` answers `capped`.
+
+- **One table for every list (#429).** The web application's lists share one table
+  (`apps/web/src/components/data-table.tsx`, its rules in `apps/web/src/lib/table.ts`): a text filter, a
+  select for each column with few values, headers that sort (with `aria-sort`), pages of 25, 50 or 100 rows
+  with first, previous, next and last, "26–50 of 312", and an empty state. The view is in the address, so a
+  link opens the same filter, order and page. Resources is one table of every live type on every planet,
+  filtered by planet, class, rare or leaving and text, and sorted by days left, harvesters or the lowest
+  asking price. Characters and the notes about them, Stories, Activity, Tells, Turns, Changes, Game log,
+  Given, Tickets, the News page's headlines and the Lore list use it too; the tables inside a character's, a
+  story's, a ticket's or a turn's record show the controls once they are longer than a page. The service
+  still gives each list its newest rows only (500 calls, 1,000 events or tells, 500 turns or changes), and
+  the list says so when that is reached. A link to one turn (`/turns#turn-12`) opens the page it is on.
+
+- **The Lore page says what each kind of entry does in the game (#430).** Every kind is said in four parts, the
+  same on the form, the Lore list and the Glossary: what it is, who it reaches, the game system that carries it,
+  and what a player sees (`apps/web/src/lib/kinds.ts`, held to the service's code by `packages/web/kinds.test.ts`).
+  An arc is said exactly: it gives nobody a journal quest; a phase places its world changes for everyone, agents
+  write each character's part inside it, and those in the ledger are paid when it ends. The new-entry page is
+  "New lore entry"; its kind chooser is grouped (Background, Characters and places, Playable content, Schedules and
+  events, Templates) with the chosen kind's description beside the form. Every field has a realistic example as its
+  placeholder, the help under a field is one line, and the form says what is wrong on the field while it is typed
+  (a required field, a length, a coordinate off the map, an event without its start): the save button is disabled
+  with the list of what is still needed. A template's page has **Use this template**, which opens a new playable
+  story filled with the template's summary and text. The menu's lines for Arcs, Stories and Lore, and the Arcs
+  page's line, say what each is. No change to the service, the store or the game.
+
+- **The Team page is the Agents page: a tab for each agent, a switch that turns it on or off, less text** (#425).
+  One agent is shown at a time, and each tab has a dot that says whether its agent is on. The switch is in the
+  agent's header: on is at once, off is confirmed with what it does (the same call as before, nothing new asked).
+  Under it, short sections: Names in game, What it may do, Limits (a refusal has a red cross), Model, Prompts and
+  lessons. Sentences that said what a control already shows are gone, and what an agent would do alone is shown when
+  that policy is chosen, in the confirm. The address is `/agents`; `/agents#support` opens an agent and
+  `/agents#name-holocron` a name's row. `/team`, `/modes` and `/names` open the same agent or name, and
+  `/agents#qa`, `#developer` and `#reviewer` still open Connect a coding agent and the Feedback page. The
+  application's texts, its refusals and the guides say "Agents page" where they said "Team page". What this
+  application allows is unchanged. Nothing to set.
+
+- **"What the words mean" is the Glossary, and the Approvals page is headed Human approvals and says what waits
+  for a person and what does not** (#428). The menu entry, the page's title and every link and document say
+  Glossary; its address `/words` stays, and `/glossary` opens it too. The Approvals page (its menu entry keeps
+  the name) lost the card "An agent cannot say yes for you" and its paragraphs: it now has how an approval goes in
+  four steps, the list **Waits for a person** (from every agent; unless its agent acts alone inside its list; only
+  while a setting says so) with this server's caps and budgets in it, and the list **Runs without asking** with
+  examples. Both lists are the service's, on `GET /api/approvals` (`waits`, `runs`): they are declared beside
+  the reasons in code (`packages/core/held.ts`, `drivers/<driver>/held.ts`), only what this server's tools can
+  raise is listed, and `tests/held.test.ts` reads every `needsPerson`, `needsApproval` and `NeedsApproval` in
+  the sources, so a new reason without its line fails the tests. Four terms are new in the Glossary: Protected
+  character, Cap (of a grant), Stop everything (the stop switch), Broadcast. Nothing to set.
+- **The arc form (#431).** "Start this arc from the resource market" replaces "A pattern for a resource's
+  life": the classes are picked from the game's own list by the name players see, slots go in at the cursor
+  by a button, and the title and summary are shown filled in with a live resource type. A phase's rewards
+  show what each level is paid, every 10 levels and at the level the reward table stops cutting, with what
+  the arc's budget allows. Every part of a world change is a control: a war score's side, points and a
+  region from the game's own list for the planet. Every arc field says what is wrong while you type, and
+  the save button stays off with a list of what is missing. New: `GET /api/resources/classes` and
+  `GET /api/war-regions`, both read from tables the game ships. The form's rules are one file held to
+  the service's check by a test (`apps/web/src/lib/arc-form.ts`). No store migration, no game change.
+
+## Server 0.49.0
+
+A turn keeps what it was given for itself, and the Turns page shows it (#436). No game change: any GM bridge from 8
+works as with 0.48.0. **Store migration 44** adds one column (`turn.given`); no Studio migration (the Studio stays
+at 6). Update the service and the web image together. Turns from before the update say that nothing was kept.
+
+A turn keeps what it was given for itself, and the Turns page shows it (#436, #410): the turn's own part of the
+prompt as the service built it when the runner claimed the turn (who asked, the turn's limits, where the player
+stood, a rehearsal they have running, Support's open tickets, the notes about the player). It is on the turn's card
+under "What this turn was given", collapsed, and loaded only when opened. A person can now see whether an answer
+about a ticket came from the record or from the model, and a verifier can see the open-tickets block.
+
+**Read this before you update a running server.**
+
+- **Store migration 44 runs at the first start** (43 is held by #426): it adds a column `given` to `turn`. Nothing
+  is written into existing rows; a turn claimed before it says that nothing was kept. What is kept is cut at 8,000
+  characters with a line that says how much was left out, and it is deleted with the turn (its name's days, at most
+  30). It holds no key: the turn's token is never in the prompt. The fixed part (the service's rules and the name's
+  prompt) is named by its version as before, not copied.
+- Update the service and the web image together: an older web image does not show the block; an older service
+  answers no `given`, and the new page then says nothing was kept.
+
+## Server 0.48.0
+
+A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A
+request from another web site is refused everywhere, not only for the eight controls of #386 (#415). Who may
+reach the web application can be held by an address list, `SWG_MCP_WEB_ALLOW`, which makes "declared private"
+true (#419). The audit report shows no station id in any form the game prints one (#416). The Audit tab's line
+and the Tools page's refusal of `audit` say what this web application does (#417). No game change: any GM bridge
+from 8 works as with 0.47.0. **Store migration 42**; no Studio migration (the Studio stays at 6).
+
+**Read this before you update a running server.**
+
+- **Store migration 42 runs at the first start.** It adds a column `version` to `ticket`, and it **closes again
+  every ticket that a change running beside its close wrote over**: one with a `closed_as` and a state that is not
+  `closed`, which every ticket list since showed as open. The close wins; each such ticket gets one line in its
+  timeline from "the service" that says so. Nothing else is changed. A store with no such ticket only gains the
+  column (#410).
+- **Update the service, the Studio and the web image together.** The new web image asks the service before it
+  serves a page or `/studio` (`/api/reach`), which a service before 0.48.0 answers with 404, so the pages are not
+  served; a new Studio with an old web image refuses deleting a conversation; the Studio's label of a summary as
+  memory needs both (#410, #415, #419). The web image's own health check is now `/healthz/web`.
+- **A script that POSTs to `/api/…` or `/studio/…` must send JSON (`content-type: application/json`) from the
+  page's own origin**, or with no `Origin` of another site. A form, plain text or no content type now gets `403`
+  "This is done only from this web application's own page", in every access state. The pages already send JSON;
+  `/mcp` and `/runner` are unchanged (#415).
+- **Two new settings say who may reach the pages, `/api` and `/studio`** (#419): `SWG_MCP_WEB_PROXIES` names this
+  stack's own web and Studio containers (their service names), and `SWG_MCP_WEB_ALLOW` lists the addresses and
+  ranges they are served to. **Nothing is refused until the list is set.** A web application declared private with
+  no list now logs one `WARNING` line at start, and Settings and the setup say that every machine and container
+  that can connect to its port is treated as the owner. Set the proxies first, read on Settings the address your
+  page is seen from, then set the list. Never list a Docker gateway or network: Docker shows the host itself and
+  every other container on it as that gateway. `/mcp` (keys), `/healthz` and `/runner` are not covered.
+
+- **The Audit tab's line and the Tools page's refusal of the tool `audit` say what this web application does**
+  (#417). Both said the report is shown after the password is given again, which is false on a web application
+  declared private (it is shown) and on an open one (it is refused, and read with the Developer key). Both are now
+  worded for the access: `auditAbout` (`apps/web/src/lib/nav.ts`, the menu's title and "The pages" on What the words
+  mean) and `auditBlocked` (`packages/web/again.ts`, the Tools page). "Audit report" on What the words mean names
+  all three. Nothing to set.
+
+- **The audit report shows no station id in any form the game prints one** (#416). The Chronicles write
+  `player=(<oid>,<name>,<station id>)` in their own lines, for any character. The report cleaned only an account
+  description, `station id (…)`, and the team's own ids, so the lines of a god on neither list showed that
+  character's station id. `cleanText` (`packages/core/game-log.ts`) now takes the id out of every form the game's
+  scripts and servers print one in, whoever the account is: the Chronicles' `player=(…)` (the character's name
+  stays), `station_id (n)`, `stationId n`, `station ID n`, `account n`, `SUID n`, a character transfer's `[n, …]`,
+  and a structure's admin list. Nothing to set; the next report read is clean.
+
+- **Who may reach the web application: an address list (`SWG_MCP_WEB_ALLOW`) makes "declared private" true** (#419).
+  Read this before you update a running server:
+  - **Nothing is refused until the list is set.** Unset, every address that can connect is served, as before.
+  - **A server declared private with no list now logs a `WARNING` line at start**, and its Settings card "Who can
+    reach this web application" and the first-run setup say that every machine and container that can connect
+    to the port is treated as the owner. It still starts (why: below).
+  - **Update the service and the web image together.** The new web image asks the service before it serves a page
+    or a `/studio` route (`/api/reach`); an older service answers that with 404, and the pages are not served. An
+    older web image with the new service works, but its pages and `/studio` are not covered by the list (`/api`
+    is). The web image's own health check is now `/healthz/web`.
+  - **To set it:** `SWG_MCP_WEB_ALLOW` on the service, the addresses the owner uses (for example
+    `192.168.1.0/24,100.64.0.0/10`), and `SWG_MCP_WEB_PROXIES` naming this stack's web and Studio containers by
+    their service names (`web,studio` in the compose file). With a list and no proxies named, the service does not
+    start and says so. Name the proxies first (they may be set without a list), then read on Settings the address
+    your page is seen from; until they are named, Settings says the request came through a proxy that is not named.
+    Never list the Docker network's
+    gateway or the stack's own network. Recreate the service only.
+
+  The service could not know who reaches its port: on a shared host, every container and VM can connect to a port
+  published on all addresses, and under `private` each was the owner. With the list, a request from any other
+  address gets `403` before anything runs: the pages, `/api` and `/studio`. `/mcp` (keys), `/healthz` and `/runner`
+  are not covered. The service judges the address that connected to it. Only from the named proxies does it read
+  the rightmost `X-Forwarded-For` (which Caddy writes itself). A request that carries that header from any other
+  peer is refused, so a forged header does not help, and a proxy named wrongly fails closed. Seen with containers:
+  a client on the list is served through the web container and on the service's own port. One elsewhere on the
+  same host is refused on both, with and without a forged header.
+
+  **Why `private` does not require the list:** Docker shows the host's own browser and another container that
+  reaches a published port as the same address (the bridge network's gateway), even with the port published on
+  `127.0.0.1` only. For that honest single-machine install a list cannot tell the two apart, and requiring one would
+  only make it list the gateway, which admits both. So it warns instead. The compose file now also shows how to
+  publish the port on one host address only.
+
+- **A request from another web site is refused everywhere, not only for the eight controls of #386** (#415).
+  Read this before you update a running server:
+  - **A script that POSTs to `/api/…` or `/studio/…` must send `content-type: application/json`**, and no
+    `Origin` of another site. One that sends a form, plain text or no content type now gets `403` "This is done
+    only from this web application's own page". The pages already send JSON. `/mcp` and `/runner` are unchanged:
+    they take their keys.
+  - **Update the service, the Studio and the web image together.** A new Studio with an old web image refuses
+    deleting a conversation (the old page sent that DELETE with no content type); everything else works with
+    either alone.
+
+  A page on any web site could make the owner's browser send a POST to the web application without asking first
+  (`text/plain`, a form, or no content type), and the data API read its body as JSON whatever its type. Only the
+  eight controls of #386, and only under `private`, checked the type: under every access state another site
+  could run any tool the Tools page offers, approve or refuse what waits, and change names, modes, budgets, news
+  and models' jobs. Now the router asks before any route runs (`crossSite` in `packages/core/same-origin.ts`,
+  `serveHttp` in `packages/core/mcp.ts`): a request that is not GET or HEAD goes on only as JSON and from the same
+  origin (`Sec-Fetch-Site` `same-origin` or `none`; without it an `Origin` naming this host). The exceptions are
+  an explicit list: `/mcp` and `/runner`, which check a key on every request. The Studio holds the same rule for
+  its routes (`apps/studio/src/studio/same_origin.py`), with its three routes that take the service's key as its
+  exceptions. The data API's answers also carry `Cross-Origin-Resource-Policy: same-origin` and
+  `X-Content-Type-Options: nosniff`. No GET of either changes anything or answers a key (checked).
+
+- **A ticket closed stays closed, and Support is given the player's open tickets with every turn** (#410).
+  Read this before you update a running server:
+  - **Store migration 42**: a column `version` on `ticket`; applied at the first start. It also closes again
+    every ticket that a change running beside its close wrote over: one with a `closed_as` and a state that is not
+    `closed` (a close and a verify of one ticket in the same turn left such a ticket "verified" and "closed as
+    cannot fix", and every list since showed it open). The close wins, because closing is final: a closed ticket
+    allows no move, so the verify would have been refused had it come second. Each such ticket gets a line in its
+    timeline that says so. Nothing else is changed.
+  - **Update the service and the Studio together** for the summary's label; either one alone works.
+
+  A change of a ticket is now written only while the ticket has the version it was read at (`updateTicket` in
+  `packages/core/store.ts`, from `apply` in `drivers/swg-source/tickets.ts`). Of two changes decided from the same
+  reading, the second is refused with what the ticket is now: "ticket 11 was changed by another call while this one
+  ran: it is closed as cannot fix now, and nothing of this was written". The service runs one `act` of a ticket at a
+  time, each reading the ticket again first, so two `act` side by side make the plan's call once (it was made twice). A turn of Support (the mode whose changes go through
+  tickets) is given the player's open tickets from the store in its own part of the prompt: one line each, with its
+  number, state, who it waits on and the player's words, and nothing when the player has none. A summary of
+  earlier turns is labelled as the name's memory and not the record, and is asked to write a ticket's state as
+  what was last read.
+
+## Server 0.47.0
+
+A web application only its owner can reach can be declared private (#386). An answer that says it acted
+with no call behind it is caught before it is sent (#383). The audit report counts a god's client
+housekeeping in one line and shows an admin command once (#389). The menu names only what the server has
+(#388). The scenario `voice-made-up-name` judges what is invented, not one phrase (#384). Changes are
+verified on a test stack (#377, documents only). No game change: any GM bridge from 8 works as with 0.46.0.
+**No store or Studio migration** (the store stays at 41, the Studio at 6).
+
+**Read this before you update a running server.**
+
+- **Update the service and the Studio together**, and the web image with them. A Studio from before does
+  no check of a promised action; a service from before names no tool that only looks, so a promise made
+  after only a look at the character is not caught until both are 0.47.0 (#383).
+- **A caught answer costs one more model request** in its turn: the model is told once what it said and
+  that nothing happened (#383). Such a turn is marked "said it would act, made no call" on the Turns page.
+- **Nothing changes until `SWG_MCP_WEB=private` is set** (#386). An open deployment refuses what it
+  refused, with one more clause in each refusal; behind a password everything asks as before. Set
+  `private` only where nobody but the owner can reach the port of the service and of the web
+  application: whoever reaches it can then make a Developer key. With a password as well, the service
+  does not start. A service before 0.47.0 reads `private` as "no web application".
+- **The audit report's game log section has a new count line**: a god's client housekeeping (an
+  item's attributes, a crafting window's slots, the character sheet) is counted by character and command
+  in "N client housekeeping commands not shown", listed with `housekeeping=true` or **Show them**; an
+  admin command written twice by the game is shown once; "on" reads "target" (#389).
 
 - **The audit report counts a god's client housekeeping in one line, and shows an admin command once** (#389).
   While a character is in god mode the game writes every command it runs a second time, the game client's own

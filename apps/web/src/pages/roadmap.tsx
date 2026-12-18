@@ -6,7 +6,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Page, Section } from "@/components/rows";
+import { DataList } from "@/components/data-table";
+import { Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -213,6 +214,9 @@ function ChainDialog({ b, d, onClose, onDone }: { b: RoadmapBar; d: RoadmapView;
   );
 }
 
+/** How an arc stands on the roadmap, as its badge and the list's select say it. */
+const stateWord = (kind: RoadmapBar["kind"]): string => (kind === "unplanned" ? "not on the roadmap" : kind);
+
 function Row({ b, d, onChanged }: { b: RoadmapBar; d: RoadmapView; onChanged: () => void }) {
   const [dialog, setDialog] = useState<"dates" | "chain" | undefined>();
   const [busy, setBusy] = useState(false);
@@ -230,7 +234,7 @@ function Row({ b, d, onChanged }: { b: RoadmapBar; d: RoadmapView; onChanged: ()
         <Link to={`/arcs/${b.id}`} className="font-medium underline-offset-4 hover:underline">
           {b.title}
         </Link>
-        <Badge variant={b.kind === "running" ? "default" : "outline"}>{b.kind === "estimated" ? "estimated" : b.kind === "unplanned" ? "not on the roadmap" : b.kind}</Badge>
+        <Badge variant={b.kind === "running" ? "default" : "outline"}>{stateWord(b.kind)}</Badge>
         <span className="text-sm text-muted-foreground">{spanWords(b)}</span>
       </div>
       <p className="text-sm">{b.status}</p>
@@ -364,15 +368,29 @@ export function RoadmapPage() {
             <YearView d={d} />
             <p className="hidden text-xs text-muted-foreground md:block">{Object.entries(KIND_WORDS).map(([, w]) => w).join(" · ")} · the red line is now</p>
             <Section title={`Every arc of ${d.year}`}>
-              {d.bars.length ? (
-                <ul className="flex flex-col divide-y rounded-lg border">
-                  {d.bars.map((b) => (
-                    <Row key={b.id} b={b} d={d} onChanged={() => view.reload()} />
-                  ))}
-                </ul>
-              ) : (
-                <Empty>No arc in {d.year}. Write one on the Lore page, with a not before date in this year.</Empty>
-              )}
+              <DataList
+                rows={d.bars}
+                rowKey={(b) => b.id}
+                text={(b) => `${b.title} ${b.id} ${b.status} ${b.summary}`}
+                find="Title or status, e.g. harvest"
+                filters={[
+                  { id: "state", label: "State", value: (b) => stateWord(b.kind) },
+                  { id: "planet", label: "Planet", value: (b) => b.planets },
+                ]}
+                sorts={[
+                  { id: "start", label: "Earliest first", reverse: "Latest first", value: (b) => b.from ?? b.estimatedFrom ?? b.window?.from },
+                  { id: "title", label: "By title, A to Z", reverse: "By title, Z to A", value: (b) => b.title },
+                ]}
+                empty={`No arc in ${d.year}. Write one on the Lore page, with a not before date in this year.`}
+              >
+                {(rows) => (
+                  <ul className="flex flex-col divide-y rounded-lg border">
+                    {rows.map((b) => (
+                      <Row key={b.id} b={b} d={d} onChanged={() => view.reload()} />
+                    ))}
+                  </ul>
+                )}
+              </DataList>
             </Section>
             <Archive d={d} onDone={() => view.reload()} />
           </>

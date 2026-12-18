@@ -60,7 +60,7 @@ files, compile and restart. The scripts do nothing unless the service calls them
 With the swg-gamemaster stack beside the game:
 
 ```bash
-docker compose exec core node /app/swg-source-mcp.mjs --bridge-check
+docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check
 ```
 
 It asks the running game `hello` and prints the bridge version, its protocol, every verb it
@@ -86,7 +86,7 @@ The chat server's change is seen by a tell: `/tell GM hello` from a test charact
 From a clone of this repository, with read-only clones of the two forks:
 
 ```bash
-node scripts/bridge-release.mjs \
+bun scripts/bridge-release.mjs \
   --dsrc ../swgsource-dsrc --ref gm-bridge-6 \
   --src ../swgsource-src --src-ref gm-bridge-6 \
   --out release

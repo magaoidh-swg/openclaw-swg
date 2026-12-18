@@ -40,5 +40,5 @@ game's data is laid out, and what to do when things go wrong.
 | `companions` | The server-driven companions |
 | `scripts-and-safety` | The agent's own Lua modules and what can stop the server |
 
-After editing a skill run `npm run gen` (it rebuilds `drivers/<driver>/guides.generated.ts`; a test
+After editing a skill run `bun run gen` (it rebuilds `drivers/<driver>/guides.generated.ts`; a test
 fails when they differ).

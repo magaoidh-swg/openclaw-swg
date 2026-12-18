@@ -18,9 +18,11 @@ from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, JsonValue
 from strands import Agent
+from strands.models import Model
 from strands.tools.mcp import MCPClient
 
 from studio.config import Settings
+from studio.forms import PageTools, form_closing, form_rules, tools_for
 from studio.models import ModelChoice, build_model, from_environment
 from studio.usage import Tokens, tokens_from
 
@@ -89,17 +91,19 @@ class ChatRunner(Protocol):
 
     def info(self, choice: ModelChoice) -> RunnerInfo: ...
 
-    def run(
+    def run(  # noqa: PLR0913 - a turn's history, words, model, instructions, lessons and form
         self,
         history: Sequence[Turn],
         prompt: str,
         choice: ModelChoice,
         instructions: str | None = None,
         lessons: Sequence[str] = (),
+        *,
+        page: PageTools | None = None,
     ) -> AsyncIterator[ChatEvent]: ...
 
 
-# Written by the service above the editable text, and not part of it: a version on the Team page changes the
+# Written by the service above the editable text, and not part of it: a version on the Agents page changes the
 # tone and the order of work, not what the agent may do. The author role's tools are the limit whatever it says.
 HEADER = "\n".join(
     [
@@ -199,12 +203,18 @@ LESSONS_HEADING = (
 )
 
 
-def system_prompt(server_name: str, instructions: str | None = None, lessons: Sequence[str] = ()) -> str:
-    """The whole system prompt: the service's header, the live text (or the built-in one), the lessons, the time."""
+def system_prompt(
+    server_name: str, instructions: str | None = None, lessons: Sequence[str] = (), form: str | None = None
+) -> str:
+    """The whole system prompt: the service's header, the live text (or the built-in one), the lessons, the time.
+
+    ``form``: on a turn that comes from a form (#433), what the service says of it, after everything a person wrote.
+    """
     today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
     body = instructions if instructions and instructions.strip() else builtin_prompt(server_name)
     learned = f"\n\n{LESSONS_HEADING}\n" + "\n".join(f"- {lesson}" for lesson in lessons) if lessons else ""
-    return f"{HEADER}\n\n{body}{learned}\n\nNow: {today}."
+    filling = f"\n\n{form}" if form else ""
+    return f"{HEADER}\n\n{body}{learned}{filling}\n\nNow: {today}."
 
 
 # How often the same call may be refused for the same reason before the turn is stopped.
@@ -264,10 +274,13 @@ def client_version() -> str:
 class StrandsRunner:
     """The authoring agent on Strands, with the game master's MCP endpoint as its tools."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, tools: Sequence[Any] | None = None, model: Model | None = None) -> None:
+        """``tools`` and ``model`` are given by tests: plain tools in place of the game master's, a scripted model."""
         self._settings = settings
         self._client: MCPClient | None = None
-        self._tools: list[Any] = []
+        self._tools: list[Any] = list(tools or [])
+        self._given = tools is not None
+        self._model = model
         self._problem: str | None = None
         self._absent: str | None = None
 
@@ -279,6 +292,8 @@ class StrandsRunner:
 
     def connect(self) -> None:
         """Connect to the game master's MCP endpoint. Safe to call again after a failure."""
+        if self._given:
+            return
         self.close()
         if self._absent is not None:
             return
@@ -310,7 +325,8 @@ class StrandsRunner:
             with contextlib.suppress(Exception):
                 self._client.stop(None, None, None)
         self._client = None
-        self._tools = []
+        if not self._given:
+            self._tools = []
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
         problem = self._problem
@@ -323,22 +339,26 @@ class StrandsRunner:
             provider=choice.provider,
             model=choice.model,
             tools=sorted(str(getattr(tool, "tool_name", tool)) for tool in self._tools),
-            ready=self._client is not None and problem is None,
+            ready=(self._client is not None or self._given) and problem is None,
             problem=problem,
         )
 
     def default_choice(self) -> ModelChoice:
         return from_environment(self._settings, "chat")
 
-    async def run(
+    async def run(  # noqa: PLR0913 - as the protocol above
         self,
         history: Sequence[Turn],
         prompt: str,
         choice: ModelChoice,
         instructions: str | None = None,
         lessons: Sequence[str] = (),
+        *,
+        page: PageTools | None = None,
     ) -> AsyncIterator[ChatEvent]:
-        if self._client is None:
+        if self._given:
+            pass
+        elif self._client is None:
             await asyncio.to_thread(self.connect)
         else:
             # the tools as the game master has them now: an upgrade may have added one or changed what one takes
@@ -346,12 +366,15 @@ class StrandsRunner:
                 self._tools = list(await asyncio.to_thread(self._client.list_tools_sync))
             except Exception:  # noqa: BLE001 - a dead connection is opened again, whatever killed it
                 await asyncio.to_thread(self.connect)
-        if self._client is None:
+        if self._client is None and not self._given:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
         agent = Agent(
-            model=build_model(choice),
-            tools=self._tools,
-            system_prompt=system_prompt(self._settings.server_name, instructions, lessons),
+            model=self._model or build_model(choice),
+            # on a turn that comes from a form (#433): the form tools, and no tool that saves
+            tools=tools_for(self._tools, page),
+            system_prompt=system_prompt(
+                self._settings.server_name, instructions, lessons, form_rules(page) if page else None
+            ),
             messages=cast(
                 "Any", [{"role": turn.role, "content": [{"text": turn.text}]} for turn in history if turn.text]
             ),
@@ -360,7 +383,7 @@ class StrandsRunner:
         # What the model was sent and gave back is counted by the agent as it runs. It is told once the turn
         # is over, and when it broke: a turn that failed has still been paid for.
         try:
-            async for event in self._turn(agent, prompt):
+            async for event in self._turn(agent, prompt, form_closing(page) if page else CLOSING):
                 yield event
         except Exception:
             yield Used(tokens_from(agent.event_loop_metrics))
@@ -368,15 +391,15 @@ class StrandsRunner:
         yield Used(tokens_from(agent.event_loop_metrics))
 
     @staticmethod
-    async def _turn(agent: Agent, prompt: str) -> AsyncIterator[ChatEvent]:
+    async def _turn(agent: Agent, prompt: str, closing: str = CLOSING) -> AsyncIterator[ChatEvent]:
         started: set[str] = set()
         # Whether the person has been told anything since the last tool call: a turn must end on words to them.
         closed = False
         # The same call refused for the same reason, again and again, is a model that cannot fix it: stop.
         names: dict[str, str] = {}
         refusals = Refusals()
-        for ask in (prompt, CLOSING):
-            if ask is CLOSING and closed:
+        for ask in (prompt, closing):
+            if ask is closing and closed:
                 break
             async for raw in agent.stream_async(ask):
                 event = cast("dict[str, Any]", raw)

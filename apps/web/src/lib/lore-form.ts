@@ -1,0 +1,121 @@
+// What is wrong with a lore entry's form as it stands, field by field, so that the page can say it while the
+// person types (#430). The service decides when it is saved (`checkContent` in packages/core/content.ts): this
+// says the same things earlier, for the fields that are not an arc's own. No React; tested in
+// packages/web/lore-form.test.ts. Every limit and shape is read from the one description of an entry's fields
+// (packages/core/content-form.ts, written for the pages as content-form.generated.ts): none is written here.
+import { CONTENT_FORM } from "./content-form.generated";
+import type { ContentKind } from "./kinds";
+
+/** The longest a title, a summary and a text may be: the service's CONTENT_TITLE_MAX, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX. */
+export const LIMITS = { title: CONTENT_FORM.limits.title, summary: CONTENT_FORM.limits.summary, text: CONTENT_FORM.limits.text } as const;
+const MAP = CONTENT_FORM.limits.coordinate;
+const MINUTES = CONTENT_FORM.more.attendanceMinutes;
+/** What a character of the lore knows: how many facts the form takes, and how long one may be. The form's own limit. */
+export const CAST_KNOWS = { rows: 20, length: 300 } as const;
+
+export interface FormDraft {
+  kind: ContentKind;
+  title: string;
+  summary: string;
+  text: string;
+  /** The entry's details as the form keeps them: JSON text, empty for none. */
+  data: string;
+  /** Local date and time as a datetime-local input holds it; empty for none. */
+  starts: string;
+  ends: string;
+}
+
+export interface FieldProblem {
+  /** The field's id on the form. */
+  field: string;
+  /** The field's label, for the list beside the save button. */
+  label: string;
+  /** The reason, as the field shows it. */
+  problem: string;
+  /** Nothing is written in it yet: shown on the field only once the person has been in it. */
+  empty: boolean;
+}
+
+const details = (data: string): Record<string, unknown> => {
+  try {
+    const value: unknown = JSON.parse(data || "{}");
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+const record = (value: unknown): Record<string, unknown> | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+const onMap = (value: unknown): boolean => typeof value === "number" && Number.isFinite(value) && value >= -MAP && value <= MAP;
+/** A name the game's tables use: lower-case letters, digits and _. */
+const GAME_NAME = new RegExp(CONTENT_FORM.shapes.creature);
+const WORD = new RegExp(CONTENT_FORM.shapes.attendanceWord);
+
+function line(field: "title" | "summary", label: string, value: string, out: FieldProblem[]): void {
+  const length = value.trim().length;
+  if (!length) out.push({ field, label, problem: `${label} is required.`, empty: true });
+  else if (length > LIMITS[field]) out.push({ field, label, problem: `${length - LIMITS[field]} over the ${LIMITS[field]} characters a ${field} may have.`, empty: false });
+  // a typed value cannot hold a line break; one set by the Writer or pasted by a script can, and the service refuses it
+  else if (/[\r\n]/.test(value)) out.push({ field, label, problem: `A ${field} is one line: take the line break out.`, empty: false });
+}
+
+/** A coordinate pair's problems: `prefix` names the fields (`detail-` for a place, `herald-` for a herald). */
+function spot(prefix: string, who: string, at: Record<string, unknown>, out: FieldProblem[]): void {
+  if (typeof at.planet !== "string" || !at.planet) out.push({ field: `${prefix}planet`, label: `${who} planet`, problem: "Choose a planet.", empty: true });
+  for (const k of ["x", "z"] as const) {
+    if (at[k] === undefined || at[k] === null || at[k] === "") out.push({ field: `${prefix}${k}`, label: `${who} ${k}`, problem: `A number from -${MAP} to ${MAP}.`, empty: true });
+    else if (!onMap(at[k])) out.push({ field: `${prefix}${k}`, label: `${who} ${k}`, problem: `Off the map: from -${MAP} to ${MAP}.`, empty: false });
+  }
+}
+
+/** Every problem of the form, in the order of its fields. An arc's own fields (phases, schedule, pattern) are not looked at. */
+export function formProblems(draft: FormDraft): FieldProblem[] {
+  const out: FieldProblem[] = [];
+  line("title", "Title", draft.title, out);
+  line("summary", "Summary", draft.summary, out);
+  const length = draft.text.trim().length;
+  if (!length) out.push({ field: "text", label: "Text", problem: "Text is required.", empty: true });
+  else if (length > LIMITS.text) out.push({ field: "text", label: "Text", problem: `${length - LIMITS.text} over the ${LIMITS.text} characters a text may have.`, empty: false });
+  const held = details(draft.data);
+  if (draft.kind === "event") {
+    const attendance = record(held.attendance);
+    if (!draft.starts) out.push({ field: "starts", label: "Starts", problem: "A server event needs a start.", empty: true });
+    if (!draft.ends && typeof held.holiday === "string" && held.holiday) out.push({ field: "ends", label: "Ends", problem: "Needed: the holiday is stopped then.", empty: true });
+    else if (!draft.ends && attendance) out.push({ field: "ends", label: "Ends", problem: "Needed: attendance closes and pays then.", empty: true });
+    if (attendance) {
+      const herald = record(attendance.herald) ?? {};
+      spot("herald-", "The herald's", herald, out);
+      // a herald kept from an agent's draft may be a character of the lore (cast): the form leaves it as it is
+      if (typeof herald.cast === "string" && herald.cast) {
+        // nothing to ask for
+      } else if (typeof herald.mobile !== "string" || !herald.mobile) out.push({ field: "herald-mobile", label: "The herald's creature", problem: "Name a creature of the game.", empty: true });
+      else if (!GAME_NAME.test(herald.mobile)) out.push({ field: "herald-mobile", label: "The herald's creature", problem: "The game's name for it: lower-case letters, digits and _.", empty: false });
+      const minutes = attendance.minutes;
+      if (minutes !== undefined && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > MINUTES)) out.push({ field: "attendance-minutes", label: "Minutes within reach", problem: `A whole number from 1 to ${MINUTES}.`, empty: false });
+      if (typeof attendance.word === "string" && attendance.word && !WORD.test(attendance.word)) out.push({ field: "attendance-word", label: "The herald's word", problem: "One word of 2 to 30 letters.", empty: false });
+    }
+  }
+  if (draft.starts && draft.ends && draft.ends < draft.starts) out.push({ field: "ends", label: "Ends", problem: "Ends is before starts.", empty: false });
+  if (draft.kind === "place") spot("detail-", "The place's", held, out);
+  if (draft.kind === "cast") {
+    for (const [key, label] of [["mobile", "Appears as"], ["mood", "Bearing"]] as const) {
+      const value = held[key];
+      if (typeof value === "string" && value && !GAME_NAME.test(value)) out.push({ field: `detail-${key}`, label, problem: "The game's name for it: lower-case letters, digits and _.", empty: false });
+    }
+    // a typed fact cannot run over (the row stops taking letters); one set by the Writer can
+    const knows = Array.isArray(held.knows) ? held.knows : [];
+    if (knows.length > CAST_KNOWS.rows) out.push({ field: "detail-knows", label: "What it knows", problem: `Up to ${CAST_KNOWS.rows} facts.`, empty: false });
+    else if (knows.some((fact) => typeof fact !== "string" || fact.length > CAST_KNOWS.length)) out.push({ field: "detail-knows", label: "What it knows", problem: `A fact is a short text of up to ${CAST_KNOWS.length} characters.`, empty: false });
+  }
+  if (draft.kind === "story" && !(Array.isArray(held.quests) && held.quests.length)) out.push({ field: "story", label: "Steps", problem: "A playable story needs at least one quest with a step.", empty: true });
+  return out;
+}
+
+/** The problem of one field, if it has one. */
+export const problemOf = (problems: readonly FieldProblem[], field: string): FieldProblem | undefined => problems.find((p) => p.field === field);
+
+/** What stands between the form and its save button, as a short list of the fields' labels. Empty: it can be saved. */
+export const stillNeeded = (problems: readonly FieldProblem[]): string[] => [...new Set(problems.map((p) => p.label))];
+
+/** "37 / 80": how much of a field's length is used. */
+export const used = (value: string, field: keyof typeof LIMITS): string => `${value.trim().length} / ${LIMITS[field]}`;

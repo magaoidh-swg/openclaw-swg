@@ -10,8 +10,11 @@ import { changesSomething, PLAYER_ARGS, playersNamed } from "./changes.ts";
 import { guidePrompts, guideResources } from "./guides.ts";
 import { instructions } from "./instructions.ts";
 import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
-import { DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.ts";
-import { roleTokensIn } from "../../packages/core/roles.ts";
+import { BOOK, DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.ts";
+import { limitProblems, limitsText, roleTokensIn, type Role } from "../../packages/core/roles.ts";
+import { groupOf, mustStay, switchedOffRefusal, TOOL_GROUPS } from "../../packages/core/agent-tools.ts";
+import { narrowed, webAgentTools } from "../../packages/core/agent-tools-now.ts";
+import { offeredNow, runTool } from "../../packages/core/mcp.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { nearbyPlayers } from "./rehearsal.ts";
 
@@ -111,6 +114,24 @@ describe("modes", () => {
     expect(roleNamed("gm")).toBe(DEVELOPER);
   });
 
+  it("says of every limit of every role whether it is a refusal or a bound (#468)", () => {
+    expect(limitProblems(MODES)).toEqual([]);
+    // the check itself: a limit with no kind, a refusal that refuses nothing, a bound that opens with a refusal
+    const odd = { ...ROLES[0], name: "odd", limits: [{ text: "It reads." } as never, { kind: "refusal" as const, text: "It reads the logs." }, { kind: "bound" as const, text: "No credits." }] } as Role;
+    expect(limitProblems([odd])).toEqual([
+      'odd: "It reads." does not say whether it is a refusal or a bound',
+      'odd: "It reads the logs." is a refusal that does not say what is never done',
+      'odd: "No credits." is a bound that opens with what is never done',
+    ]);
+    // an agent is told every limit, in the role's order, whichever kind it is
+    for (const r of ROLES) expect(roleOptions(base, r).instructions, r.name).toContain(`Your limits, which this server enforces: ${limitsText(r)} Who you may act on:`);
+    // a sentence that held both is two limits, each with its kind: what Support does for a player, and what it never does
+    const kinds = (name: string) => Object.fromEntries((ROLES.find((r) => r.name === name)?.limits ?? []).map((l) => [l.text, l.kind]));
+    expect(kinds("support")["A player is never killed, frozen, made invulnerable or stripped of skills."]).toBe("refusal");
+    expect(kinds("support")["A player is moved, healed, revived or unfrozen, or given a waypoint."]).toBe("bound");
+    expect(kinds("gamemaster")["It does not heal, move, freeze or kill."]).toBe("refusal");
+  });
+
   for (const r of ROLES) {
     it(`${r.name}: its tools and no other, its limits and its prompt in what the agent is told`, () => {
       const view = roleOptions(base, r);
@@ -120,7 +141,7 @@ describe("modes", () => {
       expect(view.tools.length).toBeLessThan(base.tools.length);
       expect(view.role).toBe(r.name);
       expect(view.instructions.startsWith(`You are connected in the ${r.name} role`)).toBe(true);
-      expect(view.instructions).toContain(`Your limits, which this server enforces: ${r.limits[0]}`);
+      expect(view.instructions).toContain(`Your limits, which this server enforces: ${r.limits[0]?.text}`);
       expect(view.instructions).toContain(`Who you may act on: ${r.actsText}`);
       expect(view.instructions).toContain(instructions(settings));
       expect(view.prompts).toEqual([expect.objectContaining({ name: "system_prompt", text: r.prompt })]);
@@ -182,6 +203,71 @@ describe("modes", () => {
 
   it("refuses a role that names a tool the server does not have", () => {
     expect(() => roleOptions(base, { ...role("narrator"), tools: ["no_such_tool"] })).toThrow(/does not have: no_such_tool/);
+  });
+});
+
+describe("an agent's tools, switched off one by one (#427)", () => {
+  it("are chosen for the agents a page lists whose role names its tools, and every one of their tools stands under a heading", () => {
+    expect(narrowed(BOOK).map((r) => r.name)).toEqual(["qa", "support", "gamemaster", "staff", "author"]);
+    const headings = TOOL_GROUPS.map((g) => g.id);
+    for (const r of narrowed(BOOK)) {
+      for (const tool of r.tools as readonly string[]) {
+        // "other" is what a tool reads as until roles.ts says what it is (TOOL_GROUP): a new tool gets its line there
+        expect(groupOf(BOOK, tool), `${r.name}: ${tool}`).not.toBe("other");
+        expect(headings).toContain(groupOf(BOOK, tool));
+      }
+    }
+    expect(Object.fromEntries(["inspect", "grant", "tell", "player", "world", "chronicle", "ticket", "draft", "eval"].map((t) => [t, groupOf(BOOK, t)]))).toEqual({ inspect: "reads", grant: "gifts", tell: "messages", player: "characters", world: "world", chronicle: "stories", ticket: "tickets", draft: "writing", eval: "code" });
+  });
+
+  it("what must stay: Support's ticket and its own words to a player, and nothing of any other agent", () => {
+    expect(Object.keys(mustStay(role("support")))).toEqual(["ticket", "tell"]);
+    for (const name of ["qa", "gamemaster", "staff", "author"]) expect(mustStay(role(name)), name).toEqual({});
+  });
+
+  it("the page's list of this server has each agent with its count, each tool with its first line and what the role holds of it", () => {
+    const words = base.tools.map((t) => ({ name: t.name, ...(t.label ? { label: t.label } : {}), description: t.description }));
+    const saved = { "agent.tools.off.support": { value: '["grant","sql"]', by: "operator", updated: "2026-12-18T10:00:00.000Z" } };
+    const view = webAgentTools(BOOK, saved, { ruleset: "custom" }, words);
+    expect(view.agents.map((a) => [a.title, a.total, a.off])).toEqual([
+      ["Tester", toolsOf("qa").length, 0],
+      ["Support", toolsOf("support").length, 1],
+      ["Game master", toolsOf("gamemaster").length, 0],
+      ["Sandbox", toolsOf("staff").length, 0],
+      ["Writer", toolsOf("author").length, 0],
+    ]);
+    const support = view.agents[1]?.tools ?? [];
+    expect(support.find((t) => t.name === "grant")).toMatchObject({ group: "gifts", on: false, only: { arg: "kind", values: ["static_item", "template"] } });
+    expect(support.filter((t) => t.locked).map((t) => t.name)).toEqual(["ticket", "tell"]);
+    for (const a of view.agents) for (const t of a.tools) expect(t.about.length, `${a.mode}: ${t.name}`).toBeGreaterThan(10);
+    expect(view.groups.map((g) => g.id)).toEqual(["reads", "messages", "gifts", "characters", "world", "stories", "tickets", "writing", "code"]);
+    // a tool is a read for the agent that may only read with it: the news for all but the Game Master, QA's stories
+    const heading = (mode: string, tool: string) => view.agents.find((a) => a.mode === mode)?.tools.find((t) => t.name === tool)?.group;
+    expect([heading("gamemaster", "news"), heading("support", "news"), heading("author", "news")]).toEqual(["messages", "reads", "reads"]);
+    expect([heading("qa", "story"), heading("qa", "world"), heading("gamemaster", "story"), heading("gamemaster", "world")]).toEqual(["reads", "reads", "stories", "world"]);
+    expect([heading("support", "chronicle"), heading("support", "lore"), heading("qa", "eval")]).toEqual(["stories", "reads", "code"]);
+  });
+
+  it("the guard is the same code for every role of this driver: off the list, refused when called, and the narrator follows the Game Master's row", async () => {
+    const off: Record<string, string[]> = { gamemaster: ["narrate", "scene"], staff: ["grant"] };
+    const ctx = { testCharacters: () => [], toolsOff: (mode: string) => off[mode] ?? [] };
+    /** What a view offers now, and the role's own list without some tools: both in one order. */
+    const offered = async (name: string) => (await offeredNow(roleOptions(base, role(name), ctx))).tools.map((t) => t.name).sort();
+    const without = (name: string, ...gone: string[]) => toolsOf(name).filter((t) => !gone.includes(t)).sort();
+    const gm = roleOptions(base, role("gamemaster"), ctx);
+    const told = await offeredNow(gm);
+    expect(await offered("gamemaster")).toEqual(without("gamemaster", "narrate", "scene"));
+    expect(without("gamemaster", "narrate", "scene")).toHaveLength(toolsOf("gamemaster").length - 2);
+    expect(/Your tools are ([^.]*)\./.exec(told.instructions)?.[1]?.split(", ")).toEqual(told.tools.map((t) => t.name));
+    expect((await runTool(gm, "scene", { action: "list" }, { id: "1", client: "agent" })).text).toBe(`error: ${switchedOffRefusal("scene")}`);
+    // the words-only part of the Game Master (#326) has no row of its own
+    const narrator = roleOptions(base, role("narrator"), ctx);
+    expect(toolsOf("narrator")).toContain("narrate");
+    expect(await offered("narrator")).toEqual(without("narrator", "narrate"));
+    expect((await runTool(narrator, "narrate", { player: "kira", text: "The wind rises." }, { id: "2", client: "agent" })).text).toBe(`error: ${switchedOffRefusal("narrate")}`);
+    // another agent's row is its own
+    expect(await offered("staff")).toEqual(without("staff", "grant"));
+    expect(await offered("support")).toEqual(without("support"));
   });
 });
 

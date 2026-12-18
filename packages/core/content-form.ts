@@ -1,0 +1,346 @@
+/**
+ * A content entry's fields, described once (#433).
+ *
+ *   the checks' own constants (store.ts, content.ts, arc.ts, world.ts, pattern.ts, schedule.ts, attendance.ts, scope.ts, news.ts)
+ *     → CONTENT_FORM: every limit, every list of choices and every shape of a name
+ *       → contentSchema(): the JSON Schema of an entry, read by the tool `draft` (its parameters)
+ *       → apps/web/src/lib/content-form.generated.ts (`bun run gen`): the same two for the pages, which cannot
+ *         import this package: the form's rules (arc-form.ts, lore-form.ts) and the form tools the Writer is
+ *         offered read it there
+ *
+ * Nothing here decides: the checks do, when an entry is saved or checked (content-check.ts). This says the same
+ * numbers and names to whoever fills a form in, a person or an agent, and packages/core/content-form.test.ts holds
+ * every one of them to what the checks refuse. Pure: no I/O.
+ */
+import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_COUNT_MAX, ARC_REWARD_KINDS, ARC_REWARD_NAME, ARC_REWARDS_MAX, RESOURCE_PLANET, RESOURCE_TYPE } from "./arc.js";
+import { ATTENDANCE_MINUTES_DEFAULT, ATTENDANCE_MINUTES_MAX, ATTENDANCE_WORD, EVENT_REWARD_COUNT_MAX } from "./attendance.js";
+import { RESOURCE_DAYS_MAX } from "./conditions.js";
+import { CONTENT_DATA_MAX } from "./content.js";
+import { HOLIDAY_NAMES } from "./holidays.js";
+import { NEWS_DAYS, NEWS_DAYS_MAX, NEWS_PLANET, NEWS_TEXT_MAX } from "./news.js";
+import { PATTERN_CLASS, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "./pattern.js";
+import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "./schedule.js";
+import { SCOPE_PLANETS_MAX } from "./scope.js";
+import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "./store.js";
+import { LAIR_TYPE, WORLD_ABOUT_MAX, WORLD_CAST, WORLD_CHANGES_MAX, WORLD_COORDINATE_MAX, WORLD_COUNT_MAX, WORLD_KINDS, WORLD_LEVEL_MAX, WORLD_MOBILE, WORLD_MOOD, WORLD_NAME_MAX, WORLD_PLANET, WORLD_POINTS_MAX, WORLD_RADIUS_MAX, WORLD_REGION, WORLD_RESPAWN_MAX, WORLD_RESPAWN_MIN, WORLD_SIDES, WORLD_TEMPLATE, WORLD_WEATHERS, WORLD_YAW_MAX, WORLD_YAW_MIN } from "./world.js";
+
+/** Every limit, choice and shape of a content entry's fields. Each value is a constant one of the checks uses. */
+export const CONTENT_FORM = {
+  kinds: [...CONTENT_KINDS],
+  /** The limits of an entry's own fields and of an arc's. */
+  limits: {
+    title: CONTENT_TITLE_MAX,
+    summary: CONTENT_SUMMARY_MAX,
+    text: CONTENT_TEXT_MAX,
+    /** The structured fields together, as they are stored. */
+    data: CONTENT_DATA_MAX,
+    audience: ARC_AUDIENCE_MAX,
+    phases: ARC_PHASES_MAX,
+    phaseTitle: ARC_PHASE_TITLE_MAX,
+    phaseText: ARC_PHASE_TEXT_MAX,
+    phaseDays: ARC_PHASE_DAYS_MAX,
+    count: ARC_COUNT_MAX,
+    counts: ARC_COUNTS_MAX,
+    rewards: ARC_REWARDS_MAX,
+    rewardCount: ARC_REWARD_COUNT_MAX,
+    untilDays: RESOURCE_DAYS_MAX,
+    outcomesMin: ARC_OUTCOMES_MIN,
+    outcomesMax: ARC_OUTCOMES_MAX,
+    outcomeLabel: ARC_OUTCOME_LABEL_MAX,
+    worldChanges: WORLD_CHANGES_MAX,
+    worldCount: WORLD_COUNT_MAX,
+    worldRadius: WORLD_RADIUS_MAX,
+    worldName: WORLD_NAME_MAX,
+    worldAbout: WORLD_ABOUT_MAX,
+    warPoints: WORLD_POINTS_MAX,
+    level: WORLD_LEVEL_MAX,
+    coordinate: WORLD_COORDINATE_MAX,
+    yawMin: WORLD_YAW_MIN,
+    yawMax: WORLD_YAW_MAX,
+    patternClasses: PATTERN_CLASSES_MAX,
+    patternDays: RESOURCE_DAYS_MAX,
+    /** The fewest days left a pattern asks of a type when it names none. */
+    patternDaysDefault: PATTERN_MIN_DAYS_DEFAULT,
+    scheduleMaxDays: SCHEDULE_MAX_DAYS,
+    schedulePlayers: SCHEDULE_PLAYERS_MAX,
+    scheduleMinutes: SCHEDULE_MINUTES_MAX,
+    scheduleAfterDays: SCHEDULE_AFTER_DAYS_MAX,
+    scheduleFollows: SCHEDULE_FOLLOWS_MAX,
+    scheduleNotWith: SCHEDULE_NOT_WITH_MAX,
+  },
+  /** The limits of the other kinds' fields: a world change's delay, an event's attendance, where an entry applies, a headline. */
+  more: {
+    /** The most planets "where it applies" may name. */
+    planets: SCOPE_PLANETS_MAX,
+    respawnMin: WORLD_RESPAWN_MIN,
+    respawnMax: WORLD_RESPAWN_MAX,
+    attendanceMinutes: ATTENDANCE_MINUTES_MAX,
+    attendanceMinutesDefault: ATTENDANCE_MINUTES_DEFAULT,
+    eventRewardCount: EVENT_REWARD_COUNT_MAX,
+    /** A headline of the news: its length, and how many days it is news. */
+    newsText: NEWS_TEXT_MAX,
+    newsDays: NEWS_DAYS_MAX,
+    newsDaysDefault: NEWS_DAYS,
+  },
+  choices: {
+    rewardKinds: [...ARC_REWARD_KINDS],
+    worldKinds: [...WORLD_KINDS],
+    sides: [...WORLD_SIDES],
+    weathers: [...WORLD_WEATHERS],
+    /** The slots a pattern's words may hold. */
+    slots: [...PATTERN_SLOTS],
+    holidays: [...HOLIDAY_NAMES],
+  },
+  /** The shape a name is taken in, as the source of a regular expression. A name that passes is still looked up in the game. */
+  shapes: {
+    /** An item, an experience type or a buff, as a reward names it. */
+    rewardName: ARC_REWARD_NAME.source,
+    creature: WORLD_MOBILE.source,
+    cast: WORLD_CAST.source,
+    template: WORLD_TEMPLATE.source,
+    lair: LAIR_TYPE.source,
+    planet: WORLD_PLANET.source,
+    region: WORLD_REGION.source,
+    mood: WORLD_MOOD.source,
+    resourceType: RESOURCE_TYPE.source,
+    resourcePlanet: RESOURCE_PLANET.source,
+    resourceClass: PATTERN_CLASS.source,
+    outcomeId: ARC_OUTCOME_ID.source,
+    contentId: CONTENT_ID.source,
+    attendanceWord: ATTENDANCE_WORD.source,
+    newsPlanet: NEWS_PLANET.source,
+  },
+} as const;
+
+type Json = Record<string, unknown>;
+
+const L = CONTENT_FORM.limits;
+const M = CONTENT_FORM.more;
+const C = CONTENT_FORM.choices;
+const S = CONTENT_FORM.shapes;
+
+const line = (max: number, description: string): Json => ({ type: "string", minLength: 1, maxLength: max, description });
+const whole = (min: number, max: number, description: string): Json => ({ type: "integer", minimum: min, maximum: max, description });
+const name = (pattern: string, description: string): Json => ({ type: "string", pattern, description });
+const coordinate = (axis: string): Json => ({ type: "number", minimum: -L.coordinate, maximum: L.coordinate, description: `${axis}, from -${L.coordinate} to ${L.coordinate}: a point a player can stand on.` });
+
+/** An entry's own fields, whatever its kind: the ones every form has. */
+export function commonFields(): Json {
+  return {
+    title: line(L.title, `One line of up to ${L.title} characters.`),
+    summary: line(L.summary, `One or two sentences an agent can skim: one line of up to ${L.summary} characters.`),
+    text: { type: "string", minLength: 1, maxLength: L.text, description: `The content itself, up to ${L.text} characters.` },
+  };
+}
+
+/** When an entry runs and where it applies: beside its own fields, not in `data`. */
+export function placingFields(): Json {
+  return {
+    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
+    ends: { type: "string", description: "Events and arcs: when it ends." },
+    planets: {
+      type: "array",
+      maxItems: M.planets,
+      items: name(S.planet, "A planet, as the game names it: tatooine."),
+      description: "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday.",
+    },
+  };
+}
+
+/** A headline of the news, as the News page's form and the tool `news` take one. */
+export function newsFields(): Json {
+  return {
+    text: line(M.newsText, `The headline: one or two sentences as a news bulletin would put it, one line of up to ${M.newsText} characters.`),
+    planet: name(S.newsPlanet, "The planet it is news on, as the game names it: naboo. Left out or empty: everywhere."),
+    days: { type: "number", minimum: 1, maximum: M.newsDays, description: `How many days it is news, from 1 to ${M.newsDays} (${M.newsDaysDefault} when left out).` },
+  };
+}
+
+/** One reward of an arc's phase. */
+export function rewardSchema(): Json {
+  return {
+    type: "object",
+    required: ["kind"],
+    additionalProperties: false,
+    properties: {
+      kind: { type: "string", enum: C.rewardKinds, description: "What is paid: credits and xp need count; static_item, xp and buff need name." },
+      name: name(S.rewardName, "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."),
+      count: whole(1, L.rewardCount, "The amount of credits or experience, or how many of the item."),
+    },
+  };
+}
+
+/** One world change of an arc's phase: what the phase puts into the world while it runs. */
+export function worldChangeSchema(): Json {
+  return {
+    type: "object",
+    required: ["kind"],
+    additionalProperties: false,
+    properties: {
+      kind: { type: "string", enum: C.worldKinds, description: "npc: characters kept at a place. object: a thing placed there. lair: one of the game's lairs. weather: a planet's weather. gcw: a push on a region's war score." },
+      planet: name(S.planet, "The planet, as the game names it: tatooine. Not for a gcw push that names region."),
+      x: coordinate("x"),
+      z: coordinate("z"),
+      mobile: name(S.creature, "npc: the creature (catalog kind=creature), or cast, never both."),
+      cast: name(S.cast, "npc: the id of a cast entry of the lore, in place of mobile."),
+      name: { type: "string", maxLength: L.worldName, description: `npc, object: the name shown, one line of up to ${L.worldName} characters.` },
+      count: whole(1, L.worldCount, "npc: how many."),
+      radius: whole(0, L.worldRadius, "npc: how far around the point they stand, in metres."),
+      level: whole(1, L.level, "npc: their level. lair: the level of what it spawns (needed)."),
+      attackable: { type: "boolean", description: "npc: can be fought." },
+      respawn: whole(M.respawnMin, M.respawnMax, "npc: seconds until one that was defeated is back."),
+      wander: { type: "boolean", description: "npc: walks around the point." },
+      listens: { type: "boolean", description: "npc: one an agent speaks through. Never with answers, attackable or a count above 1." },
+      answers: { type: "boolean", description: "npc: one that answers players by itself. Needs cast or about." },
+      about: { type: "string", maxLength: L.worldAbout, description: `npc: who it is, for one that answers by itself, up to ${L.worldAbout} characters.` },
+      mood: name(S.mood, "npc: its bearing, as the game names it."),
+      yaw: whole(L.yawMin, L.yawMax, "npc, object: the way it faces, in degrees."),
+      template: name(S.template, "object: the server object template, under object/static/ or object/tangible/."),
+      lair: name(S.lair, "lair: the lair type, a table of the game's datatables/npc_lair/, such as bantha_herd."),
+      weather: { type: "string", enum: C.weathers, description: "weather: what the whole planet gets." },
+      side: { type: "string", enum: C.sides, description: "gcw: the side that gains." },
+      points: whole(1, L.warPoints, "gcw: the points it gains."),
+      region: name(S.region, "gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the region at that point."),
+      onMap: { type: "object", description: "npc, object, lair: list the place on the planetary map while the phase runs.", required: ["name", "category"], additionalProperties: false, properties: { name: line(L.worldName, "As players read it on the map."), category: { type: "string", description: "One of the game's map categories." } } },
+    },
+  };
+}
+
+/** One phase of an arc. */
+export function phaseSchema(): Json {
+  const outcome = (when: string): Json => name(S.outcomeId, `The last phase only: the id of the outcome the arc ends with when the phase ends on ${when}.`);
+  return {
+    type: "object",
+    required: ["title", "text"],
+    additionalProperties: false,
+    properties: {
+      title: line(L.phaseTitle, `One line of up to ${L.phaseTitle} characters.`),
+      text: { type: "string", minLength: 1, maxLength: L.phaseText, description: `What is true while the phase runs and what a game master should stage, up to ${L.phaseText} characters.` },
+      days: { type: "number", exclusiveMinimum: 0, maximum: L.phaseDays, description: "Ends the phase by the clock." },
+      count: whole(1, L.count, "Ends the phase when that many are counted. Needs counts."),
+      counts: line(L.counts, `What is counted, in a few words: up to ${L.counts} characters.`),
+      atLeastDays: { type: "number", exclusiveMinimum: 0, maximum: L.phaseDays, description: "With count: the phase does not end on its count before that many days. Never more than days." },
+      rewards: { type: "array", maxItems: L.rewards, description: "Paid to everyone in the phase's ledger when it ends.", items: rewardSchema() },
+      until: {
+        type: "object",
+        description: "Ends the phase on a fact of the game: a resource type is gone, or has days left or fewer.",
+        required: ["kind", "type"],
+        additionalProperties: false,
+        properties: {
+          kind: { type: "string", enum: ["resource"] },
+          type: name(S.resourceType, "The resource type's name as the resource report gives it, such as Oxaxis."),
+          planet: name(S.resourcePlanet, "Gone from this planet; left out, from every planet."),
+          days: whole(1, L.untilDays, "Days left or fewer; left out, gone."),
+        },
+      },
+      world: { type: "array", maxItems: L.worldChanges, description: "What the phase puts into the world while it runs.", items: worldChangeSchema() },
+      onTime: outcome("its days"),
+      onCount: outcome("its count"),
+      onFact: outcome("its until"),
+    },
+  };
+}
+
+/** An arc's structured fields: phases, how it can end, when it runs, a pattern, who it is for. */
+export function arcFields(): Json {
+  const id = name(S.contentId, "The id of an entry of the lore.");
+  return {
+    phases: { type: "array", minItems: 1, maxItems: L.phases, description: "An arc: its phases, in order.", items: phaseSchema() },
+    outcomes: {
+      type: "array",
+      minItems: L.outcomesMin,
+      maxItems: L.outcomesMax,
+      description: "An arc: the ways it can end, or left out.",
+      items: { type: "object", required: ["id", "label"], additionalProperties: false, properties: { id: name(S.outcomeId, 'Such as "held".'), label: line(L.outcomeLabel, `What the news says: one line of up to ${L.outcomeLabel} characters.`) } },
+    },
+    audience: line(L.audience, `An arc: who it is for, one line of up to ${L.audience} characters.`),
+    schedule: {
+      type: "object",
+      description: "An arc: when it runs. A person still starts it. Not with pattern.",
+      additionalProperties: false,
+      properties: {
+        startBy: { type: "string", format: "date-time", description: "Not started by then, it is missed." },
+        maxDays: whole(1, L.scheduleMaxDays, "It ends after that many days at the latest."),
+        players: { type: "object", additionalProperties: false, description: "Characters online: min, max or both.", properties: { min: whole(0, L.schedulePlayers, "At least."), max: whole(0, L.schedulePlayers, "At most."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
+        follows: {
+          type: "array",
+          maxItems: L.scheduleFollows,
+          description: "It follows other arcs.",
+          items: { type: "object", required: ["arc"], additionalProperties: false, properties: { arc: { type: "array", minItems: 1, maxItems: L.scheduleFollows, items: id }, outcomes: { type: "array", maxItems: 8, items: name(S.outcomeId, "An outcome's id.") }, afterDays: whole(0, L.scheduleAfterDays, "Days more.") } },
+        },
+        notWith: { type: "array", maxItems: L.scheduleNotWith, description: "Arcs it does not run with.", items: id },
+        during: name(S.contentId, "The id of an event of the lore it runs during."),
+        endsWithEvent: { type: "boolean", description: "It ends when that event ends. Needs during." },
+        hold: { type: "object", required: ["playersBelow"], additionalProperties: false, description: "It stands still while few are online.", properties: { playersBelow: whole(1, L.schedulePlayers, "Fewer characters online than this."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
+        repeat: { type: "string", enum: ["yearly"] },
+      },
+    },
+    pattern: {
+      type: "object",
+      description: `An arc written once for every new resource type that fits; its words hold the slots ${C.slots.join(" ")}. No schedule and no dates.`,
+      required: ["classes"],
+      additionalProperties: false,
+      properties: {
+        classes: { type: "array", minItems: 1, maxItems: L.patternClasses, items: name(S.resourceClass, "A resource class as the game's tables name it: iron_kammris.") },
+        planet: name(S.resourcePlanet, "Only types on this planet."),
+        rare: { type: "boolean", description: "Rare types only." },
+        minDays: whole(1, L.patternDays, `The fewest days left a type may have (${L.patternDaysDefault} when left out).`),
+      },
+    },
+  };
+}
+
+/** The other kinds' structured fields: a place, a cast member, an event. */
+export function otherFields(): Json {
+  return {
+    planet: name(S.planet, "A place: its planet, as the game names it."),
+    x: coordinate("A place: x"),
+    z: coordinate("A place: z"),
+    // a cast member's names are looked up in the game when it is saved; no check of its shape stands before that
+    mobile: { type: "string", description: "A cast member: the creature it appears as (catalog kind=creature)." },
+    mood: { type: "string", description: "A cast member: its bearing, as the game names it." },
+    knows: { type: "array", items: { type: "string" }, description: "A cast member: short facts it knows. When it answers players by itself, it knows nothing beyond them." },
+    holiday: { type: "string", enum: C.holidays, description: "An event: one of the game's own holidays, started on starts and stopped on ends." },
+    attendance: {
+      type: "object",
+      description: "An event that counts who came and pays each the same token when it ends. Needs ends.",
+      required: ["herald", "reward"],
+      additionalProperties: false,
+      properties: {
+        herald: {
+          type: "object",
+          description: "The character who counts who came. It always listens and cannot be fought.",
+          required: ["planet", "x", "z"],
+          additionalProperties: false,
+          properties: {
+            planet: name(S.planet, "Its planet."),
+            x: coordinate("x"),
+            z: coordinate("z"),
+            mobile: name(S.creature, "The creature, or cast."),
+            cast: name(S.cast, "The id of a cast entry of the lore, in place of mobile."),
+            name: { type: "string", maxLength: L.worldName },
+            yaw: whole(L.yawMin, L.yawMax, "The way it faces, in degrees."),
+            mood: name(S.mood, "Its bearing."),
+            onMap: { type: "object" },
+          },
+        },
+        minutes: whole(1, M.attendanceMinutes, `How long near the herald counts as present (${M.attendanceMinutesDefault} when left out).`),
+        word: name(S.attendanceWord, "One word a player says to the herald to be counted."),
+        reward: { type: "object", required: ["kind", "name"], additionalProperties: false, properties: { kind: { type: "string", enum: ["badge", "static_item"] }, name: { type: "string", description: "One of the game's tokens an event pays." }, count: whole(1, M.eventRewardCount, "How many each attendee gets; 1 for a badge.") } },
+      },
+    },
+  };
+}
+
+/** Every structured field `data` may hold, by its name: an arc's and the other kinds'. A story's quests are the driver's (its steps are its tools'). */
+export function dataFields(): Json {
+  return { ...arcFields(), ...otherFields() };
+}
+
+/** What the pages get (`bun run gen` writes it to apps/web/src/lib/content-form.generated.ts). */
+export function formDefinition(): Json {
+  return {
+    ...CONTENT_FORM,
+    schema: { common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), news: newsFields() },
+  };
+}

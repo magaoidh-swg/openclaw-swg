@@ -93,7 +93,7 @@ export interface Tell {
   text: string;
   /** Where the sender stood, when the game said. */
   where?: string;
-  /** The name it was routed to or refused for, as the Team page spells it; none when there is no such name. */
+  /** The name it was routed to or refused for, as the Agents page spells it; none when there is no such name. */
   name?: string;
   /** That name's mode when the tell came. */
   mode?: string;
@@ -120,7 +120,7 @@ export const TELL_TEXT_MAX = 2000;
 export interface Turn {
   n: number;
   kind: TurnKind;
-  /** The name that was told, as the Team page spells it, and its mode when the turn was queued. */
+  /** The name that was told, as the Agents page spells it, and its mode when the turn was queued. */
   name: string;
   mode: string;
   /** The player who asked, lower case: the only character the turn may act on. */
@@ -591,7 +591,7 @@ export interface Agent {
   created: string;
   /** The mode of an agent the product defines; absent for one made by hand. */
   defined?: string;
-  /** Whether it has a connection key made on the Team page. */
+  /** Whether it has a connection key made on the Agents page. */
   keyed: boolean;
   /** When it was switched off, and by whom. An agent that is off is refused, whatever key it comes with. */
   off?: string;
@@ -645,7 +645,76 @@ export interface CallFilter {
   ticket?: number;
   /** Only calls made in this turn of the runner. */
   turn?: number;
+  /** Only calls made in one of these turns. */
+  turns?: readonly number[];
   limit?: number;
+}
+
+/**
+ * What a page of a list is asked for (issue #455). The service pages the records that grow with the game's
+ * traffic (calls, events, turns, tells, gifts): the page of the web application asks for one page of rows, and
+ * the text filter, the selects and the sort are applied to the whole record, never to the rows already read.
+ */
+export interface PageAsk {
+  /** Rows to skip. Past the end, the last page is given. */
+  offset: number;
+  /** Rows a page: 1 to `PAGE_LIMIT_MAX`. */
+  limit: number;
+  /** The text filter: every word must be in the row, whatever its case. */
+  q?: string;
+  /** One of the sorts the list offers, by its id. Without it: newest first. */
+  sort?: { by: string; dir: "asc" | "desc" };
+  /** A row's number: the page that row is on is given, whatever `offset` says. Only in the order by number, and only when the filters leave the row in. */
+  at?: number;
+}
+
+/** The most rows one page holds. */
+export const PAGE_LIMIT_MAX = 100;
+/** The longest text filter, and how many of its words are looked for. */
+export const PAGE_TEXT_MAX = 100;
+export const PAGE_WORDS_MAX = 8;
+
+/** One page: its rows, the offset they start at (the one asked for, or the last page's), how many rows the filters leave, and how many there are without them. */
+export interface Paged<T> {
+  rows: T[];
+  offset: number;
+  matched: number;
+  total: number;
+}
+
+/** A choice of a select filter: a value the whole record has, how many rows have it, and its word when the store knows one (an agent's name). */
+export interface Choice {
+  value: string;
+  count: number;
+  word?: string;
+}
+
+/** The sorts each paged list offers. The first is its order when none is chosen, newest first. */
+export const CALL_SORTS = ["when", "tool", "took", "for"] as const;
+export const EVENT_SORTS = ["when", "type", "character", "scene"] as const;
+export const TURN_SORTS = ["when"] as const;
+export const TELL_SORTS = ["when", "from", "to"] as const;
+export const GIFT_SORTS = ["when", "to", "worth"] as const;
+export const APPROVAL_SORTS = ["no", "when"] as const;
+
+/** What narrows a page of calls beside the text: who made it (an agent's id, or the role of a call no agent's key came with), the tool, how it ended. */
+export interface CallNarrow {
+  who?: string;
+  tool?: string;
+  result?: "ok" | "failed";
+}
+
+/** What narrows a page of approvals beside the text: who asked (as `CallNarrow.who`), the tool, and how it ended (its state). */
+export interface ApprovalNarrow {
+  who?: string;
+  tool?: string;
+  ended?: ApprovalState;
+}
+
+/** What narrows a page of gifts beside the text: where it came from, and how it stands. */
+export interface GiftNarrow {
+  source?: GiftSource;
+  state?: GiftState;
 }
 
 /** Character names are stored lower-case, as the tools take them. */
@@ -699,8 +768,8 @@ export interface Store {
   readonly where: string;
   openStory(story: { id: string; player: string; title: string; brief: string }, now: string): Promise<Story>;
   getStory(id: string): Promise<Story | undefined>;
-  /** Archived stories are left out, unless `archived` is "with" (them too) or "only". */
-  listStories(filter: { player?: string; status?: "open" | "closed"; archived?: "with" | "only" }): Promise<Array<Story & { notes: number; lastNote?: string }>>;
+  /** Archived stories are left out, unless `archived` is "with" (them too) or "only". The latest activity first: 50 of them, or `limit` up to 500. */
+  listStories(filter: { player?: string; status?: "open" | "closed"; archived?: "with" | "only"; limit?: number }): Promise<Array<Story & { notes: number; lastNote?: string }>>;
   setBrief(id: string, brief: string, now: string): Promise<void>;
   addNote(id: string, kind: string, text: string, now: string): Promise<void>;
   notes(id: string, last: number): Promise<StoryNote[]>;
@@ -711,6 +780,10 @@ export interface Store {
   recordCall(call: ToolCall): Promise<void>;
   /** Newest first. */
   calls(filter: CallFilter): Promise<ToolCall[]>;
+  /** One page of the calls `scope` leaves (issue #455): `narrow` and the text are the list's own filters, counted apart from the scope. */
+  callsPage(scope: CallFilter, narrow: CallNarrow, ask: PageAsk): Promise<Paged<ToolCall>>;
+  /** The choices of the calls' selects, counted over every call `scope` leaves. */
+  callChoices(scope: CallFilter): Promise<{ who: Choice[]; tool: Choice[]; result: Choice[] }>;
   /** Create a piece of content as a draft, or write a new version of an existing one (its state is kept). */
   saveContent(c: Omit<Content, "state" | "created" | "updated" | "version">, by: string, now: string): Promise<Content>;
   getContent(id: string): Promise<Content | undefined>;
@@ -794,8 +867,8 @@ export interface Store {
   /** Add a world change. False when one with its key is already there (and not removed). */
   addWorldChange(c: Pick<WorldChange, "id" | "key" | "arc" | "phase" | "kind" | "spec">, now: string): Promise<boolean>;
   getWorldChange(id: string): Promise<WorldChange | undefined>;
-  /** Oldest first. Without states: every change that is not removed. */
-  worldChanges(filter?: { arc?: string; states?: readonly WorldState[]; limit?: number }): Promise<WorldChange[]>;
+  /** Oldest first; with `newest`, the last changed first. Without states: every change that is not removed. */
+  worldChanges(filter?: { arc?: string; states?: readonly WorldState[]; limit?: number; newest?: boolean }): Promise<WorldChange[]>;
   updateWorldChange(id: string, change: { state?: WorldState; objects?: string; boot?: string | null; result?: string }, now: string): Promise<void>;
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
@@ -827,6 +900,9 @@ export interface Store {
   updateNews(id: string, change: Partial<Pick<Headline, "text" | "planet" | "expires" | "state">>, now: string): Promise<void>;
   addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
   events(filter: EventFilter): Promise<GameEvent[]>;
+  /** One page of the events `scope` leaves (issue #455). */
+  eventsPage(scope: EventFilter, narrow: { type?: string }, ask: PageAsk): Promise<Paged<GameEvent>>;
+  eventChoices(scope: EventFilter): Promise<{ type: Choice[] }>;
   /**
    * Keep a call that needs a person. It is `waiting`, unless `decided` says a person already stood
    * behind it (the operator's own call): then it is recorded as it ended.
@@ -835,6 +911,9 @@ export interface Store {
   getApproval(id: number): Promise<Approval | undefined>;
   /** Newest first. */
   approvals(filter?: ApprovalFilter): Promise<Approval[]>;
+  /** One page of the approvals `scope` leaves (issue #465), as `callsPage`: what was decided, or what ran without asking. */
+  approvalsPage(scope: ApprovalFilter, narrow: ApprovalNarrow, ask: PageAsk): Promise<Paged<Approval>>;
+  approvalChoices(scope: ApprovalFilter): Promise<{ who: Choice[]; tool: Choice[]; ended: Choice[] }>;
   /** A person's decision on a waiting approval. False when it was not waiting any more: then nothing changed. */
   decideApproval(id: number, state: "approved" | "refused", by: string, now: string, result?: string): Promise<boolean>;
   /** How an approved call ended. */
@@ -848,8 +927,13 @@ export interface Store {
   getTicket(id: number): Promise<Ticket | undefined>;
   /** Newest first. `open`: true for every ticket that is not closed, false for the closed ones. */
   tickets(filter?: { states?: readonly TicketState[]; open?: boolean; player?: string; limit?: number }): Promise<Ticket[]>;
-  /** Write what a move changed (packages/core/ticket.ts decides the moves). `mark`: the newest call of the activity log now. */
-  updateTicket(id: number, change: TicketChange & { mark?: number }, now: string): Promise<void>;
+  /**
+   * Write what a move changed (packages/core/ticket.ts decides the moves). `mark`: the newest call of the activity log now.
+   * Every write counts the ticket's `version` up. `was`: the version the move was decided from. The change is written only
+   * while the ticket still has it, so of two moves decided from the same reading one is written and the other is not
+   * (#410). False: nothing was written.
+   */
+  updateTicket(id: number, change: TicketChange & { mark?: number }, now: string, was?: Pick<Ticket, "version">): Promise<boolean>;
   /** Add one line to a ticket's timeline. */
   addTicketEntry(ticket: number, e: Pick<TicketEntry, "kind" | "who" | "text" | "data">, now: string): Promise<void>;
   /** A ticket's timeline, oldest first. */
@@ -868,6 +952,9 @@ export interface Store {
   dropPromises(ref: string, now: string): Promise<number>;
   /** Newest first. */
   gifts(filter?: GiftFilter): Promise<Gift[]>;
+  /** One page of the gifts `scope` leaves (issue #455). */
+  giftsPage(scope: GiftFilter, narrow: GiftNarrow, ask: PageAsk): Promise<Paged<Gift>>;
+  giftChoices(scope: GiftFilter): Promise<{ source: Choice[]; state: Choice[] }>;
   /** The credits' worth of what the filter matches: what a budget has used. */
   giftSum(filter?: GiftFilter): Promise<number>;
   /** Add an agent with the hash of its token, or `NO_KEY` and its id for one with no key yet. */
@@ -889,6 +976,8 @@ export interface Store {
   addTell(t: Omit<Tell, "n" | "answered">): Promise<number | undefined>;
   /** Newest first. */
   tells(filter?: TellFilter): Promise<Tell[]>;
+  /** One page of the tells `scope` leaves (issue #455). */
+  tellsPage(scope: TellFilter, ask: PageAsk): Promise<Paged<Tell>>;
   /** The sender of this tell was told why they were refused. */
   markTellAnswered(n: number, now: string): Promise<void>;
   /** When this character was last told why they were refused. */
@@ -916,6 +1005,9 @@ export interface Store {
   turnByToken(hash: string): Promise<Turn | undefined>;
   /** Newest first. */
   turns(filter?: TurnFilter): Promise<Turn[]>;
+  /** One page of the turns `scope` leaves (issue #455). `ask.at`: the page a turn is on. */
+  turnsPage(scope: TurnFilter, narrow: { kind?: string }, ask: PageAsk): Promise<Paged<Turn>>;
+  turnChoices(scope: TurnFilter): Promise<{ kind: Choice[] }>;
   /** Count one tool call of a running turn; the count it has now. Undefined: it is not running. */
   countTurnCall(n: number): Promise<number | undefined>;
   /**
@@ -925,6 +1017,13 @@ export interface Store {
   endTurn(n: number, end: { state: TurnState; now: string; reply?: string; why?: string; tokensIn?: number; tokensOut?: number; tokensCached?: number; model?: string; stoppedBy?: string; cost?: number }): Promise<boolean>;
   /** What a turn was given when it was claimed: its name's prompt ("v2", "built-in") and the lessons' numbers. */
   turnRanWith(n: number, w: { prompt: string; lessons: readonly number[] }): Promise<void>;
+  /**
+   * Keep what a turn was given for itself when it was claimed (#436): its own part of the prompt (`keptGiven` in
+   * turns.ts, already cut to its limit). Deleted with the turn.
+   */
+  keepTurnGiven(n: number, given: string): Promise<void>;
+  /** What a turn was given for itself; undefined for a turn that has none kept (one claimed before store migration 44). */
+  turnGiven(n: number): Promise<string | undefined>;
   /** A turn that ended as done whose reply could not be sent: it becomes undelivered, with why. */
   turnUndelivered(n: number, why: string, now: string): Promise<void>;
   /** Turns of a lane that have ended, newest `limit`, oldest first: the session the next turn reads. */
@@ -1035,6 +1134,29 @@ function rulesetUpgrade(now: string): string {
   ];
   const used = ["name", "turn", "tool_call", "setting", "gift", "approval", "content", "story", "agent", "tell"].map((t) => `exists (select 1 from ${t})`).join(" or ");
   return `insert into setting (k, v, saved_by, updated) select r.column1, r.column2, 'upgrade', ${now} from (values ${rows.map(([k, v]) => `('${k}', '${v}')`).join(", ")}) as r where ${used} on conflict (k) do nothing`;
+}
+
+/** Migration 43 (#426): a saved `relaxed` written out as Custom, every switch as Relaxed set it then. Values are literal: never imported. */
+function relaxedUpgrade(now: string): string[] {
+  const rows = [
+    ["ruleset.sandbox", "everyone"],
+    ["ruleset.askedGifts", "yes"],
+    ["ruleset.byHand", "free"],
+    ["ruleset.adminLevel", "yes"],
+    ["ruleset.agentGives", "anything"],
+    ["ruleset.caps", "held"],
+    ["ruleset.code", "on"],
+    ["ruleset.rehearsals", "on"],
+    ["ruleset.testList", "free"],
+  ];
+  const chosen = `from setting s where s.k = 'ruleset' and s.v = 'relaxed'`;
+  return [
+    // a switch row left from an earlier Custom is not this server's choice any more: Relaxed set every switch
+    `delete from setting where k like 'ruleset.%' and exists (select 1 ${chosen})`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.was', 'relaxed', 'upgrade', ${now} ${chosen}`,
+    ...rows.map(([k, v]) => `insert into setting (k, v, saved_by, updated) select '${k}', '${v}', s.saved_by, s.updated ${chosen}`),
+    `update setting set v = 'custom' where k = 'ruleset' and v = 'relaxed'`,
+  ];
 }
 
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
@@ -1659,6 +1781,42 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index attendance_open on attendance (since)`,
     ],
   },
+  // 42: a ticket's version (issue #410). Every write counts it up, and a move is written only while the ticket still has
+  // the version it was decided from. Before it, a verify that ran beside a close wrote over the close: such a ticket kept
+  // `closed_as` and the close's summary with a state that is not closed, and every list showed it open. Closing is final
+  // (a closed ticket allows no move), so the close wins: those tickets are closed again, with a line in their timeline.
+  {
+    id: 42,
+    sqlite: [
+      `alter table ticket add column version integer not null default 0`,
+      `insert into ticket_entry (ticket, ts, kind, who, text) select n, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'note', 'the service', 'Closed again by the update (store migration 42): it was closed as ' || replace(closed_as, '_', ' ') || ', and a change that ran beside the close wrote the state ' || state || ' over it. A closed ticket stays closed.' from ticket where closed_as is not null and state <> 'closed'`,
+      `update ticket set state = 'closed', updated = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where closed_as is not null and state <> 'closed'`,
+    ],
+    postgres: [
+      `alter table ticket add column version bigint not null default 0`,
+      `insert into ticket_entry (ticket, ts, kind, who, text) select n, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'note', 'the service', 'Closed again by the update (store migration 42): it was closed as ' || replace(closed_as, '_', ' ') || ', and a change that ran beside the close wrote the state ' || state || ' over it. A closed ticket stays closed.' from ticket where closed_as is not null and state <> 'closed' order by n`,
+      `update ticket set state = 'closed', updated = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where closed_as is not null and state <> 'closed'`,
+    ],
+  },
+  // 43: the profile named Relaxed is narrower (issue #426), and Developer, which sets every switch to its loosest, also
+  // lifts the reward caps and the budgets. No profile of today sets what Relaxed set, so a server whose saved ruleset is
+  // `relaxed` gets Custom with every switch written out as Relaxed set it, and the caps held as they always were: its
+  // upgrade makes nothing wider and nothing narrower. Each row keeps who chose Relaxed and when. A row `ruleset.was`
+  // saved by `upgrade` says so, until a person chooses a profile. A store with another ruleset, or none, is not touched.
+  // It may arrive after 44: each missing number is applied. Rows of the table of 13.
+  {
+    id: 43,
+    sqlite: relaxedUpgrade(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: relaxedUpgrade(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
+  // 44 (43 is held by issue #426): what a turn was given for itself (issue #436), its own part of the prompt as it was
+  // claimed: who asked, where they stood, its limits, the open tickets, the notes. Cut to TURN_GIVEN_MAX, read one turn at
+  // a time and never in a list, deleted with the turn. A turn claimed before it has none.
+  {
+    id: 44,
+    sqlite: [`alter table turn add column given text`],
+    postgres: [`alter table turn add column given text`],
+  },
 ];
 
 const EVENT_RUN_COLUMNS = "event, state, herald, reward, rule, opened, closed, boot, alive, result, updated";
@@ -1756,6 +1914,11 @@ function toGift(r: GiftRow): Gift {
 
 /** The `where` of a gift filter. Without states: what a budget counts, promised and given. */
 function giftWhere(f: GiftFilter): { where: string; args: unknown[] } {
+  const { where, args } = giftCond(f);
+  return { where: ` where ${where.join(" and ")}`, args };
+}
+
+function giftCond(f: GiftFilter): { where: string[]; args: unknown[] } {
   const where: string[] = [];
   const args: unknown[] = [];
   const eq = (column: string, value: string | undefined) => {
@@ -1777,7 +1940,7 @@ function giftWhere(f: GiftFilter): { where: string; args: unknown[] } {
   const states = f.states ?? ["promised", "given"];
   where.push(`g.state in (${states.map(() => "?").join(", ")})`);
   args.push(...states);
-  return { where: ` where ${where.join(" and ")}`, args };
+  return { where, args };
 }
 
 const NEWS_COLUMNS = "id, created, updated, text, planet, source_kind, source_id, key, state, expires";
@@ -1807,8 +1970,8 @@ function toWorld(r: WorldRow): WorldChange {
   };
 }
 
-const TICKET_COLUMNS = "n, opened, updated, player, words, state, closed_as, role, client, verified, plan, approval, step, asked, fixed, summary, mark";
-type TicketRow = { n: number | string; opened: string; updated: string; player: string; words: string; state: string; closed_as: string | null; role: string; client: string; verified: string; plan: string | null; approval: number | string | null; step: number | string; asked: string | null; fixed: number | string | null; summary: string | null; mark: number | string };
+const TICKET_COLUMNS = "n, opened, updated, player, words, state, closed_as, role, client, verified, plan, approval, step, asked, fixed, summary, mark, version";
+type TicketRow = { n: number | string; opened: string; updated: string; player: string; words: string; state: string; closed_as: string | null; role: string; client: string; verified: string; plan: string | null; approval: number | string | null; step: number | string; asked: string | null; fixed: number | string | null; summary: string | null; mark: number | string; version: number | string };
 
 function toTicket(r: TicketRow): Ticket {
   return {
@@ -1829,6 +1992,7 @@ function toTicket(r: TicketRow): Ticket {
     ...(r.fixed !== null && r.fixed !== undefined ? { fixed: Number(r.fixed) === 1 } : {}),
     ...(r.summary ? { summary: r.summary } : {}),
     mark: Number(r.mark),
+    version: Number(r.version),
   };
 }
 
@@ -2348,6 +2512,230 @@ const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_
 type ResourceReadingDbRow = { n: number | string; ts: string; game_time: number | string; save_age: number | string | null; types: number | string };
 const toResourceReading = (r: ResourceReadingDbRow): Omit<ResourceReadingRow, "data"> => ({ n: Number(r.n), ts: r.ts, gameTime: Number(r.game_time), ...(r.save_age !== null ? { saveAge: Number(r.save_age) } : {}), types: Number(r.types) });
 
+/** Conditions of a `where`, with their arguments in order. */
+interface Cond {
+  where: string[];
+  args: unknown[];
+}
+
+const whereOf = (where: readonly string[]): string => (where.length ? ` where ${where.join(" and ")}` : "");
+
+/**
+ * The text filter as conditions: each word must be in one of the columns, whatever its case. A `%` or `_` typed is
+ * looked for as itself (`!` escapes it). `lower` folds what the database folds: on SQLite, the letters a to z only.
+ */
+function wordsCond(q: string | undefined, columns: readonly string[]): Cond {
+  const cond: Cond = { where: [], args: [] };
+  const words = (q ?? "").slice(0, PAGE_TEXT_MAX).toLowerCase().split(/\s+/).filter(Boolean).slice(0, PAGE_WORDS_MAX);
+  for (const word of words) {
+    const like = `%${word.replace(/[!%_]/g, "!$&")}%`;
+    cond.where.push(`(${columns.map((c) => `lower(coalesce(${c}, '')) like ? escape '!'`).join(" or ")})`);
+    for (let i = 0; i < columns.length; i++) cond.args.push(like);
+  }
+  return cond;
+}
+
+/**
+ * One page of a list (issue #455), the same statement on both backends. `sorts` are the orders the list offers,
+ * each an expression; `n` is the row's own number, the last key of every order, so that rows which sort alike
+ * (two calls in one millisecond, twenty gifts of one value) are never repeated or skipped from one page to the
+ * next. A row with no value sorts last in either direction, as the browser's own sort puts it.
+ */
+async function pageOf<R>(db: Db, o: { columns: string; from: string; n: string; scope: Cond; narrow: Cond; sorts: Readonly<Record<string, string>>; ask: PageAsk }): Promise<Paged<R>> {
+  const where = [...o.scope.where, ...o.narrow.where];
+  const args = [...o.scope.args, ...o.narrow.args];
+  const count = async (w: readonly string[], a: readonly unknown[]) => Number((await db.all<{ c: number | string }>(`select count(*) as c from ${o.from}${whereOf(w)}`, [...a]))[0]?.c ?? 0);
+  const matched = await count(where, args);
+  const total = o.narrow.where.length ? await count(o.scope.where, o.scope.args) : matched;
+  const limit = Math.max(1, Math.min(PAGE_LIMIT_MAX, Math.floor(o.ask.limit) || 1));
+  const by = (o.ask.sort && o.sorts[o.ask.sort.by]) || o.n;
+  const dir = o.ask.sort && o.sorts[o.ask.sort.by] ? o.ask.sort.dir : "desc";
+  const order = by === o.n ? `${o.n} ${dir}` : `(${by} is null), ${by} ${dir}, ${o.n} desc`;
+  let offset = Math.max(0, Math.floor(o.ask.offset) || 0);
+  if (o.ask.at !== undefined && by === o.n && (await count([...where, `${o.n} = ?`], [...args, o.ask.at]))) {
+    // the rows before it in this order, and so the page it is on
+    const before = await count([...where, `${o.n} ${dir === "desc" ? ">" : "<"} ?`], [...args, o.ask.at]);
+    offset = Math.floor(before / limit) * limit;
+  }
+  if (offset >= matched) offset = matched ? Math.floor((matched - 1) / limit) * limit : 0;
+  const rows = await db.all<R>(`select ${o.columns} from ${o.from}${whereOf(where)} order by ${order} limit ? offset ?`, [...args, limit, offset]);
+  return { rows, offset, matched, total };
+}
+
+/** How many rows have each combination of the columns' values: one read for all the selects of a list. */
+async function tally(db: Db, from: string, columns: readonly string[], scope: Cond): Promise<Array<{ v: Array<string | null>; c: number }>> {
+  const rows = await db.all<Record<string, string | number | null>>(`select ${columns.map((c, i) => `${c} as v${i}`).join(", ")}, count(*) as c from ${from}${whereOf(scope.where)} group by ${columns.join(", ")}`, scope.args);
+  return rows.map((r) => ({ v: columns.map((_, i) => (r[`v${i}`] === null || r[`v${i}`] === undefined ? null : String(r[`v${i}`]))), c: Number(r.c) }));
+}
+
+/** A select's choices from a tally: the rows added up by `value`, most rows first. A row with no value is in no choice. */
+function choicesOf(rows: ReadonlyArray<{ v: Array<string | null>; c: number }>, value: (v: Array<string | null>) => string | null | undefined, word?: (v: Array<string | null>) => string | null | undefined): Choice[] {
+  const found = new Map<string, Choice>();
+  for (const r of rows) {
+    const key = value(r.v);
+    if (!key) continue;
+    const had = found.get(key);
+    const w = word?.(r.v);
+    if (had) had.count += r.c;
+    else found.set(key, { value: key, count: r.c, ...(w ? { word: w } : {}) });
+  }
+  return [...found.values()].sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+}
+
+const CALL_COLUMNS = "c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket, c.turn";
+const CALL_FROM = "tool_call c left join agent ag on ag.id = c.agent";
+type CallRow = { n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null; turn: number | string | null };
+
+function toCall(r: CallRow): ToolCall {
+  return {
+    ts: r.ts,
+    role: r.role,
+    client: r.client,
+    tool: r.tool,
+    args: r.args,
+    result: r.result,
+    isError: Number(r.is_error) === 1,
+    ms: Number(r.ms),
+    story: r.story ?? undefined,
+    player: r.player ?? undefined,
+    ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}) } : {}),
+    n: Number(r.n),
+    ...(r.ticket !== null && r.ticket !== undefined ? { ticket: Number(r.ticket) } : {}),
+    // read back too (#357): the Turns page marks a turn by the calls it made
+    ...(r.turn !== null && r.turn !== undefined ? { turn: Number(r.turn) } : {}),
+  };
+}
+
+function callCond(f: CallFilter): Cond {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const eq = (column: string, value: string | undefined) => {
+    if (!value) return;
+    where.push(`${column} = ?`);
+    args.push(value);
+  };
+  eq("c.tool", f.tool);
+  eq("c.role", f.role);
+  eq("c.agent", f.agent);
+  eq("c.story", f.story);
+  eq("c.player", f.player);
+  if (f.errorsOnly) where.push("c.is_error = 1");
+  if (f.since) {
+    where.push("c.ts >= ?");
+    args.push(f.since);
+  }
+  if (f.afterN !== undefined) {
+    where.push("c.n > ?");
+    args.push(f.afterN);
+  }
+  if (f.ticket !== undefined) {
+    where.push("c.ticket = ?");
+    args.push(f.ticket);
+  }
+  if (f.turn !== undefined) {
+    where.push("c.turn = ?");
+    args.push(f.turn);
+  }
+  if (f.turns) {
+    // no turn named: no call
+    where.push(f.turns.length ? `c.turn in (${f.turns.map(() => "?").join(", ")})` : "1 = 0");
+    args.push(...f.turns);
+  }
+  return { where, args };
+}
+
+type EventRow = { n: number | string; ts: string; type: string; player: string | null; scene: string | null; actor: string | null; kind: string | null; raw: string };
+const EVENT_COLUMNS = "n, ts, type, player, scene, actor, kind, raw";
+const toEvent = (r: EventRow): GameEvent => ({ n: Number(r.n), ts: r.ts, type: r.type, player: r.player ?? undefined, scene: r.scene ?? undefined, actor: r.actor ?? undefined, kind: r.kind ?? undefined, raw: r.raw });
+
+function eventCond(f: EventFilter): Cond {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const eq = (column: string, value: string | undefined) => {
+    if (!value) return;
+    where.push(`${column} = ?`);
+    args.push(value);
+  };
+  eq("type", f.type);
+  eq("player", f.player);
+  eq("scene", f.scene);
+  if (f.afterN !== undefined) {
+    where.push("n > ?");
+    args.push(f.afterN);
+  }
+  if (f.since) {
+    where.push("ts >= ?");
+    args.push(f.since);
+  }
+  return { where, args };
+}
+
+function approvalCond(f: ApprovalFilter): Cond {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.states?.length) {
+    where.push(`p.state in (${f.states.map(() => "?").join(", ")})`);
+    args.push(...f.states);
+  }
+  if (f.role) {
+    where.push("p.role = ?");
+    args.push(f.role);
+  }
+  if (f.unasked !== undefined) where.push(f.unasked ? "p.how = 'autonomy'" : "(p.how is null or p.how <> 'autonomy')");
+  if (f.since) {
+    where.push("p.created >= ?");
+    args.push(f.since);
+  }
+  return { where, args };
+}
+
+const TELL_COLUMNS = "n, key, ts, sender, sent_to, text, place, name, mode, decision, reason, note, answered";
+
+function tellCond(f: TellFilter): Cond {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.name) {
+    where.push("lower(name) = ?");
+    args.push(f.name.trim().toLowerCase());
+  }
+  if (f.decision) {
+    where.push("decision = ?");
+    args.push(f.decision);
+  }
+  if (f.from) {
+    where.push("sender = ?");
+    args.push(f.from.trim().toLowerCase());
+  }
+  return { where, args };
+}
+
+function turnCond(f: TurnFilter): Cond {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.name) {
+    where.push("lower(name) = ?");
+    args.push(f.name.trim().toLowerCase());
+  }
+  if (f.state) {
+    where.push("state = ?");
+    args.push(f.state);
+  }
+  if (f.player) {
+    where.push("player = ?");
+    args.push(f.player.trim().toLowerCase());
+  }
+  if (f.lane) {
+    where.push("lane = ?");
+    args.push(f.lane);
+  }
+  if (f.why) {
+    // a prefix compared as text, so that a % or _ in it is no pattern
+    where.push("substr(why, 1, ?) = ?");
+    args.push(f.why.length, f.why);
+  }
+  return { where, args };
+}
+
 function build(db: Db, kind: string, where: string): Store {
   return {
     kind,
@@ -2380,8 +2768,8 @@ function build(db: Db, kind: string, where: string): Store {
           "(select count(*) from story_note n where n.story = s.id) as notes, " +
           "(select max(ts) from story_note n where n.story = s.id) as lastnote from story s" +
           (where.length ? ` where ${where.join(" and ")}` : "") +
-          " order by s.updated desc limit 50",
-        args,
+          " order by s.updated desc, s.id limit ?",
+        [...args, Math.max(1, Math.min(500, filter.limit ?? 50))],
       );
       return rows.map(({ lastnote, lastNote, notes, ...s }) => ({ ...toStory(s), notes: Number(notes), lastNote: lastnote ?? lastNote ?? undefined }));
     },
@@ -2432,57 +2820,33 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async calls(f) {
-      const where: string[] = [];
-      const args: unknown[] = [];
-      const eq = (column: string, value: string | undefined) => {
-        if (!value) return;
-        where.push(`${column} = ?`);
-        args.push(value);
+      const { where, args } = callCond(f);
+      return (await db.all<CallRow>(`select ${CALL_COLUMNS} from ${CALL_FROM}${whereOf(where)} order by c.n desc limit ?`, [...args, Math.max(1, Math.min(500, f.limit ?? 50))])).map(toCall);
+    },
+
+    async callsPage(scope, narrow, ask) {
+      const more = wordsCond(ask.q, ["c.tool", "c.player", "c.story", "ag.name", "c.args"]);
+      if (narrow.who) {
+        // an agent's id, or the role of a call that came with no agent's key
+        more.where.push(AGENT_ID.test(narrow.who) ? "c.agent = ?" : "c.agent is null and c.role = ?");
+        more.args.push(narrow.who);
+      }
+      if (narrow.tool) {
+        more.where.push("c.tool = ?");
+        more.args.push(narrow.tool);
+      }
+      if (narrow.result) more.where.push(narrow.result === "failed" ? "c.is_error = 1" : "c.is_error = 0");
+      const page = await pageOf<CallRow>(db, { columns: CALL_COLUMNS, from: CALL_FROM, n: "c.n", scope: callCond(scope), narrow: more, sorts: { when: "c.n", tool: "c.tool", took: "c.ms", for: "c.player" }, ask });
+      return { ...page, rows: page.rows.map(toCall) };
+    },
+
+    async callChoices(scope) {
+      const rows = await tally(db, CALL_FROM, ["c.agent", "ag.name", "c.role", "c.tool", "c.is_error"], callCond(scope));
+      return {
+        who: choicesOf(rows, (v) => v[0] ?? v[2], (v) => (v[0] ? v[1] : undefined)),
+        tool: choicesOf(rows, (v) => v[3]),
+        result: choicesOf(rows, (v) => (Number(v[4]) === 1 ? "failed" : "ok")),
       };
-      eq("c.tool", f.tool);
-      eq("c.role", f.role);
-      eq("c.agent", f.agent);
-      eq("c.story", f.story);
-      eq("c.player", f.player);
-      if (f.errorsOnly) where.push("c.is_error = 1");
-      if (f.since) {
-        where.push("c.ts >= ?");
-        args.push(f.since);
-      }
-      if (f.afterN !== undefined) {
-        where.push("c.n > ?");
-        args.push(f.afterN);
-      }
-      if (f.ticket !== undefined) {
-        where.push("c.ticket = ?");
-        args.push(f.ticket);
-      }
-      if (f.turn !== undefined) {
-        where.push("c.turn = ?");
-        args.push(f.turn);
-      }
-      args.push(Math.max(1, Math.min(500, f.limit ?? 50)));
-      const rows = await db.all<{ n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null; turn: number | string | null }>(
-        `select c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket, c.turn from tool_call c left join agent ag on ag.id = c.agent${where.length ? ` where ${where.join(" and ")}` : ""} order by c.n desc limit ?`,
-        args,
-      );
-      return rows.map((r) => ({
-        ts: r.ts,
-        role: r.role,
-        client: r.client,
-        tool: r.tool,
-        args: r.args,
-        result: r.result,
-        isError: Number(r.is_error) === 1,
-        ms: Number(r.ms),
-        story: r.story ?? undefined,
-        player: r.player ?? undefined,
-        ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}) } : {}),
-        n: Number(r.n),
-        ...(r.ticket !== null && r.ticket !== undefined ? { ticket: Number(r.ticket) } : {}),
-        // read back too (#357): the Turns page marks a turn by the calls it made
-        ...(r.turn !== null && r.turn !== undefined ? { turn: Number(r.turn) } : {}),
-      }));
     },
 
     async saveContent(c, by, now) {
@@ -2900,7 +3264,8 @@ function build(db: Db, kind: string, where: string): Store {
         where.push("state <> 'removed'");
       }
       args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
-      return (await db.all<WorldRow>(`select ${WORLD_COLUMNS} from world_change${where.length ? ` where ${where.join(" and ")}` : ""} order by created, key limit ?`, args)).map(toWorld);
+      // in the order they were placed; `newest`: the last changed first, for a list that is cut at its limit (what was taken out)
+      return (await db.all<WorldRow>(`select ${WORLD_COLUMNS} from world_change${where.length ? ` where ${where.join(" and ")}` : ""} order by ${f.newest ? "updated desc, key" : "created, key"} limit ?`, args)).map(toWorld);
     },
 
     async updateWorldChange(id, change, now) {
@@ -3077,30 +3442,22 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async events(f) {
-      const where: string[] = [];
-      const args: unknown[] = [];
-      const eq = (column: string, value: string | undefined) => {
-        if (!value) return;
-        where.push(`${column} = ?`);
-        args.push(value);
-      };
-      eq("type", f.type);
-      eq("player", f.player);
-      eq("scene", f.scene);
-      if (f.afterN !== undefined) {
-        where.push("n > ?");
-        args.push(f.afterN);
+      const { where, args } = eventCond(f);
+      return (await db.all<EventRow>(`select ${EVENT_COLUMNS} from game_event${whereOf(where)} order by n ${f.ascending ? "asc" : "desc"} limit ?`, [...args, Math.max(1, Math.min(1000, f.limit ?? 100))])).map(toEvent);
+    },
+
+    async eventsPage(scope, narrow, ask) {
+      const more = wordsCond(ask.q, ["type", "player", "scene", "raw"]);
+      if (narrow.type) {
+        more.where.push("type = ?");
+        more.args.push(narrow.type);
       }
-      if (f.since) {
-        where.push("ts >= ?");
-        args.push(f.since);
-      }
-      args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
-      const rows = await db.all<{ n: number | string; ts: string; type: string; player: string | null; scene: string | null; actor: string | null; kind: string | null; raw: string }>(
-        `select n, ts, type, player, scene, actor, kind, raw from game_event${where.length ? ` where ${where.join(" and ")}` : ""} order by n ${f.ascending ? "asc" : "desc"} limit ?`,
-        args,
-      );
-      return rows.map((r) => ({ n: Number(r.n), ts: r.ts, type: r.type, player: r.player ?? undefined, scene: r.scene ?? undefined, actor: r.actor ?? undefined, kind: r.kind ?? undefined, raw: r.raw }));
+      const page = await pageOf<EventRow>(db, { columns: EVENT_COLUMNS, from: "game_event", n: "n", scope: eventCond(scope), narrow: more, sorts: { when: "n", type: "type", character: "player", scene: "scene" }, ask });
+      return { ...page, rows: page.rows.map(toEvent) };
+    },
+
+    async eventChoices(scope) {
+      return { type: choicesOf(await tally(db, "game_event", ["type"], eventCond(scope)), (v) => v[0]) };
     },
 
     async addApproval(a, now, decided) {
@@ -3118,23 +3475,37 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async approvals(f = {}) {
-      const where: string[] = [];
-      const args: unknown[] = [];
-      if (f.states?.length) {
-        where.push(`p.state in (${f.states.map(() => "?").join(", ")})`);
-        args.push(...f.states);
+      const { where, args } = approvalCond(f);
+      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM}${whereOf(where)} order by p.n desc limit ?`, [...args, Math.max(1, Math.min(500, f.limit ?? 100))])).map(toApproval);
+    },
+
+    async approvalsPage(scope, narrow, ask) {
+      const more = wordsCond(ask.q, ["p.tool", "p.args", "p.reason", "p.result", "ag.name", "p.role", "p.decided_by", "cast(p.n as text)"]);
+      if (narrow.who) {
+        // an agent's id, or the role of a call that came with no agent's key
+        more.where.push(AGENT_ID.test(narrow.who) ? "p.agent = ?" : "p.agent is null and p.role = ?");
+        more.args.push(narrow.who);
       }
-      if (f.role) {
-        where.push("p.role = ?");
-        args.push(f.role);
+      if (narrow.tool) {
+        more.where.push("p.tool = ?");
+        more.args.push(narrow.tool);
       }
-      if (f.unasked !== undefined) where.push(f.unasked ? "p.how = 'autonomy'" : "(p.how is null or p.how <> 'autonomy')");
-      if (f.since) {
-        where.push("p.created >= ?");
-        args.push(f.since);
+      if (narrow.ended) {
+        more.where.push("p.state = ?");
+        more.args.push(narrow.ended);
       }
-      args.push(Math.max(1, Math.min(500, f.limit ?? 100)));
-      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM}${where.length ? ` where ${where.join(" and ")}` : ""} order by p.n desc limit ?`, args)).map(toApproval);
+      // `when` is what the page shows as the time: when it was decided, or its last change
+      const page = await pageOf<ApprovalRow>(db, { columns: APPROVAL_COLUMNS, from: APPROVAL_FROM, n: "p.n", scope: approvalCond(scope), narrow: more, sorts: { no: "p.n", when: "coalesce(p.decided_at, p.updated)" }, ask });
+      return { ...page, rows: page.rows.map(toApproval) };
+    },
+
+    async approvalChoices(scope) {
+      const rows = await tally(db, APPROVAL_FROM, ["p.agent", "ag.name", "p.role", "p.tool", "p.state"], approvalCond(scope));
+      return {
+        who: choicesOf(rows, (v) => v[0] ?? v[2], (v) => (v[0] ? v[1] : undefined)),
+        tool: choicesOf(rows, (v) => v[3]),
+        ended: choicesOf(rows, (v) => v[4]),
+      };
     },
 
     async decideApproval(id, state, by, now, result) {
@@ -3184,7 +3555,7 @@ function build(db: Db, kind: string, where: string): Store {
       return (await db.all<TicketRow>(`select ${TICKET_COLUMNS} from ticket${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toTicket);
     },
 
-    async updateTicket(id, change, now) {
+    async updateTicket(id, change, now, was) {
       const sets = ["updated = ?"];
       const args: unknown[] = [now];
       const column = { state: "state", verified: "verified", step: "step", closedAs: "closed_as", plan: "plan", approval: "approval", asked: "asked", fixed: "fixed", summary: "summary", mark: "mark" } as const;
@@ -3194,7 +3565,9 @@ function build(db: Db, kind: string, where: string): Store {
         sets.push(`${column[key]} = ?`);
         args.push(typeof value === "boolean" ? (value ? 1 : 0) : value);
       }
-      await db.run(`update ticket set ${sets.join(", ")} where n = ?`, [...args, id]);
+      // One statement checks and writes: of two moves decided from the same reading, the second finds the ticket moved on.
+      const rows = await db.all<{ n: number | string }>(`update ticket set ${sets.join(", ")}, version = version + 1 where n = ?${was ? " and version = ?" : ""} returning n`, [...args, id, ...(was ? [was.version] : [])]);
+      return rows.length === 1;
     },
 
     async addTicketEntry(ticket, e, now) {
@@ -3246,6 +3619,27 @@ function build(db: Db, kind: string, where: string): Store {
       return (await db.all<GiftRow>(`select ${GIFT_COLUMNS} from ${GIFT_FROM}${where} order by g.ts desc, g.n desc limit ?`, [...args, Math.max(1, Math.min(5000, f.limit ?? 200))])).map(toGift);
     },
 
+    async giftsPage(scope, narrow, ask) {
+      const within = giftCond(scope);
+      const more = wordsCond(ask.q, ["g.player", "g.kind", "g.name", "g.text", "ag.name", "g.story", "g.arc", "cast(g.amount as text)"]);
+      if (narrow.source) {
+        more.where.push("g.source = ?");
+        more.args.push(narrow.source);
+      }
+      if (narrow.state) {
+        more.where.push("g.state = ?");
+        more.args.push(narrow.state);
+      }
+      // a promise takes the time it was kept, so the newest gift is not the highest number: `when` is its time
+      const page = await pageOf<GiftRow>(db, { columns: GIFT_COLUMNS, from: GIFT_FROM, n: "g.n", scope: within, narrow: more, sorts: { when: "g.ts", to: "g.player", worth: "g.value" }, ask: { ...ask, sort: ask.sort ?? { by: "when", dir: "desc" } } });
+      return { ...page, rows: page.rows.map(toGift) };
+    },
+
+    async giftChoices(scope) {
+      const rows = await tally(db, GIFT_FROM, ["g.source", "g.state"], giftCond(scope));
+      return { source: choicesOf(rows, (v) => v[0]), state: choicesOf(rows, (v) => v[1]) };
+    },
+
     async giftSum(f = {}) {
       const { where, args } = giftWhere(f);
       return Number((await db.all<{ v: number | string | null }>(`select sum(g.value) as v from gift g${where}`, args))[0]?.v ?? 0);
@@ -3294,23 +3688,13 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async tells(f = {}) {
-      const where: string[] = [];
-      const args: unknown[] = [];
-      if (f.name) {
-        where.push("lower(name) = ?");
-        args.push(f.name.trim().toLowerCase());
-      }
-      if (f.decision) {
-        where.push("decision = ?");
-        args.push(f.decision);
-      }
-      if (f.from) {
-        where.push("sender = ?");
-        args.push(f.from.trim().toLowerCase());
-      }
-      args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
-      const rows = await db.all<TellRow>(`select n, key, ts, sender, sent_to, text, place, name, mode, decision, reason, note, answered from tell${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args);
-      return rows.map(toTell);
+      const { where, args } = tellCond(f);
+      return (await db.all<TellRow>(`select ${TELL_COLUMNS} from tell${whereOf(where)} order by n desc limit ?`, [...args, Math.max(1, Math.min(1000, f.limit ?? 100))])).map(toTell);
+    },
+
+    async tellsPage(scope, ask) {
+      const page = await pageOf<TellRow>(db, { columns: TELL_COLUMNS, from: "tell", n: "n", scope: tellCond(scope), narrow: wordsCond(ask.q, ["sender", "name", "sent_to", "text", "place"]), sorts: { when: "n", from: "sender", to: "coalesce(name, sent_to)" }, ask });
+      return { ...page, rows: page.rows.map(toTell) };
     },
 
     async markTellAnswered(n, now) {
@@ -3394,31 +3778,22 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async turns(f = {}) {
-      const where: string[] = [];
-      const args: unknown[] = [];
-      if (f.name) {
-        where.push("lower(name) = ?");
-        args.push(f.name.trim().toLowerCase());
+      const { where, args } = turnCond(f);
+      return (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn${whereOf(where)} order by n desc limit ?`, [...args, Math.max(1, Math.min(1000, f.limit ?? 100))])).map(toTurn);
+    },
+
+    async turnsPage(scope, narrow, ask) {
+      const more = wordsCond(ask.q, ["player", "name", "text", "reply", "cast(n as text)"]);
+      if (narrow.kind) {
+        more.where.push("kind = ?");
+        more.args.push(narrow.kind);
       }
-      if (f.state) {
-        where.push("state = ?");
-        args.push(f.state);
-      }
-      if (f.player) {
-        where.push("player = ?");
-        args.push(f.player.trim().toLowerCase());
-      }
-      if (f.lane) {
-        where.push("lane = ?");
-        args.push(f.lane);
-      }
-      if (f.why) {
-        // a prefix compared as text, so that a % or _ in it is no pattern
-        where.push("substr(why, 1, ?) = ?");
-        args.push(f.why.length, f.why);
-      }
-      args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
-      return (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toTurn);
+      const page = await pageOf<TurnRow>(db, { columns: TURN_COLUMNS, from: "turn", n: "n", scope: turnCond(scope), narrow: more, sorts: { when: "n" }, ask });
+      return { ...page, rows: page.rows.map(toTurn) };
+    },
+
+    async turnChoices(scope) {
+      return { kind: choicesOf(await tally(db, "turn", ["kind"], turnCond(scope)), (v) => v[0]) };
     },
 
     async countTurnCall(n) {
@@ -3438,6 +3813,14 @@ function build(db: Db, kind: string, where: string): Store {
 
     async turnRanWith(n, w) {
       await db.run("update turn set prompt = ?, lessons = ? where n = ?", [w.prompt, JSON.stringify(w.lessons), n]);
+    },
+
+    async keepTurnGiven(n, given) {
+      await db.run("update turn set given = ? where n = ?", [given, n]);
+    },
+
+    async turnGiven(n) {
+      return (await db.all<{ given: string | null }>("select given from turn where n = ?", [n]))[0]?.given ?? undefined;
     },
 
     async turnUndelivered(n, why, now) {

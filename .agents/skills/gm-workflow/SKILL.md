@@ -50,8 +50,10 @@ This skill is section 4 as steps.
     conflicts in `docs/history/CHANGELOG.md` once another merges: keep both entries. A pull request
     with a conflict runs **no CI** (`gh pr checks` says "no checks reported"): fetch, merge `origin/main`
     and push before waiting for it.
-12. **Merge is a squash merge, and the owner's decision.** Do not merge your own pull request
-    unless you were told to.
+12. **Merge is a squash merge, and yours to make.** The owner does not merge and is not asked:
+    merge your own pull request once CI is green and you tried the change (AGENTS.md section 6,
+    item 5). A pull request left open waiting for a person is unfinished work. Only a conflict
+    with a principle of AGENTS.md section 2 stops a merge; say so in the pull request.
 13. **Verify it on a test stack, smoke-check the deploy, then close the issue.** The issue stays
     open after the merge. The change is seen working on a **test stack** (a second game and game
     master stack beside the deployed ones, never connected to them) running the version that will
@@ -80,20 +82,27 @@ This skill is section 4 as steps.
 - A feature pull request does not change the version. Its changelog entry sits under
   `## Unreleased`.
 - A release is a pull request of its own, `chore: release <version>`:
-  `node scripts/bump-version.mjs <version>` sets the version in every file that carries it
+  `bun scripts/bump-version.mjs <version>` sets the version in every file that carries it
   (`tests/version.test.ts` checks the drivers), and the `## Unreleased` heading becomes
   `## Server <version>` with a new empty `## Unreleased` above it.
 - **Before the release pull request, run the scenarios** ([docs/scenarios.md](../../../docs/scenarios.md)):
-  `npm run build`, then `npm run scenarios -- --label "release <version>"` with the answer job's
+  `bun run build`, then `bun run scenarios -- --label "release <version>"` with the answer job's
   model from `STUDIO_MODEL_*` (the key read at run time, never into a file), or the workflow
   **scenarios** on GitHub. It spends money: about three cents for the turns with Claude Haiku 5.5 at
-  low effort (2026-12-17), plus the Writer's story on the story job's model ($0.10 with Claude Sonnet 5.5 at low effort, 2026-12-17), so about twelve cents in all; `--story` adds the opt-in story (about six to eleven cents); `npm run scenarios -- --list` says what the last kept run cost. Commit
+  low effort (2026-12-17), plus the Writer's story on the story job's model ($0.10 with Claude Sonnet 5.5 at low effort, 2026-12-17), so about twelve cents in all; `--story` adds the opt-in story (about six to eleven cents); `bun run scenarios -- --list` says what the last kept run cost. Commit
   the report as `docs/history/scenarios/v<version>.md` and `.json` in the release pull request, with
-  its row in `docs/history/README.md` (`tests/docs.test.ts` asks for it), and list in the pull request every failed scenario and every one under **Broke**. A failure is a finding for the
-  owner, never a reason to loosen a scenario; run a failure once more before acting on it.
+  its row in `docs/history/README.md` (`tests/docs.test.ts` asks for it), and list in the pull request every failed scenario and every one under **Broke**. A failure is a finding:
+  run it once more, then file it as an issue and fix it before the release; it is never a reason to
+  loosen a scenario.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
   job `image`).
-- A release is made when the owner asks for one.
+- **A release is made by the agent, without asking,** whenever `main` holds merged changes
+  that passed the test stack, and **every release is deployed** in the same pass. The owner
+  files issues; agents take each one from the issue to deployed, verified and closed, and ask
+  nothing on the way. What that leaves out is the care, not the work: a backup of the game
+  master's store, read back, before the deploy; only the game master's own services recreated;
+  the game restarted only when the release needs it and nobody is online; the deployed server
+  given health checks and one smoke check and nothing else.
 - **An unreleased image on a test stack, before any deploy.** CI publishes
   `ghcr.io/magaoidh-swg/swg-gamemaster{,-web,-studio}:sha-<12>` (and `:edge`) for every push to
   `main`. On the test stack: set its game master version to `sha-<12>` of the commit, pull the

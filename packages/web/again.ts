@@ -10,7 +10,8 @@
  *   (`OPERATOR_BLOCKED`: code in the game, QA commands, a restart): the developer and QA modes;
  * - a mode's approval policy set to "nobody is asked" (`none`) or "acts alone" (`autonomous`);
  * - a prompt version made live;
- * - the server's ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value (#322);
+ * - the server's ruleset loosened: a looser profile chosen (Relaxed, Developer), or a switch of Custom moved toward Developer's value (#322, #426);
+ * - a tool switched back on for an agent under Custom (#427), and a profile chosen that gives tools back;
  * - under a ruleset that holds them (#323): a test character added, and a grant by hand approved;
  * - a provider's key or address saved on the Settings page (the Studio asks through `/api/again`);
  * - the audit report shown (#333): it names the team's accounts and characters.
@@ -56,7 +57,17 @@ export const openPolicyRefusal = (mode: string): string =>
 
 /** The ruleset loosened, on a deployment with no password: what to set instead. */
 export const openRulesetRefusal = (switches: readonly string[]): string =>
-  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
+  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, relaxed, developer or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
+
+/** The pages' word for a mode's agent in a sentence: "the Sandbox"; the mode's id when the pages have no word for it. */
+export const agentNamed = (mode: string): string => ROLE_NAMED[mode] ?? mode;
+
+/**
+ * A tool switched back on for an agent (#427), on a deployment with no password: what to set instead. Switching one
+ * off is never asked; a profile other than Custom gives every agent its whole list again.
+ */
+export const openToolsRefusal = (mode: string, tools: readonly string[]): string =>
+  `This web application has no password, so it never switches a tool back on for ${agentNamed(mode)} (${tools.join(", ")}): it would give an agent back what a person took from it. The person who runs this application sets SWG_MCP_RULESET to a profile other than custom (every agent then has its whole list) and takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
 
 /** A test character added under a ruleset that holds the list, on a deployment with no password. */
 export const openTestListRefusal = (names: readonly string[]): string =>
@@ -76,20 +87,43 @@ export const OPEN_PROVIDER_REFUSAL = `This web application has no password, so i
 
 /** The service's line at start when its web application is open with actions on: what a visitor can and cannot do. */
 export const openWebLine =
-  "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, loosen the ruleset, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
+  "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, loosen the ruleset, switch an agent's tool back on, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
 
 /** The service's line at start when its web application is declared private (#386): what that lets whoever reaches it do. */
 export const privateWebLine =
   "the web application is declared PRIVATE (SWG_MCP_WEB=private): it has no password, and whoever reaches its port can do everything the owner can there, a Developer key, a looser ruleset, a prompt version made live and a provider's key included. Set it only when nobody but the owner can reach that port; otherwise set SWG_MCP_WEB_PASSWORD instead";
 
+/** The warning at start when a private web application has no allow list (#419): the declaration is then held by nothing. */
+export const privateNoAllowLine =
+  "WARNING: the web application is declared PRIVATE with no SWG_MCP_WEB_ALLOW: every machine and container that can connect to its port is treated as the owner, a Developer key included. Set SWG_MCP_WEB_ALLOW to the addresses the owner uses (for example 192.168.1.0/24), with SWG_MCP_WEB_PROXIES naming this stack's web and studio containers";
+
+/** The line at start when the web application is served to listed addresses only (#419). */
+export const allowLine = (allow: readonly string[], proxies: readonly string[]): string =>
+  `the web application (its pages, /api and /studio) is served only to SWG_MCP_WEB_ALLOW: ${allow.join(", ")}; the address forwarded is read from ${proxies.length ? proxies.join(", ") : "no proxy (SWG_MCP_WEB_PROXIES=none)"} and from nobody else. /mcp, /healthz and /runner are not covered`;
+
 /** The service's lines at start about its web application, the same for every driver. */
-export function webStartLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean }): string[] {
+export function webStartLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean; allow?: readonly string[]; proxies?: readonly string[] }): string[] {
+  const lines = webLines(web);
+  if (!web.on) return lines;
+  if (web.allow?.length) return [...lines, allowLine(web.allow, web.proxies ?? [])];
+  return web.declaredPrivate && !web.password ? [...lines, privateNoAllowLine] : lines;
+}
+
+function webLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean }): string[] {
   if (!web.on) return ["data API (/api): off (set SWG_MCP_WEB_PASSWORD; SWG_MCP_WEB=private when only the owner can reach it; or SWG_MCP_WEB=open on a trusted network)"];
   const how = web.password ? "on, behind the operator password" : web.declaredPrivate ? "on, declared PRIVATE: no sign-in, only the owner can reach it" : "on, OPEN: no sign-in";
   const first = `data API (/api): ${how}; the operator's actions (running tools from the web application): ${web.actions ? "on" : "off"}`;
   if (web.password) return [first];
   if (web.declaredPrivate) return [first, privateWebLine];
   return web.actions ? [first, openWebLine] : [first];
+}
+
+/** Why the Tools page does not run the tool audit, for how this web application is reached (#417). */
+export function auditBlocked(access: WebAccess): string {
+  const why = "it names every account and character of the team";
+  if (access === "password") return `${why}; the Audit page shows it after the password is given again`;
+  if (access === "private") return `${why}; the Audit page shows it, because this web application is declared private`;
+  return `${why}; this web application has no password, so it never shows it: the owner reads it with the Developer key (the tool audit)`;
 }
 
 /** What a control asks when the password was not given with it. */

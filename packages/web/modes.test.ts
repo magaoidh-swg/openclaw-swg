@@ -1,14 +1,14 @@
-// The Team page's rules (apps/web/src/lib/modes.ts): the policies in plain words, where a policy
+// The Agents page's rules (apps/web/src/lib/modes.ts): the policies in plain words, where a policy
 // comes from, and a typed list of test characters.
 import { describe, expect, it } from "vitest";
 import { APPROVAL_POLICIES } from "../core/approvals.ts";
-import { autonomyConfirm, countLine, heldBy, modeTitle, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "../../apps/web/src/lib/modes.ts";
+import { countCap, countLine, heldBy, modeTitle, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "../../apps/web/src/lib/modes.ts";
 import { DEVELOPER, MODES } from "../../drivers/swg-source/roles.ts";
 
 /** The modes as /api/modes names them. */
 const modes = MODES.map((m) => ({ name: m.name, title: m.title, everyTool: m === DEVELOPER }));
 
-describe("the Team page", () => {
+describe("the Agents page", () => {
   it("offers exactly the policies the service knows, each in plain words", () => {
     expect([...POLICIES]).toEqual([...APPROVAL_POLICIES]);
     for (const p of POLICIES) expect(POLICY_WORDS[p].label.length).toBeGreaterThan(5);
@@ -19,10 +19,8 @@ describe("the Team page", () => {
   it("names a mode's list and its counts before it acts alone, and today's use as a line", () => {
     const gm = MODES.find((m) => m.name === "gamemaster");
     const may = gm?.autonomy?.may.map((m) => m.words) ?? [];
-    const text = autonomyConfirm("Game master", may, gm?.autonomy?.counts ?? []);
-    expect(text.split("\n")[0]).toBe("Game master will do this with nobody asked:");
-    expect(text).toContain("while an approved arc's phase runs");
-    expect(text).toContain("At most 3 world changes placed by hand in a day; more wait for you.");
+    expect(may.join(" ")).toContain("while an approved arc's phase runs");
+    expect((gm?.autonomy?.counts ?? []).map(countCap)).toContain("At most 3 world changes placed by hand in a day; more wait for you.");
     expect(countLine({ words: "world changes placed by hand", perDay: 3, used: 1 })).toBe("1 of 3 world changes placed by hand today");
   });
 
@@ -45,7 +43,7 @@ describe("the Team page", () => {
     expect(toolLabel("scene_events", labels)).toBe("scene events");
   });
 
-  it("names a mode by its title, as the Team page does, and by its id when the server did not say", () => {
+  it("names a mode by its title, as the Agents page does, and by its id when the server did not say", () => {
     expect(modeTitle("gamemaster", modes)).toBe("Game master");
     expect(modeTitle("qa", modes)).toBe("QA");
     expect(modeTitle("unheard_of", modes)).toBe("unheard_of");

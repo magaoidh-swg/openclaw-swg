@@ -40,6 +40,7 @@ from studio.runner import (
     system_prompt,
     unpriced_limit,
 )
+from studio.sessions import MEMORY_LABEL, label_summaries
 from studio.usage import Tokens, cost, price_of
 
 USAGE = {"inputTokens": 1000, "outputTokens": 50, "totalTokens": 1050}
@@ -353,6 +354,11 @@ async def test_past_the_names_turns_the_older_ones_become_one_summary_the_model_
     # the fourth turn's request: Strands' summary of the older turns, then the newest turn word for word
     texts = said(s.model.prompts[-1])
     assert any("kira asked three questions" in t for t in texts)
+    # it is labelled as the name's memory, not the record (#410), once
+    summary = next(t for t in texts if "kira asked three questions" in t)
+    assert summary.startswith("[Summarized")
+    assert summary.count(MEMORY_LABEL) == 1
+    assert summary.index(MEMORY_LABEL) < summary.index("kira asked three questions")
     assert texts[-1] == "Question 4?"
     assert not any(t == "Question 2?" for t in texts)
     kept = json.dumps(s.core.kept())
@@ -360,6 +366,28 @@ async def test_past_the_names_turns_the_older_ones_become_one_summary_the_model_
     assert "Question 2?" not in kept
     # the summary's model call is counted with the turn's: two requests, not one
     assert s.recorded[-1][2] == Tokens(requests=2, input=2000, output=100)
+
+
+def test_a_summary_placed_as_text_is_labelled_as_memory_once_and_nothing_else_is() -> None:
+    summary = {"text": "[Summarized: earlier messages, ~900 tokens]\n\nTicket 11 is about waypoints."}
+    words = {"text": "Ticket 11 is open."}
+    messages: list[Any] = [
+        {"role": "user", "content": [{"text": "Hello."}]},
+        {"role": "user", "content": [summary]},
+        {"role": "assistant", "content": [words]},
+    ]
+    assert label_summaries(messages) == 1
+    assert (
+        summary["text"]
+        == f"[Summarized: earlier messages, ~900 tokens]\n\n{MEMORY_LABEL}\n\nTicket 11 is about waypoints."
+    )
+    assert words["text"] == "Ticket 11 is open."
+    # labelled already: not again
+    assert label_summaries(messages) == 0
+    # a summary with no body keeps its marker first
+    bare: list[Any] = [{"role": "user", "content": [{"text": "[Summarized: earlier messages]"}]}]
+    assert label_summaries(bare) == 1
+    assert bare[0]["content"][0]["text"] == f"[Summarized: earlier messages]\n\n{MEMORY_LABEL}"
 
 
 async def test_a_returning_player_has_every_earlier_turn_summarised_before_the_answer(monkeypatch: Any) -> None:

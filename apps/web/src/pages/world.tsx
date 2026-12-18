@@ -4,15 +4,16 @@
 // here runs at once: you are the person an agent's same call would wait for (Approvals).
 import { useState } from "react";
 import { Link } from "react-router";
-import { Empty, Loading, Page, Section } from "@/components/rows";
+import { DataTable, type Column } from "@/components/data-table";
+import { Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { api, type WorldChange } from "@/lib/api";
 import { waitingCount, waitingText, waitsForZone, ZONE_STATES, zoneOrder, zoneSince, zoneTitle, type ZoneLine } from "@/lib/zones";
 import { ago, when } from "@/lib/format";
+import { unsaidNote } from "@/lib/voice-lines";
 import { useLoad } from "@/lib/live";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 
@@ -65,63 +66,76 @@ export function ZonesCard() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {data.zones.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Zone</TableHead>
-                    <TableHead>State</TableHead>
-                    <TableHead>Since</TableHead>
-                    <TableHead>Waiting for it</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {zoneOrder(data.zones).map((z) => (
-                    <TableRow key={z.zone}>
-                      <TableCell>
-                        {zoneTitle(z.zone)} {z.ground ? null : <span className="text-xs text-muted-foreground">(no ground)</span>}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={ZONE_STATES[z.state].variant} title={ZONE_STATES[z.state].about}>
-                          {ZONE_STATES[z.state].label}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground" title={z.up ? z.since : z.wentDown}>
-                        {zoneSince(z, ago)}
-                      </TableCell>
-                      <TableCell className="whitespace-normal">
-                        {waitingCount(z) ? (
-                          <span className="flex flex-wrap gap-x-2">
-                            <span>{waitingText(z)}:</span>
-                            {z.waiting.changes ? <a href="#in-the-world">in the list below</a> : null}
-                            {z.waiting.arcs.map((arc) => (
-                              <Link key={arc} to={`/arcs/${arc}`}>
-                                arc {arc}
-                              </Link>
-                            ))}
-                            {z.waiting.stories.map((story) => (
-                              <Link key={story} to={`/stories/${story}`}>
-                                story {story}
-                              </Link>
-                            ))}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">nothing</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Button size="sm" variant="outline" disabled={busy === z.zone} aria-pressed={!z.use} onClick={() => use(z, !z.use)}>
-                          {z.use ? "Do not use" : "Use again"}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <Empty>No zone is known yet.</Empty>
-            )}
+            <DataTable
+              rows={zoneOrder(data.zones)}
+              rowKey={(z) => z.zone}
+              columns={[
+                {
+                  id: "zone",
+                  head: "Zone",
+                  sort: (z) => zoneTitle(z.zone),
+                  cell: (z) => (
+                    <>
+                      {zoneTitle(z.zone)} {z.ground ? null : <span className="text-xs text-muted-foreground">(no ground)</span>}
+                    </>
+                  ),
+                },
+                {
+                  id: "state",
+                  head: "State",
+                  sort: (z) => ZONE_STATES[z.state].label,
+                  cell: (z) => (
+                    <Badge variant={ZONE_STATES[z.state].variant} title={ZONE_STATES[z.state].about}>
+                      {ZONE_STATES[z.state].label}
+                    </Badge>
+                  ),
+                },
+                { id: "since", head: "Since", sort: (z) => (z.up ? z.since : z.wentDown), first: "desc", className: "text-muted-foreground", cell: (z) => <span title={z.up ? z.since : z.wentDown}>{zoneSince(z, ago)}</span> },
+                {
+                  id: "waiting",
+                  head: "Waiting for it",
+                  sort: (z) => waitingCount(z),
+                  first: "desc",
+                  className: "whitespace-normal",
+                  cell: (z) =>
+                    waitingCount(z) ? (
+                      <span className="flex flex-wrap gap-x-2">
+                        <span>{waitingText(z)}:</span>
+                        {z.waiting.changes ? <a href="#in-the-world">in the list below</a> : null}
+                        {z.waiting.arcs.map((arc) => (
+                          <Link key={arc} to={`/arcs/${arc}`}>
+                            arc {arc}
+                          </Link>
+                        ))}
+                        {z.waiting.stories.map((story) => (
+                          <Link key={story} to={`/stories/${story}`}>
+                            story {story}
+                          </Link>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">nothing</span>
+                    ),
+                },
+                {
+                  id: "use",
+                  head: "",
+                  cell: (z) => (
+                    <Button size="sm" variant="outline" disabled={busy === z.zone} aria-pressed={!z.use} onClick={() => use(z, !z.use)}>
+                      {z.use ? "Do not use" : "Use again"}
+                    </Button>
+                  ),
+                },
+              ]}
+              filters={[
+                { id: "state", label: "State", value: (z) => ZONE_STATES[z.state].label },
+                { id: "used", label: "Used", value: (z) => (z.use ? "used" : "not used") },
+              ]}
+              text={(z) => `${zoneTitle(z.zone)} ${z.zone}`}
+              find="Zone, e.g. Tatooine"
+              empty="No zone is known yet."
+              prefix="zones."
+            />
           </CardContent>
         </Card>
       )}
@@ -129,82 +143,115 @@ export function ZonesCard() {
   );
 }
 
-export function WorldTable({ rows, onRemove, onKeep, busy }: { rows: WorldChange[]; onRemove?: (c: WorldChange) => void; onKeep?: (c: WorldChange) => void; busy?: boolean }) {
-  if (!rows.length) return <Empty>Nothing.</Empty>;
+/** What a change is, as the list's select says it. */
+const KIND_WORDS: Record<string, string> = { npc: "characters", object: "an object", lair: "a lair", weather: "weather", gcw: "a push on the war score" };
+
+/** The world's changes as a list. `prefix` keeps its filter, order and page apart from the page's other lists in the address. */
+export function WorldTable({ rows, onRemove, onKeep, busy, prefix, empty, note }: { rows: WorldChange[]; onRemove?: (c: WorldChange) => void; onKeep?: (c: WorldChange) => void; busy?: boolean; prefix: string; empty: string; note?: string }) {
+  const columns: Column<WorldChange>[] = [
+    { id: "state", head: "State", sort: (c) => STATE[c.state].label, cell: (c) => <WorldBadge state={c.state} result={c.result} /> },
+    {
+      id: "what",
+      head: "What and where",
+      sort: (c) => c.text,
+      className: "whitespace-normal",
+      cell: (c) => (
+        <>
+          <div>{c.text}</div>
+          {c.said?.length ? (
+            <div className="mt-1 flex flex-col gap-0.5 border-l-2 pl-2 text-xs text-muted-foreground" aria-label="Said lately">
+              {c.said.map((line, n) => (
+                <div key={n}>
+                  <span className="font-medium text-foreground">{line.who}:</span> <span className={line.unsaid ? "italic" : undefined}>{line.text}</span>
+                  {line.unsaid ? <div className="text-amber-700 dark:text-amber-400">{unsaidNote(line.unsaid)}</div> : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {c.result && c.state !== "removed" && c.result !== "placed" && !waitsForZone(c.result) ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
+          {c.map ? (
+            <div className="text-xs text-muted-foreground" title={c.map.at}>
+              {mapLookText(c.map)} {when(c.map.at)} ({ago(c.map.at)})
+            </div>
+          ) : null}
+          <div className="font-mono text-xs text-muted-foreground">{c.id}</div>
+        </>
+      ),
+    },
+    {
+      id: "arc",
+      head: "Belongs to",
+      sort: (c) => c.arc,
+      cell: (c) =>
+        c.arc ? (
+          <Link to={`/arcs/${c.arc}`}>
+            {c.arc}, phase {(c.phase ?? 0) + 1}
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">placed by hand</span>
+        ),
+    },
+    {
+      id: "changed",
+      head: "Last change",
+      sort: (c) => c.updated,
+      first: "desc",
+      className: "text-muted-foreground tabular-nums",
+      cell: (c) => (
+        <span title={c.updated}>
+          {when(c.updated)} <span className="text-xs">({ago(c.updated)})</span>
+        </span>
+      ),
+    },
+    ...(onRemove || onKeep
+      ? [
+          {
+            id: "act",
+            head: "",
+            cell: (c: WorldChange) => (
+              <div className="flex flex-wrap gap-2">
+                {onKeep && c.state === "applied" && c.kind !== "gcw" && c.kind !== "weather" ? (
+                  <Button size="sm" variant="outline" disabled={busy} title="You saw it where it should be in game: keep its point in the lore for agents to use" onClick={() => onKeep(c)}>
+                    Keep as a good spot
+                  </Button>
+                ) : null}
+                {onRemove && !c.arc && c.state !== "removed" ? (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onRemove(c)}>
+                    Take out
+                  </Button>
+                ) : null}
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>State</TableHead>
-          <TableHead>What and where</TableHead>
-          <TableHead>Belongs to</TableHead>
-          <TableHead>Last change</TableHead>
-          {onRemove || onKeep ? <TableHead /> : null}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((c) => (
-          <TableRow key={c.id}>
-            <TableCell>
-              <WorldBadge state={c.state} result={c.result} />
-            </TableCell>
-            <TableCell className="whitespace-normal">
-              <div>{c.text}</div>
-              {c.said?.length ? (
-                <div className="mt-1 flex flex-col gap-0.5 border-l-2 pl-2 text-xs text-muted-foreground" aria-label="Said lately">
-                  {c.said.map((line, n) => (
-                    <div key={n}>
-                      <span className="font-medium text-foreground">{line.who}:</span> {line.text}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              {c.result && c.state !== "removed" && c.result !== "placed" && !waitsForZone(c.result) ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
-              {c.map ? (
-                <div className="text-xs text-muted-foreground" title={c.map.at}>
-                  {mapLookText(c.map)} {when(c.map.at)} ({ago(c.map.at)})
-                </div>
-              ) : null}
-              <div className="font-mono text-xs text-muted-foreground">{c.id}</div>
-            </TableCell>
-            <TableCell>
-              {c.arc ? (
-                <Link to={`/arcs/${c.arc}`}>
-                  {c.arc}, phase {(c.phase ?? 0) + 1}
-                </Link>
-              ) : (
-                <span className="text-muted-foreground">placed by hand</span>
-              )}
-            </TableCell>
-            <TableCell className="text-muted-foreground tabular-nums" title={c.updated}>
-              {when(c.updated)} <span className="text-xs">({ago(c.updated)})</span>
-            </TableCell>
-            {onRemove || onKeep ? (
-              <TableCell>
-                <div className="flex flex-wrap gap-2">
-                  {onKeep && c.state === "applied" && c.kind !== "gcw" && c.kind !== "weather" ? (
-                    <Button size="sm" variant="outline" disabled={busy} title="You saw it where it should be in game: keep its point in the lore for agents to use" onClick={() => onKeep(c)}>
-                      Keep as a good spot
-                    </Button>
-                  ) : null}
-                  {onRemove && !c.arc && c.state !== "removed" ? (
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => onRemove(c)}>
-                      Take out
-                    </Button>
-                  ) : null}
-                </div>
-              </TableCell>
-            ) : null}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <DataTable
+      rows={rows}
+      rowKey={(c) => c.id}
+      columns={columns}
+      filters={[
+        { id: "state", label: "State", value: (c) => STATE[c.state].label },
+        { id: "kind", label: "What", value: (c) => KIND_WORDS[c.kind] ?? c.kind },
+        { id: "of", label: "Belongs to", value: (c) => c.arc ?? "placed by hand" },
+      ]}
+      text={(c) => `${c.text} ${c.id} ${c.arc ?? ""} ${c.result ?? ""}`}
+      find="What or where, e.g. Mos Eisley"
+      sort={{ by: "changed", dir: "desc" }}
+      empty={empty}
+      prefix={prefix}
+      {...(note ? { note } : {})}
+    />
   );
 }
 
+/** The most changes taken out again that the service gives: the list says so when it is reached. */
+const REMOVED_READ = 500;
+
 export function WorldPage() {
   const now = useLoad(() => api.get<WorldChange[]>("world"), []);
-  const past = useLoad(() => api.get<WorldChange[]>("world?all=1"), []);
+  const past = useLoad(() => api.get<WorldChange[]>("world?removed=1"), []);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
   const run = async (args: Record<string, unknown>, done: string) => {
@@ -245,17 +292,16 @@ export function WorldPage() {
       <Section title="In the world now">
         <span id="in-the-world" />
         <Loading of={now}>
-          {(rows) =>
-            rows.length ? (
-              <Card>
-                <CardContent className="flex flex-col gap-3">
-                  <WorldTable rows={rows} busy={busy} onRemove={tools?.actions ? (c) => run({ action: "remove", change: c.id }, "Taken out") : undefined} onKeep={keep} />
-                </CardContent>
-              </Card>
-            ) : (
-              <Empty>Nothing is changed in the world. A phase of an arc can list changes, and a person can place one by hand on the Tools page (Change the world for everyone).</Empty>
-            )
-          }
+          {(rows) => (
+            <WorldTable
+              rows={rows}
+              busy={busy}
+              onRemove={tools?.actions ? (c) => run({ action: "remove", change: c.id }, "Taken out") : undefined}
+              onKeep={keep}
+              prefix="now."
+              empty="Nothing is changed in the world. A phase of an arc can list changes, and a person can place one by hand on the Tools page (Change the world for everyone)."
+            />
+          )}
         </Loading>
         {tools && !tools.actions ? <ActionsOff /> : null}
       </Section>
@@ -279,7 +325,7 @@ export function WorldPage() {
         </Card>
       </Section>
       <Section title="Taken out again">
-        <Loading of={past}>{(rows) => <WorldTable rows={rows.filter((c) => c.state === "removed").slice(-30).reverse()} />}</Loading>
+        <Loading of={past}>{(rows) => <WorldTable rows={rows} prefix="out." empty="Nothing was taken out." {...(rows.length >= REMOVED_READ ? { note: `The newest ${REMOVED_READ}` } : {})} />}</Loading>
       </Section>
     </Page>
   );

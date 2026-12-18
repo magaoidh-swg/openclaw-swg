@@ -15,7 +15,7 @@ from studio.models import JOBS, JobId
 log = logging.getLogger("studio")
 
 # The jobs that are the authoring agent's: it is connected only when the service has them.
-AUTHORING: tuple[JobId, ...] = ("chat", "story", "arc")
+AUTHORING: tuple[JobId, ...] = ("chat", "story", "arc", "suggest")
 
 
 async def service_jobs(client: httpx.AsyncClient, core_url: str, secret: str) -> frozenset[JobId] | None:

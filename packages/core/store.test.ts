@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
+import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -25,6 +26,227 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     // ids and players are unique to this run, so a shared database can be reused
     const id = `the-well-${run}`;
     const player = `kira${run}`;
+
+    it("pages the calls in the service (#455): rows of one moment are neither repeated nor skipped, and the filters and sorts reach the whole record", async () => {
+      const s = await get();
+      const who = `page${run}`;
+      const scope = { player: who };
+      const ts = "2026-12-17T09:00:00.000Z";
+      const agent = `a-${run.slice(-8).padStart(8, "0")}`;
+      await s.addAgent({ id: agent, name: `Scribe ${run}`, role: "support", tokenHash: `none:${agent}` }, ts);
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 25 })).toEqual({ rows: [], offset: 0, matched: 0, total: 0 });
+      // 53 calls of one moment: the time ties, the number does not
+      for (let i = 0; i < 53; i++) {
+        await s.recordCall({
+          ts,
+          role: i % 2 ? "support" : "operator",
+          client: "c",
+          tool: i % 5 === 0 ? "grant" : "status",
+          args: JSON.stringify({ item: `item_${i}`, note: i === 7 ? "50%_off" : i === 8 ? "50 percent off" : "plain" }),
+          result: "ok",
+          isError: i % 10 === 3,
+          ms: i % 4 === 0 ? 0 : 100 - i,
+          player: who,
+          ...(i % 3 === 0 ? { story: `tale-${i}` } : {}),
+          ...(i === 1 || i === 2 ? { agent } : {}),
+        });
+      }
+      const walk = async (limit: number, sort?: { by: string; dir: "asc" | "desc" }) => {
+        const rows = [];
+        for (let offset = 0; offset < 53; offset += limit) {
+          const page = await s.callsPage(scope, {}, { offset, limit, ...(sort ? { sort } : {}) });
+          expect(page).toMatchObject({ offset, matched: 53, total: 53 });
+          rows.push(...page.rows);
+        }
+        return rows;
+      };
+      // newest first, every call once
+      const newest = await walk(20);
+      expect(new Set(newest.map((c) => c.n)).size).toBe(53);
+      expect(newest.map((c) => c.n)).toEqual([...newest.map((c) => c.n as number)].sort((a, b) => b - a));
+      // a sort whose values tie (14 calls took 0 ms): still every call once, in the order asked
+      for (const dir of ["asc", "desc"] as const) {
+        const took = await walk(10, { by: "took", dir });
+        expect(new Set(took.map((c) => c.n)).size).toBe(53);
+        expect(took.map((c) => c.ms)).toEqual([...took.map((c) => c.ms)].sort((a, b) => (dir === "asc" ? a - b : b - a)));
+      }
+      // past the end: the last page, and where it starts
+      expect(await s.callsPage(scope, {}, { offset: 1000, limit: 20 })).toMatchObject({ offset: 40, matched: 53, rows: { length: 13 } });
+      // the text is looked for in the whole record, whatever its case, every word of it
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 5, q: "GRANT" })).toMatchObject({ matched: 11, total: 53, rows: { length: 5 } });
+      expect((await s.callsPage(scope, {}, { offset: 0, limit: 25, q: "grant  tale" })).rows.map((c) => c.story).sort()).toEqual(["tale-0", "tale-15", "tale-30", "tale-45"]);
+      // a % or _ typed is itself, never a pattern
+      expect((await s.callsPage(scope, {}, { offset: 0, limit: 25, q: "50%_off" })).rows.map((c) => c.args)).toEqual([JSON.stringify({ item: "item_7", note: "50%_off" })]);
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 25, q: "item_5 status" })).toMatchObject({ matched: 2 });
+      // an agent's name is looked in too
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 25, q: `scribe ${run}` })).toMatchObject({ matched: 2 });
+      // the selects: who (an agent, or the role of a call with no agent's key), the tool, how it ended
+      expect(await s.callsPage(scope, { tool: "grant" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 11, total: 53 });
+      expect(await s.callsPage(scope, { result: "failed" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 5 });
+      expect(await s.callsPage(scope, { result: "ok", tool: "grant" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 11 });
+      expect(await s.callsPage(scope, { who: agent }, { offset: 0, limit: 25 })).toMatchObject({ matched: 2 });
+      expect(await s.callsPage(scope, { who: "operator" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 26 });
+      expect(await s.callsPage(scope, { who: "support" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 25 });
+      // their choices, counted over every call of the scope
+      expect(await s.callChoices(scope)).toEqual({
+        who: [
+          { value: "operator", count: 26 },
+          { value: "support", count: 25 },
+          { value: agent, count: 2, word: `Scribe ${run}` },
+        ],
+        tool: [
+          { value: "status", count: 42 },
+          { value: "grant", count: 11 },
+        ],
+        result: [
+          { value: "ok", count: 48 },
+          { value: "failed", count: 5 },
+        ],
+      });
+      // what the tools read is as it was: the newest, by `limit`
+      expect((await s.calls({ player: who, limit: 3 })).map((c) => c.n)).toEqual(newest.slice(0, 3).map((c) => c.n));
+      expect(await s.calls({ player: who, turns: [] })).toEqual([]);
+    });
+
+    it("pages what was decided and what ran without asking (#465): each to its first row, filtered and counted over all of it", async () => {
+      const s = await get();
+      const at = (m: number) => new Date(Date.parse("2026-12-18T10:00:00.000Z") + m * 60_000).toISOString();
+      // a role of this run's own: the store is shared with the other tests, and on PostgreSQL with earlier runs
+      const role = `r${run}`;
+      const agent = await s.addAgent({ id: `a-${[...run.padStart(8, "0").slice(-8)].reverse().join("")}`, name: `Helper ${run}`, role, tokenHash: `h${run}`.padEnd(64, "0") }, at(0));
+      const ask = { role, client: "", expires: at(600), reason: "over the reward table for the character's level" };
+      // 40 a person decided (30 ran, 6 failed, 4 refused), 33 that ran by a mode's autonomy, 3 still waiting
+      const ids: number[] = [];
+      for (let i = 0; i < 40; i++) {
+        const base = { ...ask, ...(i % 4 === 1 ? { agent: agent.id } : {}), tool: i % 5 ? "grant" : "world", args: JSON.stringify({ player: i === 7 ? "tobin" : "kira", amount: 100 + i }) };
+        if (i < 36) ids.push((await s.addApproval(base, at(i), { state: i % 6 === 5 ? "failed" : "done", by: "operator", result: i % 6 === 5 ? "error: the game did not answer" : "ok" })).id);
+        else {
+          const a = await s.addApproval(base, at(i));
+          expect(await s.decideApproval(a.id, "refused", "operator", at(i), "not this week")).toBe(true);
+          ids.push(a.id);
+        }
+      }
+      for (let i = 0; i < 33; i++) await s.addApproval({ ...ask, tool: "world", args: "{}" }, at(100 + i), { state: "done", by: role, result: "ok", how: "autonomy" });
+      const waiting: number[] = [];
+      for (let i = 0; i < 3; i++) waiting.push((await s.addApproval({ ...ask, tool: "grant", args: "{}" }, at(200 + i))).id);
+      const decided = { states: ["approved", "refused", "expired", "done", "failed"] as const, unasked: false, role };
+      const first = await s.approvalsPage(decided, {}, { offset: 0, limit: 25 });
+      expect(first).toMatchObject({ offset: 0, matched: 40, total: 40 });
+      const second = await s.approvalsPage(decided, {}, { offset: 25, limit: 25 });
+      // the newest first, to the first one ever decided, none twice and none left out
+      expect([...first.rows, ...second.rows].map((a) => a.id)).toEqual([...ids].reverse());
+      expect(first.rows[0]?.state).toBe("refused");
+      expect(second.rows.at(-1)).toMatchObject({ id: ids[0], state: "done", decidedBy: "operator" });
+      // the oldest decision first: by the time it was decided
+      expect((await s.approvalsPage(decided, {}, { offset: 0, limit: 3, sort: { by: "when", dir: "asc" } })).rows.map((a) => a.id)).toEqual(ids.slice(0, 3));
+      // the selects and the text reach all of it
+      expect(await s.approvalsPage(decided, { ended: "failed" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 6, total: 40 });
+      expect(await s.approvalsPage(decided, { ended: "refused", tool: "grant" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 4, total: 40 });
+      expect(await s.approvalsPage(decided, { who: agent.id }, { offset: 0, limit: 25 })).toMatchObject({ matched: 10, total: 40 });
+      expect(await s.approvalsPage(decided, { who: role }, { offset: 0, limit: 25 })).toMatchObject({ matched: 30, total: 40 });
+      expect(await s.approvalsPage(decided, {}, { offset: 0, limit: 25, q: "TOBIN" })).toMatchObject({ matched: 1, total: 40 });
+      expect(await s.approvalsPage(decided, {}, { offset: 0, limit: 25, q: `helper ${run} world` })).toMatchObject({ matched: 2, total: 40 });
+      expect(await s.approvalChoices(decided)).toEqual({
+        who: [
+          { value: role, count: 30 },
+          { value: agent.id, count: 10, word: `Helper ${run}` },
+        ],
+        tool: [
+          { value: "grant", count: 32 },
+          { value: "world", count: 8 },
+        ],
+        ended: [
+          { value: "done", count: 30 },
+          { value: "failed", count: 6 },
+          { value: "refused", count: 4 },
+        ],
+      });
+      // what ran without asking is a list of its own
+      const unasked = await s.approvalsPage({ unasked: true, role }, {}, { offset: 25, limit: 25 });
+      expect(unasked).toMatchObject({ offset: 25, matched: 33, total: 33 });
+      expect(unasked.rows).toHaveLength(8);
+      expect(unasked.rows.every((a) => a.how === "autonomy")).toBe(true);
+      // and the list the tools and the page's "waiting" read is as it was
+      expect((await s.approvals({ states: ["waiting"], role })).map((a) => a.id)).toEqual([...waiting].reverse());
+      expect(await s.approvals({ role, limit: 500 })).toHaveLength(76);
+    });
+
+    it("pages events, turns, tells and gifts in the service (#455): no value sorts last, a row is found by its number, and each list counts its own choices", async () => {
+      const s = await get();
+      const ts = "2026-12-17T10:00:00.000Z";
+      // events: one scene's, some with no character
+      const scene = `yard${run}`.slice(0, 32);
+      await s.addEvents(Array.from({ length: 12 }, (_, i) => ({ ts, type: i % 3 === 0 ? "login" : "scene", scene, ...(i % 4 === 0 ? {} : { player: `p${String(i).padStart(2, "0")}` }), raw: JSON.stringify({ text: i === 5 ? "Who Sent You" : "nothing" }) })));
+      for (const dir of ["asc", "desc"] as const) {
+        const first = await s.eventsPage({ scene }, {}, { offset: 0, limit: 9, sort: { by: "character", dir } });
+        const last = await s.eventsPage({ scene }, {}, { offset: 9, limit: 9, sort: { by: "character", dir } });
+        const players = [...first.rows, ...last.rows].map((e) => e.player);
+        // the three with no character are last in either direction
+        expect(players.slice(9)).toEqual([undefined, undefined, undefined]);
+        expect(players.slice(0, 9)).toEqual([...(players.slice(0, 9) as string[])].sort((a, b) => (dir === "asc" ? a.localeCompare(b) : b.localeCompare(a))));
+        expect(new Set([...first.rows, ...last.rows].map((e) => e.n)).size).toBe(12);
+      }
+      expect(await s.eventsPage({ scene }, { type: "login" }, { offset: 0, limit: 25, q: "who sent" })).toMatchObject({ matched: 0, total: 12 });
+      expect(await s.eventsPage({ scene }, { type: "scene" }, { offset: 0, limit: 25, q: "who sent" })).toMatchObject({ matched: 1, total: 12 });
+      expect(await s.eventChoices({ scene })).toEqual({
+        type: [
+          { value: "scene", count: 8 },
+          { value: "login", count: 4 },
+        ],
+      });
+
+      // turns: 23 of one name; the page a turn is on, newest first and oldest first
+      const name = `Pager${run}`;
+      const turns = [];
+      for (let i = 0; i < 23; i++) turns.push((await s.queueTurn({ kind: i % 2 ? ("tell" as const) : ("scene" as const), name, mode: "support", player: `asker${i}`, lane: laneOf(name, `asker${i}`), text: i === 4 ? "Where is my Speeder" : "hello", ...(i % 2 ? { tell: i } : { source: `scene:${run}:${i}`, merge: false }) }, ts)).turn.n);
+      const oldest = turns[0] as number;
+      expect(await s.turnsPage({ name }, {}, { offset: 0, limit: 10, at: oldest })).toMatchObject({ offset: 20, matched: 23, rows: { length: 3 } });
+      expect(await s.turnsPage({ name }, {}, { offset: 0, limit: 10, at: oldest, sort: { by: "when", dir: "asc" } })).toMatchObject({ offset: 0, rows: { length: 10 } });
+      expect(await s.turnsPage({ name }, {}, { offset: 0, limit: 10, at: turns[12] as number })).toMatchObject({ offset: 10 });
+      // a turn the filters leave out is on no page: the page asked for is given
+      expect(await s.turnsPage({ name }, { kind: "tell" }, { offset: 0, limit: 10, at: oldest })).toMatchObject({ offset: 0, matched: 11, total: 23 });
+      expect((await s.turnsPage({ name }, {}, { offset: 0, limit: 10, q: "speeder" })).rows.map((t) => t.n)).toEqual([turns[4]]);
+      // a turn is found by its number as well
+      expect((await s.turnsPage({ name }, {}, { offset: 0, limit: 50, q: String(oldest) })).rows.map((t) => t.n)).toContain(oldest);
+      expect(await s.turnChoices({ name })).toEqual({
+        kind: [
+          { value: "scene", count: 12 },
+          { value: "tell", count: 11 },
+        ],
+      });
+      // the calls of a page's turns, however old
+      await s.recordCall({ ts, role: "support", client: "c", tool: "story", args: '{"action":"rehearsal"}', result: "ok", isError: false, ms: 1, turn: oldest });
+      expect((await s.calls({ tool: "story", turns: [oldest, turns[1] as number] })).map((c) => c.turn)).toEqual([oldest]);
+
+      // tells: sorted by who wrote, found by their words
+      const told = `Teller${run}`;
+      for (let i = 0; i < 7; i++) await s.addTell({ key: `page-${run}-${i}`, ts, from: `writer${6 - i}`, to: told, name: told, mode: "support", text: i === 2 ? "I am STUCK in a wall" : "hi", decision: i % 2 ? ("refused" as const) : ("routed" as const), reason: i % 2 ? ("no_name" as const) : ("" as const), note: "" });
+      expect((await s.tellsPage({ name: told }, { offset: 0, limit: 4, sort: { by: "from", dir: "asc" } })).rows.map((t) => t.from)).toEqual(["writer0", "writer1", "writer2", "writer3"]);
+      expect((await s.tellsPage({ name: told }, { offset: 4, limit: 4, sort: { by: "from", dir: "asc" } })).rows.map((t) => t.from)).toEqual(["writer4", "writer5", "writer6"]);
+      expect(await s.tellsPage({ name: told, decision: "routed" }, { offset: 0, limit: 25, q: "stuck wall" })).toMatchObject({ matched: 1, total: 4 });
+
+      // gifts: twelve of one worth and one moment, read five at a time by worth
+      const to = `gifted${run}`;
+      for (let i = 0; i < 12; i++) await s.addGift({ ts, role: "service", client: "", player: to, kind: i === 3 ? "static_item" : "credits", ...(i === 3 ? { name: "item_medal_s01" } : {}), amount: 500, value: 500, source: i % 2 ? ("quest" as const) : ("tool" as const), state: i % 3 === 0 ? ("promised" as const) : ("given" as const), text: `gift ${i}` });
+      const worth = [];
+      for (let offset = 0; offset < 12; offset += 5) worth.push(...(await s.giftsPage({ player: to }, {}, { offset, limit: 5, sort: { by: "worth", dir: "desc" } })).rows);
+      expect(new Set(worth.map((g) => g.n)).size).toBe(12);
+      // newest first when no sort is chosen: the time, then the number
+      const plain = (await s.giftsPage({ player: to }, {}, { offset: 0, limit: 12 })).rows.map((g) => g.n);
+      expect(plain).toEqual([...plain].sort((a, b) => b - a));
+      expect(await s.giftsPage({ player: to }, { source: "quest", state: "given" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 4, total: 12 });
+      expect((await s.giftsPage({ player: to }, {}, { offset: 0, limit: 25, q: "medal" })).rows.map((g) => g.text)).toEqual(["gift 3"]);
+      expect(await s.giftChoices({ player: to })).toEqual({
+        source: [
+          { value: "quest", count: 6 },
+          { value: "tool", count: 6 },
+        ],
+        state: [
+          { value: "given", count: 8 },
+          { value: "promised", count: 4 },
+        ],
+      });
+    });
 
     it("keeps the runner's turns: queued in lanes, claimed once, counted, ended once, and read back as a session", async () => {
       const s = await get();
@@ -48,6 +270,11 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await claim(`hash-c-${run}`)).toBeUndefined();
       expect(await claim(`hash-c-${run}`, () => false)).toBeUndefined();
       expect((await s.turnByToken(`hash-a-${run}`))?.n).toBe(one.turn.n);
+      // what it was given for this turn (#436): kept with it, read one turn at a time, not in a list
+      expect(await s.turnGiven(one.turn.n)).toBeUndefined();
+      await s.keepTurnGiven(one.turn.n, "THIS TURN\nkira's open tickets: 1 raised");
+      expect(await s.turnGiven(one.turn.n)).toBe("THIS TURN\nkira's open tickets: 1 raised");
+      expect(JSON.stringify(await s.turns({ name }))).not.toContain("open tickets");
       // calls are counted while it runs
       expect(await s.countTurnCall(one.turn.n)).toBe(1);
       expect(await s.countTurnCall(one.turn.n)).toBe(2);
@@ -74,6 +301,8 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.forgetTurns(at(0))).toBe(0);
       expect(await s.forgetTurns("2099-01-01T00:00:00.000Z")).toBeGreaterThanOrEqual(3);
       expect(await s.getTurn(one.turn.n)).toBeUndefined();
+      // and what it was given goes with it
+      expect(await s.turnGiven(one.turn.n)).toBeUndefined();
     });
 
     it("keeps a turn an event started once, merges only a scene's moments, and counts a name's event turns and cost; an approval keeps its turn", async () => {
@@ -560,6 +789,113 @@ if (url) {
       }
     }, 30_000);
   });
+
+  describe("migration 43 on PostgreSQL", () => {
+    it("reads a saved Relaxed as Developer, every switch as it was, and leaves every other ruleset alone", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schemas = ["relaxed", "official", "none"].map((n) => `rn_${n}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const at = (schema: string) => {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        return there.toString();
+      };
+      try {
+        for (const [i, schema] of schemas.entries()) {
+          await admin.query(`create schema ${schema}`);
+          const s0 = await openStore({ databaseUrl: at(schema) });
+          const value = ["relaxed", "official", undefined][i];
+          if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
+          await s0.close();
+          await admin.query(`delete from ${schema}.schema_migration where id = 43`);
+          // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
+          expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
+          const s = await openStore({ databaseUrl: at(schema) });
+          expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44) order by id`)).rows.map((r) => Number(r.id))).toEqual([43, 44]);
+          if (value === "relaxed") await expectRenamed(s);
+          else if (value) await expectNotRenamed(s, value);
+          else expect(await s.settings()).toEqual({});
+          await s.close();
+        }
+      } finally {
+        for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
+  describe("migration 42 on PostgreSQL", () => {
+    it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schema = `tk_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const there = new URL(url);
+      there.searchParams.set("options", `-c search_path=${schema}`);
+      try {
+        await admin.query(`create schema ${schema}`);
+        const s0 = await openStore({ databaseUrl: there.toString() });
+        const raced = await raceLeftTickets(s0);
+        await s0.close();
+        await admin.query(`alter table ${schema}.ticket drop column version`);
+        await admin.query(`delete from ${schema}.schema_migration where id = 42`);
+        const s = await openStore({ databaseUrl: there.toString() });
+        await expectRaceMended(s, raced);
+        await s.close();
+      } finally {
+        await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+}
+
+/** Migration 43 (#426): a saved `relaxed` is `custom` with every switch written out as Relaxed set it and the caps held, who chose it and when kept, and a row that says what it had. */
+async function expectRenamed(s: Store): Promise<void> {
+  const saved = await s.settings();
+  const kept = { by: "operator", updated: "2026-12-01T10:00:00.000Z" };
+  expect(saved.ruleset).toEqual({ value: "custom", ...kept });
+  for (const id of SWITCH_IDS) expect(saved[`ruleset.${id}`]).toEqual({ value: RELAXED_BEFORE[id], ...kept });
+  expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
+  expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  // nothing is looser and nothing narrower than the server was held to, and the page is told what it had
+  expect(rulesetFrom(saved)).toMatchObject({ ruleset: "custom", switches: RELAXED_BEFORE, renamedFrom: "relaxed" });
+  expect(RELAXED_BEFORE.caps).toBe("held");
+}
+
+/** Any other saved ruleset is left as it was by migration 43, and gets no row. */
+async function expectNotRenamed(s: Store, value: string): Promise<void> {
+  const saved = await s.settings();
+  expect(saved.ruleset).toEqual({ value, by: "operator", updated: "2026-12-01T10:00:00.000Z" });
+  expect(saved["ruleset.was"]).toBeUndefined();
+}
+
+/**
+ * Tickets as a store from before #410 may hold them: one closed, one whose close a verify beside it wrote over (closed_as
+ * and the close's summary, state verified), and one open.
+ */
+async function raceLeftTickets(s: Store): Promise<{ closed: number; raced: number; open: number }> {
+  const at = "2026-12-17T12:11:29.000Z";
+  const add = (words: string) => s.addTicket({ player: "kira", words, role: "support", client: "test" }, at);
+  const closed = await add("closed as it should be");
+  await s.updateTicket(closed.id, { state: "closed", closedAs: "not_a_fault", summary: "Nothing was wrong." }, at);
+  const raced = await add("a close and a verify side by side");
+  await s.updateTicket(raced.id, { state: "closed", closedAs: "cannot_fix", summary: "It cannot be put right here." }, at);
+  await s.updateTicket(raced.id, { state: "verified", verified: "yes" }, at);
+  const open = await add("still open");
+  return { closed: closed.id, raced: raced.id, open: open.id };
+}
+
+async function expectRaceMended(s: Store, t: { closed: number; raced: number; open: number }): Promise<void> {
+  expect(await s.getTicket(t.raced)).toMatchObject({ state: "closed", closedAs: "cannot_fix", summary: "It cannot be put right here.", version: 0 });
+  expect((await s.getTicket(t.raced))?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  const said = (await s.ticketEntries(t.raced)).at(-1);
+  expect(said).toMatchObject({ kind: "note", who: "the service", text: "Closed again by the update (store migration 42): it was closed as cannot fix, and a change that ran beside the close wrote the state verified over it. A closed ticket stays closed." });
+  expect(await s.getTicket(t.closed)).toMatchObject({ state: "closed", closedAs: "not_a_fault", updated: "2026-12-17T12:11:29.000Z" });
+  expect(await s.getTicket(t.open)).toMatchObject({ state: "raised", updated: "2026-12-17T12:11:29.000Z" });
+  expect(await s.ticketEntries(t.closed)).toEqual([]);
+  expect((await s.tickets({ open: true, player: "kira" })).map((x) => x.id)).toEqual([t.open]);
 }
 if (url) behaves("store on PostgreSQL", () => openStore({ databaseUrl: url }), () => openStore({ databaseUrl: url }));
 else describe.skip("store on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));
@@ -689,6 +1025,51 @@ describe("store helpers", () => {
     await s.saveTellName({ ...(names.Holocron as TellName), starts: "words" }, "operator", "t2");
     expect((await s.tellNames()).find((n) => n.name === "Holocron")?.starts).toBe("words");
     await s.close();
+  }, 30_000);
+
+  it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was (migration 42)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "tickets.db");
+    const s0 = await openStore({ file: f });
+    const raced = await raceLeftTickets(s0);
+    await s0.close();
+    // as the release before #410 made it: no column version, 42 not applied
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("alter table ticket drop column version");
+    db.exec("delete from schema_migration where id = 42");
+    db.close();
+    const s = await openStore({ file: f });
+    await expectRaceMended(s, raced);
+    await s.close();
+  }, 30_000);
+
+  it("reads a saved Relaxed as Developer, every switch as it was, and leaves every other ruleset alone (migration 43)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    for (const value of ["relaxed", "official", "custom", undefined]) {
+      const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "ruleset.db");
+      const s0 = await openStore({ file: f });
+      // as the release before #426 saved it
+      if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
+      await s0.close();
+      const db = new sqlite.DatabaseSync(f);
+      db.exec("delete from schema_migration where id = 43");
+      // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
+      expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
+      db.close();
+      const s = await openStore({ file: f });
+      const after = new sqlite.DatabaseSync(f);
+      expect(after.prepare("select id from schema_migration where id in (43, 44) order by id").all().map((r) => Number(r.id))).toEqual([43, 44]);
+      after.close();
+      if (value === "relaxed") await expectRenamed(s);
+      else if (value) await expectNotRenamed(s, value);
+      else expect(await s.settings()).toEqual({});
+      // a second start changes nothing: a person who chooses Relaxed after the upgrade keeps Relaxed
+      await s.setSetting("ruleset", "relaxed", "operator", "2026-12-18T10:00:00.000Z");
+      await s.close();
+      const again = await openStore({ file: f });
+      expect((await again.settings()).ruleset).toMatchObject({ value: "relaxed", updated: "2026-12-18T10:00:00.000Z" });
+      await again.close();
+    }
   }, 30_000);
 
   it("shows the product's agent of the staff mode as the Sandbox, and leaves every other agent's name (migration 38)", async () => {

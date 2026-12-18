@@ -1,22 +1,25 @@
 // A name's form and row, and the Tells page. A name is what a player types after /tell: it is bound
-// to one agent and says who may use it; the Team page shows each agent's names on its card (#328).
+// to one agent and says who may use it; the Agents page shows each agent's names in its tab (#328, #425).
 // The service reads the game's tells itself and records, for each, the name it went to or why it was
 // refused, and this application's own agent answers it (the Turns page). A name kept from before
 // every name was answered here (issue #229) waits for a person to save it.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Page, PlayerLink } from "@/components/rows";
+import { DataTable, type Column } from "@/components/data-table";
+import { serveOf } from "@/lib/serve";
+import { Marks } from "@/components/agent-parts";
+import { Page, PlayerLink } from "@/components/rows";
+import { scopeOf, SERVED } from "@/lib/served";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
 import { nameAnchor, teamTitle } from "@/lib/team";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
@@ -42,7 +45,7 @@ const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(
 
 /**
  * The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. `agent`: the agent
- * whose card it is on (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
+ * whose tab it is in (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
  * run on, for the price check of a cents limit (#288).
  */
 export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; suggest?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
@@ -199,7 +202,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
 }
 
 /**
- * One name of an agent, on its card of the Team page (#328): who may use it, its limits, and what a person can do with it.
+ * One name of an agent, on its tab of the Agents page (#328): who may use it, its limits, and what a person can do with it.
  * `agent`: the agent it is changed as, when the name is answered here; `children`: the name's prompt and lessons.
  */
 export function NameRow({ name, list, agent, answer, onChanged, children }: { name: TellName; list: NameList; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onChanged: () => void; children?: ReactNode }) {
@@ -268,21 +271,8 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
           ) : null}
         </p>
       ) : null}
-      {name.answers ? (
-        <p className="text-sm text-muted-foreground">
-          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${centsAsDollars(name.limits.cost)}` : ""}; {name.limits.perDay} answers for one player in a day
-          {name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}
-          {name.limits.dayCost ? `; ${centsAsDollars(name.limits.dayCost)} a day for the name` : ""}
-          {mode?.events && list.eventKinds?.length
-            ? `; the game's events: ${name.events?.length ? name.events.map((e) => list.eventKinds?.find((k) => k.kind === e)?.label.toLowerCase() ?? e).join(", ") : "none chosen"}`
-            : ""}
-          {mode?.events
-            ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
-            : ""}
-          . A conversation keeps its newest {name.limits.keepTurns} turns word for word and is summarised past {name.limits.summariseAfter}
-          {name.limits.idleHours ? `, or when a player is back after ${name.limits.idleHours} hours` : ""}; one nobody used for {name.limits.keepDays} days is forgotten.
-        </p>
-      ) : null}
+      {/* its limits as a list (#468); the open form shows each number, so the list is not there beside it */}
+      {name.answers && !editing ? <Marks items={nameLimitLines(name, { ...(mode?.events ? { events: true } : {}), ...(list.eventKinds ? { kinds: list.eventKinds } : {}) })} /> : null}
       {name.answers ? null : (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
           {waitingText(name)}
@@ -354,102 +344,98 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
 
 const ANY = "any";
 
+const TELL_COLUMNS: Column<Tell>[] = [
+  { id: "when", head: "When", sort: (t) => t.ts, first: "desc", className: "text-muted-foreground", cell: (t) => <span title={t.ts}>{when(t.ts)}</span> },
+  {
+    id: "from",
+    head: "From",
+    sort: (t) => t.from,
+    cell: (t) => (
+      <>
+        <PlayerLink player={t.from} />
+        {t.where ? <div className="text-xs text-muted-foreground">{t.where}</div> : null}
+      </>
+    ),
+  },
+  { id: "to", head: "To", sort: (t) => t.name ?? t.to, cell: (t) => t.name ?? t.to },
+  { id: "text", head: "What they wrote", headClassName: "w-1/3", className: "whitespace-normal break-words", cell: (t) => t.text || <span className="text-muted-foreground">(nothing)</span> },
+  {
+    id: "decision",
+    head: "Decision",
+    headClassName: "w-1/3",
+    className: "whitespace-normal",
+    cell: (t) => (
+      <>
+        <Badge variant={t.decision === "routed" ? "default" : "outline"}>{decisionText(t)}</Badge>
+        <div className="pt-1 text-sm text-muted-foreground">
+          {answeredHere(t) ? (
+            <Link className="underline underline-offset-4" to={`/turns?player=${encodeURIComponent(t.from)}`}>
+              Its answer, on the Turns page
+            </Link>
+          ) : t.decision === "routed" ? (
+            "Recorded only, before every name was answered here: nothing here answered it."
+          ) : (
+            `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`
+          )}
+          {t.answered && !answeredHere(t) ? ` The sender was told why at ${when(t.answered)}.` : ""}
+        </div>
+      </>
+    ),
+  },
+];
+
 export function TellsPage() {
   const [params, setParams] = useSearchParams();
   const name = params.get("name") ?? "";
   const decision = params.get("decision") ?? "";
-  const query = new URLSearchParams();
-  if (name) query.set("name", name);
-  if (decision) query.set("decision", decision);
-  query.set("limit", "300");
-  const tells = useLoad(() => api.get<Tell[]>(`tells?${query}`), [params.toString()]);
+  const scope = scopeOf(params, ["name", "decision"]);
   const names = useLoad(() => api.names().catch(() => undefined), []);
   const pick = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value && value !== ANY) next.set(key, value);
     else next.delete(key);
+    next.delete("page");
     setParams(next);
   };
   return (
-    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it went to, and whether it was answered or refused and why. An answered tell's answer is on the Turns page.">
+    <Page title="Tells" hint="Every tell a player sent to one of this server's names.">
       {names.data && names.data.intake === "off" ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
-          <SelectTrigger className="w-52" aria-label="Name">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Every name</SelectItem>
-            {(names.data?.names ?? []).map((n) => (
-              <SelectItem key={n.name} value={n.name}>
-                {n.name}
-              </SelectItem>
-            ))}
-            {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
-          </SelectContent>
-        </Select>
-        <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
-          <SelectTrigger className="w-52" aria-label="Decision">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Routed and refused</SelectItem>
-            <SelectItem value="routed">Routed to a name</SelectItem>
-            <SelectItem value="refused">Refused</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <Loading of={tells}>
-        {(rows) =>
-          rows.length ? (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>When</TableHead>
-                    <TableHead>From</TableHead>
-                    <TableHead>To</TableHead>
-                    <TableHead className="w-1/3">What they wrote</TableHead>
-                    <TableHead className="w-1/3">Decision</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((t) => (
-                    <TableRow key={t.n} className="align-top">
-                      <TableCell className="text-muted-foreground" title={t.ts}>
-                        {when(t.ts)}
-                      </TableCell>
-                      <TableCell>
-                        <PlayerLink player={t.from} />
-                        {t.where ? <div className="text-xs text-muted-foreground">{t.where}</div> : null}
-                      </TableCell>
-                      <TableCell>{t.name ?? t.to}</TableCell>
-                      <TableCell className="whitespace-normal break-words">{t.text || <span className="text-muted-foreground">(nothing)</span>}</TableCell>
-                      <TableCell className="whitespace-normal">
-                        <Badge variant={t.decision === "routed" ? "default" : "outline"}>{decisionText(t)}</Badge>
-                        <div className="pt-1 text-sm text-muted-foreground">
-                          {answeredHere(t) ? (
-                            <Link className="underline underline-offset-4" to={`/turns?player=${encodeURIComponent(t.from)}`}>
-                              Its answer, on the Turns page
-                            </Link>
-                          ) : t.decision === "routed" ? (
-                            "Recorded only, before every name was answered here: nothing here answered it."
-                          ) : (
-                            `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`
-                          )}
-                          {t.answered && !answeredHere(t) ? ` The sender was told why at ${when(t.answered)}.` : ""}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <Empty>{name || decision ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}</Empty>
-          )
+      <DataTable<Tell>
+        serve={serveOf(SERVED.tells, scope)}
+        rowKey={(t) => t.n}
+        columns={TELL_COLUMNS}
+        text
+        find="Character or words, e.g. stuck"
+        empty={scope ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}
+        before={
+          <>
+            <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
+              <SelectTrigger className="w-52" aria-label="Name">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Name: all</SelectItem>
+                {(names.data?.names ?? []).map((n) => (
+                  <SelectItem key={n.name} value={n.name}>
+                    {n.name}
+                  </SelectItem>
+                ))}
+                {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
+              </SelectContent>
+            </Select>
+            <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
+              <SelectTrigger className="w-52" aria-label="Decision">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Decision: all</SelectItem>
+                <SelectItem value="routed">Routed to a name</SelectItem>
+                <SelectItem value="refused">Refused</SelectItem>
+              </SelectContent>
+            </Select>
+          </>
         }
-      </Loading>
+      />
     </Page>
   );
 }

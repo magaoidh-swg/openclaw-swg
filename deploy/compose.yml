@@ -16,6 +16,9 @@ services:
     restart: unless-stopped
     depends_on: [core, studio]
     ports:
+      # Published on every address of the host: the network, a VPN, and every container and VM on this
+      # host can connect. To publish it on one address only, name it: "192.168.1.10:${GM_PORT:-8080}:8080"
+      # (the host's address on the home network), or "127.0.0.1:${GM_PORT:-8080}:8080" (this machine).
       - "${GM_PORT:-8080}:8080"
 
   core:
@@ -52,6 +55,15 @@ services:
       # (whoever reaches the port can do them, a Developer key included). To require a password
       # instead, remove this and set SWG_MCP_WEB_PASSWORD (never together with "private").
       SWG_MCP_WEB: ${GM_WEB:-open}
+      # The client addresses the web application (its pages, /api and /studio) is served to, in any of
+      # the three states: addresses and ranges, e.g. 192.168.1.0/24,100.64.0.0/10. Any other address gets
+      # 403 before anything runs. /mcp is not covered: coding agents reach it with their keys. Empty: every
+      # address that can connect to the port, which under "private" is then treated as the owner (the
+      # log, Settings and the setup warn). Docs: docs/stack.md, "Who may reach it".
+      SWG_MCP_WEB_ALLOW: ${GM_WEB_ALLOW:-}
+      # This stack's own containers that pass a person's request on: the address they forward is read
+      # from them and from no one else. The service names below; "none" when nothing proxies.
+      SWG_MCP_WEB_PROXIES: web,studio
       # Whether a person in the web application may run tools (add a note to a story, end a scene,
       # undo a change, try a tool). Each run is guarded and logged like an agent's call. With no
       # sign-in, whoever can reach the port can do it: on only for a network you trust. Code in the
@@ -61,7 +73,8 @@ services:
       # the web application private above, when nobody but the owner can reach it). This file sets
       # it off unless GM_WEB_ACTIONS=on: with GM_WEB=private, set GM_WEB_ACTIONS=on too.
       SWG_MCP_WEB_ACTIONS: ${GM_WEB_ACTIONS:-off}
-      # The ruleset (official, relaxed or custom) until a person chooses one on the Rules page. Unset: Official
+      # The ruleset (official, relaxed, developer or custom; relaxed changed its meaning after 0.49, see docs/mcp-server.md)
+      # until a person chooses one on the Rules page. Unset: Official
       # for a new installation; a server upgraded from before rulesets keeps Custom, as it behaved.
       SWG_MCP_RULESET: ${GM_RULESET:-}
     volumes:

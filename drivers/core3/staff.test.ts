@@ -5,14 +5,17 @@ import { AS_BEFORE } from "../../packages/core/ruleset.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
-import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
+import { offeredNow, runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
 import { policyNow, roleContext, saveMode } from "../../packages/core/modes.ts";
-import { insideModes } from "../../packages/core/roles.ts";
+import { insideModes, limitProblems, limitsText } from "../../packages/core/roles.ts";
+import { groupOf, mustStay, switchedOffRefusal } from "../../packages/core/agent-tools.ts";
+import { narrowed } from "../../packages/core/agent-tools-now.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
-import { BOOK, changesSomething, DEVELOPER, roleOptions, STAFF } from "./roles.ts";
+import { UNASKED } from "./held.ts";
+import { BOOK, changesSomething, DEVELOPER, MODES, roleOptions, STAFF } from "./roles.ts";
 import { manualClock, type SwgSettings } from "./server.ts";
 import { ring, staffEvent } from "./staff.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
@@ -62,6 +65,38 @@ describe("the Core3 modes", () => {
     expect(STAFF.forStaff).toBe(true);
     // the developer asks a person by default: before approvals these calls needed the owner's yes as an argument
     expect(DEVELOPER.policy).toBe("risky");
+  });
+
+  it("says of every limit of every role whether it is a refusal or a bound (#468)", () => {
+    expect(limitProblems(MODES)).toEqual([]);
+    const kinds = Object.fromEntries(STAFF.limits.map((l) => [l.text, l.kind]));
+    expect(kinds["A player is never killed, frozen or stripped of anything."]).toBe("refusal");
+    expect(kinds["It reads the server's scripts and documents, not its configuration."]).toBe("bound");
+    // an agent is told every one, in the role's order
+    expect(limitsText(STAFF).startsWith("It changes only the character of the member of the team who asked in game. A call for any other character")).toBe(true);
+  });
+
+  it("a tool switched off for the Sandbox (#427) is held by the same code as on SWG Source: off its list, refused in a turn, and every tool has a heading", async () => {
+    const { staff, store, inTurn, game } = await boot();
+    expect(narrowed(BOOK).map((r) => r.name)).toEqual(["staff"]);
+    for (const tool of STAFF.tools as readonly string[]) expect(groupOf(BOOK, tool), tool).not.toBe("other");
+    expect(Object.fromEntries(["inspect", "grant", "player", "spawn"].map((t) => [t, groupOf(BOOK, t)]))).toEqual({ inspect: "reads", grant: "gifts", player: "characters", spawn: "world" });
+    expect(mustStay(STAFF)).toEqual({});
+    const mine = (...gone: string[]) => (STAFF.tools as readonly string[]).filter((t) => !gone.includes(t)).sort();
+    expect((await offeredNow(staff)).tools.map((t) => t.name).sort()).toEqual(mine());
+    await (await store()).setSetting("agent.tools.off.staff", JSON.stringify(["grant", "console"]), "operator", "2026-12-11T00:00:00.000Z");
+    const told = await offeredNow(staff);
+    expect(told.tools.map((t) => t.name).sort()).toEqual(mine("grant"));
+    expect(told.instructions).not.toMatch(/Your tools are [^.]*\bgrant\b/);
+    const refused = await inTurn("Ann", "grant", { player: "Ann", kind: "credits", count: 100 });
+    expect(refused.text).toBe(`error: ${switchedOffRefusal("grant")}`);
+    expect(game.online.get("Ann")?.cash).toBe(500);
+    expect(await (await store()).approvals({})).toEqual([]);
+    // what is on is as it was
+    expect((await inTurn("Ann", "inspect", { player: "Ann" })).isError).toBe(false);
+    // switched back on, it gives again
+    await (await store()).setSetting("agent.tools.off.staff", undefined, "operator", "2026-12-11T00:01:00.000Z");
+    expect((await inTurn("Ann", "grant", { player: "Ann", kind: "credits", count: 100 })).text).not.toMatch(/switched off/);
   });
 
   it("reads are known, and anything else is a change", () => {
@@ -138,6 +173,16 @@ describe("the staff mode in a turn", () => {
     expect((await custom.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 100 })).text).toContain("(Custom) gives nothing because it was asked");
     // a move is no gift: it is held by nothing of this
     expect((await official.inTurn("ann", "player", { action: "revive", player: "Ann" })).text).not.toContain("ruleset");
+  });
+
+  it("holds a grant above the cap for a person, and under Developer (reward caps and budgets off) gives it; a protected character waits under both (#426)", async () => {
+    const held = await boot(undefined, { ruleset: "relaxed", creditsCap: 1000 });
+    expect((await held.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 5000 })).text).toMatch(/waiting for approval \d+[\s\S]*above the cap of 1000/);
+    expect(held.game.online.get("Ann")!.cash).toBe(500);
+    const developer = await boot((g) => g.online.set("Owner", { zone: "tatooine", x: 0, y: 0, cash: 0, items: [] }), { ruleset: "developer", creditsCap: 1000 });
+    expect((await developer.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 5000 })).text).not.toMatch(/waiting for approval|^error/);
+    expect(developer.game.online.get("Ann")!.cash).toBe(5500);
+    expect((await developer.inTurn("owner", "player", { action: "revive", player: "Owner" })).text).toMatch(/waiting for approval/);
   });
 
   it("anything for a protected character waits for a person", async () => {
@@ -233,6 +278,17 @@ describe("the developer's approvals in place of confirmed_by_owner", () => {
     const id = Number(/waiting for approval (\d+)/.exec(r.text)![1]);
     expect((await approvals.approve(id, "operator")).state).toBe("done");
     expect([...game.overrides.keys()]).toEqual([`${TEST_CONFIG.agentScriptsDir}/managers/loot_manager.lua`]);
+  });
+
+  it("what the Approvals page lists as running without asking runs: each example of held.ts, under the default policy (#428)", async () => {
+    const { options } = await boot();
+    const whom: Record<string, Record<string, unknown>> = { inspect: { player: "Ann" }, tell: { name: "Ann", text: "The event starts in five minutes." }, grant: { player: "Ann", amount: 500 } };
+    for (const [i, u] of UNASKED.entries()) {
+      expect(whom[u.tool], u.tool).toBeDefined();
+      const r = await runTool(options, u.tool, { ...whom[u.tool], ...u.args }, { id: `u${i}`, client: "agent" });
+      expect(r.text, u.what).not.toMatch(/waiting for approval/);
+      expect(r.isError, `${u.what}: ${r.text}`).toBe(false);
+    }
   });
 
   it("a dangerous eval and a restart wait, and nothing reaches the game", async () => {

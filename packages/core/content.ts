@@ -10,6 +10,7 @@ import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
 import { AttendanceProblem, checkAttendance } from "./attendance.js";
 import { checkScope, entryPlanets, ScopeProblem, whereLabel, type Scope } from "./scope.js";
+import { WORLD_COORDINATE_MAX, WORLD_PLANET } from "./world.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
@@ -127,9 +128,9 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
   if (kind === "place") {
     // A place is a spot on a planet: one that is off the map helps nobody.
     const spot = JSON.parse(data) as { planet?: unknown; x?: unknown; z?: unknown };
-    const on = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= -8000 && v <= 8000;
-    if (typeof spot.planet !== "string" || !/^[a-z0-9_]{2,32}$/.test(spot.planet) || !on(spot.x) || !on(spot.z)) {
-      throw new ContentProblem("a place needs data: planet (such as corellia), and x and z from -8000 to 8000, looked up in the game (catalog kind=place)");
+    const on = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= -WORLD_COORDINATE_MAX && v <= WORLD_COORDINATE_MAX;
+    if (typeof spot.planet !== "string" || !WORLD_PLANET.test(spot.planet) || !on(spot.x) || !on(spot.z)) {
+      throw new ContentProblem(`a place needs data: planet (such as corellia), and x and z from -${WORLD_COORDINATE_MAX} to ${WORLD_COORDINATE_MAX}, looked up in the game (catalog kind=place)`);
     }
   }
   return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends, ...(scope ? { scope } : {}) };

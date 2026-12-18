@@ -23,6 +23,7 @@ TEST_DATABASE_URL=postgres://... uv run pytest
 | `STUDIO_MODEL_PROVIDER`, `STUDIO_MODEL_ID` | `anthropic` (the default), `xai`, `openai` or `ollama`, and the model. An empty model: each job's recommended model of the provider (`RECOMMENDED` in `models.py`); a local provider has none |
 | `STUDIO_MODEL_API_KEY`, `STUDIO_MODEL_BASE_URL` | The provider's key; the address of an Ollama or OpenAI-compatible server |
 | `STUDIO_SERVER_NAME` | How the agent names the game server |
+| `STUDIO_FORM_WAIT_S` | How long a turn that fills in a form waits for the page to answer a form tool before it ends (default 120) |
 | `STUDIO_RUNNER` | `true` (the default): answer the turns of the names answered here; `false`: they expire on the service |
 
 ## How it uses Strands

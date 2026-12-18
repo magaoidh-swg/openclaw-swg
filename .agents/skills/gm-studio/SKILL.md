@@ -16,11 +16,16 @@ source for how Strands is used, and this skill does not repeat it.
   turn from the service, runs an `Agent` with the turn's token, reports the end), `voice.py` (one
   line for a character), `news.py` (a rule-made headline in a bulletin's voice), `models.py` (providers,
   jobs, keys), `usage.py` (model calls and prices), `exam.py` (eight questions that try a voice
-  model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
+  model), `forms.py` (the form tools and a turn that waits for the page), `db.py` (PostgreSQL, its
+  own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
   of the `author` role and holds that role's tools and nothing else: it reads the game and the
   lore and saves drafts. It cannot change the game or approve its own draft, because the role
-  holds no tool that does. Do not give it a tool of its own.
+  holds no tool that does. Do not give it a tool of its own. **The one exception is the form tools**
+  (issue #433, below): tools a page runs on a form a person has open. They are an exception because
+  they change neither the store nor the game, and they are narrow: the names in `FORM_TOOLS` of
+  `forms.py` and no other, only on a turn whose request names a `form`, and on that turn the Writer
+  does not hold `draft` (`WITHHELD`). The agent still never saves and never approves.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
   and file tools). The authoring chat gives it its stored conversation as messages. The runner's
   turns keep theirs with Strands' own `SnapshotSessionManager` over `ServiceStorage` and summarise
@@ -49,15 +54,24 @@ source for how Strands is used, and this skill does not repeat it.
 - **Measure a prompt's tokens for nothing** with the Anthropic SDK's `messages.count_tokens` (the
   `anthropic` package is in the venv through Strands), before spending on a real call: compare the
   old prompt (`git show origin/main:apps/studio/src/studio/<file>.py`) with the new.
+- **A summary has two shapes** (Strands 1.70, `_context_manager/strategies/offload/summarize.py`): a provider that
+  can (Claude) writes it server-side as a signed compaction block, which nothing may be written into; otherwise it
+  is a text block that starts with Strands' marker `[Summarized: …]`, a blank line, then the summary. Both are
+  written to the summary's `instructions` (our `SUMMARY_INSTRUCTIONS`). Only the text one can be labelled after
+  (`label_summaries` in `sessions.py`, #410).
 - **A restored snapshot brings back the system prompt it was saved with**: set
   `agent.system_prompt` again after the `Agent` is made. **A summary's tokens are not in the
   agent's metrics** but in the request's `InvocationContext` usage: count them yourself
   (`SessionWindow.tokens`). Strands' `Storage` is called from its own loop in another thread
   (`run_async`): open an HTTP client per call. A `Offload.*("*")` strategy without
   `context_utilization` runs before every model call.
-- **Six jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
-  `arc`, `voice`, `answer` (the runner), `news`. A new use of a model is a new job there, so that it has a row on the Settings
-  page and a line on the Model use page. A job the service asks for (a line, a headline) is a route behind
+- **Eight jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
+  `arc`, `suggest` (one value for one field of a form, #433), `voice`, `answer` (the runner), `news`, `review`. A new use of a model is a new job there, so that it has a row on the Settings
+  page and a line on the Model use page. What adding `suggest` took, as the list for the next one: `JobId`, `JOBS`,
+  `RECOMMENDED` (only models that already have a price), `WITH_TOOLS` when it calls tools, `AUTHORING` in `jobs.py`
+  when it needs the authoring agent, and the service's own list, `STUDIO_JOBS` with its rule in `studioJobs`
+  (`packages/core/desk.ts`): a job the service does not list is not shown on the Settings page. The page's `JobId`
+  in `apps/web/src/lib/api.ts` is a type only; the rows and the labels come from the Studio. A job the service asks for (a line, a headline) is a route behind
   `require_service` that records its call with `record_call` and answers 502 with `explain` when the model fails:
   `/studio/voice` and `/studio/news` are the pattern, and the service's side of each is in `drivers/swg-source/voice.ts`.
   A test adds the job to the jobs listed in `test_app.py`.
@@ -74,7 +88,7 @@ source for how Strands is used, and this skill does not repeat it.
   then the live version's text or `builtin_prompt`, then the time (`system_prompt` in `agent.py`).
   The versions live in the game master's store; a run reads the live one with `live_prompt`
   (`prompts.py`, `GET /runner/prompt/job/<job>` with the Studio's key) and records what it used in
-  `model_call.prompt`. A change to the built-in text changes its hash: the Team page then tells a
+  `model_call.prompt`. A change to the built-in text changes its hash: the Agents page then tells a
   person whose live version was written from the old one. A new editable job goes into `EDITABLE`
   there and `PROMPT_SLOTS` in `packages/core/prompts.ts`. The same route gives the job's active
   lessons (`packages/core/lessons.ts`); `system_prompt` puts them after the text under
@@ -83,6 +97,12 @@ source for how Strands is used, and this skill does not repeat it.
   Anthropic has one, sent as `thinking: {type: adaptive | disabled}`. Strands streams the thinking
   as `reasoningText` events; the runner yields them as `Thought` and the chat shows them through
   `controller.append_reasoning`. They are never stored.
+- **A Claude model returns its thinking with empty text unless asked for a summary**: `thinking.display` is
+  `"omitted"` by default on every current one, so a chat that forwards the thinking shows nothing, and the
+  scripted model cannot show it (#470). `build_model` sends `THINKING_SHOWN` (`adaptive`, `display: "summarized"`)
+  whenever the model thinks: for "on", and for "default" on a family in `THINKS_BY_DEFAULT`. A new Claude model
+  that thinks by itself is added there, or its thinking stays hidden. The display never changes how much a
+  model thinks or what it costs.
 - **Settings are rows, not files.** Providers and keys are entered on the Settings page
   (`settings_routes` in `app.py`); a key is encrypted at rest (`Vault`) and only its last four
   characters are ever shown (`hint`). The `STUDIO_MODEL_*` variables are the fallback
@@ -112,6 +132,78 @@ source for how Strands is used, and this skill does not repeat it.
 - **Who may call it**: a signed-in operator (`require_operator` asks the service's `/api/me`
   about the session cookie), or the service itself for a voice line (`require_service`).
 
+## Form tools: a turn that spans two requests
+
+Every form of the Lore, for a new entry and a saved one, and the News page's headline form have a
+box, **Describe what you want**: the Writer fills in the form, the person reads it, edits it and
+saves it (issue #433). **Suggest** beside a field asks for one value in the same conversation: the
+page posts the job `suggest` and the one tool `suggest_field`, and a turn whose only form tool is
+that one (`suggests` in `forms.py`) gets rules and closing words of its own: it sets nothing, the
+person presses Use. The Writer does that with form tools (`set_fields`, on an arc's form the
+eight of `apps/web/src/lib/arc-tools.ts`, on a story's form `set_story` of `apps/web/src/lib/story-tools.ts`), which
+are not the game master's: assistant-ui runs
+them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the names one by one, and
+`test_the_form_tools_of_a_request` holds it to that list: a new form tool is added to both, and
+nothing that saves, approves, starts or publishes ever is.
+Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
+Studio's side, headless Edge on the page's).
+
+- **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
+  for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
+  `type: "frontend"` with an `execute`), and the box adds `form: {kind, entry, fields}` and the `job`
+  the form is for (`story`, `arc`, else `chat`). `kind` is a kind of lore entry, or `news` for a
+  headline; `entry` is the id of a saved entry, and is held to the shape of an id because it is
+  written into the prompt. `offered()` refuses (422) a name not in `FORM_TOOLS`, and tools with no
+  form.
+- **How the Strands tool waits for the page.** A form tool is a `PythonAgentTool` whose function is
+  `async` and awaits an `asyncio.Future` (`PageTools.ask`). Strands awaits an async tool function in
+  the agent's own loop, so the turn simply stops there. For that the turn cannot belong to the
+  request: `form_turn` in `app.py` runs it in a task of its own (`FormTurn`), which puts what happens
+  on a queue; the request that is open reads the queue (`serve_form_turn`). When a call starts to
+  wait, the request's stream ends; the turn stays parked in `app.state.form_turns` by conversation.
+  The page's next request (its last message has the role `tool`) hands the answer to
+  `FormTurn.answer`, the future resolves, and that request serves the queue from there on.
+- **Which finish reason makes the page post again.** `controller.add_message_finish("tool-calls")`,
+  and nothing else. assistant-ui posts the conversation again only when the message ended with
+  that reason **and every tool call in it has a result** (`should-continue.js` in
+  `@assistant-ui/core`). A stream that just ends counts as complete, because the page has run the
+  tool by then. Two consequences:
+  - **One of the game master's tool calls is streamed only with its result** on a form's turn
+    (`FormTurn.held`): a call left open in the message would hold the page back for ever.
+  - `maxSteps` of the page's runtime is 2 unless set: each form tool call is a step
+    (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`, 40: an arc is written row by row, a call
+    each). A turn that runs out of steps is not posted again and waits until `STUDIO_FORM_WAIT_S`
+    ends it.
+- **A turn with many form tool calls** (an arc: `test_an_arc_is_filled_in_row_by_row_in_one_turn`)
+  is still one turn: each call ends a request, the page's answer begins the next, and a refused
+  call is told to the model as a failed tool call so that it makes it again. The Writer is told
+  that a row is named by its number in the form read back and that the numbers move
+  (`form_rules`). The form's fields and a form tool's answer are cut at `FIELD_SHOWN_MAX` and
+  `ANSWER_MAX` in `forms.py`: an arc's phases with their rows are one field, so the cuts are above
+  what an arc's details (8000 characters) read back as. The page cuts a long text itself.
+- **Thinking on a form's turn** is forwarded as on any chat turn (`Thought` → `append_reasoning`)
+  and never stored; the box draws it folded. To see it without a model, the scripted model of
+  `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
+  `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
+  `agent.py` reads.
+- **What the second request carries.** The conversation again, ending in
+  `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
+  with a result for every tool call of the message, the game master's included: only the ids of this
+  turn's form tool calls are taken (`FormTurn.calls`). A tool that threw arrives as
+  `output.type` `error-text` or `error-json`, and the Writer reads it as a failed call.
+- **One turn, however many requests**: stored once and its model use recorded once, by the turn's
+  own task as it ends, without the time the page took. A page that never answers ends it after
+  `STUDIO_FORM_WAIT_S` (120 seconds), and it is still stored; an answer that comes later gets 409
+  with a sentence. A person who asks again ends the turn that waits. A restart of the Studio loses a
+  parked turn and nothing else: the form is in the browser.
+- **The prompt** of such a turn ends with a section the service writes (`form_rules`): what the turn
+  is for (`FormState.what`: a new entry, a saved one of which only what was asked for is changed, or
+  a headline that the person publishes), and the form as it is now. It comes after the job's instructions and the lessons, and no
+  person edits it.
+- **A new form tool** (issue #433's later steps): its name in `FORM_TOOLS`, its rules in a file
+  without React under `apps/web/src/lib/` held to the service's check by a test, its arguments taken
+  from `CONTENT_FORM.schema` (never written a second time), and its answer the form read back.
+
 ## Tests without a model
 
 No test calls a real model, and none needs a key.
@@ -122,6 +214,7 @@ No test calls a real model, and none needs a key.
 | `ScriptedModel` | `apps/studio/tests/test_usage.py` | A Strands `Model` that answers each request with the next scripted text and usage: for anything that must run a real `Agent` |
 | `core_service()` | `apps/studio/tests/test_app.py` | The game master service's `/api/me`, as an `httpx.MockTransport` |
 | `speaker` | `create_app(…, speaker=…)` | The function that gets a voice line or a headline, for `test_voice.py` and `test_news.py` |
+| `StrandsRunner(settings, tools=…, model=…)` | `apps/studio/tests/test_forms.py` | The real authoring agent with a scripted model and plain `@tool` functions for the game master's: for what depends on how Strands runs a tool (a form's turn) |
 | `ScriptedToolModel`, `Core` | `apps/studio/tests/test_runner.py` | A model that answers each request with a tool call or words, slow on purpose when asked; and the service's `/runner` routes. The tools are plain `@tool` functions instead of the turn's MCP connection (`create_app(…, turn_tools=…)`) |
 
 - The database is real: set `TEST_DATABASE_URL`. Without it most tests are skipped
@@ -129,6 +222,21 @@ No test calls a real model, and none needs a key.
 - Run, from `apps/studio`: `uv run ruff format --check src tests`, `uv run ruff check src tests`,
   `uv run ty check src tests`, `uv run pytest -q`. Everything is typed and `ty` is strict: a new
   function has annotations.
+- **On Windows the tests that use the database cannot run**: psycopg's async mode refuses the
+  default event loop there ("cannot use the ProactorEventLoop"), and the pool times out after 30
+  seconds. Run them in a Linux container: `node:22-bookworm` with `postgresql` from apt and `uv`
+  from its installer holds the service, the Studio and the database for one trial.
+- `apps/studio/tests/form_trial.py` is the Studio with a scripted model in place of a real one, not
+  collected by pytest: everything else is real (the database, the service's tools over MCP, the
+  stream). It sets every field the form's tool offers, read from the tool's own schema, so a new
+  field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
+  long", "two steps", "only the summary"; on an arc's form "wrong name", on a story's "wrong step").
+  On a story's form it writes a story of two quests with `set_story` (`story`), each step with the
+  fields of its kind only. Asked for a suggestion it suggests one value for the field the tool names
+  (`suggest_step`); the page writes that request itself, so the trial is steered by the form: "refuse
+  first" typed into a field makes the first suggestion one the form refuses. Start it beside the service to try a form's turn in a browser; its head says how. The
+  service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
+  `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn
   against a running service and model. Use it when you change how Strands is called, and say in
   the pull request which model answered.

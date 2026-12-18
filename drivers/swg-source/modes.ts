@@ -1,5 +1,5 @@
 /**
- * The settings of this driver's modes that a person changes on the Team page (packages/core/modes.ts
+ * The settings of this driver's modes that a person changes on the Agents page (packages/core/modes.ts
  * holds them for every driver), bound to this driver's modes (roles.ts).
  */
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
@@ -12,7 +12,7 @@ import type { NgeSettings } from "./server.js";
 
 export { policiesOffered, roleContext, testCharactersNow, testListChange, TEST_CHARACTERS_MAX } from "../../packages/core/modes.js";
 
-export type ModeSettings = Pick<NgeSettings, "approvalPolicy" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile">;
+export type ModeSettings = Pick<NgeSettings, "approvalPolicy" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile" | "ruleset" | "rules">;
 
 const BOOK = { modes: MODES };
 
@@ -29,7 +29,7 @@ export const autonomyNow = (settings: ModeSettings, name: string, tool: string, 
 /** A role's policy as it stands now; the strictest when the store cannot be read. */
 export const policyNow = (settings: ModeSettings, role: string): Promise<ApprovalPolicy> => core.policyNow(BOOK, settings, role);
 
-/** Every mode as the Team page shows it. */
+/** Every mode as the Agents page shows it. */
 export const modesView = (settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[], agents: readonly Agent[] = [], nowMs: number = Date.now()): Promise<WebMode[]> =>
   core.modesView(BOOK, settings, tokens, allTools, agents, nowMs);
 

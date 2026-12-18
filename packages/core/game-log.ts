@@ -316,7 +316,17 @@ export function cleanText(text: string, team: TeamIndex): string {
     .replace(/NonPlayerObject (.*?)\((\d{1,20})\) (\S+)/g, (_m, name: string, _oid: string, template: string) => `${name.trim() || "an object"} (${template})`)
     .replace(/Non-Player (.*?)\((\d{1,20})\) (\S+)/g, (_m, name: string) => name.trim() || "a creature")
     .replace(/Account \S+ CharacterId (\d{1,20})/g, (_m, oid: string) => team.byOid.get(oid) ?? `character ${oid}`)
-    .replace(/\bstation ?id ?\(?[0-9]+[^)\s,]*\)?/gi, "")
+    // Every other form the game prints an account's station id in, whoever the account is (#416). The id goes; a number
+    // of a form not listed here stays only when it is not a station id of the team (below).
+    // The Chronicles (pgc_quests.java:2133): player=(<oid>,<name>,<station id>), the id signed as the database holds it.
+    .replace(/player=\((\d{1,20}),([^,()]*),(-?\d{1,20})\)/g, (_m, oid: string, name: string) => `player=${team.byOid.get(oid) ?? (firstName(name) || `character ${oid}`)}`)
+    // station id (N), station_id (N), stationId N, station ID N (permanent_structure.java:964, CentralServer.cpp:1709, LoginServerConnection.cpp:254)
+    .replace(/\bstation[ _]?id\b\s*[(:=]?\s*\(?-?\d{1,20}[^)\s,]*\)?/gi, "")
+    // for account N, SUID N (CharacterCreationTracker.cpp:75, TransferServerConnection.cpp:78)
+    .replace(/\b(account|suid)\s+-?\d{1,20}\b/gi, "$1 (account)")
+    // a transfer's [<station id>, <name>, ...] (GameServerConnection.cpp:409) and a structure's admin list |N|N| (permanent_structure.java:973)
+    .replace(/\[-?\d{1,20}, /g, "[(account), ")
+    .replace(/\|-?\d{1,20}(?=\|)/g, "|(account)")
     .replace(IPV4, "(address)")
     .replace(/-?\b\d{1,20}\b/g, (n) => (team.stations.has(n) ? "(account)" : n))
     .replace(/\s{2,}/g, " ")

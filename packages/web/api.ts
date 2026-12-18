@@ -11,9 +11,11 @@
  */
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { accessOf, againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
+import { AgentToolsProblem, type ToolsChange, type ToolsPlan } from "../core/agent-tools.js";
+import type { WebAgentTools } from "../core/agent-tools-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
@@ -31,34 +33,29 @@ import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
+import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
 import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
-import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
+import { byModel, checkDays, checkHeadline, checkNewsDraft, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
 import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type Turn, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
+import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, type TellDecision, type TellName } from "../core/route.js";
-import { TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
+import { TURN_KINDS, TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
 import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "../core/setup.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
+import { fixedRows, isLookupKind, LOOKUP_ID, LOOKUP_KIND, LOOKUP_KINDS, LOOKUP_LIMIT, LOOKUP_LIMIT_MAX, LOOKUP_QUERY, notAnswering, ranked, type CatalogFound, type CatalogVerdict, type LookupKind } from "../core/catalog.js";
+import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
-
-/** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
-function arcPhases(data: string): ArcPhase[] {
-  try {
-    return checkPhases(JSON.parse(data));
-  } catch {
-    return [];
-  }
-}
 
 /** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
 function outlineOf(kind: string, data: string): string | undefined {
@@ -105,22 +102,25 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
   }
 }
 
-/** A world change with one line a person can read. */
-function worldRow(c: WorldChange): WorldChange & { text: string } {
+/** A world change with one line a person can read. `regionName`: the game's name for a war region, when the server could read it. */
+function worldRow(c: WorldChange, regionName?: (region: string) => string | undefined): WorldChange & { text: string } {
   try {
-    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec))) };
+    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec)), regionName) };
   } catch {
     return { ...c, text: c.kind };
   }
 }
 
-/** With a character that answers by itself: the last lines said with it. */
-async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Array<{ t: number; who: string; text: string }> }> {
+/** A line of a character's conversation. `unsaid`: the model wrote it and the game would not say it, with why (#446). */
+type Said = { t: number; who: string; text: string; unsaid?: string };
+
+/** With a character that answers by itself: the last lines said with it, and those the game would not say. */
+async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Said[] }> {
   if (!ANSWERS_ID.test(row.id) || row.state !== "applied") return row;
   try {
     const saved = await store.kvGet(`voice:${row.id}`);
     const list: unknown = saved ? JSON.parse(saved) : [];
-    return { ...row, said: Array.isArray(list) ? (list as Array<{ t: number; who: string; text: string }>).slice(-8) : [] };
+    return { ...row, said: Array.isArray(list) ? (list as Said[]).slice(-8) : [] };
   } catch {
     return row;
   }
@@ -173,9 +173,11 @@ export const WEB_PASSWORD_MIN = 12;
  * driver: SWG_MCP_WEB_PASSWORD (or _FILE) for the operator's sign-in, SWG_MCP_WEB=open for none,
  * SWG_MCP_WEB=private for none on a web application only the owner can reach (#386: the controls an
  * open one refuses go on), SWG_MCP_WEB_ACTIONS=on|off for running tools from the pages (on with a
- * password or private unless set). `on` false: the data API is not served. Throws with what is wrong.
+ * password or private unless set). `on` false: the data API is not served. SWG_MCP_WEB_ALLOW: the client
+ * addresses the web application is served to (#419, packages/core/reach.ts), with SWG_MCP_WEB_PROXIES, the
+ * stack's own containers whose forwarded address is read (`none`: no proxy). Throws with what is wrong.
  */
-export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; declaredPrivate: boolean; actions: boolean } {
+export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; declaredPrivate: boolean; actions: boolean; allow?: AllowList; proxies: string[] } {
   const password = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFile(env.SWG_MCP_WEB_PASSWORD_FILE).trim() : undefined);
   if (password !== undefined && password.length < WEB_PASSWORD_MIN) throw new Error(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
   const web = env.SWG_MCP_WEB?.trim().toLowerCase();
@@ -185,7 +187,13 @@ export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => strin
     throw new Error("SWG_MCP_WEB=private and SWG_MCP_WEB_PASSWORD are both set: choose one. With a password the owner already has every control, asked for it again; private is for a web application with no password that only the owner can reach");
   const setting = env.SWG_MCP_WEB_ACTIONS?.trim().toLowerCase();
   if (setting && setting !== "on" && setting !== "off") throw new Error("SWG_MCP_WEB_ACTIONS must be on or off");
-  return { on: !!password || open || declaredPrivate, ...(password ? { password } : {}), declaredPrivate, actions: setting ? setting === "on" : !!password || declaredPrivate };
+  const allow = parseAllow(env.SWG_MCP_WEB_ALLOW);
+  const proxies = parseProxies(env.SWG_MCP_WEB_PROXIES);
+  if (allow && proxies === undefined)
+    throw new Error(
+      "SWG_MCP_WEB_ALLOW is set without SWG_MCP_WEB_PROXIES: name this stack's own containers that pass a person's request on (the web container and the Studio, web,studio in the compose example), so that the address they forward is read from them and from nobody else; or none when people reach this service's port directly",
+    );
+  return { on: !!password || open || declaredPrivate, ...(password ? { password } : {}), declaredPrivate, actions: setting ? setting === "on" : !!password || declaredPrivate, ...(allow ? { allow } : {}), proxies: proxies ?? [] };
 }
 const SESSION_COOKIE = "gm_session";
 const SESSION_MS = 12 * 60 * 60 * 1000;
@@ -206,7 +214,7 @@ export interface WebTool {
   blocked?: string;
 }
 
-/** One mode (a role) as the Team page shows it: what it is for, what it may do, and what waits for a person. */
+/** One mode (a role) as the Agents page shows it: what it is for, what it may do, and what waits for a person. */
 export interface WebMode {
   name: string;
   title: string;
@@ -214,12 +222,17 @@ export interface WebMode {
   /** Who it is for, and what for. */
   purpose: string;
   tools: string[];
+  /** Of `tools`, the ones a person switched off for this agent, as held now: empty under every profile but Custom (#427). */
+  toolsOff: string[];
   /** It holds every tool of the server. */
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
   only: Array<{ tool: string; arg: string; values: string[] }>;
-  /** Its limits, in words. The service enforces each. */
-  limits: string[];
+  /**
+   * Its limits, in words, each saying which it is: a refusal (what it may never do) or a bound (what it does, and how
+   * far). The service enforces each; a page draws a cross or a tick from `kind`, never from the words (#468).
+   */
+  limits: Array<{ kind: "refusal" | "bound"; text: string }>;
   /** Who it may act on: anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;
@@ -245,7 +258,7 @@ export interface WebMode {
   throughTickets?: boolean;
   /** A token is set for it in the server's configuration, so an agent can connect in this mode with that token. */
   token: boolean;
-  /** How many connection keys made on the Team page (not withdrawn) work in this mode. */
+  /** How many connection keys made on the Agents page (not withdrawn) work in this mode. */
   agents: number;
   /** The old variable the token was set under, when it was. */
   tokenAs?: string;
@@ -288,6 +301,8 @@ export interface WebOptions {
    * (`SWG_MCP_WEB=private`, #386): the controls an open one refuses go on, sent as JSON. Read from the environment only.
    */
   declaredPrivate?: boolean;
+  /** The client addresses this web application is served to (SWG_MCP_WEB_ALLOW, #419), as written; the router holds them. Undefined: every address that reaches the port. */
+  allow?: readonly string[];
   store: () => Promise<Store>;
   /** What the overview shows about this server besides the store: version, world, who is online. */
   info: () => Promise<Record<string, unknown>>;
@@ -327,6 +342,18 @@ export interface WebOptions {
     view: () => Promise<WebRuleset>;
     plan: (change: RulesetChange) => Promise<RulesetPlan>;
     save?: (change: RulesetChange) => Promise<{ view: WebRuleset; line: string }>;
+  };
+  /**
+   * Each agent's tools, switched off and on one by one under the Custom profile (#427, packages/core/agent-tools.ts).
+   * `plan` checks a change and says which tools it gives back (such a change asks for the password again);
+   * `heldOff`: the tools that are off now, by agent, which leaving Custom gives back; `save` undefined: the Rules
+   * page only shows them (the operator's actions are off).
+   */
+  agentTools?: {
+    view: () => Promise<WebAgentTools>;
+    plan: (mode: string, change: ToolsChange) => Promise<ToolsPlan>;
+    heldOff: () => Promise<Array<{ title: string; tools: string[] }>>;
+    save?: (mode: string, change: ToolsChange) => Promise<{ view: WebAgentTools; line: string }>;
   };
   /**
    * The agents of this server: the ones the product defines, one for each mode, and any made by
@@ -376,6 +403,11 @@ export interface WebOptions {
   turns?: { stop?: (n: number) => Promise<Turn | undefined> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
+  /**
+   * Does the game have these names (content-check.ts)? One verdict for each, in order. The check that saves nothing
+   * reports the ones nobody could confirm. Unset: this server has no game to ask.
+   */
+  confirmNames?: NameAsker;
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
   verifyStory?: (plan: Plan) => Promise<string[]>;
   /** What is wrong with the places of an arc's world changes, as the game is now; none when the game cannot be asked. */
@@ -401,6 +433,11 @@ export interface WebOptions {
   endedRehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
+  /**
+   * What waits for a person and what runs with nobody asked, for the Approvals page (#428): the lists declared beside
+   * the reasons in code (packages/core/held.ts), for this server's tools and numbers. Unset: the page lists neither.
+   */
+  waits?: (capped: boolean) => WaitsView;
   /** This server's budgets (its settings). Unset: the defaults. */
   budgets?: () => Budgets;
   /** The game's planets with ground to stand on. Those with no remembered map are reported as not started. */
@@ -422,7 +459,17 @@ export interface WebOptions {
    * The resource report (drivers/swg-source/resources.ts). `on`: there is one to show. `view`: the newest reading by
    * planet, as aggregates that name nobody. Unset: this server has no report.
    */
-  resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>> };
+  resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>>; classes?: () => Promise<Array<{ name: string; label: string; planets: string[] }>> };
+  /**
+   * The game's names by kind, for the selects of the forms (#432, packages/core/catalog.ts): `search` answers the rows that
+   * hold a text, `one` whether the game has one name, with nothing saved. Neither throws. Unset: this server has no game to read.
+   */
+  catalog?: { search: (kind: LookupKind, text: string, limit: number) => Promise<CatalogFound>; one: (kind: LookupKind, id: string) => Promise<CatalogVerdict> };
+  /**
+   * The game's war score categories (its table datatables/gcw/gcw_score_category.tab): what a push on the war score
+   * may name. Unset: this server has no game to read them from.
+   */
+  warRegions?: () => Promise<Array<{ name: string; planet?: string; region: boolean; label?: string }>>;
   /** Which zones of the game are up now (packages/core/zones.ts). Unset: this server has no game to ask. */
   zones?: (fresh: boolean) => Promise<ZoneView>;
   /** Called after the operator switched a zone off or on, so that what it changes is done now. */
@@ -449,7 +496,8 @@ export interface WebOptions {
 export type WebHandler = (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): true {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }).end(JSON.stringify(body));
+  // never read by another site through a tag (#415): a GET of this API answers only its own pages
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", ...headers }).end(JSON.stringify(body));
   return true;
 }
 
@@ -482,7 +530,7 @@ function cookie(req: IncomingMessage, name: string): string | undefined {
   return undefined;
 }
 
-/** The names this server answers itself (every name of the Team page, but one kept from before an update that waits for a person): each has a prompt of its own. */
+/** The names this server answers itself (every name of the Agents page, but one kept from before an update that waits for a person): each has a prompt of its own. */
 async function answeredNames(store: Store) {
   return (await store.tellNames()).filter((n) => n.answers);
 }
@@ -562,6 +610,18 @@ export function createWeb(o: WebOptions): WebHandler {
   /** The mode a name's turns run as (#326): its mode, or its words-only role. Its tools and its built-in prompt are that mode's. */
   const runsAs = (n: Pick<TellName, "mode" | "starts">) => o.names?.modes.find((m) => m.name === turnMode(n, o.names?.words ?? {}));
 
+  /**
+   * How a list of world changes is worded: a push on the war score names its region as the game does (#459). The game's
+   * names are asked for only when a change of the list is such a push; without them the region's id stands.
+   */
+  const namedRows = async (changes: readonly WorldChange[]): Promise<(c: WorldChange) => WorldChange & { text: string }> => {
+    if (!o.warRegions || !changes.some((c) => c.kind === "gcw")) return (c) => worldRow(c);
+    const names = new Map((await o.warRegions().catch(() => [])).flatMap((r) => (r.label ? [[r.name, r.label] as const] : [])));
+    return (c) => worldRow(c, (region) => names.get(region));
+  };
+
+  /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
+  const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
   /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
   const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
@@ -570,6 +630,9 @@ export function createWeb(o: WebOptions): WebHandler {
     const adminLevel = of("adminLevel");
     return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
   };
+
+  /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
+  const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, names: o.confirmNames });
 
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
@@ -591,7 +654,46 @@ export function createWeb(o: WebOptions): WebHandler {
     const n = Number(q.get("limit"));
     return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
   };
+  /**
+   * What a list the service pages was asked for (issue #455): `offset` with `limit`, the text filter `q`, `sort`, and
+   * the list's own select filters (`narrow`: each a pattern or its values). Undefined when the request has no
+   * `offset`: the route then answers as it always did. A value that is wrong is answered with a sentence, never ignored:
+   * a page that showed the wrong rows for a filter it did not apply would be taken for the record. That holds for
+   * what the page's own address asks for too (`scope`: a character, a story, a name), which a request without
+   * `offset` leaves out when it is not a value.
+   */
+  type Held = Readonly<Record<string, RegExp | readonly string[]>>;
+  const paging = (q: URLSearchParams, sorts: readonly string[], narrow: Held = {}, scope: Held = {}, always = false): { ask: PageAsk; narrow: Record<string, string> } | { error: string } | undefined => {
+    const offset = q.get("offset") ?? (always ? "0" : null);
+    if (offset === null) return undefined;
+    if (!/^\d{1,9}$/.test(offset)) return { error: "offset: how many rows to skip, a whole number from 0, such as 50" };
+    const size = q.get("limit");
+    if (size !== null && !(/^\d{1,3}$/.test(size) && Number(size) >= 1 && Number(size) <= PAGE_LIMIT_MAX)) return { error: `limit: rows a page, 1 to ${PAGE_LIMIT_MAX}, such as 25` };
+    const words = (q.get("q") ?? "").trim();
+    // eslint-disable-next-line no-control-regex
+    if (words.length > PAGE_TEXT_MAX || /[\u0000-\u001f\u007f]/.test(words)) return { error: `q: the words to look for, up to ${PAGE_TEXT_MAX} characters, such as kira` };
+    const sort = q.get("sort");
+    const by = sort?.replace(/^-/, "") ?? "";
+    if (sort !== null && !sorts.includes(by)) return { error: `sort: one of ${sorts.join(", ")}, with - before it for the other direction, such as -${sorts[0]}` };
+    const at = q.get("at");
+    if (at !== null && !/^\d{1,12}$/.test(at)) return { error: "at: the number of the row whose page to give, such as 12" };
+    const chosen: Record<string, string> = {};
+    for (const [key, allowed] of [...Object.entries(scope), ...Object.entries(narrow)]) {
+      const value = q.get(key)?.trim();
+      if (!value) continue;
+      if (allowed instanceof RegExp ? !allowed.test(value) : !allowed.includes(value)) return { error: allowed instanceof RegExp ? `${key}: not a value this list can have` : `${key}: one of ${allowed.join(", ")}` };
+      if (key in narrow) chosen[key] = value;
+    }
+    return {
+      ask: { offset: Number(offset), limit: size === null ? 25 : Number(size), ...(words ? { q: words } : {}), ...(sort !== null ? { sort: { by, dir: sort.startsWith("-") ? ("desc" as const) : ("asc" as const) } } : {}), ...(at !== null ? { at: Number(at) } : {}) },
+      narrow: chosen,
+    };
+  };
   const NAME = /^[A-Za-z0-9_'-]{1,60}$/;
+  /** Who made a call, as a list's select sends it: an agent's id, or the role of a call no agent's key came with. */
+  const WHO = /^(a-[a-z0-9]{8}|[a-z]{1,20})$/;
+  /** A name agents answer to in game, as a list is asked for it. */
+  const CHAT_NAME = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
   const ID = /^[a-z0-9-]{3,48}$/;
   const WHEN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
@@ -618,7 +720,15 @@ export function createWeb(o: WebOptions): WebHandler {
       if (token) sessions.delete(token);
       return json(res, 200, { signedIn: false }, { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
-    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined, access });
+    // The web container asks here before it serves a page or a Studio route (#419): the router has already judged the address.
+    if (path === "/api/reach") {
+      res.writeHead(204, { "cache-control": "no-store" }).end();
+      return true;
+    }
+    // reach: the addresses it is served to (null: any that reaches the port) and the one this request was judged by
+    const seen = seenFrom.get(req);
+    const reach = { allow: o.allow ? [...o.allow] : null, ...(seen ? { from: seen.client } : {}), ...(seen?.unnamedProxy ? { unnamedProxy: true } : {}) };
+    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined, access, reach });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
     // The Studio asks here before it saves a provider's key or address: the password again, from a signed-in browser.
     if (path === "/api/again" && req.method === "POST") {
@@ -639,7 +749,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.done !== "boolean") return json(res, 400, { error: "done: true when the setup is finished or skipped, false to offer it again" });
       await store.setSetting(SETUP_DONE_KEY, body.done ? "done" : undefined, "operator", new Date(now()).toISOString());
       const s = await setupState();
-      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access });
+      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access, reach });
     }
 
     // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
@@ -647,35 +757,22 @@ export function createWeb(o: WebOptions): WebHandler {
       const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the content is too long" });
       const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" ? body.title : "content", Math.random());
-      try {
-        const old = await store.getContent(id);
-        // where it applies: as sent, or kept as it was when the request does not name it
-        const input = checkContent({ ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope }, id, o.groundPlanets);
-        if (input.kind === "story" && o.verifyStory) {
-          const problems = await o.verifyStory(JSON.parse(input.data) as Plan);
-          if (problems.length) return json(res, 400, { error: `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
-        }
-        if (input.kind === "event" && o.verifyEvent) {
-          const problems = await o.verifyEvent(input.data);
-          if (problems.length) return json(res, 400, { error: `The event names a holiday this game cannot start. ${problems.join(" ")}` });
-        }
-        if (input.kind === "arc" && o.verifyArc) {
-          const problems = await o.verifyArc(arcPhases(input.data));
-          if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
-        }
-        // Where it applies: an arc's world changes inside its planets, a character placed only on theirs (#197)
-        const outside = await scopeProblemsIn(store, input);
-        if (outside.length) return json(res, 400, { error: `It is placed outside where it applies, so nothing was saved. ${outside.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
-        // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
-        if (input.kind === "arc") {
-          const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
-          if (problems.length) return json(res, 400, { error: scheduleRefusal(input.title, problems) });
-        }
-        return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
-      } catch (e) {
-        if (e instanceof ContentProblem) return json(res, 400, { error: e.message });
-        throw e;
-      }
+      // The same check a form asks for while a person types (content-check.ts): what it refuses is never saved.
+      const verdict = await checkDraft(checkDeps(store), body, id);
+      if (!verdict.ok) return json(res, 400, { error: verdict.refusal });
+      const { input, old } = verdict;
+      return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
+    }
+    // Would this entry be saved? The save's own checks, and nothing is written: not to the store, not to the game (#433).
+    // A form asks while a person types, and before a value the Writer set reaches a field.
+    if (path === "/api/content/check" && req.method === "POST") {
+      const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the content is too long" });
+      // an entry that is not saved yet is checked under an id of its own, which nothing in the lore has
+      const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" && body.title.trim() ? body.title : "content", Math.random());
+      const verdict = await checkDraft(checkDeps(store), body, id);
+      if (!verdict.ok) return json(res, 200, { ok: false, saved: false, problems: verdict.problems, unconfirmed: [] });
+      return json(res, 200, { ok: true, saved: false, problems: [], unconfirmed: verdict.unconfirmed });
     }
     // A good spot: a world change a person saw working in game, kept as an approved lore place (issue #138).
     const spotOf = /^\/api\/world\/([a-z0-9_:-]{3,80})\/spot$/.exec(path);
@@ -750,7 +847,8 @@ export function createWeb(o: WebOptions): WebHandler {
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
-      if (held.kind === "arc" && body.state === "approved" && arcCost(phasesOf(held)) > budgets().arc) {
+      // Not while the ruleset's reward caps and budgets are off (#426): then no budget holds an arc.
+      if (held.kind === "arc" && body.state === "approved" && (await capsOn()) && arcCost(phasesOf(held)) > budgets().arc) {
         return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(held)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
       }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
@@ -765,9 +863,20 @@ export function createWeb(o: WebOptions): WebHandler {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
       const at = new Date(now()).toISOString();
       try {
+        // Would this headline be published? The save's own check, and nothing is written (#433): a form asks before a
+        // value the Writer set reaches a field.
+        if (path === "/api/news/check") {
+          try {
+            return json(res, 200, { ok: true, saved: false, problems: [], headline: checkNewsDraft(body) });
+          } catch (e) {
+            if (e instanceof NewsProblem) return json(res, 200, { ok: false, saved: false, problems: [e.message] });
+            throw e;
+          }
+        }
         if (path === "/api/news") {
           const id = newsId();
-          await store.addNews({ id, text: checkHeadline(body.text), planet: checkPlanet(body.planet), sourceKind: "operator", sourceId: "", expires: expiresFrom(at, checkDays(body.days)) }, at);
+          const headline = checkNewsDraft(body);
+          await store.addNews({ id, text: headline.text, planet: headline.planet, sourceKind: "operator", sourceId: "", expires: expiresFrom(at, headline.days) }, at);
           o.newsChanged?.();
           return json(res, 200, await store.getNews(id));
         }
@@ -957,7 +1066,7 @@ export function createWeb(o: WebOptions): WebHandler {
         const one = nameScope(l.scope);
         if (one) {
           const name = (await answeredNames(store)).find((n) => nameSlot(n.name) === `name:${one.name}`);
-          if (!name) return json(res, 400, { error: `scope: no name ${one.name} is answered here. A name's lessons are for a name of the Team page` });
+          if (!name) return json(res, 400, { error: `scope: no name ${one.name} is answered here. A name's lessons are for a name of the Agents page` });
           const tools = runsAs(name)?.tools ?? [];
           if (one.tool && !tools.includes(one.tool)) return json(res, 400, { error: `scope: ${name.name} answers in the ${name.mode} mode, which has no tool ${one.tool}${tools.length ? ` (its tools: ${tools.join(", ")})` : ""}` });
         }
@@ -976,7 +1085,7 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const player = noteCharacter(body.player);
         const name = noteName(body.name);
-        if (!(await answeredNames(store)).some((n) => n.name.toLowerCase() === name)) return json(res, 400, { error: `name: no name ${name} is answered here. Notes are for a name of the Team page` });
+        if (!(await answeredNames(store)).some((n) => n.name.toLowerCase() === name)) return json(res, 400, { error: `name: no name ${name} is answered here. Notes are for a name of the Agents page` });
         const text = noteText(body.text);
         const full = noteRoom((await store.playerNotes({ player, name })).length, player, name);
         if (full) return json(res, 400, { error: full });
@@ -1137,7 +1246,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const slot = `${promptOf[1]}:${promptOf[2]}`;
       // A name's prompt is for a name this server answers here: the runner reads it for that name's turns.
       if (promptOf[1] === "name") {
-        if (!(await answeredNames(store)).some((n) => nameSlot(n.name) === slot)) return json(res, 404, { error: `no name ${promptOf[2]} is answered here: a name's prompt is for a name of the Team page` });
+        if (!(await answeredNames(store)).some((n) => nameSlot(n.name) === slot)) return json(res, 404, { error: `no name ${promptOf[2]} is answered here: a name's prompt is for a name of the Agents page` });
       } else if (!isSlot(slot)) return json(res, 404, { error: `no prompt ${slot}: the prompts are ${PROMPT_SLOTS.join(", ")}` });
       const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the prompt is too long" });
@@ -1218,7 +1327,10 @@ export function createWeb(o: WebOptions): WebHandler {
       const change: RulesetChange = { ...(body.ruleset !== undefined ? { ruleset: body.ruleset } : {}), ...(body.switches !== undefined ? { switches: body.switches } : {}) };
       try {
         const plan = await o.ruleset.plan(change);
-        const loosens = plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id);
+        // Leaving Custom gives every agent its whole list again: with a tool switched off, that loosens the server as
+        // switching it back on would (#427). Going back to the configuration is never asked, as below.
+        const back = plan.ruleset !== "custom" && !plan.cleared ? ((await o.agentTools?.heldOff()) ?? []) : [];
+        const loosens = [...plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id), ...(back.length ? [`the tools switched off for ${back.map((a) => a.title).join(" and ")}, back on`] : [])];
         // the first choice on a fresh store loosens nothing that was set: it asks for no password again (#329)
         const first = firstChoiceFree({ ...(await setupState()), rulesetFrom: (await o.ruleset.view()).from, password: password !== undefined });
         if (!plan.cleared && loosens.length && !first && !(await asked(req, res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
@@ -1226,6 +1338,25 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
       } catch (e) {
         if (e instanceof RulesetProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
+    // One agent's tools (#427): switching one off asks nothing; switching one back on asks for the password again.
+    const toolsOf = /^\/api\/agent-tools\/([a-z]{1,20})$/.exec(path);
+    if (toolsOf && req.method === "POST") {
+      if (!o.agentTools) return json(res, 404, { error: "this server does not keep a choice of its agents' tools" });
+      if (!o.agentTools.save) return json(res, 403, { error: "this server does not let the web application change an agent's tools (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the change is too long" });
+      const named = toolsOf[1] ?? "";
+      const change: ToolsChange = { ...(body.on !== undefined ? { on: body.on } : {}), ...(body.off !== undefined ? { off: body.off } : {}) };
+      try {
+        const plan = await o.agentTools.plan(named, change);
+        if (plan.switchedOn.length && !(await asked(req, res, body.password, `switch ${plan.switchedOn.join(", ")} back on for ${agentNamed(named)}`, openToolsRefusal(named, plan.switchedOn)))) return true;
+        const saved = await o.agentTools.save(named, change);
+        return json(res, 200, { actions: true, open: access === "open", access, ...saved.view, line: saved.line });
+      } catch (e) {
+        if (e instanceof AgentToolsProblem) return json(res, e.status, { error: e.message });
         throw e;
       }
     }
@@ -1336,30 +1467,39 @@ export function createWeb(o: WebOptions): WebHandler {
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
 
     if (path === "/api/turns") {
-      if (!o.turns) return json(res, 200, { actions: false, turns: [] });
+      // a server whose driver runs no turns: the same answer as a store with none, in the shape that was asked for
+      if (!o.turns) return json(res, 200, q.get("choices") === "1" ? { kind: [] } : q.has("offset") ? { actions: false, rows: [], offset: 0, matched: 0, total: 0 } : { actions: false, turns: [] });
       const state = q.get("state");
-      const turns = await store.turns({
-        name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
+      const scope: TurnFilter = {
+        name: text(q, "name", CHAT_NAME),
         state: (TURN_STATES as readonly string[]).includes(state ?? "") ? (state as TurnState) : undefined,
         // the turns whose answer said it would act and made no call (#383): a state of their own on the page's filter
         ...(state === UNKEPT_FILTER ? { why: UNKEPT_WHY } : {}),
         player: text(q, "player", NAME)?.toLowerCase(),
-        limit: limit(q, 100, 500),
-      });
-      // A turn that steered a rehearsal of a draft (#334) is marked as one, from the service's own record of its calls.
+      };
+      if (q.get("choices") === "1") return json(res, 200, await store.turnChoices(scope));
+      const page = paging(q, TURN_SORTS, { kind: TURN_KINDS }, { name: CHAT_NAME, state: [...TURN_STATES, UNKEPT_FILTER], player: NAME });
+      if (page && "error" in page) return json(res, 400, page);
+      const found = page ? await store.turnsPage(scope, { ...(page.narrow.kind ? { kind: page.narrow.kind } : {}) }, page.ask) : undefined;
+      const turns = found ? found.rows : await store.turns({ ...scope, limit: limit(q, 100, 500) });
+      // A turn that steered a rehearsal of a draft (#334) is marked as one, from the service's own record of its calls:
+      // of a page, the calls of its own turns, however old they are.
       const steered = new Set(
-        (await store.calls({ tool: "story", limit: 500 }))
+        (await store.calls({ tool: "story", ...(found ? { turns: turns.map((t) => t.n) } : {}), limit: 500 }))
           .filter((c) => c.turn !== undefined && /"action":"rehearsal"/.test(c.args))
           .map((c) => c.turn),
       );
-      return json(res, 200, { actions: o.turns.stop !== undefined, turns: turns.map((t) => (steered.has(t.n) ? { ...t, rehearsal: true } : t)) });
+      const marked = turns.map((t) => (steered.has(t.n) ? { ...t, rehearsal: true } : t));
+      return json(res, 200, found ? { actions: o.turns.stop !== undefined, rows: marked, offset: found.offset, matched: found.matched, total: found.total } : { actions: o.turns.stop !== undefined, turns: marked });
     }
     const oneTurn = /^\/api\/turns\/(\d{1,12})$/.exec(path);
     if (oneTurn) {
       const t = o.turns ? await store.getTurn(Number(oneTurn[1])) : undefined;
       if (!t) return json(res, 404, { error: "no such turn" });
-      // The calls are the service's own record of the turn, not what the runner said it did.
-      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }) });
+      // The calls are the service's own record of the turn, not what the runner said it did. What it was given for
+      // itself (#436) is read here only, one turn at a time: it can be thousands of characters.
+      const given = await store.turnGiven(t.n);
+      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }), ...(given !== undefined ? { given } : {}) });
     }
 
     if (path === "/api/names") {
@@ -1368,16 +1508,14 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");
-      return json(
-        res,
-        200,
-        await store.tells({
-          name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
-          decision: (TELL_DECISIONS as readonly string[]).includes(decision ?? "") ? (decision as TellDecision) : undefined,
-          from: text(q, "from", NAME)?.toLowerCase(),
-          limit: limit(q, 200, 1000),
-        }),
-      );
+      const scope: TellFilter = {
+        name: text(q, "name", CHAT_NAME),
+        decision: (TELL_DECISIONS as readonly string[]).includes(decision ?? "") ? (decision as TellDecision) : undefined,
+        from: text(q, "from", NAME)?.toLowerCase(),
+      };
+      const page = paging(q, TELL_SORTS, {}, { name: CHAT_NAME, decision: TELL_DECISIONS, from: NAME });
+      if (page && "error" in page) return json(res, 400, page);
+      return json(res, 200, page ? await store.tellsPage(scope, page.ask) : await store.tells({ ...scope, limit: limit(q, 200, 1000) }));
     }
 
     if (path === "/api/agents") {
@@ -1391,6 +1529,7 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/ruleset") return o.ruleset ? json(res, 200, { actions: o.ruleset.save !== undefined, open: access === "open", access, ...(await o.ruleset.view()) }) : json(res, 404, { error: "this server has no ruleset" });
+    if (path === "/api/agent-tools") return o.agentTools ? json(res, 200, { actions: o.agentTools.save !== undefined, open: access === "open", access, ...(await o.agentTools.view()) }) : json(res, 404, { error: "this server does not keep a choice of its agents' tools" });
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {
@@ -1400,9 +1539,20 @@ export function createWeb(o: WebOptions): WebHandler {
       const state = q.get("state");
       const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
       const unasked = state === "unasked" ? true : state === "decided" ? false : undefined;
-      const rows = await store.approvals({ states, ...(unasked !== undefined ? { unasked } : {}), limit: limit(q, 100, 500) });
+      const scope = { states, ...(unasked !== undefined ? { unasked } : {}) };
       // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
-      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))) });
+      const withPlans = (rows: Approval[]) => Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) })));
+      // What was decided and what ran without asking grow with the game's traffic: the service pages them (#465, as #455).
+      if (q.get("choices") === "1") return json(res, 200, await store.approvalChoices(scope));
+      const page = paging(q, APPROVAL_SORTS, { who: WHO, tool: /^[a-z_]{1,60}$/, ended: APPROVAL_STATES }, { state: ["waiting", "decided", "unasked", ...APPROVAL_STATES] });
+      if (page && "error" in page) return json(res, 400, page);
+      if (page) {
+        const found = await store.approvalsPage(scope, { ...(page.narrow.who ? { who: page.narrow.who } : {}), ...(page.narrow.tool ? { tool: page.narrow.tool } : {}), ...(page.narrow.ended ? { ended: page.narrow.ended as ApprovalState } : {}) }, page.ask);
+        return json(res, 200, { actions: o.approvals !== undefined, ...found, rows: await withPlans(found.rows) });
+      }
+      const rows = await store.approvals({ ...scope, limit: limit(q, 100, 500) });
+      // With them, what waits for a person on this server and what does not: the page lists it before any call was made (#428).
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await withPlans(rows), ...(o.waits?.(await capsOn()) ?? { waits: [], runs: [] }) });
     }
 
     if (path === "/api/tickets") {
@@ -1455,12 +1605,26 @@ export function createWeb(o: WebOptions): WebHandler {
         totals: givenTotals(gifts, now(), days),
         gifts: gifts.slice(0, limit(q, 300, 2000)),
         budgets: b,
+        // false: the ruleset's reward caps and budgets are off, and the budgets above limit nothing
+        capped: await capsOn(),
         today: {
           characters: day.byCharacter.map((c) => ({ player: c.player, spent: c.value, left: left(b.characterDay, c.value) })),
           agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, ...(a.agent ? { agent: a.agent, agentName: a.agentName } : {}), spent: a.value, left: left(b.agentDay, a.value) })),
           arcs,
         },
       });
+    }
+
+    if (path === "/api/gifts") {
+      // Each gift of the last days (today included), a page at a time (#455): the list under the Given page's totals.
+      const asked = Number(q.get("days"));
+      const days = Number.isInteger(asked) && asked >= 1 && asked <= 90 ? asked : 7;
+      const scope = { since: new Date(Date.parse(dayStart(now())) - (days - 1) * 86_400_000).toISOString() };
+      if (q.get("choices") === "1") return json(res, 200, await store.giftChoices(scope));
+      // what a budget counts, as the totals: a promise and a gift, never one the game refused
+      const page = paging(q, GIFT_SORTS, { source: GIFT_SOURCES, state: ["promised", "given"] }, { days: /^([1-9]|[1-8]\d|90)$/ }, true);
+      if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
+      return json(res, 200, await store.giftsPage(scope, { ...(page.narrow.source ? { source: page.narrow.source as GiftSource } : {}), ...(page.narrow.state ? { state: page.narrow.state as GiftState } : {}) }, page.ask));
     }
 
     if (path === "/api/tools") {
@@ -1645,9 +1809,41 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!o.resources) return json(res, 200, { on: false, why: "this server has no resource report", planets: [], trends: {}, changes: [] });
       return json(res, 200, await o.resources.view());
     }
+    if (path === "/api/resources/classes") {
+      // The classes the game makes resource types of, by the name players see: what the arc form's class is picked from.
+      const classes = o.resources?.classes ? await o.resources.classes().catch(() => []) : [];
+      return json(res, 200, { classes, ...(classes.length ? {} : { problem: o.resources?.classes ? "the game's resource tables could not be read" : "this server has no game whose resource classes it can read" }) });
+    }
+    if (path === "/api/catalog") {
+      // The game's names of one kind, for a form's select (#432): rows { id, label, detail }. The id is what is saved.
+      const kind = text(q, "kind", LOOKUP_KIND);
+      if (!isLookupKind(kind)) return json(res, 400, { error: `kind: one of ${Object.keys(LOOKUP_KINDS).join(", ")}` });
+      const many = LOOKUP_KINDS[kind].many;
+      const none = `This server has no game to read, so its ${many} cannot be listed. A name typed here is saved as it is and not checked.`;
+      if (q.has("id")) {
+        // one name, asked with nothing saved: what a form shows for a saved id, and what a value set by an agent is checked with
+        const id = text(q, "id", LOOKUP_ID);
+        if (!id) return json(res, 400, { error: "id: one name of the game's, such as tusken_raider" });
+        const verdict: CatalogVerdict = o.catalog ? await o.catalog.one(kind, id).catch((e: unknown) => ({ state: "unchecked" as const, why: e instanceof Error ? e.message : String(e) })) : { state: "unchecked", why: "this server has no game to ask" };
+        return json(res, 200, { kind, id, state: verdict.state, rows: verdict.state === "known" ? [verdict.row] : [], ...(verdict.state === "unknown" ? { close: verdict.close } : {}), ...(verdict.state === "unchecked" ? { problem: `Not checked: ${verdict.why}.` } : {}) });
+      }
+      const raw = (q.get("q") ?? "").trim();
+      if (raw && !LOOKUP_QUERY.test(raw)) return json(res, 400, { error: "q: the text to look for, up to 60 letters, digits, spaces and _ . / : ' -" });
+      const max = limit(q, "fixed" in LOOKUP_KINDS[kind] ? LOOKUP_LIMIT_MAX : LOOKUP_LIMIT, LOOKUP_LIMIT_MAX);
+      // a fixed list is shipped with the service: a server with no game still offers it
+      const found: CatalogFound = o.catalog ? await o.catalog.search(kind, raw, max).catch((e: unknown) => ({ rows: [], more: false, problem: notAnswering(kind, e instanceof Error ? e.message : String(e)) })) : fixedRows(kind) ? { ...ranked(fixedRows(kind) ?? [], raw, max), shipped: true } : { rows: [], more: false, problem: none };
+      return json(res, 200, { kind, ...found });
+    }
+    if (path === "/api/war-regions") {
+      // The game's war score categories, each with its planet and the game's own name for it: what the arc form's war score region is picked from.
+      const regions = o.warRegions ? await o.warRegions().catch(() => []) : [];
+      return json(res, 200, { regions, ...(regions.length ? {} : { problem: o.warRegions ? "the game's war score table could not be read" : "this server has no game whose war regions it can read" }) });
+    }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
-      const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
+      // removed=1: what was taken out again, the last taken out first (the World page's list; it grows, so the newest 500)
+      const changes = await store.worldChanges(q.get("removed") === "1" ? { states: ["removed"], limit: 500, newest: true } : all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {});
+      const rows = changes.map(await namedRows(changes));
       return json(res, 200, await Promise.all(rows.map(async (row) => withMap(store, await withSaid(store, row)))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
@@ -1729,7 +1925,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
     if (path === "/api/setup") {
       const s = await setupState();
-      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access });
+      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access, reach });
     }
     if (path === "/api/roadmap") {
       const thisYear = new Date(now()).getUTCFullYear();
@@ -1783,10 +1979,14 @@ export function createWeb(o: WebOptions): WebHandler {
         payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
-          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases) };
+          // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout
+          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
         given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
-        world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),
+        world: await (async () => {
+          const changes = await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] });
+          return changes.map(await namedRows(changes));
+        })(),
       });
     }
 
@@ -1805,6 +2005,7 @@ export function createWeb(o: WebOptions): WebHandler {
           player: text(q, "player", NAME)?.toLowerCase(),
           status: status === "open" || status === "closed" ? status : undefined,
           archived: archived === "only" || archived === "with" ? archived : undefined,
+          limit: limit(q, 50, 500),
         }),
       );
     }
@@ -1822,23 +2023,28 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
     if (path === "/api/calls") {
-      return json(
-        res,
-        200,
-        await store.calls({
-          tool: text(q, "tool", /^[a-z_]{1,60}$/),
-          role: text(q, "role", /^[a-z]{1,20}$/),
-          agent: text(q, "agent", AGENT_ID),
-          story: text(q, "story", ID),
-          player: text(q, "player", NAME)?.toLowerCase(),
-          errorsOnly: q.get("errors") === "1",
-          since: text(q, "since", WHEN),
-          limit: limit(q, 100, 500),
-        }),
-      );
+      const scope: CallFilter = {
+        role: text(q, "role", /^[a-z]{1,20}$/),
+        agent: text(q, "agent", AGENT_ID),
+        story: text(q, "story", ID),
+        player: text(q, "player", NAME)?.toLowerCase(),
+        errorsOnly: q.get("errors") === "1",
+        since: text(q, "since", WHEN),
+      };
+      if (q.get("choices") === "1") return json(res, 200, await store.callChoices(scope));
+      // of a page (#455), `tool`, `who` and `result` are the list's own selects, counted apart from what the address asks for
+      const page = paging(q, CALL_SORTS, { who: WHO, tool: /^[a-z_]{1,60}$/, result: ["ok", "failed"] }, { role: /^[a-z]{1,20}$/, agent: AGENT_ID, story: ID, player: NAME, since: WHEN });
+      if (page && "error" in page) return json(res, 400, page);
+      if (page) return json(res, 200, await store.callsPage(scope, { ...(page.narrow.who ? { who: page.narrow.who } : {}), ...(page.narrow.tool ? { tool: page.narrow.tool } : {}), ...(page.narrow.result ? { result: page.narrow.result as "ok" | "failed" } : {}) }, page.ask));
+      return json(res, 200, await store.calls({ ...scope, tool: text(q, "tool", /^[a-z_]{1,60}$/), limit: limit(q, 100, 500) }));
     }
     if (path === "/api/events") {
-      return json(res, 200, await store.events({ type: text(q, "type", /^[a-z_]{1,30}$/), player: text(q, "player", NAME)?.toLowerCase(), scene: text(q, "scene", /^[a-z0-9_-]{1,32}$/), since: text(q, "since", WHEN), limit: limit(q, 200, 1000) }));
+      const scope: EventFilter = { player: text(q, "player", NAME)?.toLowerCase(), scene: text(q, "scene", /^[a-z0-9_-]{1,32}$/), since: text(q, "since", WHEN) };
+      if (q.get("choices") === "1") return json(res, 200, await store.eventChoices(scope));
+      const page = paging(q, EVENT_SORTS, { type: /^[a-z_]{1,30}$/ }, { player: NAME, scene: /^[a-z0-9_-]{1,32}$/, since: WHEN });
+      if (page && "error" in page) return json(res, 400, page);
+      if (page) return json(res, 200, await store.eventsPage(scope, { ...(page.narrow.type ? { type: page.narrow.type } : {}) }, page.ask));
+      return json(res, 200, await store.events({ ...scope, type: text(q, "type", /^[a-z_]{1,30}$/), limit: limit(q, 200, 1000) }));
     }
     if (path === "/api/characters") return json(res, 200, await store.characters());
     if (path.startsWith("/api/characters/")) {

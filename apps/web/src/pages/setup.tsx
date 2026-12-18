@@ -17,7 +17,8 @@ import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup"
 import { cn } from "@/lib/utils";
 import { teamTitle } from "@/lib/team";
 import { NameForm } from "@/pages/names";
-import { ACCESS_WORDS, accessOf, type WebAccess } from "@/lib/access";
+import { ACCESS_WORDS, accessOf, reachWords, type Reach, type WebAccess } from "@/lib/access";
+import { ReachNotes } from "@/components/reach-notes";
 import { Choice } from "@/pages/rules";
 import { ProviderCard } from "@/pages/settings";
 
@@ -29,6 +30,8 @@ interface SetupView {
   open: boolean;
   /** How this web application is reached (#386). */
   access?: WebAccess;
+  /** Who may reach it (#419): the address list and the address this page was seen from. */
+  reach?: Reach;
 }
 
 /** Whether the first page opens the setup: undefined until the service has said. */
@@ -64,7 +67,7 @@ function StepCard({ n, title, done, now, open, onOpen, children }: { n: number; 
 }
 
 /** Who can reach this web application (#386), before the steps: what it lets this page do, and the three ways it can be set. */
-function AccessCard({ access }: { access: WebAccess | undefined }) {
+function AccessCard({ access, reach }: { access: WebAccess | undefined; reach?: Reach }) {
   if (!access) return null;
   const now = ACCESS_WORDS[access];
   return (
@@ -76,6 +79,7 @@ function AccessCard({ access }: { access: WebAccess | undefined }) {
         <CardDescription>{now.means}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-1 text-sm text-muted-foreground">
+        <ReachNotes words={reachWords(access, reach)} />
         <p>The person who runs this application chooses one of three in its configuration; no page changes it:</p>
         <ul className="list-disc pl-5">
           <li>
@@ -133,7 +137,7 @@ export function SetupPage() {
       title="Set this server up"
       hint="Five steps from a new installation to an agent that answers a player in game. Each says what is true on this server now; a step that is done is marked so, and every one of them can be changed later on its own page."
     >
-      <AccessCard access={accessOf(view.data)} />
+      <AccessCard access={accessOf(view.data)} reach={view.data?.reach} />
       {steps.map((s, i) => (
         <StepCard key={s.id} n={i + 1} title={s.title} done={s.done} now={s.now} open={open === s.id} onOpen={() => setOpened(s.id)}>
           {s.id === "game" ? (
@@ -152,7 +156,6 @@ export function SetupPage() {
           ) : s.id === "rules" ? (
             rules.data ? (
               <>
-                <p>What this server allows at all, for everyone. Official gives nobody what they did not earn; Relaxed lets anyone ask for anything; Custom chooses each switch. Each is explained on the Rules page, and can be changed there.</p>
                 <Choice
                   v={rules.data}
                   onSaved={() => {
@@ -168,7 +171,7 @@ export function SetupPage() {
           ) : s.id === "key" ? (
             settings && !studioDown ? (
               <>
-                <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Team page.</p>
+                <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Agents page.</p>
                 <div className="grid gap-3 lg:grid-cols-2">
                   {settings.providers
                     .filter((p) => p.id === "anthropic" || p.id === "xai")
@@ -189,8 +192,8 @@ export function SetupPage() {
             names.data && names.data.intake !== "off" ? (
               <>
                 <p>
-                  A name is what a player types after /tell. The game&apos;s chat server writes tells for {(names.data.chatNames?.length ? names.data.chatNames : [names.data.chatName]).join(", ")} (its setting agentChatName): give each agent one of them. Who may use each, its limits and its model are on its card of the{" "}
-                  <Link to="/team">Team page</Link>.
+                  A name is what a player types after /tell. The game&apos;s chat server writes tells for {(names.data.chatNames?.length ? names.data.chatNames : [names.data.chatName]).join(", ")} (its setting agentChatName): give each agent one of them. Who may use each, its limits and its model are on its tab of the{" "}
+                  <Link to="/agents">Agents page</Link>.
                 </p>
                 {inside.map((m) => (
                   <div key={m.name} className="flex flex-col gap-2 rounded-md border p-3">

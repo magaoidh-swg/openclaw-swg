@@ -33,6 +33,8 @@ DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
 
 GOOD_COOKIE = "a-valid-session"
+# What the pages send with every request that changes something: JSON (#415).
+PAGE = {"content-type": "application/json"}
 # The web application's password, as the game master service checks it again for a provider's key (#277).
 WEB_PASSWORD = "correct horse battery"
 # When set, the game master service has no password: it refuses every control that asks again.
@@ -60,6 +62,7 @@ class ScriptedRunner:
         choice: ModelChoice,
         instructions: str | None = None,
         lessons: Sequence[str] = (),
+        page: object = None,
     ) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
         self.instructions.append(instructions)
@@ -122,7 +125,7 @@ async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, ScriptedRunner]]:
         app = create_app(settings, runner=runner, database=database, core=core_service())
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             yield client, runner
 
@@ -310,6 +313,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
         "chat": "environment",
         "story": "environment",
         "arc": "environment",
+        "suggest": "environment",
         "voice": "environment",
         "answer": "environment",
         "news": "environment",
@@ -407,7 +411,7 @@ async def test_an_agent_answered_in_game_has_a_model_of_its_own(
     )
     assert (agents["support"]["own"], agents["support"]["model"]) == (False, "claude-haiku-5-5")
     # the agent's row is not a job: the jobs are as they were
-    assert {j["job"] for j in saved["jobs"]} == {"chat", "story", "arc", "voice", "answer", "news", "review"}
+    assert {j["job"] for j in saved["jobs"]} == {"chat", "story", "arc", "suggest", "voice", "answer", "news", "review"}
     # an agent of another driver can be given one too, and is listed after the three
     other = (
         await client.put("/studio/settings/agents/kiosk", json={"provider": "anthropic", "model": "x", "effort": "low"})
@@ -575,7 +579,7 @@ async def test_with_no_operator_password_everyone_is_the_operator() -> None:
         app = create_app(settings, runner=ScriptedRunner(), database=database, core=open_core)
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             assert (await client.get("/studio/info")).status_code == 200
 
@@ -669,7 +673,7 @@ async def test_a_service_with_no_author_mode_gets_no_authoring_agent_and_says_so
         app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             client.cookies.set("gm_session", GOOD_COOKIE)
             view = (await client.get("/studio/settings")).json()
@@ -686,7 +690,7 @@ async def test_a_service_with_no_author_mode_gets_no_authoring_agent_and_says_so
     # the Settings page: only the jobs this stack has, and a sentence for the rest
     assert [job["job"] for job in view["jobs"]] == ["answer"]
     assert view["jobs_note"].startswith("This server uses these jobs: Answering a player in game.")
-    assert "Studio chat, Writing a story, Writing an arc" in view["jobs_note"]
+    assert "Studio chat, Writing a story, Writing an arc, Suggesting a value for one field" in view["jobs_note"]
     assert info["ready"] is False
     assert "no author mode" in info["problem"]
     assert health["ok"] is True
@@ -700,10 +704,20 @@ async def test_a_service_that_says_nothing_about_its_jobs_shows_every_job() -> N
         app = create_app(settings, runner=ScriptedRunner(), database=database, core=core_service())
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             view = (await signed_in(client).get("/studio/settings")).json()
-    assert [job["job"] for job in view["jobs"]] == ["chat", "story", "arc", "voice", "answer", "news", "review"]
+    # every job the Studio has, in the order of the Settings page: `suggest` is the form's Suggest button (#433)
+    assert [job["job"] for job in view["jobs"]] == [
+        "chat",
+        "story",
+        "arc",
+        "suggest",
+        "voice",
+        "answer",
+        "news",
+        "review",
+    ]
     assert view["jobs_note"] == ""
 
 
@@ -735,7 +749,7 @@ async def test_a_service_that_starts_after_the_studio_is_asked_again_before_the_
         app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             for _ in range(200):
                 if app.state.jobs is not None and not (await client.get("/studio/health")).json()["agent"]:

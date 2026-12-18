@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -11,7 +11,7 @@ const MODES = [
   { name: "support", title: "Support", everyTool: false, inside: true },
 ];
 
-describe("the Team page", () => {
+describe("the Agents page", () => {
   it("offers exactly the kinds of access the service knows, each in plain words", () => {
     expect([...ACCESS]).toEqual([...NAME_ACCESS]);
     for (const a of ACCESS) expect(ACCESS_WORDS[a].means.length).toBeGreaterThan(20);
@@ -52,7 +52,7 @@ describe("the Team page", () => {
   it("says that a name kept from before every name was answered here waits for a person, and that nothing answers by itself (#229)", () => {
     const n = (name: string, answers: boolean) => ({ name, answers });
     expect(waitingNamesText([n("Holocron", true)])).toBeUndefined();
-    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose an agent for each on the Team page/);
+    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose an agent for each on the Agents page/);
     expect(waitingNamesText([n("Support", false), n("Writer", false), n("GM", false)])).toMatch(/^The names Support, Writer and GM were .* nothing answers them now/);
     expect(waitingNamesText([n("Support", false)])).toContain("Nothing starts answering by itself");
     expect(waitingText({ name: "Support" })).toContain("until a person chooses its agent and saves it");
@@ -96,6 +96,33 @@ describe("the Turns page and a name answered here", () => {
     for (const l of LIMIT_WORDS) expect([l.min, l.max]).toEqual([...TURN_LIMITS_RANGE[l.key]]);
   });
 
+  it("lists a name's limits as a few short lines, in place of one sentence (#468)", () => {
+    const name = { on: true, limits: { ...TURN_LIMITS_DEFAULT, seconds: 120, calls: 12, tokens: 200_000, perDay: 30, dayTokens: 0, eventsPerDay: 0, cost: 0, dayCost: 0, keepTurns: 6, summariseAfter: 20, idleHours: 0, keepDays: 30 } };
+    expect(nameLimitLines(name)).toEqual([
+      { key: "answer", mark: "yes", text: "One answer: at most 120 seconds, 12 tool calls, 200,000 tokens." },
+      { key: "player", mark: "yes", text: "One player: 30 answers in a day." },
+      { key: "conversation", mark: "yes", text: "A conversation: its newest 6 turns word for word, the older ones summarised past 20 turns; forgotten after 30 days unused." },
+    ]);
+    // the cents, the name's day and the hours away are said only when they are set
+    const held = { ...name, limits: { ...name.limits, cost: 25, dayTokens: 2_000_000, dayCost: 300, idleHours: 12 } };
+    expect(nameLimitLines(held).map((l) => l.text)).toEqual([
+      "One answer: at most 120 seconds, 12 tool calls, 200,000 tokens, $0.25.",
+      "One player: 30 answers in a day.",
+      "The name in a day: at most 2,000,000 tokens and $3.00.",
+      "A conversation: its newest 6 turns word for word, the older ones summarised past 20 turns or after 12 hours away; forgotten after 30 days unused.",
+    ]);
+    // the game's events, for an agent that takes them: a cross while they start nothing, a tick with how many
+    const kinds = [{ kind: "scene", label: "A line heard in a scene" }, { kind: "quest", label: "A finished quest" }];
+    expect(nameLimitLines(name, { events: true, kinds }).find((l) => l.key === "events")).toEqual({ key: "events", mark: "no", text: "The game's events start no turn (0 in a day)." });
+    const some = { ...name, limits: { ...name.limits, eventsPerDay: 40 } };
+    expect(nameLimitLines(some, { events: true, kinds }).find((l) => l.key === "events")).toEqual({ key: "events", mark: "no", text: "The game's events start no turn: none is chosen." });
+    expect(nameLimitLines({ ...some, events: ["quest"] }, { events: true, kinds }).find((l) => l.key === "events")).toEqual({ key: "events", mark: "yes", text: "The game's events (a finished quest): at most 40 turns in a day, while its agent is on." });
+    // a server whose own rules choose the events names none; a name switched off for tells still takes them
+    expect(nameLimitLines({ ...some, on: false }, { events: true }).find((l) => l.key === "events")?.text).toBe("The game's events: at most 40 turns in a day, while its agent is on; switched off for players' tells, events still reach it.");
+    // an agent that takes no events has no such line
+    expect(nameLimitLines(some).some((l) => l.key === "events")).toBe(false);
+  });
+
   it("binds a name only to a mode the runner knows, as the service does", () => {
     expect(nameProblem(form, MODES_INSIDE)).toBeUndefined();
     expect(nameProblem({ ...form, mode: "author" }, MODES_INSIDE)).toMatch(/cannot answer a name in the Author mode/);
@@ -124,7 +151,7 @@ describe("a turn's tokens on the Turns page (issue #140)", () => {
     expect(turnTokensText({ tokensIn: 10_000, tokensOut: 500, tokensCached: 225_000 })).toBe("10,500 tokens counted (10,000 in, 500 out; 225,000 more read from the cache, not counted)");
     expect(turnTokensText({ tokensIn: 2_000, tokensOut: 100 })).toBe("2,100 tokens counted (2,000 in, 100 out)");
     expect(turnTokensText({})).toBe("");
-    // the Team page says it too
+    // the Agents page says it too
     expect(LIMIT_WORDS.find((l) => l.key === "tokens")?.means).toContain("not counted here");
   });
 });

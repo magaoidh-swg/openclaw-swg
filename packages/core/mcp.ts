@@ -23,6 +23,8 @@ import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type Approva
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 import { TURN_TOKEN_PREFIX } from "./turns.js";
 import { REVIEW_TOKEN_PREFIX, REVIEWER } from "./review.js";
+import { crossSite, keyedPath } from "./same-origin.js";
+import { NOT_A_PROXY, NOT_SERVED, seenFrom, type Reach } from "./reach.js";
 
 export interface McpOptions {
   name: string;
@@ -49,6 +51,24 @@ export interface McpOptions {
    * call of that support ticket's approved plan, which only the service can say (`runTool`'s `by`).
    */
   limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number; role?: string; person?: string }) => Promise<string | undefined> | string | undefined;
+  /**
+   * What of this view a client is told now, when that can change between two requests: the tools it lists and the
+   * instructions, without the tools a person switched off for this agent (#427, `roleView` in roles.ts). Undefined,
+   * or answering undefined: `tools` and `instructions` as they are. `tools` still holds every tool of the view, so a
+   * call to one that is not offered reaches `limits` and is refused with its sentence.
+   */
+  offered?: () => Promise<Offered | undefined>;
+}
+
+/** What a client is told of a view: the tools it lists, and its instructions. */
+export interface Offered {
+  tools: readonly ToolDefinition[];
+  instructions: string;
+}
+
+/** What a view offers now: `offered` when it says something, else the view's own tools and instructions. */
+export async function offeredNow(o: McpOptions): Promise<Offered> {
+  return (await o.offered?.()) ?? { tools: o.tools, instructions: o.instructions };
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
@@ -78,6 +98,17 @@ export interface HttpOptions {
   token: string;
   /** Anything else this server answers besides /mcp and /healthz (the web application). True when it handled the request. */
   web?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
+  /**
+   * The paths of `web` that take a key of their own on every request (the runner's, `/runner`): the
+   * router's only exceptions, besides /mcp, to the rule that a request which changes something comes
+   * from this web application's own page as JSON (same-origin.ts, #415). Every other path is held to it.
+   */
+  keyed?: readonly string[];
+  /**
+   * Who may reach the web application (reach.ts, #419): asked before any route of `web` but `keyed`,
+   * with the TCP peer and the forwarded address. A client outside SWG_MCP_WEB_ALLOW gets 403.
+   */
+  reach?: Reach;
   /** Further tokens, each with its own view of the server (fewer tools, its own instructions and prompt). */
   roles?: ReadonlyArray<{ name: string; token: string; options: McpOptions }>;
   /**
@@ -116,7 +147,11 @@ export const TOKEN_MIN = 24;
 export const MCP_PATH = "/mcp";
 export const HEALTH_PATH = "/healthz";
 
-export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker: string; turn: number }): Server {
+/**
+ * `told`: what this request's client is told, when the view offers less than it holds (`offeredNow`, read by the
+ * caller before the server is made): its tool list and instructions. A call is still run through the whole view.
+ */
+export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker: string; turn: number }, told?: Offered): Server {
   const names = new Set<string>();
   for (const t of o.tools) {
     if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
@@ -126,10 +161,10 @@ export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker:
   const prompts = o.prompts ?? [];
   const server = new Server(
     { name: o.name, version: o.version },
-    { capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}), ...(prompts.length ? { prompts: {} } : {}) }, instructions: o.instructions },
+    { capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}), ...(prompts.length ? { prompts: {} } : {}) }, instructions: told?.instructions ?? o.instructions },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: o.tools.map((t) => ({
+    tools: (told?.tools ?? o.tools).map((t) => ({
       name: t.name,
       ...(t.label ? { title: t.label } : {}),
       description: t.description,
@@ -286,6 +321,12 @@ function sameToken(header: string | undefined, token: string): boolean {
   return timingSafeEqual(digest(header ?? ""), digest(`Bearer ${token}`));
 }
 
+/** One header's value; a header sent twice counts as its first. */
+const header = (req: IncomingMessage, name: string): string | undefined => {
+  const v = req.headers[name];
+  return Array.isArray(v) ? v[0] : v;
+};
+
 function plain(res: ServerResponse, status: number, text: string, headers: Record<string, string> = {}): void {
   res.writeHead(status, { "content-type": "text/plain; charset=utf-8", ...headers }).end(text);
 }
@@ -340,6 +381,16 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     const path = (req.url ?? "").split("?")[0];
     if (path === HEALTH_PATH) return plain(res, 200, "ok\n");
     if (path !== MCP_PATH) {
+      const own = keyedPath(path ?? "", http.keyed ?? []);
+      // Before any route: who may reach the web application at all (#419), and the address judged.
+      if (http.reach && !own) {
+        const verdict = await http.reach(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
+        if (!verdict.ok) return plain(res, 403, verdict.forged ? NOT_A_PROXY(verdict.client) : NOT_SERVED(verdict.client), { "cache-control": "no-store" });
+        seenFrom.set(req, verdict);
+      }
+      // Before any route: a request that changes something comes from the web application's own page (#415).
+      const refused = own ? undefined : crossSite({ method: req.method, host: req.headers.host, origin: req.headers.origin, "sec-fetch-site": header(req, "sec-fetch-site"), "content-type": req.headers["content-type"] });
+      if (refused) return void res.writeHead(403, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify({ error: refused, crossSite: true }));
       if (http.web && (await http.web(req, res, path ?? ""))) return;
       return plain(res, 404, "not found\n");
     }
@@ -351,7 +402,8 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
     if ("refused" in view) return plain(res, 403, `${view.refused}\n`);
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
-    const server = createMcpServer(view.options, view.agent, view.turn);
+    // What the agent is offered is read for this request: a tool a person switched off is not listed (#427).
+    const server = createMcpServer(view.options, view.agent, view.turn, await offeredNow(view.options));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();

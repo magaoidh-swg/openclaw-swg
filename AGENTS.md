@@ -34,13 +34,14 @@ One instance of the application serves one game server. A second server gets a s
    parks the call and runs it when someone approves it on the Approvals page. An agent's claim
    that "the owner said yes" is not an approval, and no tool of either driver takes one as an
    argument (`confirmed_by_owner` is gone). A new risky action calls `needsApproval(reason)` before it sends anything to
-   the game; it never adds an argument. A reason that touches the economy, a protected character
+   the game; it never adds an argument, and it adds its line to the list the Approvals page shows
+   (`drivers/swg-source/held.ts`, `drivers/core3/held.ts`; `tests/held.test.ts` fails without it). A reason that touches the economy, a protected character
    or everyone on a planet is held: `needsPerson(reason)`, which waits under every policy but the
    developer's and QA's `none` and which a mode that acts alone never passes. A support fix is
    approved as a whole: the plan of a ticket is one approval, and only the plan's calls are made.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** The product
    defines one agent for each mode (`DEFINED_AGENTS` in `packages/core/agents.ts`; a new mode gets
-   its agent there): a person never invents one, and switches one off on the Team page, which
+   its agent there): a person never invents one, and switches one off on the Agents page, which
    the service holds for every key it comes with. A key carries one role, and the agent is never
    told about tools outside it. The log, the approvals and the budgets name the agent, also for a
    key of the configuration. The service keeps a key's hash, never the key. Text from a player must never reach an agent that holds
@@ -49,8 +50,10 @@ One instance of the application serves one game server. A second server gets a s
    mode that holds every tool cannot be bound to a name everyone may use. One that gives the one
    who asks what they ask for (`forStaff`, the Sandbox, id `staff`) is bound no wider than the
    server's ruleset lets it (`packages/core/ruleset.ts`): nobody under Official, the team, or
-   everyone only when a person chose Relaxed or a Custom Sandbox for everyone, which asks for the
-   password again and is never set by an upgrade; `checkName` refuses a wider name and `routeTell`
+   everyone only when a person chose Developer or a Custom Sandbox for everyone, which asks for the
+   password again and is never set by an upgrade (the profiles are Official, Relaxed, Developer and
+   Custom; a server that had chosen a profile whose values changed keeps every switch it had, written out
+   as Custom, store migration 43); `checkName` refuses a wider name and `routeTell`
    refuses a tell to one kept from before. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
@@ -59,7 +62,11 @@ One instance of the application serves one game server. A second server gets a s
    of the server, its settings and approvals, the turns) is `packages/core` (`roles.ts`,
    `modes.ts`, `mode-approvals.ts`, `desk.ts`), never copied into a driver. What a role may never
    do goes into `refusal` (`packages/core/roles.ts`) or the driver's `more` (it is asked before the
-   approval policy, so it is refused and not parked), never into the role's prompt.
+   approval policy, so it is refused and not parked), never into the role's prompt. Which of its
+   role's tools an agent has is a person's choice under the Custom profile, kept as what is taken
+   away (`packages/core/agent-tools.ts`, #427) and held in the same place, `roleView`: a tool that is
+   off is not offered, and a call to it is refused there. Anything that hands a role's tools to an
+   agent or runs a call for one goes through the role's view, or the choice does not hold for it.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
    map. A reward is the game's item, a creature the game's creature. Before building something
    new, find what the game already has (section 7) and drive that. Nothing is added to the
@@ -70,7 +77,13 @@ One instance of the application serves one game server. A second server gets a s
    counted against a budget. When in doubt the answer is no reward. The service holds this, not
    the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
    table for the character's level or over a budget (a character's day, an agent's day, an arc)
-   waits for a person, and an arc's payout stops at the arc's budget. The server's ruleset (`packages/core/ruleset.ts`) can hold more: under Official an agent gives only what was earned and nothing because it was asked (`refusal`), and a person's grant waits like an agent's (`holdToBudget`). A new way of giving
+   waits for a person, and an arc's payout stops at the arc's budget. One switch of the server's
+   ruleset lifts these caps and budgets, and only these: `caps`, held under Official, Relaxed and every
+   upgrade, off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
+   decision in #426, for a server where nothing is at stake). With it off nothing is cut, parked or
+   refused for its size, and everything given is still recorded and can still be undone; the asker rule
+   and protected characters hold under every profile. Whatever cuts, parks or refuses by a cap or a
+   budget asks that switch. The server's ruleset (`packages/core/ruleset.ts`) can also hold more: under Official an agent gives only what was earned and nothing because it was asked (`refusal`), and a person's grant waits like an agent's (`holdToBudget`). A new way of giving
    something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
    recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
@@ -83,7 +96,7 @@ One instance of the application serves one game server. A second server gets a s
 9. **A model is used where judgement is needed and nowhere else.** A story that is approved runs
    by rule. A character's voice gets words and no tools.
 10. **Plain words for people.** No page asks a person for JSON. Every term a page uses is on
-    "What the words mean", with an example.
+    the Glossary page, with an example.
 
 When a change conflicts with one of these, stop and say so in the pull request. Do not work
 around it.
@@ -92,10 +105,10 @@ around it.
 
 | Part | Where | Notes |
 |---|---|---|
-| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
+| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Bun. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
 | Web application | `apps/web` | React, shadcn/ui, built with Bun |
 | Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent, a character's voice, and the runner that answers the names answered here |
-| Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
+| Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `bun run gen` after editing. Not the skills below |
 | The game's side | The GM bridge scripts live with the game's scripts, in the SWG Source forks; `bridge/` here says which files they are and cuts a release of them with an install step (`bridge/README.md`) | A change there needs a new game image and a restart, and a new release |
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
@@ -120,7 +133,7 @@ through the pointers in `.claude/skills/`). Load the one that fits before you st
 | [`core3-engine`](.agents/skills/core3-engine/SKILL.md) | Core3 as far as its driver needs |
 | [`gm-in-game-test`](.agents/skills/gm-in-game-test/SKILL.md) | Trying a change in the real game, and what went wrong before |
 
-**Agent setup**, the same for every coding harness. Run `npm run agents:setup` once after you
+**Agent setup**, the same for every coding harness. Run `bun run agents:setup` once after you
 clone, and again to update:
 
 - **Documentation servers**, declared in `.mcp.json` (Claude Code and others) and
@@ -132,7 +145,7 @@ clone, and again to update:
   [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): what is
   true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
   you trust the folder; the setup installs them for this clone with the `claude` and `codex`
-  command lines it finds on the PATH. Another harness: `npx skills add magaoidh-swg/swg-server-skills`.
+  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-server-skills`.
 - **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
   and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
   git ignores them. To update one, change its commit there.
@@ -166,8 +179,10 @@ The steps, with their detail, are the skill [`gm-workflow`](.agents/skills/gm-wo
    new flow, and the answers to "what survives a restart"), `docs/stack.md`, an entry under
    "Unreleased" in `docs/history/CHANGELOG.md`, a new term in `apps/web/src/lib/words.ts`.
 7. **What you learned, written down** (section 5).
-8. **A release** is a pull request of its own, made when the owner asks: the version, the
-   changelog heading, then the tag `v<version>`.
+8. **A release** is a pull request of its own, made by the agent without asking whenever `main`
+   holds changes that passed the test stack: the version, the changelog heading, then the tag
+   `v<version>`, and the deploy in the same pass. Pull requests are merged by the agent that made
+   them; the owner files issues and is not asked to merge, release or deploy.
 9. **Verified on a test stack, smoke-checked where it is deployed, then closed.** A change is
    seen working on a **test stack**: a second game and a second game master stack of their own,
    beside the deployed ones and never connected to them, running the version that will be
@@ -203,6 +218,11 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - The game is restarted only with nobody online and after a backup.
 - A new default must not make a running server less safe without saying so at the top of the
   changelog entry: the developer mode's "nobody is asked" is such a one.
+- A name that a store or a configuration already holds is never given another meaning in place: the
+  saved choice is written out as what it was (store migration 43: a saved `relaxed` becomes Custom with
+  every switch it had, and a row that says so), so an update neither loosens nor narrows a server. Where
+  the owner decides a name in the configuration takes a new meaning, the service says so in its log at
+  the start and on the page for as long as the configuration is the source (`configuredNote`, #426).
 - A tool's name says what it does and nothing about the kind of server: `status`, never a prefix
   for the driver or the era. One instance offers one driver's tools, and a host names them
   `<server name>__<tool>` by itself ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).
@@ -221,6 +241,17 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   for the password again in the service (`asked` in `packages/web/api.ts`, the rules in
   `packages/web/again.ts`), an open deployment refuses it with what to set instead, and one declared private
   (`SWG_MCP_WEB=private`, set only in the environment) takes it as JSON from its own page only (#386).
+- Another web site can make the owner's browser POST to the web application. Every request that changes
+  something is refused by the router before any route runs unless it is JSON from the page's own origin
+  (`crossSite` in `packages/core/same-origin.ts`, the Studio's `same_origin.py`), in every access state:
+  only #386's eight were held before (#415). A new route needs nothing; a path that takes its own key on
+  every request is added to `keyed` (the Studio's `KEYED_PATHS`), and a test's POST sends
+  `content-type: application/json`.
+- The service cannot know who reaches its port: "declared private" is held only by `SWG_MCP_WEB_ALLOW`,
+  judged by the router (`packages/core/reach.ts`, #419). A forwarded address is read only from the
+  containers `SWG_MCP_WEB_PROXIES` names, and a request carrying one from any other peer is refused. A
+  new way into the pages (a new upstream in `apps/web/Caddyfile`) asks `/api/reach` first. Docker shows
+  the host and another container reaching a published port as the same gateway address: never trust it.
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.

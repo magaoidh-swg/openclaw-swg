@@ -80,6 +80,6 @@ endings.
   The fork's commit is tagged `gm-bridge-<VERSION>`, and the release is cut from the tag
   ([bridge/README.md](../../../bridge/README.md), "Cut a release"). A tag and a GitHub release of a
   fork are the owner's to make, or to ask for.
-- `node /app/swg-source-mcp.mjs --bridge-check` (in the service's container, or `node
+- `bun /app/swg-source-mcp.mjs --bridge-check` (in the service's container, or `bun
   dist/swg-source-mcp.mjs --bridge-check` with the service's settings) asks the running game `hello`
   and says whether its bridge is all the service uses: exit code 0, 1 or 2.

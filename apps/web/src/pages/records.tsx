@@ -1,20 +1,21 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
 import { BUILDER_TONE, bridgeWords, builderWords } from "@/lib/login";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { countLine } from "@/lib/modes";
 import type { ModeList } from "@/lib/api";
 import { Link, useParams, useSearchParams } from "react-router";
-import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
+import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Only, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, studio, type AgentList, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
+import { DataTable, type Column } from "@/components/data-table";
+import { serveOf } from "@/lib/serve";
+import { api, studio, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { activityAddress, scopeOf, SERVED } from "@/lib/served";
 import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { useWaitingApprovals } from "./approvals";
@@ -100,7 +101,7 @@ function Warnings({ failing, ceilings, waiting }: { failing: FailingJob[]; ceili
           // names kept from before every name was answered here (issue #229): nothing answers them until a person saves each
           <p>
             {waiting}{" "}
-            <Link className="underline underline-offset-4" to="/team">
+            <Link className="underline underline-offset-4" to="/agents">
               Names
             </Link>
           </p>
@@ -211,8 +212,8 @@ export function NowPage() {
                     {there("modes") && there("agents") ? (
                       <span>
                         Keys set in the server&apos;s configuration: {["developer", ...(o.roles ?? [])].map((r) => roleWord(r)).join(", ")}. Each agent&apos;s switch and keys are on the{" "}
-                        <Link className="underline-offset-4 hover:underline" to="/team">
-                          Team page
+                        <Link className="underline-offset-4 hover:underline" to="/agents">
+                          Agents page
                         </Link>
                         .
                       </span>
@@ -243,16 +244,27 @@ export function NowPage() {
   );
 }
 
+/** The most stories the service gives: the list says so when it is reached. */
+const STORIES_READ = 500;
+
 export function StoriesPage() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "open";
-  const stories = useLoad(() => api.get<Story[]>(status === "archived" ? "stories?archived=only" : `stories?status=${status}`), [status]);
+  const stories = useLoad(() => api.get<Story[]>(`${status === "archived" ? "stories?archived=only" : `stories?status=${status}`}&limit=${STORIES_READ}`), [status]);
   return (
     <Page
       title="Stories in play"
       hint="One character's story as it is being played: the game master's plan for them, and what has happened so far. A playable story from the lore shows here once it is started for a character; so does a story an agent begins for a player."
       actions={
-        <Select value={status} onValueChange={(v) => setParams({ status: v })}>
+        <Select
+          value={status}
+          onValueChange={(v) => {
+            const next = new URLSearchParams(params);
+            next.set("status", v);
+            next.delete("page");
+            setParams(next);
+          }}
+        >
           <SelectTrigger className="w-32">
             <SelectValue />
           </SelectTrigger>
@@ -265,7 +277,7 @@ export function StoriesPage() {
         </Select>
       }
     >
-      <Loading of={stories}>{(s) => <StoriesTable stories={s} />}</Loading>
+      <Loading of={stories}>{(s) => <StoriesTable list stories={s} note={s.length >= STORIES_READ ? `The ${STORIES_READ} with the latest activity` : undefined} />}</Loading>
     </Page>
   );
 }
@@ -397,6 +409,14 @@ export function StoryPage() {
   );
 }
 
+const CHARACTER_COLUMNS: Column<Character>[] = [
+  { id: "character", head: "Character", sort: (c) => c.player, cell: (c) => <PlayerLink player={c.player} /> },
+  { id: "stories", head: "Stories", sort: (c) => c.stories, first: "desc", className: "tabular-nums", cell: (c) => `${c.stories}${c.openStories ? ` (${c.openStories} open)` : ""}` },
+  { id: "calls", head: "Tool calls", sort: (c) => c.calls, first: "desc", className: "tabular-nums", cell: (c) => c.calls },
+  { id: "events", head: "Game events", sort: (c) => c.events, first: "desc", className: "tabular-nums", cell: (c) => c.events },
+  { id: "seen", head: "Last seen", sort: (c) => c.lastSeen, first: "desc", className: "text-muted-foreground", cell: (c) => <span title={c.lastSeen}>{ago(c.lastSeen)}</span> },
+];
+
 export function CharactersPage() {
   const there = useHas();
   const characters = useLoad(() => api.get<Character[]>("characters"), []);
@@ -404,40 +424,15 @@ export function CharactersPage() {
     <Page title="Characters" hint="Characters the game master has dealt with: named in a story, a tool call or a game event.">
       <Loading of={characters}>
         {(rows) =>
-          rows.length ? (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Character</TableHead>
-                    <TableHead>Stories</TableHead>
-                    <TableHead>Tool calls</TableHead>
-                    <TableHead>Game events</TableHead>
-                    <TableHead>Last seen</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((c) => (
-                    <TableRow key={c.player}>
-                      <TableCell>
-                        <PlayerLink player={c.player} />
-                      </TableCell>
-                      <TableCell>
-                        {c.stories}
-                        {c.openStories ? ` (${c.openStories} open)` : ""}
-                      </TableCell>
-                      <TableCell>{c.calls}</TableCell>
-                      <TableCell>{c.events}</TableCell>
-                      <TableCell className="text-muted-foreground" title={c.lastSeen}>
-                        {ago(c.lastSeen)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <Empty>No characters yet.</Empty>
+          (
+            <DataTable
+              rows={rows}
+              rowKey={(c) => c.player}
+              columns={CHARACTER_COLUMNS}
+              text={(c) => c.player}
+              find="Character, e.g. kira"
+              empty="No characters yet."
+            />
           )
         }
       </Loading>
@@ -447,43 +442,38 @@ export function CharactersPage() {
   );
 }
 
+interface ArcPart {
+  arc: string;
+  phase: number;
+  amount: number;
+}
+
 /** The arcs a character took part in: one line per arc and phase, with what they counted and whether they were paid. */
 function ArcsOf({ ledger, payouts }: { ledger: Participation[]; payouts: Payout[] }) {
-  const rows = new Map<string, { arc: string; phase: number; amount: number }>();
+  const rows = new Map<string, ArcPart>();
   for (const l of ledger) {
     const key = `${l.arc} ${l.phase}`;
     const row = rows.get(key) ?? { arc: l.arc, phase: l.phase, amount: 0 };
     row.amount += l.amount;
     rows.set(key, row);
   }
-  if (!rows.size) return <Empty>This character has not taken part in an arc.</Empty>;
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Arc</TableHead>
-          <TableHead>Phase</TableHead>
-          <TableHead>What</TableHead>
-          <TableHead>Payout</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {[...rows.values()].map((r) => {
-          const pay = payouts.find((x) => x.arc === r.arc && x.phase === r.phase);
-          return (
-            <TableRow key={`${r.arc} ${r.phase}`}>
-              <TableCell>
-                <Link to={`/arcs/${r.arc}`}>{r.arc}</Link>
-              </TableCell>
-              <TableCell className="tabular-nums">{r.phase + 1}</TableCell>
-              <TableCell>{r.amount ? `counted ${r.amount}` : "took part"}</TableCell>
-              <TableCell>{pay ? (pay.paid ? `${when(pay.paid)}: ${pay.result ?? ""}` : "at their next login") : <span className="text-muted-foreground">none</span>}</TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
+  const pay = (r: ArcPart) => payouts.find((x) => x.arc === r.arc && x.phase === r.phase);
+  const columns: Column<ArcPart>[] = [
+    { id: "arc", head: "Arc", sort: (r) => r.arc, cell: (r) => <Link to={`/arcs/${r.arc}`}>{r.arc}</Link> },
+    { id: "phase", head: "Phase", sort: (r) => r.phase, className: "tabular-nums", cell: (r) => r.phase + 1 },
+    { id: "what", head: "What", sort: (r) => r.amount, first: "desc", cell: (r) => (r.amount ? `counted ${r.amount}` : "took part") },
+    {
+      id: "payout",
+      head: "Payout",
+      sort: (r) => pay(r)?.paid,
+      first: "desc",
+      cell: (r) => {
+        const p = pay(r);
+        return p ? p.paid ? `${when(p.paid)}: ${p.result ?? ""}` : "at their next login" : <span className="text-muted-foreground">none</span>;
+      },
+    },
+  ];
+  return <DataTable inner rows={[...rows.values()]} rowKey={(r) => `${r.arc} ${r.phase}`} columns={columns} text={(r) => r.arc} find="Arc, e.g. harvest" empty="This character has not taken part in an arc." />;
 }
 
 export function CharacterPage() {
@@ -531,88 +521,27 @@ export function CharacterPage() {
   );
 }
 
-function Filter({ name, placeholder, params, setParams }: { name: string; placeholder: string; params: URLSearchParams; setParams: (p: URLSearchParams) => void }) {
-  const [value, setValue] = useState(params.get(name) ?? "");
-  const apply = () => {
-    const next = new URLSearchParams(params);
-    if (value.trim()) next.set(name, value.trim());
-    else next.delete(name);
-    setParams(next);
-  };
-  return <Input className="w-44" placeholder={placeholder} value={value} onChange={(e) => setValue(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />;
-}
-
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
-  const query = new URLSearchParams(params);
-  query.set("limit", "200");
-  const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [params.toString()]);
-  const agents = useLoad(() => api.agents().catch(() => ({ actions: false, agents: [], fixed: [] }) as AgentList), []);
-  const agent = params.get("agent") ?? "";
+  // an address from before the service paged this list is opened as it is asked for now
+  const moved = activityAddress(params);
+  useEffect(() => {
+    if (moved) setParams(moved, { replace: true });
+  });
+  const scope = scopeOf(params, ["player", "story"]);
   return (
-    <Page title="Agent activity" hint="Every tool call, newest first: an agent's, a program's with a key, or a person's in this application (shown as a person here). Who made it, what was asked and what came back. Filter by agent, or to the calls that failed or were refused.">
-      <div className="flex flex-wrap items-center gap-2">
-        {agents.data?.agents.length || agent ? (
-          <Select
-            value={agent || "all"}
-            onValueChange={(v) => {
-              const next = new URLSearchParams(params);
-              if (v === "all") next.delete("agent");
-              else next.set("agent", v);
-              setParams(next);
-            }}
-          >
-            <SelectTrigger className="w-56" aria-label="Agent">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Every agent</SelectItem>
-              {(agents.data?.agents ?? []).map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.name}
-                  {a.revoked ? " (withdrawn)" : ""}
-                </SelectItem>
-              ))}
-              {agent && !agents.data?.agents.some((a) => a.id === agent) ? <SelectItem value={agent}>{agent}</SelectItem> : null}
-            </SelectContent>
-          </Select>
-        ) : null}
-        <Filter name="tool" placeholder="tool, e.g. actor" params={params} setParams={setParams} />
-        <Filter name="role" placeholder="role" params={params} setParams={setParams} />
-        <Filter name="player" placeholder="character" params={params} setParams={setParams} />
-        <Filter name="story" placeholder="story id" params={params} setParams={setParams} />
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={params.get("errors") === "1"}
-            onChange={(e) => {
-              const next = new URLSearchParams(params);
-              if (e.target.checked) next.set("errors", "1");
-              else next.delete("errors");
-              setParams(next);
-            }}
-          />
-          failed only
-        </label>
-      </div>
-      <Loading of={calls}>{(c) => <CallsTable calls={c} empty="No calls match." />}</Loading>
+    <Page title="Activity">
+      {moved ? null : <CallsTable serve={serveOf(SERVED.calls, scope)} empty={scope ? "No calls match." : "No tool calls yet."} before={<Only names={{ player: "character", story: "story" }} />} />}
     </Page>
   );
 }
 
 export function EventsPage() {
-  const [params, setParams] = useSearchParams();
-  const query = new URLSearchParams(params);
-  query.set("limit", "300");
-  const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [params.toString()]);
+  const [params] = useSearchParams();
+  const scope = scopeOf(params, ["player", "scene"]);
   return (
-    <Page title="Game log" hint="What the game server reported: logins, finished quests, results of calls, what a scene's characters heard and said. Not the server events you plan: those are written in the lore.">
-      <div className="flex flex-wrap items-center gap-2">
-        <Filter name="type" placeholder="type: login, scene, result" params={params} setParams={setParams} />
-        <Filter name="player" placeholder="character" params={params} setParams={setParams} />
-        <Filter name="scene" placeholder="scene id" params={params} setParams={setParams} />
-      </div>
-      <Loading of={events}>{(e) => <EventsTable events={e} empty="No events match." />}</Loading>
+    <Page title="Game log" hint="What the game server reported. The server events you plan are written in the lore.">
+      <EventsTable serve={serveOf(SERVED.events, scope)} empty={scope ? "No events match." : "No game events yet."} before={<Only names={{ player: "character", scene: "scene" }} />} />
     </Page>
   );
 }

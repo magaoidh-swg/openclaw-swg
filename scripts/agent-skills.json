@@ -1,5 +1,5 @@
 {
-  "about": "Third-party skills for agents who work on this repository, pinned to a commit. `npm run agents:setup` copies each into .agents/skills/ and .claude/skills/, where git ignores them. To update one, change its commit here and run the setup again.",
+  "about": "Third-party skills for agents who work on this repository, pinned to a commit. `bun run agents:setup` copies each into .agents/skills/ and .claude/skills/, where git ignores them. To update one, change its commit here and run the setup again.",
   "sources": [
     {
       "repo": "shadcn-ui/ui",

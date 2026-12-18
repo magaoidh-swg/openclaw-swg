@@ -61,7 +61,7 @@ export type Runs = "here" | "outside";
 export interface AgentDefinition {
   mode: string;
   name: string;
-  /** What it is for, in one or two sentences for the Team page. */
+  /** What it is for, in one or two sentences for the Agents page. */
   about: string;
   runs: Runs;
   /**
@@ -73,7 +73,7 @@ export interface AgentDefinition {
 }
 
 /**
- * The agents of the product, in the order the Team page lists them. A server gets those whose
+ * The agents of the product, in the order the Agents page lists them. A server gets those whose
  * mode it has. The runner of the agents inside (docs/proposals/agents-inside.md) runs a mode's turn
  * as that mode's agent, and only while it is on.
  */
@@ -92,7 +92,7 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
 /** The definition of an agent, when the product defines it. */
 export const definitionOf = (a: Pick<Agent, "defined">): AgentDefinition | undefined => DEFINED_AGENTS.find((d) => d.mode === a.defined);
 
-/** An agent as the Team page shows it: the store's record and, for a defined one, what it is for and where it runs. */
+/** An agent as the Agents page shows it: the store's record and, for a defined one, what it is for and where it runs. */
 export type AgentView = Agent & { about?: string; runs?: Runs };
 
 /** What a refused request is told when its agent is switched off. */
@@ -115,7 +115,7 @@ export interface Agents {
   define(): Promise<void>;
   /**
    * Make an agent by hand, with a key. `token` is returned here and nowhere else, ever. Not offered
-   * on the Team page, where the agents are the defined ones: kept for the agents made so before.
+   * on the Agents page, where the agents are the defined ones: kept for the agents made so before.
    */
   create(name: unknown, role: unknown): Promise<{ agent: Agent; token: string }>;
   /** A new connection key for an agent that runs outside: returned here once, and any key it had stops working. */
