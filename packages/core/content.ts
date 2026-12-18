@@ -9,6 +9,7 @@ import { checkWhen, WhenProblem, type Window } from "./when.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
+import { checkHeadline, NewsProblem } from "./news.js";
 import { AttendanceProblem, checkAttendance } from "./attendance.js";
 import { strayFields, strayRefusal } from "./kind-fields.js";
 import { checkScope, entryPlanets, ScopeProblem, whereLabel, type Scope } from "./scope.js";
@@ -24,7 +25,7 @@ export { EVENT_LOOKAHEAD_MS } from "./when.js";
 /** What each kind is for, as agents and people are told. */
 export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
   setting: "what is true of this server's world",
-  theme: "a tone or subject running for a while; colours every story",
+  theme: "a tone or subject that is true now: in force by its dates, each year, during an event or with an arc; colours every story",
   event: "something happening to the whole server, with dates",
   cast: "a recurring character: name, voice, what they want and know",
   place: "a named spot with coordinates; data: planet, x, z",
@@ -117,6 +118,17 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
       throw e;
     }
   }
+  if (kind === "theme") {
+    try {
+      // its time (#486), in the words every timed kind shares (when.ts): its dates and its schedule. No time: always
+      checkWhen("theme", JSON.parse(data), starts, ends);
+      // what the news says when it turns: one line each, held to a headline's length
+      checkTurnHeadlines(JSON.parse(data));
+    } catch (e) {
+      if (e instanceof WhenProblem || e instanceof NewsProblem) throw new ContentProblem(e.message);
+      throw e;
+    }
+  }
   if (kind === "arc") {
     try {
       // a pattern has slots where a resource type, its planet and its place will be: it is checked filled with sample values.
@@ -162,6 +174,24 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
   return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends, ...(scope ? { scope } : {}) };
 }
 
+/** The two lines of a theme's `data.headlines`, as the news would print them; a key that is neither is refused. Throws NewsProblem. */
+export function checkTurnHeadlines(data: unknown): { begins?: string; ends?: string } {
+  const given = (data as { headlines?: unknown } | null)?.headlines;
+  if (given === undefined || given === null) return {};
+  if (typeof given !== "object" || Array.isArray(given)) throw new NewsProblem("headlines: {begins, ends}: what the news says when the theme comes into force and when it goes out of it");
+  const out: { begins?: string; ends?: string } = {};
+  for (const [key, value] of Object.entries(given as Record<string, unknown>)) {
+    if (key !== "begins" && key !== "ends") throw new NewsProblem(`headlines.${key.slice(0, 40)}: a theme's headlines are begins and ends`);
+    if (value === undefined || value === null || value === "") continue;
+    try {
+      out[key] = checkHeadline(value);
+    } catch (e) {
+      throw new NewsProblem(`headlines.${key}: ${e instanceof NewsProblem ? e.message.replace(/^text: /, "") : String(e)}`);
+    }
+  }
+  return out;
+}
+
 function safeParse(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -185,7 +215,7 @@ export function datesLabel(c: Pick<Content, "kind" | "starts" | "ends" | "data">
   const starts = iso(window?.from) ?? c.starts;
   const ends = window ? iso(window.to) : c.ends;
   if (!starts) return "";
-  return ` (${starts.slice(0, 16)}Z${ends ? ` to ${ends.slice(0, 16)}Z` : ""}${c.kind === "event" && repeats(c) ? ", every year" : ""})`;
+  return ` (${starts.slice(0, 16)}Z${ends ? ` to ${ends.slice(0, 16)}Z` : ""}${(c.kind === "event" || c.kind === "theme") && repeats(c) ? ", every year" : ""})`;
 }
 
 /** Whether an entry's schedule says it comes back every year. Unreadable data: no. */
@@ -200,7 +230,7 @@ export function repeats(c: Pick<Content, "data">): boolean {
 export function formatContentFull(c: Content): string {
   return [
     `${c.id}  [${c.kind}, ${c.state}, version ${c.version}, written by ${c.author}] ${c.title}`,
-    c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}${c.kind === "event" && repeats(c) ? ", and again every year" : ""}` : undefined,
+    c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}${(c.kind === "event" || c.kind === "theme") && repeats(c) ? ", and again every year" : ""}` : undefined,
     `applies ${entryPlanets(c).length ? `on ${entryPlanets(c).join(", ")}` : "everywhere"}`,
     c.summary,
     "",

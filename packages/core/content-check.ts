@@ -4,7 +4,7 @@
  *   a draft of an entry (typed into a form, or set there by the Writer)
  *     → checkDraft: the save's own checks, in the save's order
  *         its shape (checkContent) → the game (a story's plan, an arc's world changes, an event's holiday,
- *         a cast member's creature) → where it applies → when it runs
+ *         a cast member's creature) → where it applies → when it runs (an arc's schedule, a theme's time)
  *     → refused, with what is wrong; or taken, with the names the game could not be asked about
  *     a field the kind does not have (#494) is said first and the rest is checked without it: it hides nothing
  *
@@ -19,6 +19,7 @@ import { everyQuest, planRefs, type Plan } from "./plan.js";
 import { scheduleProblemsIn, scheduleRefusal } from "./schedule.js";
 import { scopeProblemsIn } from "./scope-store.js";
 import type { Content, Store } from "./store.js";
+import { themeProblemsIn, themeRefusal } from "./themes.js";
 
 /**
  * Asks the running game whether it has each name: the smallest thing the check needs of a game. One verdict for each
@@ -158,6 +159,11 @@ async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Conte
   if (input.kind === "arc") {
     const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
     if (problems.length) return refused(problems, scheduleRefusal(input.title, problems));
+  }
+  // A theme's time (#486): the event and the arcs it names. One named and not written yet may be written later.
+  if (input.kind === "theme") {
+    const problems = await themeProblemsIn(store, input, false);
+    if (problems.length) return refused(problems, themeRefusal(input.title, problems));
   }
   return { ok: true, input, old, unconfirmed };
 }

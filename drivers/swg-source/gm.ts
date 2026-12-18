@@ -188,6 +188,7 @@ import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { checkContent, CONTENT_KIND_HELP, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
+import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -1654,6 +1655,7 @@ export function createGm(d: GmDeps) {
         ask: d.voice,
         news: async (planet) => editionText(await editionFor(planet)),
         ...(d.resourceVoice ? { resources: d.resourceVoice } : {}),
+        resourceFacts: () => arcFacts(),
         say: async (actor, text, player) => {
           try {
             await readVerb("actor", { oid: actor, do: "say", text, target: player });
@@ -2111,7 +2113,14 @@ export function createGm(d: GmDeps) {
       for (const c of of("setting")) out.push(`${c.title}${whereLabel(c)}: ${c.text}`);
       if (out.length === head) out.push("(nothing written yet)");
       out.push("THEMES");
-      out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}${whereLabel(c)}  (${c.id})`) : ["(none)"]));
+      // only the themes in force (themes.ts: approved, switched on, their time has come, and room for them), each with
+      // until when; one whose time begins within seven days is told as coming, so that a story can lead into it (#486)
+      const themes = (await themesNow(store, now, await arcFacts())).filter((t) => here(t.theme)).flatMap((t) => {
+        const told = themeTold(t, now);
+        const c = t.theme;
+        return told ? [`${told.as === "coming" ? "coming: " : ""}${c.title}${toldDates(told)}: ${c.summary}${whereLabel(c)}  (${c.id})`] : [];
+      });
+      out.push(...(themes.length ? themes : [of("theme").length ? "(none in force)" : "(none)"]));
       out.push("SERVER EVENTS");
       // by its time (when.ts): running in its window, upcoming two weeks before one, each year's for one that comes back
       const events = of("event").flatMap((c) => {
@@ -2564,9 +2573,11 @@ export function createGm(d: GmDeps) {
      * The lore's part of the clock, every minute. The arcs (packages/core/arc-clock.ts): what the schedule
      * expires, the phases that end, what it starts and what it misses; an arc it starts has its world
      * changes placed. Then the events (packages/core/when-clock.ts): one whose time cannot come again is
-     * ended. Throws only when the store cannot be read.
+     * ended. Then the themes (packages/core/themes.ts), after the arcs and the events they may depend on: each
+     * that came into force or went out of it gets its line in the activity and its headline, and one whose time
+     * cannot come again is ended. Throws only when the store cannot be read.
      */
-    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[]; lore: LoreMove[] }> {
+    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[]; lore: LoreMove[]; themes: ThemeMove[] }> {
       const store = await stories();
       const at = nowMs ?? Date.parse(d.iso());
       const done = await clockArcs(store, at, {
@@ -2589,7 +2600,11 @@ export function createGm(d: GmDeps) {
         void api.payPending();
         void api.syncWorld();
       }
-      return { ...done, lore: await endOver(store, at) };
+      const lore = await endOver(store, at);
+      const themes = await clockThemes(store, at, await arcFacts());
+      // a theme's headline is news like any other: the terminals get the edition
+      if (themes.length) void api.syncNews();
+      return { ...done, lore, themes };
     },
 
     /**
@@ -3253,7 +3268,11 @@ export function createGm(d: GmDeps) {
         const lore = (await (await stories()).listContent({ states: CANON_STATES })).filter(here);
         // a setting for everywhere stays in lore; one written for this planet is told here
         for (const c of lore.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
-        for (const c of lore.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        // the themes in force where the character is, each with until when; one that begins within seven days as coming (#486)
+        for (const t of (await themesNow(await stories(), now, await arcFacts())).filter((t) => here(t.theme))) {
+          const told = themeTold(t, now);
+          if (told) world.push(`${told.as === "coming" ? "coming theme" : "theme"}: ${t.theme.title}${toldDates(told)}${whereLabel(t.theme)}: ${t.theme.summary}`);
+        }
         world.push(...(await arcLines(await stories(), now, 300, here)).map((l) => `arc: ${l}`));
         // an arc on the roadmap that starts within seven days: foreshadow it, its phases are not given yet (#191)
         world.push(...(await comingFor(await stories(), now, here)));

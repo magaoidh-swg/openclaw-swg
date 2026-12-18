@@ -35,6 +35,7 @@ import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/
 import { createAgents, offText } from "../../packages/core/agents.js";
 import { clockArcs } from "../../packages/core/arc-clock.js";
 import { endOver } from "../../packages/core/when-clock.js";
+import { clockThemes } from "../../packages/core/themes.js";
 import { isSlot, liveText } from "../../packages/core/prompts.js";
 import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
@@ -407,6 +408,8 @@ async function main(): Promise<void> {
         },
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
         resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }), classes: async () => (await game?.resources.classes()) ?? [] },
+        // A theme that is out of force when a fact of the game is true reads the same reading the arcs' phases do (#486).
+        resourceFacts: async () => game?.gm.arcFacts(),
         // The forms' selects of the game's names (#432): searched in the game's own tables, and one name checked with nothing saved.
         ...(game ? { catalog: { search: async (kind, text, limit) => (await game?.gm.lookup.search(kind, text, limit)) ?? { rows: [], more: false }, one: async (kind, id) => (await game?.gm.lookup.one(kind, id)) ?? { state: "unchecked" as const, why: "this server has no game to ask" } } } : {}),
         // The arc form's war regions: the rows of the game's own war score table.
@@ -476,13 +479,15 @@ async function main(): Promise<void> {
         // year) is ended, with a line in the activity (packages/core/when-clock.ts).
         if (game) return game.gm.clock();
         const arcs = await clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
-        return { ...arcs, lore: await endOver(store, Date.now()) };
+        // the themes after the events they may be in force during: their turns, and their end (packages/core/themes.ts)
+        return { ...arcs, lore: await endOver(store, Date.now()), themes: await clockThemes(store, Date.now()) };
       })
-      .then(({ moves, schedule, lore }) => {
+      .then(({ moves, schedule, lore, themes }) => {
         clockWarned = false;
         for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);
         for (const m of schedule) console.error(`[swg-gamemaster] schedule: ${m.text}`);
         for (const m of lore) console.error(`[swg-gamemaster] lore: ${m.text}`);
+        for (const m of themes) console.error(`[swg-gamemaster] theme: ${m.text}`);
         // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
         // minutes the rest are looked at again: a login event that was missed must not cost a player.
         if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();
