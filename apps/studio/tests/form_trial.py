@@ -3,7 +3,8 @@
 Not collected by pytest. Everything else is real: the database, the game master service and its tools over MCP,
 the chat route, the stream. The scripted model reads the lore, then fills in the form with set_fields from what
 the person typed (every field the form's tool offers: a lore entry's, or the News page's headline), then says what
-it did. Words in the request choose what is shown: see ``next_step``.
+it did. On an arc's form it goes on with the arc's rows: two phases, a world change, what the second phase pays
+and how the arc can end (``arc_steps``). Words in the request choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
@@ -68,6 +69,64 @@ def wanted(text: str, fields: set[str]) -> dict[str, Any]:
     return {name: value for name, value in values.items() if name in fields}
 
 
+def arc_steps(text: str, fields: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """An arc from one paragraph, call by call: its words, two phases, a world change, a reward, how it ends."""
+    named = [planet for planet in PLANETS if planet in text.lower()]
+    raiders = {
+        "phase": 1,
+        "kind": "npc",
+        "planet": named[0] if named else "tatooine",
+        "x": -1300,
+        "z": -3600,
+        "mobile": "tusken_raider",
+        "name": "Raiders",
+        "count": 4,
+        "attackable": True,
+    }
+    return [
+        ("set_fields", fields),
+        ("add_phase", {"title": "The raids", "text": "Raiders strike the farms at night.", "days": 3}),
+        (
+            "add_phase",
+            {
+                "title": "The siege",
+                "text": "The town is cut off until the raiders are driven back.",
+                "days": 5,
+                "count": 30,
+                "counts": "raiders defeated by anyone",
+            },
+        ),
+        ("add_world_change", raiders),
+        ("set_rewards", {"phase": 2, "rewards": [{"kind": "credits", "count": 500}]}),
+        (
+            "set_arc_plan",
+            {
+                "outcomes": [{"id": "held", "label": "The town held"}, {"id": "fell", "label": "The town fell"}],
+                "onTime": "fell",
+                "onCount": "held",
+            },
+        ),
+    ]
+
+
+def arc_step(text: str, results: list[dict[str, Any]], fields: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
+    """The scripted model's next move on an arc's form. "wrong name": a creature's name the form refuses, once."""
+    answers = [json.dumps(result) for result in results]
+    taken = sum("THE FORM NOW" in answer for answer in answers)
+    refusals = sum("Refused, nothing was set" in answer for answer in answers)
+    steps = arc_steps(text, fields)
+    if refusals > (1 if "wrong name" in text else 0):
+        return "The form refused what I set, so I stopped there. Nothing is saved yet."
+    if taken >= len(steps):
+        return (
+            "I wrote the arc into the form: two phases, raiders in the first, and how it can end. Nothing is saved yet."
+        )
+    name, arguments = steps[taken]
+    if "wrong name" in text and name == "add_world_change" and not refusals:
+        return (name, arguments | {"mobile": "Tusken Raider"})
+    return (name, arguments)
+
+
 def properties(spec: dict[str, Any]) -> set[str]:
     """The names of a tool's arguments."""
     return set(spec.get("inputSchema", {}).get("json", {}).get("properties", {}))
@@ -78,7 +137,7 @@ def next_step(text: str, results: list[dict[str, Any]], tools: dict[str, set[str
 
     Words in the request choose what is shown: "too long" (a title the form refuses, then the right one),
     "two steps" (the title in one call, the rest in another), "only the summary" (one field of a saved entry),
-    "unknown creature" (a creature the game does not have, for a character).
+    "unknown creature" (a creature the game does not have, for a character). On an arc's form: "wrong name".
     """
     if "set_fields" not in tools:
         return "This is the scripted model of a trial: it only fills in a form."
@@ -88,6 +147,8 @@ def next_step(text: str, results: list[dict[str, Any]], tools: dict[str, set[str
     looked = "lore" not in tools or bool(results)
     if not looked:
         return ("lore", {})
+    if "add_phase" in tools:
+        return arc_step(text, results, fields)
     sets = [result for result in results if "form" in json.dumps(result).lower()]
     taken = [result for result in sets if result.get("status") != "error"]
     if "too long" in text and not sets:
@@ -134,6 +195,12 @@ class ScriptedModel(Model):
         text, results = asked(messages)
         step = next_step(text, results, {str(spec["name"]): properties(spec) for spec in specs})
         yield {"messageStart": {"role": "assistant"}}
+        if not results:
+            # a thought before the first move of a request, as a model that thinks streams one: the box shows it folded
+            yield {"contentBlockStart": {"start": {}}}
+            for piece in ("The lore first, so that nothing I write contradicts it. ", "Then the form, field by field."):
+                yield {"contentBlockDelta": {"delta": {"reasoningContent": {"text": piece}}}}
+            yield {"contentBlockStop": {}}
         if isinstance(step, str):
             yield {"contentBlockStart": {"start": {}}}
             for word in step.split(" "):

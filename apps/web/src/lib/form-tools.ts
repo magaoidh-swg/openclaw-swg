@@ -32,8 +32,11 @@ export interface FormTool {
   parameters: Record<string, unknown>;
 }
 
-/** What a form tool built: the form that would result and what it set, by the names of its arguments; or why not. */
-export type Built<D> = { ok: true; draft: D; set: string[] } | { ok: false; problems: string[] };
+/**
+ * What a form tool built: the form that would result and what it set, by the names of its arguments; or why not.
+ * `line`: what a person reads of the call, where the tool says it in its own words ("Added phase 2: The siege.").
+ */
+export type Built<D> = { ok: true; draft: D; set: string[]; line?: string } | { ok: false; problems: string[] };
 
 /** What this server can list, when it could: a value outside a list is refused, and the Writer is given the list to choose from. */
 export interface FormLists {
@@ -41,8 +44,12 @@ export interface FormLists {
   planets?: readonly string[];
 }
 
-/** How many times the page posts a turn again after a form tool ran. assistant-ui stops at 2 unless told. */
-export const FORM_STEPS = 12;
+/**
+ * How many times the page posts a turn again after a form tool ran. assistant-ui stops at 2 unless told. An arc
+ * is written row by row (its words, each phase, each world change, what a phase pays, how it can end), and a
+ * refused call is made again: a turn that runs out of steps is left waiting until the Studio ends it.
+ */
+export const FORM_STEPS = 40;
 
 const S = CONTENT_FORM.schema;
 
@@ -209,7 +216,7 @@ export function newProblems(before: FormCheck | undefined, after: FormCheck): st
   return after.problems.filter((problem) => !had.includes(problem));
 }
 
-export type Applied<D> = { ok: true; draft: D; set: string[]; check: FormCheck | undefined } | { ok: false; problems: string[] };
+export type Applied<D> = { ok: true; draft: D; set: string[]; line?: string; check: FormCheck | undefined } | { ok: false; problems: string[] };
 
 /**
  * One call of a form tool, from its arguments to the form it leaves: built, held to the form's rules, checked by
@@ -243,9 +250,9 @@ export function listWords(names: readonly string[]): string {
 /** "the title and the summary": the fields of a call, as a person reads them. */
 export const fieldWords = (set: readonly string[]): string => listWords(set.map((name) => FIELDS[name]?.words ?? name));
 
-/** A tool's answer to the Writer when its values were set: the form read back, and what the service's check said. */
-export function toolAnswer(form: readonly string[], set: readonly string[], check: FormCheck | undefined): string {
-  const lines = [`Set in the form: ${set.join(", ")}. Nothing was saved: the person saves.`, "THE FORM NOW", ...form];
+/** A tool's answer to the Writer when its call was taken: what it did, the form read back, and what the service's check said. */
+export function doneAnswer(did: string, form: readonly string[], check: FormCheck | undefined): string {
+  const lines = [`${did} Nothing was saved: the person saves.`, "THE FORM NOW", ...form];
   if (!check) lines.push("The service's check of the whole form could not be asked. The save checks it.");
   else if (check.ok) lines.push("The service's check of the whole form: it would take this form as it is.");
   else lines.push("The service's check of the whole form: a save now would be refused, for what the form lacked before this call. Set it if the person asked for it; otherwise it is theirs to fill in.", ...check.problems.map((problem) => `- ${problem}`));
@@ -253,8 +260,14 @@ export function toolAnswer(form: readonly string[], set: readonly string[], chec
   return lines.join("\n");
 }
 
+/** A tool's answer to the Writer when its values were set, by the names of its arguments. */
+export const toolAnswer = (form: readonly string[], set: readonly string[], check: FormCheck | undefined): string => doneAnswer(`Set in the form: ${set.join(", ")}.`, form, check);
+
 /** set_fields' answer when its values were set in a lore entry's form. */
 export const setAnswer = (draft: LoreDraft, set: readonly string[], check: FormCheck | undefined): string => toolAnswer(readBackLines(draft), set, check);
+
+/** The answer of a tool that says what it did in its own words (an arc's tools, lib/arc-tools.ts). */
+export const didAnswer = (draft: LoreDraft, line: string, check: FormCheck | undefined): string => doneAnswer(line, readBackLines(draft), check);
 
 /** The tool's answer to the Writer when its values were refused. */
 export const refusedAnswer = (problems: readonly string[]): string => `Refused, nothing was set in the form. ${problems.join(" ")} Fix it and set it again.`;

@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer writes an arc into the form, row by row (#433, step 6)
+
+- On an arc's form, **Describe what you want** now fills in the whole arc: its phases, what each
+  puts into the world and pays, how the arc can end and which outcome its last phase gives, when it
+  runs, and the resource market it starts from. It still saves nothing: you read, change and save.
+- **One line for each row**: "Added phase 2: The siege.", "Added a world change to phase 1:
+  characters.", "Set what phase 2 pays: 1 reward.", "Set how it can end.", or "Refused: …" with the
+  reason, such as a creature this game does not have or a point where no player can stand.
+- **Each row the Writer set is marked** by itself: a phase, its rewards, each world change, the
+  outcomes, the schedule. **Undo** takes one row back and leaves the others.
+- A row is known by its number, so taking back an added phase takes back what was done to the
+  phases after it. Once you add or remove a row yourself, the Writer's lines for the rows after it
+  keep their words and lose **Undo**, with the reason beside them.
+- **The Writer's thinking** is one folded line above its lines, **Reasoning**, where the model
+  shows any: closed until you click it, shown as it happens and kept nowhere, as on the Studio page.
+- Eight form tools for the page, on the Studio's fixed list: `add_phase`, `change_phase`,
+  `remove_phase`, `add_world_change`, `change_world_change`, `remove_world_change`, `set_rewards`,
+  `set_arc_plan`. Their arguments are cut from the one description of an arc's fields.
+- A turn may now take 40 form tool calls (it was 12), and the Studio shows the Writer up to 10,000
+  characters of one field of the form: an arc's phases are one field.
+- No store migration, no new tool of the game master's, nothing in the game.
+
 ### The Writer fills in every lore form and the News page's headline (#433, step 5)
 
 - **Describe what you want** is now on every form of the Lore, for a new entry and for a saved one, and

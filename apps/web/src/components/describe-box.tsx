@@ -2,10 +2,12 @@
 // the Studio in which the Writer holds the form's tools, which run here in the page on the form's own state. It
 // saves nothing and approves nothing: the person reads the form, edits it and saves it. What a tool does to a
 // value is lib/form-tools.ts; what the form remembers of it is lib/form-state.ts; how the turn spans two requests
-// is in the gm-studio skill.
+// is in the gm-studio skill. The Writer's thinking is shown as the Studio page's chat shows it (components/reasoning.tsx):
+// one folded line, closed until it is clicked, as the model streams it and never stored (#470).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
+import { ReasoningContent, ReasoningRoot, ReasoningText, ReasoningTrigger } from "@/components/reasoning";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -145,6 +147,16 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, problem, onProbl
       .join("")
       .trim();
   });
+  // the Writer's thinking in this ask, where its model streams any: every piece so far, and whether more is coming
+  const thought = useAuiState((s) => {
+    const last = s.thread.messages.at(-1);
+    if (!last || last.role !== "assistant") return "";
+    return last.content
+      .map((part) => (part.type === "reasoning" ? part.text.trim() : ""))
+      .filter(Boolean)
+      .join("\n\n");
+  });
+  const thinking = useAuiState((s) => s.thread.isRunning && s.thread.messages.at(-1)?.content.at(-1)?.type === "reasoning");
   const busy = starting || running;
   async function send() {
     const wanted = text.trim();
@@ -180,6 +192,14 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, problem, onProbl
           </Button>
         ) : null}
       </div>
+      {thought ? (
+        <ReasoningRoot variant="ghost" className="mb-0">
+          <ReasoningTrigger active={thinking} className="py-0.5 text-xs" />
+          <ReasoningContent aria-busy={thinking}>
+            <ReasoningText className="text-xs whitespace-pre-wrap">{thought}</ReasoningText>
+          </ReasoningContent>
+        </ReasoningRoot>
+      ) : null}
       <div aria-live="polite" className="flex flex-col gap-1 text-xs">
         {steps.length ? (
           <ul aria-label="What the Writer did" className="flex flex-col gap-1">
@@ -187,6 +207,7 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, problem, onProbl
               <li key={step.id} className="flex flex-wrap items-center gap-2">
                 <span className={step.refused ? "text-destructive" : step.undone ? "text-muted-foreground line-through" : "text-muted-foreground"}>{step.line}</span>
                 {step.undone ? <span className="text-muted-foreground">Taken back.</span> : null}
+                {step.stale && !step.undone ? <span className="text-muted-foreground">Its row has moved since: change it by hand.</span> : null}
                 {canUndo(step) && !busy ? (
                   <Button type="button" variant="outline" size="xs" aria-label={`Undo: ${step.line}`} onClick={() => onUndo(step.id)}>
                     Undo

@@ -9,6 +9,7 @@ import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect } from "@/components/planet-picker";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
+import { WriterMark } from "@/components/writer-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -72,10 +73,14 @@ const loadLists = () =>
     };
   }));
 
-/** The game's lists the arc form picks from, read once for the page. `ready` is false until they have been asked for. */
-export function useArcLists(): Lists & { ready: boolean } {
+/**
+ * The game's lists the arc form picks from, read once for the page. `ready` is false until they have been asked for.
+ * `on` false: not asked for (the lore form of another kind of entry has no use for them).
+ */
+export function useArcLists(on = true): Lists & { ready: boolean } {
   const [lists, setLists] = useState<Lists>();
   useEffect(() => {
+    if (!on) return;
     let current = true;
     loadLists().then(
       (l) => current && setLists(l),
@@ -87,7 +92,7 @@ export function useArcLists(): Lists & { ready: boolean } {
     return () => {
       current = false;
     };
-  }, []);
+  }, [on]);
   return { ...(lists ?? NO_LISTS), ready: lists !== undefined };
 }
 
@@ -302,6 +307,7 @@ export function PatternEditor({ data, onChange, title = "", summary = "" }: { da
         <Tick label="Start this arc from the resource market" checked={pattern !== undefined} onChange={(on) => write(on ? { classes: [] } : undefined)}>
           <span className="font-medium">Start this arc from the resource market</span>
         </Tick>
+        <WriterMark part="data.pattern" />
         <p className="text-xs text-muted-foreground">
           What in the economy starts this story, and what ends it? A find or a shortage of a resource can drive a story, as an oil embargo drives prices.
           <br />
@@ -442,7 +448,10 @@ function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: stri
   const set = (r: number, patch: Partial<ArcReward>) => onChange(rewardChanged(rewards, r, patch));
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <Label>Rewards</Label>
+      <span className="flex items-baseline gap-2">
+        <Label>Rewards</Label>
+        <WriterMark part={`${at}.rewards`} />
+      </span>
       <p className="text-xs text-muted-foreground">
         Paid to everyone who took part, when the phase ends.
         {held ? (
@@ -727,6 +736,7 @@ function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string;
             {shown("A sand raider")}
           </>
         )}
+        <WriterMark part={at} />
         <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={remove}>
           Remove
         </Button>
@@ -886,6 +896,9 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
                 <Field path={`${at}.title`} className="flex-1">
                   {(invalid) => <Input aria-label={`Phase ${i + 1} title`} aria-invalid={invalid} placeholder="The raids" maxLength={ARC_LIMITS.phaseTitle} value={p.title} onChange={(e) => change(i, { title: e.target.value })} />}
                 </Field>
+                <span className="mt-1.5 empty:hidden">
+                  <WriterMark part={at} />
+                </span>
                 <Button type="button" variant="ghost" size="sm" disabled={phases.length < 2} onClick={() => write(phaseRemoved(phases, i))}>
                   Remove
                 </Button>
@@ -961,7 +974,10 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
   ] as const;
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
-      <Label>How it can end</Label>
+      <span className="flex items-baseline gap-2">
+        <Label>How it can end</Label>
+        <WriterMark part="data.outcomes" />
+      </span>
       <p className="text-xs text-muted-foreground">
         Optional: {ARC_LIMITS.outcomesMin} to {ARC_LIMITS.outcomesMax} outcomes. An arc that follows this one can start only on the outcome it names.
       </p>

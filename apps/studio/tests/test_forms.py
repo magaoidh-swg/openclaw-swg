@@ -68,15 +68,17 @@ class Page:
         }
         return await self.client.post("/studio/chat", json=body | more)
 
-    async def answer(self, call_id: str, value: object, kind: str = "json") -> httpx.Response:
+    async def answer(
+        self, call_id: str, value: object, kind: str = "json", tool: str = "set_fields", **more: Any
+    ) -> httpx.Response:
         """The page ran the tool: the conversation again, ending with the tool's answer."""
-        body = {
+        body: dict[str, Any] = {
             "conversation": self.conversation,
             "messages": [
                 {"role": "user", "content": [{"type": "text", "text": ASKED}]},
                 {
                     "role": "assistant",
-                    "content": [{"type": "tool-call", "toolCallId": call_id, "toolName": "set_fields", "input": {}}],
+                    "content": [{"type": "tool-call", "toolCallId": call_id, "toolName": tool, "input": {}}],
                 },
                 {
                     "role": "tool",
@@ -84,7 +86,7 @@ class Page:
                         {
                             "type": "tool-result",
                             "toolCallId": call_id,
-                            "toolName": "set_fields",
+                            "toolName": tool,
                             "output": {"type": kind, "value": value},
                         }
                     ],
@@ -93,7 +95,7 @@ class Page:
             "tools": {"set_fields": SET_FIELDS},
             "form": FORM,
         }
-        return await self.client.post("/studio/chat", json=body)
+        return await self.client.post("/studio/chat", json=body | more)
 
     async def stored(self) -> list[dict[str, Any]]:
         detail = (await self.client.get(f"/studio/conversations/{self.conversation}")).json()
@@ -243,6 +245,63 @@ async def test_a_refusal_by_the_page_reaches_the_writer_which_sets_it_again(page
     ]
 
 
+ARC_FORM = {"kind": "arc", "fields": {"title": "The raids", "phases": "(none yet)", "outcomes": "(none)"}}
+ARC_OFFER = {
+    name: {"description": f"An arc's form tool: {name}.", "parameters": {"type": "object"}}
+    for name in ("set_fields", "add_phase", "add_world_change", "set_rewards", "set_arc_plan")
+}
+
+
+@needs_database
+@script(
+    Step(tool="add_phase", args={"title": "The raids", "text": "Raiders gather north of Anchorhead."}),
+    Step(tool="add_world_change", args={"phase": 1, "kind": "npc", "mobile": "tusken_raidr"}),
+    Step(tool="add_world_change", args={"phase": 1, "kind": "npc", "mobile": "tusken_raider"}),
+    Step(tool="set_arc_plan", args={"schedule": {"maxDays": 30}}),
+    Step(text="The arc has one phase with its raiders."),
+)
+async def test_an_arc_is_filled_in_row_by_row_in_one_turn(page: Page) -> None:
+    before = await page.calls()
+    arc = {"tools": ARC_OFFER, "form": ARC_FORM}
+    first = await page.ask("An arc: Tusken raiders press on Anchorhead.", **arc)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(first.text, "b")] == [("add_phase", "t1")]
+    # the Writer holds the tools of the arc's rows beside the game master's, and still none that saves
+    names = sorted(spec["name"] for spec in page.model.prompts[0]["specs"])
+    assert names == ["add_phase", "add_world_change", "lore", "set_arc_plan", "set_fields", "set_rewards"]
+    system = str(page.model.prompts[0]["system"])
+    assert "a new lore entry of kind arc" in system
+    assert "- phases: (none yet)" in system
+    assert "named by its number in the form read back" in system
+
+    # each call waits for the page in turn; a refused one is told, and the next call goes on
+    second = await page.answer("t1", "Added phase 1: The raids. Nothing was saved.", "text", "add_phase", **arc)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(second.text, "b")] == [("add_world_change", "t2")]
+    refused = "Refused, nothing was set in the form. The game has no creature tusken_raidr."
+    third = await page.answer("t2", refused, "error-text", "add_world_change", **arc)
+    assert [call["toolCallId"] for call in of(third.text, "b")] == ["t3"]
+    fourth = await page.answer("t3", "Added a world change to phase 1: characters.", "text", "add_world_change", **arc)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(fourth.text, "b")] == [("set_arc_plan", "t4")]
+    last = await page.answer("t4", "Set when it runs.", "text", "set_arc_plan", **arc)
+    assert "".join(of(last.text, "0")) == "The arc has one phase with its raiders. "
+
+    told = [
+        (block["toolResult"]["toolUseId"], block["toolResult"]["status"])
+        for message in page.model.prompts[-1]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert told == [("t1", "success"), ("t2", "error"), ("t3", "success"), ("t4", "success")]
+    # five requests, one stored turn and one row of model use
+    _user, assistant = await page.stored()
+    assert [part["name"] for part in assistant["parts"] if part["type"] == "tool-call"] == [
+        "add_phase",
+        "add_world_change",
+        "add_world_change",
+        "set_arc_plan",
+    ]
+    assert await page.calls() == before + 1
+
+
 @needs_database
 @script(*FILLS, wait_s=0.3)
 async def test_a_page_that_never_answers_ends_the_turn_which_is_still_stored(page: Page) -> None:
@@ -295,14 +354,29 @@ async def test_only_the_form_tools_are_taken_from_a_page_and_only_with_a_form(pa
 
 
 def test_the_form_tools_of_a_request() -> None:
-    form = FormState(kind="theme", fields={"title": "", "text": "y" * 5000})
+    form = FormState(kind="theme", fields={"title": "", "text": "y" * 25000})
     tool_ = OfferedTool(description="Sets fields.", parameters={"type": "object"})
     assert offered({}, None) == {}
     assert offered({}, form) == {}
     assert offered({"set_fields": tool_}, form) == {"set_fields": tool_}
-    assert frozenset({"set_fields"}) == FORM_TOOLS
-    with pytest.raises(ValueError, match="draft: not a tool"):
-        offered({"draft": tool_}, form)
+    # the list is fixed here, name by name: set_fields for any form, and the tools of an arc's rows
+    arc_tools = {
+        "add_phase",
+        "change_phase",
+        "remove_phase",
+        "add_world_change",
+        "change_world_change",
+        "remove_world_change",
+        "set_rewards",
+        "set_arc_plan",
+    }
+    assert frozenset({"set_fields"} | arc_tools) == FORM_TOOLS
+    assert offered(dict.fromkeys(sorted(arc_tools), tool_), form) == dict.fromkeys(sorted(arc_tools), tool_)
+    # nothing that saves, approves, starts or publishes is on it, whatever a page offers
+    for name in ("draft", "approve", "save", "publish", "start_story", "set_phase", "news"):
+        assert name not in FORM_TOOLS
+        with pytest.raises(ValueError, match=f"{name}: not a tool"):
+            offered({"add_phase": tool_, name: tool_}, form)
     with pytest.raises(ValueError, match="names no form"):
         offered({"set_fields": tool_}, None)
 
@@ -314,7 +388,8 @@ def test_the_form_tools_of_a_request() -> None:
     assert "You hold no tool that saves on this turn" in rules
     assert "- title: (empty)" in rules
     # a long text is cut: the Writer is shown the form, not sent it whole
-    assert len(rules) < 4000
+    assert len(rules) < 12000
+    assert "named by its number in the form read back" in rules
 
 
 def test_the_writer_is_told_what_the_form_is_for() -> None:

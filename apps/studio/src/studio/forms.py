@@ -31,16 +31,30 @@ from strands.tools.tools import PythonAgentTool
 from strands.types.tools import ToolResult, ToolUse
 
 # The tools a page may offer the Writer. A request that offers any other name is refused.
-FORM_TOOLS = frozenset({"set_fields"})
+# set_fields: the fields of any form. The others: the rows of an arc's form (apps/web/src/lib/arc-tools.ts).
+FORM_TOOLS = frozenset(
+    {
+        "set_fields",
+        "add_phase",
+        "change_phase",
+        "remove_phase",
+        "add_world_change",
+        "change_world_change",
+        "remove_world_change",
+        "set_rewards",
+        "set_arc_plan",
+    }
+)
 # The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.
 WITHHELD = frozenset({"draft"})
 # The kind a form names when it holds a headline of the news, not a lore entry.
 NEWS_FORM = "news"
 # How long a parked turn waits for the page's answer before it is ended and stored.
 FORM_WAIT_S = 120.0
-# The most of one field of the form the Writer is shown.
-FIELD_SHOWN_MAX = 2000
-ANSWER_MAX = 8000
+# The most of one field of the form the Writer is shown, and of one answer of a form tool. The page cuts a long
+# text itself; an arc's phases with their rows are one field, and its details are kept up to 8000 characters.
+FIELD_SHOWN_MAX = 10000
+ANSWER_MAX = 14000
 
 
 class OfferedTool(BaseModel):
@@ -262,7 +276,7 @@ def page_tool(name: str, spec: OfferedTool, page: PageTools) -> PythonAgentTool:
         name,
         {
             "name": name,
-            "description": spec.description or f"Sets fields of the form the person has open ({name}).",
+            "description": spec.description or f"Changes the form the person has open ({name}).",
             "inputSchema": {"json": dict(spec.parameters) or {"type": "object", "properties": {}}},
         },
         call,
@@ -289,6 +303,8 @@ def form_rules(page: PageTools) -> str:
             "- Look up what you need in the game and the lore first, as always. Never invent a name.",
             "- A form tool answers with the form read back, or with what was refused and why. A refused value is not"
             " in the form: fix it and set it again.",
+            "- A row of the form (a phase, a world change) is named by its number in the form read back: 1 is the"
+            " first. The numbers move when a row is added before another or removed: read them from the newest answer.",
             "- Set only what the person asked for; leave the other fields as they are.",
             "- End with one or two sentences: what you set, and what you could not.",
             "THE FORM AS IT IS NOW",

@@ -18,7 +18,8 @@ import { CAST_KNOWS, formProblems, problemOf, stillNeeded, used, type FieldProbl
 import { DescribeBox } from "@/components/describe-box";
 import { WriterMark, WriterMarks } from "@/components/writer-mark";
 import { CONTENT_FORM } from "@/lib/content-form.generated";
-import { applied, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
+import { arcTool, arcTools } from "@/lib/arc-tools";
+import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
 import { audienceSet, dataOf, detailSet, detailsOf } from "@/lib/form-changes";
 import { EMPTY_DRAFT, entryOf, readBack, toLocal, type LoreDraft } from "@/lib/form-state";
 import { createFormStore } from "@/lib/form-store";
@@ -31,7 +32,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Textarea } from "@/components/ui/textarea";
 import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { WhenItRuns } from "@/components/when-it-runs";
-import { PatternEditor, PhasesEditor, useArcNeeded } from "@/pages/lore-arc";
+import { PatternEditor, PhasesEditor, useArcLists, useArcNeeded } from "@/pages/lore-arc";
 import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, type FieldSpec } from "@/lib/schema";
@@ -596,23 +597,27 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const arcNeeded = useArcNeeded(draft);
   const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
-  // what the Writer may choose from on this server: its planets, when the game listed them
+  // what the Writer may choose from on this server, when the game listed it: its planets, and for an arc its war regions and resource classes
   const { planets } = usePlanets();
-  const lists = useMemo(() => ({ planets: planets?.map((p) => p.planet) }), [planets]);
-  const tools = useMemo(() => [setFieldsTool(draft.kind, lists)], [draft.kind, lists]);
+  const isArc = draft.kind === "arc";
+  const { regions, classes } = useArcLists(isArc);
+  const lists = useMemo(() => ({ planets: planets?.map((p) => p.planet), regions: regions.map((r) => r.name), regionLabels: Object.fromEntries(regions.map((r) => [r.name, r.label])), classes: classes.map((c) => c.name) }), [planets, regions, classes]);
+  // an arc's form has the tools for its rows beside set_fields (lib/arc-tools.ts)
+  const tools = useMemo(() => [setFieldsTool(draft.kind, lists), ...(isArc ? arcTools(lists) : [])], [draft.kind, isArc, lists]);
   /** The Writer calls a form tool: the form's rules, then the service's check that saves nothing (lib/form-tools.ts). */
-  async function writerRuns(_tool: string, args: unknown): Promise<string> {
+  async function writerRuns(tool: string, args: unknown): Promise<string> {
     const done = await applied({
       now: () => store.getState().draft,
-      build: (form) => setFields(form, args, lists),
+      build: (form) => (tool === "set_fields" ? setFields(form, args, lists) : arcTool(tool, form, args, lists)),
       check: (form) => api.checkContent(standIn(entryOf(form, id))),
     });
     if (!done.ok) {
       store.getState().refuse(refusedLine(done.problems));
       throw new Error(refusedAnswer(done.problems));
     }
-    store.getState().write(done.draft, setLine(done.set));
-    return setAnswer(done.draft, done.set, done.check);
+    // a tool of an arc's rows says what it did in its own words; set_fields names the fields it set
+    store.getState().write(done.draft, done.line ?? setLine(done.set));
+    return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
   }
   async function save() {
     setSaving(true);

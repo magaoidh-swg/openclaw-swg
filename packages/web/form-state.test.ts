@@ -15,9 +15,9 @@ const sets = (state: FormState, patch: Partial<LoreDraft>, line = "Set something
 const lines = (state: FormState) => state.steps.map((step) => `${step.undone ? "undone: " : step.refused ? "refused: " : ""}${step.line}`);
 
 describe("the parts of an entry", () => {
-  it("are its fields, and each of its details by name", () => {
+  it("are its fields, each of its details by name, and each row of an arc's phases", () => {
     const parts = partsOf(arc({ phases: [raids], audience: "all" }, { where: { on: true, planets: ["tatooine"] } }));
-    expect(Object.keys(parts)).toEqual(["title", "summary", "text", "starts", "ends", "where", "data.phases", "data.audience"]);
+    expect(Object.keys(parts)).toEqual(["title", "summary", "text", "starts", "ends", "where", "data.phases.0", "data.audience"]);
     expect(parts.title).toBe('"The raids"');
     expect(parts.where).toBe('{"on":true,"planets":["tatooine"]}');
     // how the details are written out does not matter: the same details are the same parts
@@ -29,15 +29,15 @@ describe("the parts of an entry", () => {
     const before = arc({ phases: [raids], audience: "all" });
     const after = arc({ phases: [raids, siege], outcomes: [] }, { title: "The long raids" });
     const step = written(started(before), after, "x").steps[0];
-    expect(step?.kept).toEqual({ title: '"The raids"', "data.phases": JSON.stringify([raids]), "data.audience": '"all"', "data.outcomes": null });
+    expect(step?.kept).toEqual({ title: '"The raids"', "data.phases.1": null, "data.audience": '"all"', "data.outcomes": null });
     // and as the second holds them: what the form marks as the Writer's
-    expect(step?.set).toEqual({ title: '"The long raids"', "data.phases": JSON.stringify([raids, siege]), "data.audience": null, "data.outcomes": "[]" });
+    expect(step?.set).toEqual({ title: '"The long raids"', "data.phases.1": JSON.stringify(siege), "data.audience": null, "data.outcomes": "[]" });
     expect(written(started(before), before, "x").steps[0]?.kept).toEqual({});
   });
 
   it("are put back, and every other part stays", () => {
     const after = arc({ phases: [raids, siege], outcomes: [] }, { title: "The long raids", summary: "Typed by hand." });
-    const kept = { title: '"The raids"', "data.phases": JSON.stringify([raids]), "data.outcomes": null };
+    const kept = { title: '"The raids"', "data.phases.1": null, "data.outcomes": null };
     const back = restored(after, kept);
     expect(back.title).toBe("The raids");
     expect(back.summary).toBe("Typed by hand.");
@@ -180,6 +180,134 @@ describe("the form's state", () => {
     // a part the Writer took out is not marked: there is no field to mark
     const out = sets(asked(started(arc({ phases: [raids], audience: "all" }))), { data: dataOf({ phases: [raids] }) }, "took the audience out");
     expect(out.marks).toEqual({});
+  });
+});
+
+describe("an arc's rows", () => {
+  const guards = { kind: "npc", planet: "tatooine", x: 10, z: 20, mobile: "tusken_raider", count: 4 };
+  const storm = { kind: "weather", planet: "tatooine", weather: "severe" };
+  const pay = [{ kind: "credits", count: 500 }];
+  /** The Writer sets the arc's details. */
+  const details = (state: FormState, next: Record<string, unknown>, line: string): FormState => sets(state, { data: dataOf(next) }, line);
+  const phasesOf = (state: FormState) => detailsOf(state.draft.data).phases;
+
+  it("a phase's own fields, its rewards and each of its world changes are a part each", () => {
+    const parts = partsOf(arc({ phases: [{ ...raids, days: 2, rewards: pay, world: [guards, storm] }, siege] }));
+    expect(Object.keys(parts).filter((part) => part.startsWith("data."))).toEqual(["data.phases.0", "data.phases.0.rewards", "data.phases.0.world.0", "data.phases.0.world.1", "data.phases.1"]);
+    expect(parts["data.phases.0"]).toBe(JSON.stringify({ ...raids, days: 2 }));
+    expect(parts["data.phases.0.world.1"]).toBe(JSON.stringify(storm));
+    // phases that are not rows (a text somebody pasted) are one part, as any other detail
+    expect(Object.keys(partsOf(arc({ phases: "none" })))).toContain("data.phases");
+  });
+
+  it("one row is put back: a world change, the rewards, a phase", () => {
+    const now = arc({ phases: [{ ...raids, rewards: pay, world: [guards, storm] }, siege] });
+    // the second world change goes, the first is as it was, the rewards go
+    expect(detailsOf(restored(now, { "data.phases.0.world.1": null, "data.phases.0.rewards": null }).data)).toEqual({ phases: [{ ...raids, world: [guards] }, siege] });
+    // a phase's own fields are put back and its rows stay
+    expect(detailsOf(restored(now, { "data.phases.0": JSON.stringify({ title: "Before", text: "As it was." }) }).data)).toEqual({ phases: [{ title: "Before", text: "As it was.", rewards: pay, world: [guards, storm] }, siege] });
+    // a phase that goes takes its rows with it; one that comes back has them again
+    expect(detailsOf(restored(now, { "data.phases.1": null }).data)).toEqual({ phases: [{ ...raids, rewards: pay, world: [guards, storm] }] });
+    expect(detailsOf(restored(arc({ phases: [siege] }), { "data.phases.0": JSON.stringify(raids), "data.phases.0.world.0": JSON.stringify(guards), "data.phases.1": JSON.stringify(siege) }).data)).toEqual({ phases: [{ ...raids, world: [guards] }, siege] });
+    // the last phase that goes leaves no phases at all
+    expect(restored(arc({ phases: [raids] }), { "data.phases.0": null }).data).toBe("");
+  });
+
+  it("a row the Writer added is marked, and only that row", () => {
+    let state = asked(started(arc({ phases: [raids] })));
+    state = details(state, { phases: [raids, siege] }, "Added phase 2, The siege.");
+    expect(state.marks).toEqual({ "data.phases.1": JSON.stringify(siege) });
+    state = details(state, { phases: [{ ...raids, world: [guards] }, siege] }, "Added a world change to phase 1: characters.");
+    state = details(state, { phases: [{ ...raids, world: [guards] }, { ...siege, rewards: pay }] }, "Set the rewards of phase 2.");
+    expect(Object.keys(state.marks).sort()).toEqual(["data.phases.0.world.0", "data.phases.1", "data.phases.1.rewards"]);
+    // a person changes the world change: its mark goes, the others stay
+    state = typed(state, { data: dataOf({ phases: [{ ...raids, world: [{ ...guards, count: 6 }] }, { ...siege, rewards: pay }] }) });
+    expect(Object.keys(state.marks).sort()).toEqual(["data.phases.1", "data.phases.1.rewards"]);
+  });
+
+  it("one row is taken back and the others stay as they are", () => {
+    let state = asked(started(arc({ phases: [raids] })));
+    state = details(state, { phases: [{ ...raids, world: [guards] }] }, "Added a world change to phase 1: characters.");
+    state = details(state, { phases: [{ ...raids, world: [guards], rewards: pay }] }, "Set the rewards of phase 1.");
+    state = typed(state, { data: dataOf({ phases: [{ ...raids, title: "Typed by hand", world: [guards], rewards: pay }] }) });
+    state = undone(state, 2);
+    expect(phasesOf(state)).toEqual([{ ...raids, title: "Typed by hand", world: [guards] }]);
+    expect(lines(state)).toEqual(["Added a world change to phase 1: characters.", "undone: Set the rewards of phase 1."]);
+    expect(Object.keys(state.marks)).toEqual(["data.phases.0.world.0"]);
+  });
+
+  it("taking back a row the Writer added takes back what it did afterwards to that row and the ones after it", () => {
+    let state = asked(started(arc({ phases: [raids] })));
+    state = sets(state, { title: "A title" }, "Set the title.");
+    state = details(state, { phases: [raids, siege] }, "Added phase 2, The siege.");
+    state = details(state, { phases: [raids, siege, { title: "The relief", text: "Help comes." }] }, "Added phase 3, The relief.");
+    state = details(state, { phases: [{ ...raids, rewards: pay }, siege, { title: "The relief", text: "Help comes." }] }, "Set the rewards of phase 1.");
+    state = undone(state, 2);
+    // phase 1 stood before the row that goes: what the Writer set in it stays
+    expect(phasesOf(state)).toEqual([{ ...raids, rewards: pay }]);
+    expect(state.draft.title).toBe("A title");
+    expect(lines(state)).toEqual(["Set the title.", "undone: Added phase 2, The siege.", "undone: Added phase 3, The relief.", "Set the rewards of phase 1."]);
+    expect(state.marks).toEqual({ title: '"A title"', "data.phases.0.rewards": JSON.stringify(pay) });
+    // a world change that goes takes with it only what was done to its phase's later world changes
+    let world = asked(started(arc({ phases: [raids, siege] })));
+    world = details(world, { phases: [{ ...raids, world: [guards] }, siege] }, "Added a world change to phase 1: characters.");
+    world = details(world, { phases: [{ ...raids, world: [guards, storm] }, siege] }, "Added a world change to phase 1: the weather.");
+    world = details(world, { phases: [{ ...raids, world: [guards, storm] }, { ...siege, rewards: pay, world: [storm] }] }, "Phase 2: what it pays and the weather.");
+    world = undone(world, 1);
+    expect(phasesOf(world)).toEqual([raids, { ...siege, rewards: pay, world: [storm] }]);
+    expect(lines(world)).toEqual(["undone: Added a world change to phase 1: characters.", "undone: Added a world change to phase 1: the weather.", "Phase 2: what it pays and the weather."]);
+  });
+
+  it("a change to a row is taken back alone when no row was added or removed with it", () => {
+    let state = asked(started(arc({ phases: [raids, siege] })));
+    state = details(state, { phases: [{ ...raids, days: 3 }, siege] }, "Changed phase 1: its days.");
+    state = details(state, { phases: [{ ...raids, days: 3 }, { ...siege, days: 5 }] }, "Changed phase 2: its days.");
+    state = undone(state, 1);
+    expect(phasesOf(state)).toEqual([raids, { ...siege, days: 5 }]);
+    expect(lines(state)).toEqual(["undone: Changed phase 1: its days.", "Changed phase 2: its days."]);
+  });
+
+  it("a phase the Writer removed is back where it was, with its rows", () => {
+    const first = { ...raids, world: [guards] };
+    let state = asked(started(arc({ phases: [first, siege] })));
+    state = details(state, { phases: [siege] }, "Removed phase 1, The raids.");
+    // the phase that moved up is not one the Writer set
+    expect(state.marks).toEqual({});
+    state = undone(state, 1);
+    expect(phasesOf(state)).toEqual([first, siege]);
+  });
+
+  it("a row that only moved keeps its mark: the phase before it went", () => {
+    let state = asked(started(arc({ phases: [raids] })));
+    state = details(state, { phases: [raids, siege] }, "Added phase 2, The siege.");
+    state = details(state, { phases: [siege] }, "Removed phase 1, The raids.");
+    expect(state.marks).toEqual({ "data.phases.0": JSON.stringify(siege) });
+    state = undone(state, 2);
+    expect(state.marks).toEqual({ "data.phases.1": JSON.stringify(siege) });
+  });
+
+  it("once a person removed a row, the Writer's steps on the rows after it are no longer taken back: they name other rows now", () => {
+    let state = asked(started(arc({ phases: [raids, siege] })));
+    state = sets(state, { title: "A title" }, "Set the title.");
+    state = details(state, { phases: [raids, { ...siege, days: 5 }] }, "Changed phase 2: its days.");
+    // the person removes phase 1: the Writer's phase 2 is phase 1 now
+    state = typed(state, { data: dataOf({ phases: [{ ...siege, days: 5 }] }) });
+    const [title, days] = state.steps;
+    expect(title && canUndo(title)).toBe(true);
+    expect(days && canUndo(days)).toBe(false);
+    expect(undone(state, 2)).toBe(state);
+    expect(undoneTurn(state).draft.title).toBe("The raids");
+    expect(phasesOf(undoneTurn(state))).toEqual([{ ...siege, days: 5 }]);
+    // a person who adds a phase at the end moves nothing that stood before it
+    let added = details(asked(started(arc({ phases: [raids] }))), { phases: [{ ...raids, days: 3 }] }, "Changed phase 1: its days.");
+    added = typed(added, { data: dataOf({ phases: [{ ...raids, days: 3 }, siege] }) });
+    expect(phasesOf(undone(added, 1))).toEqual([raids, siege]);
+    // and a person who removes the last phase leaves the Writer's step on the first as it was
+    let last = details(asked(started(arc({ phases: [raids, siege] }))), { phases: [{ ...raids, days: 3 }, siege] }, "Changed phase 1: its days.");
+    last = details(last, { phases: [{ ...raids, days: 3 }, { ...siege, days: 5 }] }, "Changed phase 2: its days.");
+    last = typed(last, { data: dataOf({ phases: [{ ...raids, days: 3 }] }) });
+    expect(last.steps.map(canUndo)).toEqual([true, false]);
+    expect(phasesOf(undone(last, 1))).toEqual([raids]);
   });
 });
 

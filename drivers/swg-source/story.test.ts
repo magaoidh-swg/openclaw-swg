@@ -44,6 +44,10 @@ import { answerQuestRead } from "./quest-items.fixture.js";
 import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
 import { LOG_READ_BYTES } from "../../packages/core/game-log.ts";
 import { answerGameLogs } from "./scenarios/game.ts";
+import { createWeb } from "../../packages/web/api.ts";
+import { arcTool, arcTools } from "../../apps/web/src/lib/arc-tools.ts";
+import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, written as formWritten } from "../../apps/web/src/lib/form-state.ts";
+import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -6394,5 +6398,126 @@ describe("the audit report (#333)", () => {
     const out = await game.server.gm.audit({ days: 1 });
     expect(out).toContain("not read: the customer service log: the game has not written logs/customerService.log: the game writes it from its first start after the line was added to its configuration");
     expect(out).toContain("- The game's customer service log: on, but not read: the game has not written logs/customerService.log");
+  });
+});
+
+describe("the Writer fills in an arc's form (#433)", () => {
+  /**
+   * The made-up game with what stands between the Writer and a saved arc: the author's tools (what the Writer looks
+   * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
+   * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
+   */
+  async function page() {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");
+    const game = await boot(file);
+    let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
+    const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
+    const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools };
+    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" } });
+    const author = roleNamed("author");
+    if (!author) throw new Error("no author role");
+    /** The Writer's own tools: the author role's, and no other. */
+    const writer = roleOptions(plain, author, context);
+    const looksUp = async (name: string, args: Record<string, unknown>) => (await runTool(writer, name, args, { id: "1", client: "studio" })).text;
+    const store = await sharedStore({ file }, game.settings);
+    const web = createWeb({
+      store: async () => store,
+      info: async () => ({ version: "9.9.9" }),
+      groundPlanets: ["naboo", "tatooine"],
+      verifyArc: async (phases) => (await gm?.checkArc(phases)) ?? [],
+      confirmNames: async (refs) => (await gm?.checkNames(refs)) ?? refs.map(() => ({ state: "unchecked" as const, why: "this server has no game to ask" })),
+    });
+    const http = await serveHttp(plain, { port: 0, host: "127.0.0.1", token: "t".repeat(32), web });
+    closers.push(() => new Promise((done) => http.close(() => done(undefined))));
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    const lists = { planets: ["naboo", "tatooine"] };
+    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind: "arc" as const }));
+    /** One call of a form tool, as pages/lore.tsx runs it: the answer the Writer reads. */
+    async function calls(tool: string, args: unknown): Promise<string> {
+      const done = await applied({
+        now: () => form.draft,
+        build: (draft) => (tool === "set_fields" ? setFields(draft, args, lists) : arcTool(tool, draft, args, lists)),
+        check: async (draft) => (await (await post("/api/content/check", standIn(entryOf(draft)))).json()) as FormCheck,
+      });
+      if (!done.ok) {
+        form = refusedStep(form, refusedLine(done.problems));
+        return refusedAnswer(done.problems);
+      }
+      form = formWritten(form, done.draft, done.line ?? setLine(done.set));
+      return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
+    }
+    return { ...game, store, looksUp, calls, form: () => form, writer, offered: [setFieldsTool("arc", lists), ...arcTools(lists)], save: () => post("/api/content", entryOf(form.draft)) };
+  }
+
+  it("an arc from one paragraph: no id typed, what the game does not have refused with the reason, and nothing saved until the person saves", async () => {
+    const { store, looksUp, calls, form, writer, offered, save } = await page();
+    // "Tusken raiders press on Anchorhead for a week; the town holds or falls." The scripted model's calls follow,
+    // in the order a model makes them. It holds the form's tools and the author's, and none that saves.
+    expect(offered.map((tool) => tool.name)).toEqual(["set_fields", "add_phase", "change_phase", "remove_phase", "add_world_change", "change_world_change", "remove_world_change", "set_rewards", "set_arc_plan"]);
+    expect(writer.tools.map((tool) => tool.name)).toContain("catalog");
+
+    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", audience: "Everyone on Tatooine", planets: ["tatooine"] })).toContain("Set in the form: title, summary, text, planets, audience.");
+    expect(await calls("add_phase", { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3 })).toMatch(/^Added phase 1: The raids\. Nothing was saved/);
+    expect(await calls("add_phase", { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone" })).toContain("phase 2: The siege");
+
+    // a creature: the name the model first gives is not the game's, and the refusal says which names are
+    const raiders = { phase: 1, kind: "npc", planet: "tatooine", x: 60, z: -5100, name: "a raider", count: 3, attackable: true };
+    const wrong = await calls("add_world_change", { ...raiders, mobile: "crime_lord" });
+    expect(wrong).toMatch(/^Refused, nothing was set in the form\./);
+    expect(wrong).toContain("crime_lord");
+    expect(wrong).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
+    const close = /Names with "crime": ([a-z0-9_]+)/.exec(wrong)?.[1];
+    expect(close).toBe("criminal");
+    expect(form().draft.data).not.toContain("world");
+    expect(await calls("add_world_change", { ...raiders, mobile: close })).toContain(`world change 1: {"kind":"npc","planet":"tatooine","x":60,"z":-5100,"mobile":"criminal","name":"a raider","count":3,"attackable":true}`);
+
+    // a place: the point is in a lake, where nobody can stand
+    const lake = await calls("add_world_change", { phase: 2, kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 100, z: 100 });
+    expect(lake).toMatch(/^Refused, nothing was set in the form\./);
+    expect(lake).toContain("tatooine 100, 100");
+    // the Writer asks the game about a point before it uses one: the author's own lookup, the same answer
+    expect(await looksUp("catalog", { kind: "place", query: "tatooine 100 100" })).toBe("[place] tatooine 100, 100: under water (1.4 m deep); no good point within 40 m");
+    expect(await looksUp("catalog", { kind: "place", query: "tatooine 60 -5000" })).toContain("a player can stand here");
+    expect(await calls("add_world_change", { phase: 2, kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 60, z: -5000 })).toMatch(/^Added a world change to phase 2: an object\./);
+
+    // a reward: an item the game does not have, then credits
+    const item = await calls("set_rewards", { phase: 2, rewards: [{ kind: "static_item", name: "item_made_up", count: 1 }] });
+    expect(item).toMatch(/^Refused, nothing was set in the form\./);
+    expect(item).toContain("item_made_up");
+    expect(await calls("set_rewards", { phase: 2, rewards: [{ kind: "credits", count: 500 }] })).toMatch(/^Set what phase 2 pays: 1 reward\./);
+    const last = await calls("set_arc_plan", { outcomes: [{ id: "held", label: "Anchorhead held" }, { id: "fell", label: "Anchorhead fell" }], onTime: "fell", onCount: "held" });
+    expect(last).toMatch(/^Set how it can end\./);
+    expect(last).toContain("The service's check of the whole form: it would take this form as it is.");
+
+    // what the person reads under the box: a line for each call, never its arguments
+    expect(form().steps.map((step) => step.line)).toEqual([
+      "Set the title, the summary, the text, where it applies and who it is for.",
+      "Added phase 1: The raids.",
+      "Added phase 2: The siege.",
+      expect.stringMatching(/^Refused: .*crime_lord/),
+      "Added a world change to phase 1: characters.",
+      expect.stringMatching(/^Refused: .*tatooine 100, 100/),
+      "Added a world change to phase 2: an object.",
+      expect.stringMatching(/^Refused: .*item_made_up/),
+      "Set what phase 2 pays: 1 reward.",
+      "Set how it can end.",
+    ]);
+    // nothing was saved by any of it: the Writer fills the form, the person saves
+    expect(await store.listContent({})).toEqual([]);
+
+    const saved = await save();
+    expect(saved.status).toBe(200);
+    const [entry] = await store.listContent({ kind: "arc" });
+    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"] } });
+    expect(JSON.parse(entry?.data ?? "{}")).toEqual({
+      audience: "Everyone on Tatooine",
+      phases: [
+        { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3, world: [{ kind: "npc", planet: "tatooine", x: 60, z: -5100, name: "a raider", count: 3, attackable: true, mobile: "criminal" }] },
+        { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 60, z: -5000 }], rewards: [{ kind: "credits", count: 500 }], onTime: "fell", onCount: "held" },
+      ],
+      outcomes: [{ id: "held", label: "Anchorhead held" }, { id: "fell", label: "Anchorhead fell" }],
+    });
   });
 });
