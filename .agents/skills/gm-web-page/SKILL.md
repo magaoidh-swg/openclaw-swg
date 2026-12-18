@@ -14,7 +14,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 - **No page asks a person for JSON**, and none shows it ([AGENTS.md](../../../AGENTS.md),
   principle 10). A call's arguments are shown as lines to read (`apps/web/src/lib/readable.ts`,
   tested in `packages/web/readable.test.ts`); structured content is a form.
-- **Every term a page uses is on "What the words mean"**, with an example.
+- **Every term a page uses is in the Glossary** (the page at `/words`), with an example.
 - **A page shows only what this server has** (principle 8): the API says what is switched on
   (`actions`, a missing part) and the page hides the rest.
 - **A control that could open the server asks for the password again**, in the service: the route
@@ -42,9 +42,9 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 
 | # | Place | What to do |
 |---|---|---|
-| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Write, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and on the words page), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
+| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Write, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and in the Glossary), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
 | 1a | `packages/web/features.ts` and `apps/web/src/lib/features.ts` | Only for a new feature: add it to `FEATURES` in both (a test holds them equal), derive it in `featuresOf` from the tools or the parts the service has, never from the driver's name, and give it its words in `FEATURE_WORDS`. Need the feature of what the page shows, not of a part that happens to serve it: Model use needed `studio` (the writing tools) and so was hidden on a Core3 server whose agents answer on a model; it needs `usage`, the writing tools or the runner's turns (#370). A section of a page that needs a feature asks `useHas()` (`apps/web/src/lib/server.tsx`) |
-| 1b | `aboutFor` in `apps/web/src/lib/nav.ts` | Only when a page's `about` lists what it holds (Records' tabs, Connect's keys, the Rules page's test list): the sentence for a server that lacks some of it is made there, from the features and whether a Tester key can be made (`useTester`), and the menu and "What the words mean" read it (#388). Tested in `packages/web/glossary.test.ts` |
+| 1b | `aboutFor` in `apps/web/src/lib/nav.ts` | Only when a page's `about` lists what it holds (Records' tabs, Connect's keys, the Rules page's test list): the sentence for a server that lacks some of it is made there, from the features and whether a Tester key can be made (`useTester`), and the menu and the Glossary read it (#388). Tested in `packages/web/glossary.test.ts` |
 | 2 | `apps/web/src/lib/words.ts`, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of lore entry |
 | 3 | `apps/web/src/pages/<name>.tsx` | The page. Load with `useLoad` from `apps/web/src/lib/live.tsx`, so that it reads again when the live tick moves |
 | 4 | `apps/web/src/App.tsx` | The `<Route>` |
@@ -54,6 +54,10 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
+- **`Expand` (`apps/web/src/components/rows.tsx`) is a `<details>` that renders its children while closed**: a
+  child that loads (`useLoad`) loads with every card on the page, opened or not. A block that is large or read
+  rarely is loaded when it is opened: render it only while the `<details>` is open (`onToggle`), as `GivenBox` in
+  `apps/web/src/pages/turns.tsx` does (#436).
 - **A link to a card on another page** (`/connect#qa`, a name's row `/agents#name-holocron`) lands on it only if the page scrolls there
   itself: the card is drawn after the data arrives, and the browser scrolls to a hash only when the
   element is already there. A page with such cards calls `useScrollToHash(Boolean(loaded.data))`

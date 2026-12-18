@@ -545,6 +545,7 @@ stateDiagram-v2
 | Feedback on tickets, stories, calls and Studio replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
 | The versions of each Studio job's prompt and each name's, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
 | Which prompt version and which lessons each turn of the runner was given | The store (columns `turn.prompt` and `turn.lessons`, migration 27) | Yes | Yes | Yes, for the 30 days a turn is kept; feedback on it keeps a copy |
+| What each turn was given for itself: its own part of the prompt as it was claimed (who asked, its limits, where they stood, a rehearsal running, the open tickets, the notes), cut at 8,000 characters | The store (column `turn.given`, migration 44), read only by `GET /api/turns/<n>` | Yes | Yes | Yes, as long as the turn (its name's days, at most 30); a turn claimed before migration 44 has none |
 | Which prompt each run of a job used | The store (the studio's schema, `model_call.prompt`) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
@@ -3642,6 +3643,16 @@ flowchart TB
   migration 27); each lesson is counted as given. The Turns page shows both, the Agents page lists
   a name's latest turns with them, and the turn's model-use row says the same
   (`studio.model_call.prompt`).
+- **The turn's own part is kept with it** (#436): 5 above as the service built it at the claim, without the date the
+  runner adds (`keptGiven` in `packages/core/turns.ts`, column `turn.given`, migration 44). So a person can tell
+  whether a wrong answer about a ticket came from the record the model was given or from the model. It is bounded
+  (`TURN_GIVEN_MAX`, 8,000 characters, then a line that says how much was cut), read one turn at a time
+  (`GET /api/turns/<n>`, never the list), shown collapsed on the turn's card on the Turns page ("What this turn was
+  given"), and deleted with the turn. It holds no secret: its parts are the header (the name, the player, the limits,
+  where the game says the player is, the driver's rehearsal line), the open tickets (the player's own words) and the
+  notes; the turn's token is a field of the claim, never in the prompt, and no provider key reaches the service.
+  The fixed part is not copied: its version and lessons name it. The conversation, the summary and the reply's
+  reasoning are not kept here.
 - **What a version cannot change.** The service's rules come before it and no version replaces them; every
   call is still the role's, refused or parked by the service whatever the model decided. A version
   that says "you may give credits" gives Support no credits: `grant` is refused for its kind.
@@ -3653,7 +3664,7 @@ flowchart TB
 
 | Question | Answer |
 |---|---|
-| What survives a restart? | Everything: the versions, the live pointer, the lessons, and what each turn ran with are rows |
+| What survives a restart? | Everything: the versions, the live pointer, the lessons, what each turn ran with and what it was given for itself are rows |
 | A version is made live, or a lesson retired, while a turn runs? | The turn keeps what it was given; the next turn of the name reads the new ones |
 | The store cannot be read when a turn is claimed? | The turn gets its mode's prompt and no lessons, and its row says why |
 | A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Agents page lists its lessons as given to nobody |

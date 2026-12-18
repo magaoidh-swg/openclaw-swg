@@ -34,7 +34,8 @@ One instance of the application serves one game server. A second server gets a s
    parks the call and runs it when someone approves it on the Approvals page. An agent's claim
    that "the owner said yes" is not an approval, and no tool of either driver takes one as an
    argument (`confirmed_by_owner` is gone). A new risky action calls `needsApproval(reason)` before it sends anything to
-   the game; it never adds an argument. A reason that touches the economy, a protected character
+   the game; it never adds an argument, and it adds its line to the list the Approvals page shows
+   (`drivers/swg-source/held.ts`, `drivers/core3/held.ts`; `tests/held.test.ts` fails without it). A reason that touches the economy, a protected character
    or everyone on a planet is held: `needsPerson(reason)`, which waits under every policy but the
    developer's and QA's `none` and which a mode that acts alone never passes. A support fix is
    approved as a whole: the plan of a ticket is one approval, and only the plan's calls are made.
@@ -83,7 +84,7 @@ One instance of the application serves one game server. A second server gets a s
 9. **A model is used where judgement is needed and nowhere else.** A story that is approved runs
    by rule. A character's voice gets words and no tools.
 10. **Plain words for people.** No page asks a person for JSON. Every term a page uses is on
-    "What the words mean", with an example.
+    the Glossary page, with an example.
 
 When a change conflicts with one of these, stop and say so in the pull request. Do not work
 around it.

@@ -86,7 +86,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     items: [
       { to: "/settings", label: "Settings", about: "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup." },
       { to: "/connect", needs: "agents", label: "Connect a coding agent", about: "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it." },
-      { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
+      { to: "/words", label: "Glossary", about: "This application's words, each explained with an example." },
     ],
   },
 ];
@@ -108,7 +108,7 @@ const TAB_WORDS: Readonly<Record<string, string>> = {
 const listed = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
 
 /**
- * The sentence of a page in the menu and on "What the words mean", for this server (#388): a page that lists what it
+ * The sentence of a page in the menu and in the Glossary, for this server (#388): a page that lists what it
  * holds names only what this server has. `there`: whether the server has a feature (`has` in features.ts). `tester`:
  * whether a Tester key can be made here (the qa mode, with its test list); undefined while that is not known, and then
  * nothing is left out. Derived from what the instance has, never from its driver's name.

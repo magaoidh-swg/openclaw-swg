@@ -75,15 +75,15 @@ describe("the navigation of this server", () => {
   });
 
   it("hides what the server does not have, and a group that is left empty", () => {
-    expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "What the words mean"]);
+    expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "Glossary"]);
     expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["Home", "Records", "Setup"]);
     expect(RECORDS.filter((t) => has({ features: ["usage"] }, t.needs)).map((t) => t.label)).toContain("Model use");
     // Home, Records (with its activity), Settings and the words are on every server
-    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Home", "Records", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
+    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Home", "Records", "Settings", "Glossary"]) expect(pages(features)).toContain(page);
   });
 
   it("shows only what needs nothing until the service has answered", () => {
-    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Home", "Records", "Settings", "What the words mean"]);
+    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Home", "Records", "Settings", "Glossary"]);
     expect(has(undefined, "lore")).toBe(false);
     expect(has(undefined, undefined)).toBe(true);
     expect(has({ features: ["lore"] }, "lore")).toBe(true);

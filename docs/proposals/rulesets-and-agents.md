@@ -504,7 +504,7 @@ shows the voice job's model.
 | (new) | **Rules** |
 | Agent activity, Game log, Tells, Turns, Changes, Feedback, Given, Model use | **Records**, one page with a tab for each, and the audit tab |
 | Tools | Under **Connect a coding agent**, as the reference of every tool |
-| Settings, What the words mean | **Settings**; the words stay, shorter (#330) |
+| Settings, Glossary | **Settings**; the words stay, shorter (#330) |
 
 Every old address opens its new place. A page a Core3 server has no feature for stays hidden, as now
 (`navFor` and the features in `apps/web/src/lib/features.ts`).

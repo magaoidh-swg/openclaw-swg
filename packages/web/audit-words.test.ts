@@ -1,5 +1,5 @@
 // The audit report's words for how the web application is reached (#417): the Audit tab's line (the menu's title and
-// "The pages" on What the words mean) and the Tools page's refusal of the tool audit. Neither says "password" where
+// "The pages" in the Glossary) and the Tools page's refusal of the tool audit. Neither says "password" where
 // there is none.
 import { describe, expect, it } from "vitest";
 import { aboutFor, auditAbout, RECORDS } from "../../apps/web/src/lib/nav.ts";

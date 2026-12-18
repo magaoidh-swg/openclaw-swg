@@ -17,6 +17,40 @@ a release gives that heading its version and starts an empty one.
   application's texts, its refusals and the guides say "Agents page" where they said "Team page". What this
   application allows is unchanged. Nothing to set.
 
+- **"What the words mean" is the Glossary, and the Approvals page is headed Human approvals and says what waits
+  for a person and what does not** (#428). The menu entry, the page's title and every link and document say
+  Glossary; its address `/words` stays, and `/glossary` opens it too. The Approvals page (its menu entry keeps
+  the name) lost the card "An agent cannot say yes for you" and its paragraphs: it now has how an approval goes in
+  four steps, the list **Waits for a person** (from every agent; unless its agent acts alone inside its list; only
+  while a setting says so) with this server's caps and budgets in it, and the list **Runs without asking** with
+  examples. Both lists are the service's, on `GET /api/approvals` (`waits`, `runs`): they are declared beside
+  the reasons in code (`packages/core/held.ts`, `drivers/<driver>/held.ts`), only what this server's tools can
+  raise is listed, and `tests/held.test.ts` reads every `needsPerson`, `needsApproval` and `NeedsApproval` in
+  the sources, so a new reason without its line fails the tests. Four terms are new in the Glossary: Protected
+  character, Cap (of a grant), Stop everything (the stop switch), Broadcast. Nothing to set.
+
+## Server 0.49.0
+
+A turn keeps what it was given for itself, and the Turns page shows it (#436). No game change: any GM bridge from 8
+works as with 0.48.0. **Store migration 44** adds one column (`turn.given`); no Studio migration (the Studio stays
+at 6). Update the service and the web image together. Turns from before the update say that nothing was kept.
+
+A turn keeps what it was given for itself, and the Turns page shows it (#436, #410): the turn's own part of the
+prompt as the service built it when the runner claimed the turn (who asked, the turn's limits, where the player
+stood, a rehearsal they have running, Support's open tickets, the notes about the player). It is on the turn's card
+under "What this turn was given", collapsed, and loaded only when opened. A person can now see whether an answer
+about a ticket came from the record or from the model, and a verifier can see the open-tickets block.
+
+**Read this before you update a running server.**
+
+- **Store migration 44 runs at the first start** (43 is held by #426): it adds a column `given` to `turn`. Nothing
+  is written into existing rows; a turn claimed before it says that nothing was kept. What is kept is cut at 8,000
+  characters with a line that says how much was left out, and it is deleted with the turn (its name's days, at most
+  30). It holds no key: the turn's token is never in the prompt. The fixed part (the service's rules and the name's
+  prompt) is named by its version as before, not copied.
+- Update the service and the web image together: an older web image does not show the block; an older service
+  answers no `given`, and the new page then says nothing was kept.
+
 ## Server 0.48.0
 
 A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A

@@ -8,6 +8,9 @@ import {
   PROMPT_HEADING,
   SERVICE_HEADING,
   TURN_HEADING,
+  TURN_GIVEN_MAX,
+  givenCut,
+  keptGiven,
   turnParts,
   turnSystem,
   endNotice,
@@ -145,6 +148,17 @@ describe("a turn's system prompt in two parts (#286)", () => {
     expect(kira.turn).toContain("planet: tatooine");
     expect(kira.turn.endsWith("1. Likes smugglers.")).toBe(true);
     expect(turnSystem({ header: "H", prompt: "P", lessons: [] })).toBe(`${SERVICE_HEADING}\n\n${PROMPT_HEADING}\nP\n\n${TURN_HEADING}\nH`);
+  });
+
+  it("keeps a turn's own part as it was, and cuts a long one with a line that says how much was left out (#436)", () => {
+    const kira = of("kira", "planet: tatooine").turn;
+    expect(keptGiven(kira)).toBe(kira);
+    const long = `${TURN_HEADING}\n${"x".repeat(TURN_GIVEN_MAX + 500)}`;
+    const kept = keptGiven(long);
+    expect(kept.startsWith(long.slice(0, TURN_GIVEN_MAX))).toBe(true);
+    expect(kept.endsWith(givenCut(long.length - TURN_GIVEN_MAX))).toBe(true);
+    expect(kept).toContain("cut: ");
+    expect(kept.length).toBeLessThan(TURN_GIVEN_MAX + 100);
   });
 
   it("gives the time to the minute only to a mode with a tool that takes a time of day", () => {

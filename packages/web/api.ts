@@ -42,6 +42,7 @@ import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type Turn, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
+import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
@@ -412,6 +413,11 @@ export interface WebOptions {
   endedRehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
+  /**
+   * What waits for a person and what runs with nobody asked, for the Approvals page (#428): the lists declared beside
+   * the reasons in code (packages/core/held.ts), for this server's tools and numbers. Unset: the page lists neither.
+   */
+  waits?: () => WaitsView;
   /** This server's budgets (its settings). Unset: the defaults. */
   budgets?: () => Budgets;
   /** The game's planets with ground to stand on. Those with no remembered map are reported as not started. */
@@ -1378,8 +1384,10 @@ export function createWeb(o: WebOptions): WebHandler {
     if (oneTurn) {
       const t = o.turns ? await store.getTurn(Number(oneTurn[1])) : undefined;
       if (!t) return json(res, 404, { error: "no such turn" });
-      // The calls are the service's own record of the turn, not what the runner said it did.
-      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }) });
+      // The calls are the service's own record of the turn, not what the runner said it did. What it was given for
+      // itself (#436) is read here only, one turn at a time: it can be thousands of characters.
+      const given = await store.turnGiven(t.n);
+      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }), ...(given !== undefined ? { given } : {}) });
     }
 
     if (path === "/api/names") {
@@ -1422,7 +1430,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const unasked = state === "unasked" ? true : state === "decided" ? false : undefined;
       const rows = await store.approvals({ states, ...(unasked !== undefined ? { unasked } : {}), limit: limit(q, 100, 500) });
       // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
-      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))) });
+      // With them, what waits for a person on this server and what does not: the page lists it before any call was made (#428).
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))), ...(o.waits?.() ?? { waits: [], runs: [] }) });
     }
 
     if (path === "/api/tickets") {

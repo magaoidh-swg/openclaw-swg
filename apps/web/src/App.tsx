@@ -233,6 +233,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/words" element={<WordsPage />} />
+          <Route path="/glossary" element={<Navigate to="/words" replace />} />
           {/* Records (#329): a tab for each, at its own address */}
           <Route element={<RecordsLayout />}>
             <Route path="/activity" element={<ActivityPage />} />
