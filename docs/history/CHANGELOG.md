@@ -6,6 +6,34 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.50.0
+
+The web application's pages, and the Rules page's four profiles (#425, #426, #428, #429, #430, #431). No game change:
+any GM bridge from 8 works as with 0.49.0. **Store migration 43** (it arrives after 44); no Studio migration (the
+Studio stays at 6). **Update the service and the web image together:** the new pages read what only the new service
+answers (each profile's lines on `/api/ruleset`, the two lists on `/api/approvals`, `GET /api/resources/classes`,
+`GET /api/war-regions`, `capped` on `/api/given`).
+
+What an upgrading server sees:
+
+- **Store migration 43 runs at the first start, also on a store that has applied 44 already.** A server whose saved
+  ruleset is Relaxed reads **Custom** after it, with every switch as the old Relaxed set it and the new switch
+  "Reward caps and budgets" held: what it allows is unchanged. Who chose Relaxed and when are kept, the upgrade is
+  recorded as `ruleset.was = relaxed` (by `upgrade`), and the Rules page shows one note until a profile is chosen.
+  A store with any other ruleset, or none, is not touched.
+- **`relaxed` in the configuration** (`SWG_MCP_RULESET=relaxed`, or `ruleset: "relaxed"` in the settings file) now
+  means the new, stricter Relaxed: the Sandbox for the team, the Developer key on test characters only. The service
+  starts and says so in one line of its log and on the Rules page. Write `developer` to keep everything unlocked.
+- **No update sets Developer.** It is the only profile that lifts the reward caps and budgets, and only a person
+  chooses it (or turns the switch off under Custom), with the password again where there is one.
+- **Pages and addresses renamed; the old addresses still open them.** The Team page is the **Agents page** at
+  `/agents` (`/team`, `/modes`, `/names` and their `#` anchors open the same agent or name); the service's
+  refusals, the Studio's messages and the guides say "Agents page". "What the words mean" is the **Glossary**
+  (`/words`, and `/glossary`). The Approvals page is headed **Human approvals**. The arc form's resource part is
+  "Start this arc from the resource market".
+- **Lists:** most list pages share one table with a filter, sorting and pages kept in the address. The service
+  still gives each list its newest rows only, and the list says so when that limit is reached.
+
 ### The Rules page: four profiles, each a list of ticks and crosses (#426)
 
 **Read this before you update a running server.**
