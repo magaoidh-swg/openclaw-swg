@@ -45,6 +45,11 @@ error above its last line has failed.
   SQLite file takes seconds and some sixty time out at 5000 ms; in memory the whole suite takes
   seconds. `TMPDIR=/dev/shm` works, but `/dev/shm` holds 64 MB and a run leaves about 25 MB there:
   empty it before each run, or start the container with `--tmpfs /tmp:size=1g` instead.
+- **The Studio's tests with a database do not run on Windows**: with `TEST_DATABASE_URL` set, every one
+  that opens the store ends in `PoolTimeout` after "Psycopg cannot use the 'ProactorEventLoop'", and a
+  whole run waits half a minute for each. On Windows run ruff, ty and the tests that need no database
+  (`uv run pytest -q` without the variable: the others are skipped), and the whole suite in a Linux
+  container as below, or leave it to CI's `studio` job (seen 2026-12-18).
 - **The Studio's checks without `uv` on the machine**: any Debian container with `curl`, uv from
   its own installer (`curl -LsSf https://astral.sh/uv/install.sh | sh`, then `~/.local/bin` on the
   PATH), on a copy of `apps/studio`: `uv sync --locked` fetches Python 3.15 itself (uv 0.14.0,
