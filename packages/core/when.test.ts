@@ -252,14 +252,14 @@ describe("in force: the other kinds", () => {
   it("a theme during an event is in force exactly while the event is; an event nobody looked up is unknown", () => {
     const t = theme({ during: "winter-fete" });
     expect(inForce(t, now, { eventsInForce: new Set(["winter-fete"]) })).toEqual({ state: "in_force" });
-    expect(inForce(t, now, { eventsInForce: new Set(), titles: new Map([["winter-fete", "Winter fete"]]) })).toEqual({ state: "out", why: "the event Winter fete is not in force" });
+    expect(inForce(t, now, { eventsInForce: new Set(), titles: new Map([["winter-fete", "Winter fete"]]) })).toEqual({ state: "out", why: "the event Winter fete is not in force", by: "event" });
     expect(inForce(t, now)).toEqual({ state: "unknown", why: "it is not known whether the event winter-fete is in force" });
   });
 
   it("a theme with an arc is in force while that arc runs, and over when it has ended", () => {
     const t = theme({ with: "the-raids" });
     expect(inForce(t, now)).toEqual({ state: "unknown", why: "it is not known whether the-raids runs" });
-    expect(inForce(t, now, { runs: new Map() })).toEqual({ state: "out", why: "the-raids has not started" });
+    expect(inForce(t, now, { runs: new Map() })).toEqual({ state: "out", why: "the-raids has not started", by: "arc" });
     expect(inForce(t, now, { runs: new Map([["the-raids", running]]) })).toEqual({ state: "in_force", from: now - 2 * DAY });
     expect(inForce(t, now, { runs: new Map([["the-raids", ended("held", now - DAY)]]) })).toMatchObject({ state: "over", since: now - DAY });
   });
@@ -269,7 +269,7 @@ describe("in force: the other kinds", () => {
     const runs = (r?: RunFact) => ({ runs: new Map<string, RunFact>(r ? [["smugglers-winter", r]] : []) });
     expect(inForce(t, now, runs())).toMatchObject({ state: "out", why: "smugglers-winter has not ended" });
     expect(inForce(t, now, runs(running)).state).toBe("out");
-    expect(inForce(t, now, runs(ended("driven-out", now - DAY)))).toEqual({ state: "coming", from: now + DAY, to: now + 31 * DAY });
+    expect(inForce(t, now, runs(ended("driven-out", now - DAY)))).toEqual({ state: "coming", from: now + DAY, to: now + 31 * DAY, by: "arc" });
     expect(inForce(t, now, runs(ended("driven-out", now - 5 * DAY)))).toEqual({ state: "in_force", from: now - 3 * DAY, to: now + 27 * DAY });
     expect(inForce(t, now, runs(ended("driven-out", now - 40 * DAY)))).toMatchObject({ state: "over", since: now - 8 * DAY, why: "its 30 days after smugglers-winter ended are over" });
     expect(inForce(t, now, runs(ended("entrenched", now - DAY)))).toMatchObject({ state: "over" });
@@ -280,7 +280,7 @@ describe("in force: the other kinds", () => {
     const t = theme({ until: { kind: "resource", type: "Oxaxis" } });
     expect(inForce(t, now)).toEqual({ state: "unknown", why: "the resource report has no reading" });
     expect(inForce(t, now, { resource: () => ({ name: "Oxaxis", planets: ["naboo"], daysLeft: 6 }) })).toEqual({ state: "in_force" });
-    expect(inForce(t, now, { resource: () => null })).toEqual({ state: "out", why: "Oxaxis is gone" });
+    expect(inForce(t, now, { resource: () => null })).toEqual({ state: "out", why: "Oxaxis is gone", by: "fact" });
   });
 
   it("every word a theme holds must hold at once: over first, then its dates, then what is not so, then what nobody could read", () => {

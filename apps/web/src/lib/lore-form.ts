@@ -10,6 +10,8 @@ import type { ContentKind } from "./kinds";
 export const LIMITS = { title: CONTENT_FORM.limits.title, summary: CONTENT_FORM.limits.summary, text: CONTENT_FORM.limits.text } as const;
 const MAP = CONTENT_FORM.limits.coordinate;
 const MINUTES = CONTENT_FORM.more.attendanceMinutes;
+/** How long a theme's headline may be: the news' own limit. */
+const HEADLINE: number = CONTENT_FORM.schema.theme.headlines.properties.begins.maxLength;
 /** What a character of the lore knows: how many facts the form takes, and how long one may be. The form's own limit. */
 export const CAST_KNOWS = { rows: 20, length: 300 } as const;
 
@@ -51,7 +53,7 @@ const onMap = (value: unknown): boolean => typeof value === "number" && Number.i
 const GAME_NAME = new RegExp(CONTENT_FORM.shapes.creature);
 const WORD = new RegExp(CONTENT_FORM.shapes.attendanceWord);
 
-/** Whether a server event's details say it comes back every year (`data.schedule.repeat`, packages/core/when.ts). */
+/** Whether a server event's or a theme's details say it comes back every year (`data.schedule.repeat`, packages/core/when.ts). */
 export const repeatsYearly = (data: string): boolean => record(details(data).schedule)?.repeat === "yearly";
 
 /** The same day and minute a year on, as the service counts it (packages/core/yearly.ts): 29 February falls on the 28th. */
@@ -153,9 +155,21 @@ export function formProblems(draft: FormDraft): FieldProblem[] {
   }
   if (draft.starts && draft.ends && draft.ends < draft.starts) out.push({ field: "ends", label: "Ends", problem: "Ends is before starts.", empty: false });
   // what comes back every year is the time from starts to ends: it needs both, and less than a year between them
-  if (draft.kind === "event" && repeatsYearly(draft.data)) {
-    if (!draft.ends) out.push({ field: "repeat", label: "Every year", problem: "Needs an end: the time from starts to ends is what comes back each year.", empty: false });
+  if ((draft.kind === "event" || draft.kind === "theme") && repeatsYearly(draft.data)) {
+    if (draft.kind === "theme" && !draft.starts) out.push({ field: "repeat", label: "Every year", problem: "Needs a start and an end: the time from starts to ends is what comes back each year.", empty: false });
+    else if (!draft.ends) out.push({ field: "repeat", label: "Every year", problem: "Needs an end: the time from starts to ends is what comes back each year.", empty: false });
     else if (draft.starts && new Date(draft.ends).getTime() >= yearOn(draft.starts)) out.push({ field: "repeat", label: "Every year", problem: "From starts to ends must be less than a year: next year's would begin before this one ended.", empty: false });
+  }
+  if (draft.kind === "theme") {
+    // the days after an arc are counted from its end: without an arc it follows there is nothing to count from
+    const schedule = record(held.schedule) ?? {};
+    if (schedule.maxDays !== undefined && !(Array.isArray(schedule.follows) && schedule.follows.length)) out.push({ field: "theme-maxdays", label: "Days after the arc", problem: "Choose the arc it follows first: the days are counted from its end.", empty: false });
+    const headlines = record(held.headlines) ?? {};
+    for (const [key, label] of [["begins", "Headline when it begins"], ["ends", "Headline when it ends"]] as const) {
+      // as the news prints it (checkHeadline, packages/core/news.ts): a line break and a run of spaces are one space
+      const text = typeof headlines[key] === "string" ? (headlines[key] as string).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim() : "";
+      if (text.length > HEADLINE) out.push({ field: `headline-${key}`, label, problem: `${text.length - HEADLINE} over the ${HEADLINE} characters a headline may have.`, empty: false });
+    }
   }
   if (draft.kind === "place") spot("detail-", "The place's", held, out);
   if (draft.kind === "cast") {

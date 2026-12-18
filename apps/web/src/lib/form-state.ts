@@ -376,7 +376,7 @@ export function readBack(draft: LoreDraft): Record<string, string> {
   const out: Record<string, string> = { title: words(draft.title), summary: words(draft.summary), text: words(draft.text) };
   if (takesScope(draft.kind)) out.planets = draft.where.on && draft.where.planets.length ? draft.where.planets.join(", ") : "(everywhere)";
   const details = detailsOf(draft.data);
-  if (draft.kind === "event" || (draft.kind === "arc" && !isRecord(details.pattern))) {
+  if (draft.kind === "event" || draft.kind === "theme" || (draft.kind === "arc" && !isRecord(details.pattern))) {
     out.starts = fromLocal(draft.starts) ?? "(none)";
     out.ends = fromLocal(draft.ends) ?? "(none)";
   }

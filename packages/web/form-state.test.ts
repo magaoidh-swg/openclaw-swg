@@ -5,7 +5,8 @@ import { dataOf, detailsOf } from "../../apps/web/src/lib/form-changes.ts";
 import { asked, canUndo, canUndoTurn, EMPTY_DRAFT, entryOf, fromLocal, partsOf, readBack, readBackLines, refusedStep, restored, saved, started, toLocal, typed, undone, undoneTurn, written, type FormState, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
 import { checkContent } from "../core/content.ts";
 
-const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, ...more });
+// a setting: the kind with no dates and no details of its own (a theme has its time since #486)
+const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, kind: "setting", ...more });
 const arc = (details: Record<string, unknown>, more: Partial<LoreDraft> = {}): LoreDraft => draft({ kind: "arc", title: "The raids", summary: "Raiders press on Anchorhead.", text: "Tusken raiders come down.", data: dataOf(details), ...more });
 const raids = { title: "The raids", text: "Raiders gather." };
 const siege = { title: "The siege", text: "Anchorhead is cut off." };

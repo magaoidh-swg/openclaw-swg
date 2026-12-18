@@ -3,7 +3,7 @@
 // (checkContent), at the bound and one past it. A field the schema gains needs a sample here, or the last test fails.
 import { describe, expect, it } from "vitest";
 import { checkContent, ContentProblem } from "./content.ts";
-import { arcFields, commonFields, CONTENT_FORM, dataFields, formDefinition, newsFields, otherFields, placingFields } from "./content-form.ts";
+import { arcFields, commonFields, CONTENT_FORM, dataFields, formDefinition, newsFields, otherFields, placingFields, themeFields } from "./content-form.ts";
 import { checkNewsDraft } from "./news.ts";
 import { checkScope } from "./scope.ts";
 
@@ -92,6 +92,20 @@ const event = (herald: Json): Entry => ({
   starts: "2027-03-10T00:00:00.000Z",
   ends: "2027-03-12T00:00:00.000Z",
   data: { holiday: "halloween", attendance: { herald, minutes: 10, word: "present", reward: { kind: "static_item", name: "item_event_halloween_coin", count: 5 } } },
+});
+
+/** A theme with every word of its time and both its headlines (#486). */
+const theme = (): Entry => ({
+  kind: "theme",
+  title: "The long winter",
+  summary: "Snow on Naboo.",
+  text: "The lakes freeze.",
+  starts: "2026-12-20T00:00:00.000Z",
+  ends: "2027-01-06T00:00:00.000Z",
+  data: {
+    schedule: { repeat: "yearly", during: "the-fair", with: "the-raids", follows: [{ arc: ["the-well"], outcomes: ["dry"], afterDays: 2 }], maxDays: 30, until: { kind: "resource", type: "Oxaxis", planet: "tatooine", days: 2 } },
+    headlines: { begins: "Snow falls on Theed.", ends: "The thaw comes to Theed." },
+  },
 });
 
 /** Where two fields answer for each other: a value at its own bound is refused for the other's sake. */
@@ -213,6 +227,10 @@ describe("a content entry's fields, described once", () => {
     walk(event({ planet: "tatooine", x: 40, z: -5300, cast: "vess-tarkin-k3f9" }));
   });
 
+  it("a theme: its time and its headlines", () => {
+    walk(theme());
+  });
+
   it("the entry's own fields: title, summary and text", () => {
     const common = commonFields() as Record<string, { maxLength: number }>;
     for (const key of ["title", "summary", "text"] as const) {
@@ -272,7 +290,7 @@ describe("a content entry's fields, described once", () => {
   it("is what the pages and the tool draft are given: the same numbers and the same schema", () => {
     const made = formDefinition() as { limits: unknown; schema: Record<string, unknown> };
     expect(made.limits).toEqual(CONTENT_FORM.limits);
-    expect(made.schema).toEqual({ common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), news: newsFields() });
-    expect(Object.keys(dataFields())).toEqual([...Object.keys(arcFields()), ...Object.keys(otherFields())]);
+    expect(made.schema).toEqual({ common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), theme: themeFields(), news: newsFields() });
+    expect(Object.keys(dataFields())).toEqual([...new Set([...Object.keys(arcFields()), ...Object.keys(otherFields()), ...Object.keys(themeFields())])]);
   });
 });

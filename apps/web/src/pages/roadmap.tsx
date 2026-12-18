@@ -3,6 +3,7 @@
 // its estimates and the conflicts are the service's (packages/core/roadmap.ts); this page draws them
 // and offers a person's acts: put on and take off the roadmap, arm a chain, change the dates, and
 // archive the year. An agent's own `arc action=schedule` waits for a person; a person's here does not.
+// The themes have a row each in the year and a list of their own (#486): how each stands, its windows, and its switch.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -14,9 +15,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, type Content, type RoadmapBar, type RoadmapEvent, type RoadmapView } from "@/lib/api";
+import { api, type Content, type RoadmapBar, type RoadmapEvent, type RoadmapTheme, type RoadmapView, type ThemeSpan } from "@/lib/api";
+import { ThemeSwitch } from "@/components/theme-time";
 import { useLoad } from "@/lib/live";
-import { at, datesProblem, fieldToIso, isoToField, KIND_WORDS, MONTHS, placeOn, spanWords } from "@/lib/roadmap";
+import { at, datesProblem, dayWords, fieldToIso, isoToField, KIND_WORDS, MONTHS, placeOn, spanWords } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { act } from "@/pages/operate";
 
@@ -54,6 +56,27 @@ function YearView({ d }: { d: RoadmapView }) {
           ) : null;
         })}
       </Lane>
+      {/* the themes (#486): a row each, as an arc has, so that two at once are both seen */}
+      {d.themes.map((t) => (
+        <Lane key={`theme-${t.id}`} title={`${t.title} (theme)`} href={`/lore/${t.id}`} nowAt={nowAt}>
+          {t.spans.length ? (
+            t.spans.map((x, i) => {
+              // a span with no start (a theme with no time, or one only with an end) is drawn from the start of the year
+              const p = placeOn({ kind: "scheduled", from: Math.max(x.from ?? Number.NEGATIVE_INFINITY, Date.UTC(d.year, 0, 1)), ...(x.to !== undefined ? { to: x.to } : {}) }, d.year);
+              return p ? (
+                <span
+                  key={i}
+                  title={`${t.title}: ${t.words}. Its time: ${t.time}`}
+                  className={cn("absolute top-1 h-4 rounded bg-sky-500/40", t.entry === "draft" && "bg-[repeating-linear-gradient(45deg,var(--muted-foreground)_0_2px,transparent_2px_6px)]", (t.state !== "in_force" || t.open) && "opacity-50")}
+                  style={{ left: `${p.left}%`, width: `${p.width}%` }}
+                />
+              ) : null;
+            })
+          ) : (
+            <span className="absolute top-1 truncate px-1 text-[10px] text-muted-foreground">{t.open ? `no date of its own: ${t.time}` : `not in ${d.year}`}</span>
+          )}
+        </Lane>
+      ))}
       {d.bars.map((b) => {
         const p = placeOn(b, d.year);
         return (
@@ -101,6 +124,79 @@ function Events({ d }: { d: RoadmapView }) {
           <p className="text-sm font-medium">In {d.year + 1}</p>
           <ul className="flex flex-col divide-y rounded-lg border">{d.eventsNext.map(row)}</ul>
         </>
+      ) : null}
+    </Section>
+  );
+}
+
+/** How a theme stands, as its badge says it. */
+const THEME_STATE_WORDS: Readonly<Record<RoadmapTheme["state"], string>> = { in_force: "in force", off: "off", waiting: "waits for room", coming: "coming", out: "out of its time", over: "over", unknown: "cannot be read" };
+
+/** A span of a theme's time in words. */
+const themeSpanWords = (x: ThemeSpan): string => (x.from === undefined ? (x.to === undefined ? "always" : `until ${dayWords(x.to)}`) : spanWords({ kind: "scheduled", from: x.from, ...(x.to !== undefined ? { to: x.to } : {}) }));
+
+/**
+ * The themes, on every screen: how each stands now, its time in words, its windows this year and next, and its
+ * switch. A theme is in force when it is approved, switched on, and its time has come, and while there is room for
+ * it on its planets (#486).
+ */
+function Themes({ d, onChanged }: { d: RoadmapView; onChanged: () => void }) {
+  const [many, setMany] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!d.themes.length) return null;
+  const n = Number(many);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.saveSchedule({ themesAtOnce: n });
+      toast.success(`At most ${n} theme${n === 1 ? "" : "s"} in force on one planet at once`);
+      setMany("");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  const canon = (t: RoadmapTheme) => t.entry === "approved" || t.entry === "active";
+  return (
+    <Section title="Themes">
+      <p className="text-sm text-muted-foreground">
+        From the lore. A theme is told to agents only while it is in force: approved, switched on, and its time has come (its dates, its season each year, an event, an arc or a fact of the game). Off takes it out of force at once and keeps its time and its text; archiving is for a theme that is not wanted any more. At most {d.themesAtOnce} in force on one planet at once: over it, the ones that began first stay, and the others wait.
+      </p>
+      <ul className="flex flex-col divide-y rounded-lg border">
+        {d.themes.map((t) => (
+          <li key={t.id} className="flex flex-col gap-1 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to={`/lore/${t.id}`} className="font-medium underline-offset-4 hover:underline">
+                {t.title}
+              </Link>
+              <Badge variant={t.state === "in_force" ? "default" : "outline"}>{canon(t) ? THEME_STATE_WORDS[t.state] : t.entry}</Badge>
+              {t.planets.length ? <span className="text-xs text-muted-foreground">{t.planets.join(", ")}</span> : <span className="text-xs text-muted-foreground">everywhere</span>}
+            </div>
+            <p className="text-sm">{canon(t) ? t.words : `${t.entry}: not told to agents`}</p>
+            <p className="text-xs text-muted-foreground">
+              Its time: {t.time}
+              {t.spans.length && !(t.spans.length === 1 && t.spans[0]?.from === undefined && t.spans[0]?.to === undefined) ? `. In ${d.year}: ${t.spans.map(themeSpanWords).join("; ")}` : ""}
+              {t.next.length ? `. In ${d.year + 1}: ${t.next.map(themeSpanWords).join("; ")}` : ""}
+              {t.open ? ". It also waits for what no date says, so these are the most it can be" : ""}
+              {t.problem ? `. Its time cannot be read: ${t.problem}` : ""}
+            </p>
+            {canon(t) && t.state !== "over" ? (
+              <div>
+                <ThemeSwitch id={t.id} title={t.title} on={t.on} size="sm" onChanged={onChanged} />
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {d.actions ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor="themes-at-once">Themes at once, on one planet</Label>
+          <Input id="themes-at-once" className="w-24" type="number" min={1} max={50} placeholder={String(d.themesAtOnce)} value={many} onChange={(e) => setMany(e.target.value)} />
+          <Button size="sm" variant="outline" disabled={busy || !Number.isInteger(n) || n < 1 || n > 50 || n === d.themesAtOnce} onClick={() => void save()}>
+            Save
+          </Button>
+        </div>
       ) : null}
     </Section>
   );
@@ -423,6 +519,7 @@ export function RoadmapPage() {
               </DataList>
             </Section>
             <Events d={d} />
+            <Themes d={d} onChanged={() => view.reload()} />
             <Archive d={d} onDone={() => view.reload()} />
           </>
         )}

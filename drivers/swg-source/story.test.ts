@@ -625,6 +625,58 @@ describe("draft and lore", () => {
     expect((await store.contentHistory(again)).map((h) => h.what)).toEqual(["edited (where: tatooine to everywhere)", "edited", "created"]);
   });
 
+  it("tells an agent only the themes in force (#486): with until when, coming seven days before, none switched off or out of its time; a theme with no time as before", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-themes-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
+    const write = async (title: string, summary: string, more: Record<string, unknown> = {}) => {
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title, summary, text: "x", ...more }))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", at(-10));
+      return id;
+    };
+    tick = NOW;
+    try {
+      const peace = await write("The long peace", "Nothing stirs.");
+      const dust = await write("Dust storms", "Storms all week.", { starts: at(-1), ends: at(2), planets: ["tatooine"] });
+      const fair = await write("Harvest fair", "Lanterns everywhere.", { starts: at(3), ends: at(6) });
+      const far = await write("The far thing", "Not yet.", { starts: at(30), ends: at(33) });
+      const past = await write("The old war", "Long over.", { starts: at(-20), ends: at(-1) });
+      const quiet = await write("The hush", "Switched off.");
+      await store.switchTheme(quiet, false, "operator", at(0));
+      // the draft tool takes a theme's time in its data, checked as a save checks it
+      await expect(server.gm.draft({ kind: "theme", title: "Bad", summary: "x", text: "x", data: { schedule: { hold: true } } })).rejects.toThrow(/schedule\.hold: a theme does not take it/);
+
+      const situation = await server.gm.situation({ player: "kira" });
+      expect(situation).toContain("theme: The long peace: Nothing stirs.");
+      expect(situation).toContain("theme: Dust storms (until 2026-12-18 12:00 UTC) [tatooine]: Storms all week.");
+      expect(situation).toContain("coming theme: Harvest fair (from 2026-12-19 12:00 UTC until 2026-12-22 12:00 UTC): Lanterns everywhere.");
+      for (const gone of ["The far thing", "The old war", "The hush"]) expect(situation).not.toContain(gone);
+      const lore = await server.gm.lore({});
+      const themes = lore.slice(lore.indexOf("THEMES"), lore.indexOf("SERVER EVENTS")).split("\n").slice(1, -1);
+      expect(themes.sort()).toEqual(
+        [`The long peace: Nothing stirs.  (${peace})`, `Dust storms (until 2026-12-18 12:00 UTC): Storms all week. [tatooine]  (${dust})`, `coming: Harvest fair (from 2026-12-19 12:00 UTC until 2026-12-22 12:00 UTC): Lanterns everywhere.  (${fair})`].sort(),
+      );
+      // the entry itself is read whole whatever its time
+      expect(await server.gm.lore({ id: far })).toContain("Not yet.");
+
+      // the clock: a line for each theme it sees come into force, and the one whose time is over is ended
+      const done = await server.gm.clock(NOW);
+      expect(done.themes.map((m) => `${m.what} ${m.title}`).sort()).toEqual(["ended The old war", "in Dust storms", "in The long peace"]);
+      expect((await store.getContent(past))?.state).toBe("ended");
+      expect((await store.getContent(quiet))?.state).toBe("approved");
+      expect((await server.gm.clock(NOW + 60_000)).themes).toEqual([]);
+
+      // none in force: said, so that an agent does not take an empty list for an empty lore
+      for (const id of [peace, dust]) await store.switchTheme(id, false, "operator", at(0));
+      tick = NOW + 10 * 86_400_000;
+      const later = await server.gm.lore({});
+      expect(later.slice(later.indexOf("THEMES"), later.indexOf("SERVER EVENTS"))).toBe("THEMES\n(none in force)\n");
+    } finally {
+      tick = NOW;
+    }
+  });
+
   it("keeps an arc and the cast inside their planets (#197, slice 3): draft, the world tool, and an arc for one planet is its news", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server } = await boot(file);

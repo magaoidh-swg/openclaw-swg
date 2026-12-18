@@ -58,7 +58,7 @@ export const KINDS: Record<ContentKind, KindWords> = {
     what: "A mood or a subject that colours every story for a while.",
     reaches: NOBODY,
     carriedBy: NONE,
-    sees: "Nothing by itself. Agents are told it with every character's situation on its planets, and a character that answers by itself knows it.",
+    sees: "Nothing by itself. While it is in force (its time has come, switched on), agents are told it with every character's situation on its planets, and a character that answers by itself knows it. Its headlines are news as it begins and ends.",
     example: {
       title: "The Spice Shortage",
       summary: "Spice is scarce on Tatooine and Rori: prices climb, and smugglers grow bold.",

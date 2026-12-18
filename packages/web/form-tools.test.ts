@@ -4,21 +4,26 @@ import { describe, expect, it } from "vitest";
 import { applied, fieldNames, fieldWords, FORM_STEPS, newProblems, problemWords, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { asked, EMPTY_DRAFT, entryOf, started, toLocal, typed, undoneTurn, written, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
 import { formProblems } from "../../apps/web/src/lib/lore-form.ts";
-import { arcFields, commonFields, otherFields, placingFields } from "../core/content-form.ts";
+import { arcFields, commonFields, otherFields, placingFields, themeFields } from "../core/content-form.ts";
 import { checkContent } from "../core/content.ts";
 
-const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, summary: "Spice is scarce.", ...more });
+// a setting: the kind with no dates and no details of its own (a theme has its time since #486)
+const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, kind: "setting", summary: "Spice is scarce.", ...more });
 
 describe("set_fields", () => {
   it("is described by the service's own description of an entry's fields, for the kind of entry the form holds", () => {
     const placing = placingFields() as Record<string, unknown>;
     const other = otherFields() as Record<string, unknown>;
     const pick = (from: Record<string, unknown>, ...names: string[]) => Object.fromEntries(names.map((name) => [name, from[name]]));
-    const theme = setFieldsTool("theme");
-    expect(theme.name).toBe("set_fields");
-    expect(theme.parameters.properties).toEqual({ ...commonFields(), planets: placing.planets });
-    expect(theme.parameters.additionalProperties).toBe(false);
-    expect(theme.description).toContain("Saves nothing");
+    const setting = setFieldsTool("setting");
+    expect(setting.name).toBe("set_fields");
+    expect(setting.parameters.properties).toEqual({ ...commonFields(), planets: placing.planets });
+    expect(setting.parameters.additionalProperties).toBe(false);
+    expect(setting.description).toContain("Saves nothing");
+    // a theme: its dates, the words of its time and its headlines, as the service describes a theme's (#486)
+    expect(setFieldsTool("theme").parameters.properties).toEqual({ ...commonFields(), ...placing, ...(themeFields() as Record<string, unknown>) });
+    expect(Object.keys(setFieldsTool("theme").parameters.properties as object)).toEqual(["title", "summary", "text", "planets", "starts", "ends", "schedule", "headlines"]);
+    expect(setFieldsTool("theme").description).toContain("A theme's schedule and its headlines are each replaced whole");
     // each kind: the fields every entry has, where it applies, its dates, and the details of its kind
     expect(setFieldsTool("place").parameters.properties).toEqual({ ...commonFields(), ...pick(other, "planet", "x", "z") });
     expect(setFieldsTool("cast").parameters.properties).toEqual({ ...commonFields(), planets: placing.planets, ...pick(other, "mobile", "mood", "knows") });
@@ -83,7 +88,7 @@ describe("set_fields", () => {
     expect(setFields(draft({ kind: "event", starts: "2026-12-19T18:00" }), { repeat: "yearly" })).toEqual({ ok: false, problems: ["repeat: Needs an end: the time from starts to ends is what comes back each year."] });
     expect(setFields(yearly.draft, { ends: "2027-12-19T18:00:00Z" })).toMatchObject({ ok: true });
     expect(setFields(yearly.draft, { ends: "2027-12-19T18:00:00Z", repeat: "yearly" })).toEqual({ ok: false, problems: ["repeat: From starts to ends must be less than a year: next year's would begin before this one ended."] });
-    // a theme has no dates
+    // a setting has no dates
     expect(setFields(draft(), { starts: "2026-12-19T18:00:00Z" })).toMatchObject({ ok: false });
   });
 

@@ -25,7 +25,7 @@ export { EVENT_LOOKAHEAD_MS } from "./when.js";
 /** What each kind is for, as agents and people are told. */
 export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
   setting: "what is true of this server's world",
-  theme: "a tone or subject that is true now: in force by its dates, each year, during an event or with an arc; colours every story",
+  theme: "a tone or subject that is true now: told only while it is in force (its dates, each year, during an event, with or after an arc, until a fact of the game; no time: always); colours every story",
   event: "something happening to the whole server, with dates",
   cast: "a recurring character: name, voice, what they want and know",
   place: "a named spot with coordinates; data: planet, x, z",

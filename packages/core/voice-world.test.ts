@@ -35,12 +35,12 @@ describe("what everyone knows", () => {
   const naboo = entry("naboo-life-e5f6", "setting", "Life on Naboo", "The Gungans keep to the swamps.", ["naboo"]);
   const fear = entry("fear-g7h8", "theme", "Fear of the Empire", "A long text no character needs.", undefined, "People whisper about Imperial patrols.");
 
-  it("is the settings that apply on the planet, then its themes; nothing without a setting", () => {
+  it("is the settings that apply on the planet, then its themes; a theme in force is known with no setting there (#486, G11)", () => {
     expect(everyoneKnows([fear, naboo, tatooine, era], "tatooine")).toBe(
       ["The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.", "Life on Tatooine: Water is worth more than credits here.", "Fear of the Empire: People whisper about Imperial patrols."].join("\n"),
     );
-    // a theme alone is no setting: the voice behaves as before
-    expect(everyoneKnows([fear], "tatooine")).toBe("");
+    // a theme in force is known whether or not a setting applies there; with neither, the voice behaves as before
+    expect(everyoneKnows([fear], "tatooine")).toBe("Fear of the Empire: People whisper about Imperial patrols.");
     expect(everyoneKnows([naboo], "tatooine")).toBe("");
     // a planet not known: only what is for everywhere
     expect(everyoneKnows([era, tatooine], undefined)).toBe("The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.");

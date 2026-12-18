@@ -1007,7 +1007,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "The lore",
         description: [
           "Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.",
-          "Without arguments: the setting, active themes and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.",
+          "Without arguments: the setting, the themes in force (each with until when; one beginning within seven days as coming) and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.",
           "Each line ends with where it applies, such as [naboo, rori]; a line with none applies everywhere. planet=<planet>: only what applies there (its own and everywhere's), alone or with kind=, such as kind=scene_template planet=naboo for the scene templates that fit Naboo.",
           "Read it before you invent. Use a character who exists before making a new one, and do not contradict a theme or an event in force.",
           `Kinds: ${CONTENT_KINDS.map((k) => `${k} (${CONTENT_KIND_HELP[k]})`).join("; ")}.`,
@@ -1063,7 +1063,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             ...commonFields(),
             data: {
               type: "object",
-              description: "Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance, and schedule with repeat only (yearly: its window comes back each year by itself). A setting, a theme and a template: none, so leave data out. A field the kind does not have is refused by name, with the fields it has: what it would have said goes in one of those or in text.",
+              description: "Structured fields for the kind. An arc: phases (and outcomes, schedule, pattern, audience). A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). An event: holiday, attendance, and schedule with repeat only (yearly: its window comes back each year by itself). A theme: schedule (when it is in force, beside starts and ends: repeat, during an event, with an arc, follows an arc with maxDays, until a fact of the game; none: always) and headlines (begins, ends: what the news says when it turns). A setting and a template: none, so leave data out. A field the kind does not have is refused by name, with the fields it has: what it would have said goes in one of those or in text.",
               additionalProperties: true,
               properties: {
                 ...dataFields(),

@@ -37,6 +37,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Textarea } from "@/components/ui/textarea";
 import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { WhenItRuns } from "@/components/when-it-runs";
+import { ThemeSwitch, ThemeTime } from "@/components/theme-time";
 import { PatternEditor, PhasesEditor, useArcLists, useArcNeeded } from "@/pages/lore-arc";
 import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
@@ -152,7 +153,7 @@ export function LorePage() {
                               <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                 {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
                                 <Badge variant="outline">written by {authorWord(c.author)}</Badge>
-                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}{c.kind === "event" && repeatsYearly(c.data) ? ", every year" : ""}</span> : null}
+                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}{(c.kind === "event" || c.kind === "theme") && repeatsYearly(c.data) ? ", every year" : ""}</span> : null}
                                 {c.when ? <Badge variant="outline">{c.when}</Badge> : null}
                                 {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
                                 <span>updated {ago(c.updated)}</span>
@@ -901,6 +902,8 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
               <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
               {isRecord(detailsOf(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
             </>
+          ) : draft.kind === "theme" ? (
+            <ThemeTime data={draft.data} starts={draft.starts} ends={draft.ends} problems={problems} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />
           ) : draft.kind === "story" ? (
             <StoryEditor id={id} data={draft.data} all={storyData} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
           ) : (
@@ -1163,9 +1166,10 @@ export function LoreItemPage() {
                   <Link to={`/arcs/${c.id}`}>The arc's run</Link>
                 </Button>
               ) : null}
-              {/* An arc is switched on by starting it on its own page. */}
+              {/* An arc is switched on by starting it on its own page; a theme by its own switch (#486), which is not a state. */}
+              {c.kind === "theme" && c.theme && (c.state === "approved" || c.state === "active") ? <ThemeSwitch id={c.id} title={c.title} on={c.theme.on} onChanged={() => detail.reload()} /> : null}
               {NEXT[c.state]
-                .filter((n) => !(c.kind === "arc" && n.to === "active"))
+                .filter((n) => !(c.kind === "arc" && n.to === "active") && !(c.kind === "theme" && c.state === "approved" && n.to === "active"))
                 .map((n, i) => (
                   <Button key={n.to} variant={i === 0 && c.kind !== "arc" && !isTemplate(c.kind) ? "default" : "outline"} onClick={() => move(n.to)}>
                     {n.label}
@@ -1175,8 +1179,10 @@ export function LoreItemPage() {
           }
         >
           <p className="text-sm text-muted-foreground">
-            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the lore: in-game agents read it." : "Kept, but not shown to in-game agents."}
+            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.kind === "theme" && (c.state === "approved" || c.state === "active") ? "In the lore: in-game agents are told it while it is in force (approved, switched on, and its time has come)." : c.state === "approved" || c.state === "active" ? "In the lore: in-game agents read it." : "Kept, but not shown to in-game agents."}
             {c.when ? ` Now: ${c.when}.` : ""}
+            {c.kind === "theme" && c.theme && (c.state === "approved" || c.state === "active") ? ` Its time: ${c.theme.time}.${c.theme.state !== "in_force" && c.theme.why && !c.when?.includes(c.theme.why) ? ` Why it is not told now: ${c.theme.why}.` : ""}${c.theme.switchedBy && c.theme.on ? ` Switched on by ${c.theme.switchedBy}${c.theme.switchedAt ? `, ${when(c.theme.switchedAt)}` : ""}.` : ""}` : ""}
+            {c.kind === "theme" && c.state === "ended" ? " A theme is ended by this application when its time cannot come again (its end has passed and it does not come back every year, or the arc it went with is over). To tell it again: give it a new time, save, and Switch on again." : ""}
             {c.kind === "event" && c.state === "ended" ? " A server event is ended by this application when its end has passed and it does not come back every year (its History says who ended it). To run it again: give it new dates, save, and Switch on again." : ""}
           </p>
           {c.warnings?.length ? (

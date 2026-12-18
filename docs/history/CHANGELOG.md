@@ -6,6 +6,68 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A theme has a time, and a switch that is not archiving (#486)
+
+A theme is told only while it is in force: in its dates, its season each year, while an event runs, while or
+after an arc runs, until a fact of the game; a person switches it off and on without archiving it; and at most so
+many are in force on one planet at once. Its time is written in the words of #495 (`packages/core/when.ts`); there
+is no second vocabulary.
+
+**Read this before you update a running server.**
+
+- **Store migration 45.** It creates the table `theme_turn` (a theme's switch, who pressed it and when, and the
+  turn the clock last saw). On a store with more than three themes that are approved or switched on, it also writes
+  the setting `themesAtOnce` with their number (at most 50), saved by `upgrade`, so that no theme that was told
+  before stops being told for want of room. A store with three or fewer gets no row and the default, 3.
+- **A theme with no time reads and is told exactly as before**: the same line in `lore` and in `situation`, the same
+  part of what a character that answers by itself knows. At the first minute after the update, each such theme that
+  is approved or switched on gets one line in the Activity, by "clock" (tool `lore`): `the theme "…" (…) is in
+  force: …`. No headline is written for it: a theme written before has none.
+- **A theme that already holds dates is now told only within them.** `starts` and `ends` were taken on a theme
+  before (by the tool `draft`) and not read. Now one whose `starts` is ahead is told from seven days before as
+  coming, and one whose `ends` has passed is set to `ended` at the first minute, with a line in the Activity and
+  in its History. Look at the Lore list before the update for a theme with dates you did not mean.
+- **A theme whose stored `data.schedule` cannot be read is not in force**, and the Lore page and the agents are
+  told why: unknown is never taken for in force. #494 already refuses a field a theme did not take; this only
+  concerns an entry written before #494 and never saved since. Open it on the Lore page, give it a time the form
+  accepts (or none), and save.
+- **More themes than the number at once on one planet**: the ones the clock saw first stay in force; the others
+  wait, and the Lore page says which ones hold their place. Raise the number on the Roadmap page.
+- Nothing in the game changes, and no game update is needed.
+
+What is new:
+
+- **The theme's form** has its time under its dates: From and Until, Every year, during an event, with an arc,
+  after an arc ended (with which endings, so many days later, for so many days), and until a resource type has so
+  many days left on a planet. A sentence under it says what was given ("In force each year from 12-20 to 01-06,
+  and while the event Life Day runs."), and with nothing given, that the theme is always in force, as a setting
+  is. Two headlines, one for when it begins and one for when it ends, are published to the news of its planets at
+  each turn. The Writer's `set_fields` takes `schedule` and `headlines` on a theme, each replaced whole.
+- **A save checks the time** with the words a theme takes (`repeat`, `during`, `with`, `follows`, `maxDays`,
+  `until`), and an approval checks that the event and the arcs it names are in the lore. `KIND_DATA_FIELDS.theme`
+  is `schedule` and `headlines`, the schedule narrowed to those words; the field tables are generated.
+- **Agents**: `lore` lists under THEMES only the themes in force, each with until when its time says, and a
+  theme that begins within seven days as `coming:`; "(none in force)" when there are themes and none is.
+  `situation` writes `theme:` and `coming theme:` lines the same way. A character that answers by itself knows
+  only the themes in force, and now knows them on a server with no approved setting too (G11).
+- **Switch off, Switch on.** An approved theme's page and the Roadmap have a button that stops a theme being told
+  and brings it back, without archiving it; `POST /api/content/<id>/switch` with `{ "on": false }` does the same
+  and writes a line in the Activity with who did it. The theme keeps its state, its time and its history.
+- **The Lore list** says of each theme whether it is in force and why not: off, begins on a day, out of its time
+  (and when it comes back), waits for room, or cannot be read.
+- **The Roadmap** has a row for each theme in its year, with the spans their dates and seasons give (one that waits
+  on an arc or a fact is drawn faint), a list of the themes with their state and switch, and the number of themes
+  at once on one planet (`/api/schedule` takes `themesAtOnce`).
+- **The clock**, each minute after the arcs and the events: a theme that came into force or went out of it gets
+  one line in the Activity and its headline in the news; one whose time cannot come again is ended. A turn caused
+  only by a time that cannot be read gets its line and no headline. What turned while the service was down is
+  written at the first minute.
+- **"Write a season"** in the Studio asks for one or two theme drafts with their time beside the arcs.
+- **In the code**: `packages/core/themes.ts` (how every theme stands, what agents are told, the clock's turns, the
+  Roadmap's spans); the store's `themeTurns`, `switchTheme`, `turnTheme` and `noteTheme` on both backends; the
+  news source `theme`. `scripts/gen.mjs` reads the data fields from `dataFields()`, which holds every kind's.
+- **Glossary**: "Time (a theme's)", "In force (a theme)", "Switch on, switch off (a theme)", "Themes at once".
+
 ## Server 0.55.0
 
 **The lore keeps to its fields and its time.** A save refuses a field a lore entry's kind does not have, and the

@@ -74,13 +74,14 @@ const order = (a: Content, b: Content) => Number(Boolean(a.scope?.planets.length
 
 /**
  * WHAT EVERYONE KNOWS on a planet: the settings that apply there (title and text), then the themes (title and
- * summary), at most `max` characters, whole sentences. `lore`: the entries in force (approved or active). Empty when no
- * setting applies there: the voice then behaves as it did before.
+ * summary), at most `max` characters, whole sentences. `lore`: the entries in force: the settings in the lore and the
+ * themes in force now (themes.ts). A theme is told whether or not a setting applies there (#486, finding G11). Empty
+ * when neither does: the voice then behaves as it did before.
  */
 export function everyoneKnows(lore: readonly Content[], planet: string | undefined, max: number = EVERYONE_MAX): string {
   const settings = lore.filter((c) => c.kind === "setting" && appliesAt(c, planet)).sort(order);
-  if (!settings.length) return "";
   const themes = lore.filter((c) => c.kind === "theme" && appliesAt(c, planet)).sort(order);
+  if (!settings.length && !themes.length) return "";
   const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.summary}`))];
   const out: string[] = [];
   for (const block of blocks) {

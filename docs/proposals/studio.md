@@ -91,7 +91,7 @@ New records in the database. Each has a state, an author and a history of versio
 | Record | What it is | Example | How the in-game AI uses it |
 |---|---|---|---|
 | **Setting** | What is true of this server's world | "Jedi are rare and hunted" | Shown with every situation report (this exists today as one configured note; it becomes editable) |
-| **Theme** | A tone or subject running for a while | "The spice shortage: prices up, tempers short" | Agents colour every story with the active themes |
+| **Theme** | A tone or subject running for a while | "The spice shortage: prices up, tempers short" | Agents colour every story with the themes in force |
 | **Server event** | Something happening to the whole server, with dates | "Boonta Eve races, Friday to Sunday, Mos Espa" | Listed in the situation report when it is running or near; agents point players at it |
 | **Story template** | A story's shape with the names left open | "A debt called in": hook, journey, turn, two endings | A director fills it in for a player |
 | **Scene template** | A cast, their lines and reactions, a place | "Checkpoint shakedown": two troopers, an officer | A stage manager plays it |
@@ -127,8 +127,8 @@ One new read tool for every role, and a rule.
   themes, running and upcoming server events. With a place or a character: the cast members,
   places and templates that fit.
 - **The rule, in the server's instructions:** read the canon before inventing. Use a cast member
-  who exists before making a new one. Do not contradict an active theme or event.
-- **`situation`** gains a section for running server events and active themes, so an agent
+  who exists before making a new one. Do not contradict a theme in force or an event.
+- **`situation`** gains a section for running server events and the themes in force, so an agent
   that only looks at the situation still sees them.
 - When an agent uses a template or a cast member, the story records which, so the pages can show
   where each piece of content was used.

@@ -225,7 +225,7 @@ function behaves(name: string, open: (n: number) => Promise<Store>) {
     const lines = async (s: Store, id: string) =>
       (await s.calls({ tool: "lore", limit: 200 }))
         .filter((c) => (JSON.parse(c.args) as { id?: string }).id === id)
-        .sort((a, b) => a.ts.localeCompare(b.ts) || a.n - b.n)
+        .sort((a, b) => a.ts.localeCompare(b.ts) || (a.n ?? 0) - (b.n ?? 0))
         .map((c) => `${c.ts.slice(11, 16)} ${c.client}: ${c.result}`);
     const news = async (s: Store, id: string) => (await s.listNews()).filter((h) => h.sourceId === id).sort((a, b) => a.created.localeCompare(b.created)).map((h) => `${h.sourceKind} ${h.planet || "everywhere"}: ${h.text}`);
     const told = async (s: Store, at: number) => inForceOf(await themesNow(s, at)).map((t) => t.id);
@@ -329,12 +329,12 @@ function behaves(name: string, open: (n: number) => Promise<Store>) {
     it("with more themes due than the number allows, the ones that began first stay; the one that waits comes in when there is room", () =>
       fresh(async (s) => {
         await s.setSetting(THEMES_AT_ONCE_KEY, "2", "operator", iso(T0 - DAY));
-        const a = await saved(s, "a", { planets: ["tatooine"], ends: T0 + DAY, at: T0 - 3 * DAY });
-        const b = await saved(s, "b", { planets: ["tatooine"], at: T0 - 2 * DAY });
-        const c = await saved(s, "c", { planets: ["tatooine"], at: T0 - DAY });
+        const a = await saved(s, "aaa", { planets: ["tatooine"], ends: T0 + DAY, at: T0 - 3 * DAY });
+        const b = await saved(s, "bbb", { planets: ["tatooine"], at: T0 - 2 * DAY });
+        const c = await saved(s, "ccc", { planets: ["tatooine"], at: T0 - DAY });
         expect((await clockThemes(s, T0)).map((m) => `${m.id} ${m.what}`).sort()).toEqual([`${a} in`, `${b} in`]);
         const waits = (await themesNow(s, T0)).find((t) => t.theme.id === c);
-        expect(waits?.waits).toBe('it waits: 2 themes are in force on tatooine already ("The a" and "The b"), and this server tells 2 at once (the setting themesAtOnce)');
+        expect(waits?.waits).toBe('it waits: 2 themes are in force on tatooine already ("The aaa" and "The bbb"), and this server tells 2 at once (the setting themesAtOnce)');
         expect(await lines(s, c)).toEqual([]);
         // a's time ends: c takes its place in the same minute
         expect((await clockThemes(s, T0 + DAY)).map((m) => `${m.id} ${m.what} ${m.cause}`).sort()).toEqual([`${a} ended date`, `${a} out date`, `${c} in lore`]);
