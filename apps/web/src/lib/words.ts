@@ -189,17 +189,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Ruleset",
         means:
-          "What this server allows at all, for everyone: its agents, the people who run it, and programs connected to it. One choice on the Rules page: Official, Relaxed or Custom. This application holds it on every call; it is never a sentence in a prompt. Example: a community server chooses Official, so nobody, the owner included, is given what they did not earn; five friends choose Relaxed. A server updated from before rulesets is Custom, with every switch as it behaved.",
+          "What this server allows at all, for everyone: its agents, the people who run it, and programs connected to it. One choice on the Rules page, its profile: Official, Relaxed, Developer or Custom. This application holds it on every call; it is never a sentence in a prompt. Example: a community server chooses Official, so nobody, the owner included, is given what they did not earn; five friends choose Relaxed. A server updated from before rulesets is Custom, with every switch as it behaved.",
       },
       {
         word: "Switch (of the ruleset)",
         means:
-          "One rule of the ruleset, such as who may use the Sandbox or whether a person's grant is held like an agent's. Official and Relaxed set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"Who may use the Sandbox\" set to The team.",
+          "One rule of the ruleset, such as who may use the Sandbox or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"Who may use the Sandbox\" set to The team.",
       },
       {
-        word: "Official, Relaxed, Custom",
+        word: "Profile (Official, Relaxed, Developer, Custom)",
         means:
-          "The three rulesets. Official: nobody gets what they did not earn, the people who run the server included. Relaxed: anyone may ask for anything for themselves, inside the caps and budgets. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page.",
+          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Sandbox for things, and the Developer key changes test characters only. Developer: every switch at its loosest; the reward table, the budgets and the rule that an agent asked by a player acts on that player only still hold. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed while Relaxed set every switch to its loosest is shown as Developer, with every switch as it was.",
       },
       {
         word: "Grant by hand",

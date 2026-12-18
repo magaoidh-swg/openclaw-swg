@@ -10,7 +10,7 @@
  *   (`OPERATOR_BLOCKED`: code in the game, QA commands, a restart): the developer and QA modes;
  * - a mode's approval policy set to "nobody is asked" (`none`) or "acts alone" (`autonomous`);
  * - a prompt version made live;
- * - the server's ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value (#322);
+ * - the server's ruleset loosened: a looser profile chosen (Relaxed, Developer), or a switch of Custom moved toward Developer's value (#322, #426);
  * - under a ruleset that holds them (#323): a test character added, and a grant by hand approved;
  * - a provider's key or address saved on the Settings page (the Studio asks through `/api/again`);
  * - the audit report shown (#333): it names the team's accounts and characters.
@@ -56,7 +56,7 @@ export const openPolicyRefusal = (mode: string): string =>
 
 /** The ruleset loosened, on a deployment with no password: what to set instead. */
 export const openRulesetRefusal = (switches: readonly string[]): string =>
-  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
+  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, developer or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
 
 /** A test character added under a ruleset that holds the list, on a deployment with no password. */
 export const openTestListRefusal = (names: readonly string[]): string =>

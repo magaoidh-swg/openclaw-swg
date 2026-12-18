@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { serveHttp, type McpOptions } from "../core/mcp.ts";
 import { sharedStore } from "../core/store.ts";
 import { rulesetPlan, rulesetView, saveRuleset, webRuleset, type RulesetSettings } from "../core/ruleset-now.ts";
-import { AS_BEFORE, rulesetFrom, SWITCH_IDS } from "../core/ruleset.ts";
-import { loosens, rulesSource, wouldChange, type RulesView } from "../../apps/web/src/lib/rules.ts";
+import { AS_BEFORE, DEVELOPER, OFFICIAL, RELAXED, rulesetFrom, SWITCH_IDS } from "../core/ruleset.ts";
+import { grouped, looserLine, loosens, profileLines, rulesSource, type RulesView } from "../../apps/web/src/lib/rules.ts";
 import { createWeb } from "./api.ts";
 import { saveMode, testCharactersNow, testListChange } from "../core/modes.ts";
 import { MODES } from "../../drivers/swg-source/roles.ts";
@@ -58,14 +58,34 @@ describe("the ruleset in the data API", () => {
     const { get } = await start({ password: PASSWORD, upgraded: true });
     const view = await get();
     expect(view).toMatchObject({ actions: true, open: false, ruleset: "custom", from: "saved", by: "upgrade" });
-    expect(view.rulesets.map((r: { id: string }) => r.id)).toEqual(["official", "relaxed", "custom"]);
+    expect(view.rulesets.map((r: { id: string }) => r.id)).toEqual(["official", "relaxed", "developer", "custom"]);
     expect(Object.fromEntries(view.switches.map((s: { id: string; value: string }) => [s.id, s.value]))).toEqual(AS_BEFORE);
-    for (const s of view.switches) expect(s).toMatchObject({ title: expect.any(String), what: expect.any(String), refuses: expect.any(String), official: s.values[0].value });
+    for (const s of view.switches) expect(s).toMatchObject({ title: expect.any(String), group: expect.any(String), whenRefused: expect.any(String), sets: { official: s.values[0].value, developer: s.values.at(-1).value } });
   });
 
   it("reads a fresh store as Official, and the configuration's until a person saves one", async () => {
     expect(await (await start({ password: PASSWORD })).get()).toMatchObject({ ruleset: "official", from: "unset" });
-    expect(await (await start({ password: PASSWORD, settings: { ruleset: "relaxed" } })).get()).toMatchObject({ ruleset: "relaxed", from: "configuration", configured: "relaxed" });
+    expect(await (await start({ password: PASSWORD, settings: { ruleset: "developer" } })).get()).toMatchObject({ ruleset: "developer", from: "configuration", configured: "developer" });
+  });
+
+  it("shows a server that chose Relaxed before #426 as Developer with every switch as it was, and a choice saved after takes the note away", async () => {
+    const { get, post, store } = await start({ password: PASSWORD });
+    // as store migration 43 leaves the rows of a server that had chosen the old Relaxed
+    await store.setSetting("ruleset", "developer", "operator", "2026-12-01T09:00:00.000Z");
+    await store.setSetting("ruleset.was", "relaxed", "upgrade", "2026-12-18T09:00:00.000Z");
+    const view = await get();
+    expect(view).toMatchObject({ ruleset: "developer", from: "saved", by: "operator", renamedFrom: "relaxed" });
+    expect(Object.fromEntries(view.switches.map((s: { id: string; value: string }) => [s.id, s.value]))).toEqual(DEVELOPER);
+    // today's Relaxed from there is stricter: one click, no password
+    const r = await post({ ruleset: "relaxed" });
+    expect(r.status).toBe(200);
+    const after = await json(r);
+    expect(after.renamedFrom).toBeUndefined();
+    expect(Object.fromEntries(after.switches.map((s: { id: string; value: string }) => [s.id, s.value]))).toEqual(RELAXED);
+    expect((await store.settings())["ruleset.was"]).toBeUndefined();
+    // and back to Developer loosens two switches: the password is asked again
+    const asked = await post({ ruleset: "developer" });
+    expect([asked.status, (await json(asked)).error]).toEqual([403, "Type the web application's password again to loosen this server's ruleset (Who may use the Sandbox; What the Developer key may change)."]);
   });
 
   it("tightens with no password asked, and records who and when in the activity log", async () => {
@@ -86,24 +106,27 @@ describe("the ruleset in the data API", () => {
 
   it("loosens only with the password given again", async () => {
     const { post, store } = await start({ password: PASSWORD, upgraded: true });
-    const asked = await post({ ruleset: "relaxed" });
+    const asked = await post({ ruleset: "developer" });
     expect(asked.status).toBe(403);
     expect(await json(asked)).toEqual({ error: "Type the web application's password again to loosen this server's ruleset (Who may use the Sandbox; Rehearsing a draft in game).", again: true });
-    expect((await post({ ruleset: "relaxed", password: "wrong horse battery" })).status).toBe(403);
+    expect((await post({ ruleset: "developer", password: "wrong horse battery" })).status).toBe(403);
     expect((await store.settings()).ruleset?.value).toBe("custom");
-    const done = await post({ ruleset: "relaxed", password: PASSWORD });
+    // Relaxed loosens one switch of a server as it behaved before rulesets, so it asks too
+    const relaxed = await post({ ruleset: "relaxed" });
+    expect([relaxed.status, (await json(relaxed)).error]).toEqual([403, "Type the web application's password again to loosen this server's ruleset (Rehearsing a draft in game)."]);
+    const done = await post({ ruleset: "developer", password: PASSWORD });
     expect(done.status).toBe(200);
-    expect((await store.settings()).ruleset).toMatchObject({ value: "relaxed", by: "operator" });
-    // Custom's rows go with it: Relaxed sets every switch
+    expect((await store.settings()).ruleset).toMatchObject({ value: "developer", by: "operator" });
+    // Custom's rows go with it: Developer sets every switch
     expect((await store.settings())["ruleset.sandbox"]).toBeUndefined();
-    // a switch of Custom toward Relaxed's value asks too
+    // a switch of Custom toward Developer's value asks too
     expect((await post({ ruleset: "official" })).status).toBe(200);
     expect((await post({ ruleset: "custom", switches: { code: "on" } })).status).toBe(403);
     expect((await post({ ruleset: "custom", switches: { code: "on" }, password: PASSWORD })).status).toBe(200);
   });
 
   it("on an open deployment refuses to loosen, says what to set, and goes back to the configuration with no password", async () => {
-    const { post, store } = await start({ upgraded: true, settings: { ruleset: "relaxed" } });
+    const { post, store } = await start({ upgraded: true, settings: { ruleset: "developer" } });
     const r = await post({ switches: { sandbox: "everyone" } });
     expect(r.status).toBe(403);
     const body = await json(r);
@@ -115,7 +138,7 @@ describe("the ruleset in the data API", () => {
     // and taking back what was saved lets the configuration's stand, as a mode's policy taken back does (#277)
     const back = await post({ ruleset: null });
     expect(back.status).toBe(200);
-    expect(await json(back)).toMatchObject({ ruleset: "relaxed", from: "configuration" });
+    expect(await json(back)).toMatchObject({ ruleset: "developer", from: "configuration" });
     expect(Object.keys(await store.settings()).filter((k) => k.startsWith("ruleset"))).toEqual([]);
   });
 
@@ -136,38 +159,62 @@ describe("the ruleset in the data API", () => {
 });
 
 describe("the Rules page's rules", () => {
-  const view = (o: Partial<RulesView> = {}): RulesView => ({
+  const rows = (ruleset: string, switches: Record<string, string> = {}) => ({ ruleset: { value: ruleset, by: "upgrade", updated: "t" }, ...Object.fromEntries(Object.entries(switches).map(([id, value]) => [`ruleset.${id}`, { value, by: "upgrade", updated: "t" }])) });
+  // what the service answers, read as the page reads it
+  const view = (o: Partial<RulesView> = {}, ruleset = "custom"): RulesView => ({
     actions: true,
     open: false,
-    ruleset: "custom",
-    from: "saved",
+    ...webRuleset(rulesetFrom(rows(ruleset, ruleset === "custom" ? AS_BEFORE : {}))),
     by: "upgrade",
     at: "2026-12-17T09:00:00.000Z",
-    rulesets: [
-      { id: "official", label: "Official", means: "" },
-      { id: "relaxed", label: "Relaxed", means: "" },
-      { id: "custom", label: "Custom", means: "" },
-    ],
-    switches: webRuleset(rulesetFrom({ ruleset: { value: "custom", by: "upgrade", updated: "t" }, ...Object.fromEntries(SWITCH_IDS.map((id) => [`ruleset.${id}`, { value: AS_BEFORE[id], by: "upgrade", updated: "t" }])) })).switches,
     ...o,
   });
   const when = (iso: string) => iso.slice(0, 10);
 
-  it("says where the ruleset came from", () => {
-    expect(rulesSource(view(), when)).toMatch(/^Set by the update that brought rulesets on 2026-12-17: Custom, with every switch as this server behaved before/);
-    expect(rulesSource(view({ from: "unset", by: undefined }), when)).toMatch(/held to Official, the strictest/);
-    expect(rulesSource(view({ by: "operator", configured: "relaxed" }), when)).toBe('Saved here by operator on 2026-12-17. The configuration says Relaxed: "Use the configuration" lets it stand.');
+  it("says where the ruleset came from, in one line", () => {
+    expect(rulesSource(view(), when)).toBe("Set by the update that brought rulesets on 2026-12-17: every switch as this server behaved before.");
+    expect(rulesSource(view({ from: "unset", by: undefined }), when)).toBe("Nobody has chosen yet: held to Official.");
+    expect(rulesSource(view({ from: "configuration" }), when)).toBe("Set in the server's configuration (SWG_MCP_RULESET).");
+    expect(rulesSource(view({ by: "operator", configured: "developer" }), when)).toBe("Saved by operator on 2026-12-17. The configuration says Developer.");
+    expect(rulesSource(view({ by: "operator", renamedFrom: "relaxed" }, "developer"), when)).toBe("Chosen as Relaxed by operator on 2026-12-17. An update renamed that profile Developer: every switch is as it was.");
   });
 
-  it("lists what choosing Official or Relaxed would change, and which values loosen", () => {
-    expect(wouldChange(view(), "relaxed")).toEqual([
-      { title: "Who may use the Sandbox", from: "The team", to: "Everyone" },
-      { title: "Rehearsing a draft in game", from: "Off", to: "On" },
+  it("says in one line what a looser rule asks for", () => {
+    expect(looserLine({ open: false })).toBe("A looser rule asks for the password again.");
+    expect(looserLine({ open: false, access: "private" })).toBe("Declared private: a looser rule asks for nothing more.");
+    expect(looserLine({ open: true, access: "open" })).toMatch(/^No password is set: a rule is made stricter here, never looser\. .*SWG_MCP_RULESET/);
+  });
+
+  it("lists on each profile's card what it allows and refuses, from the service's lines, for the switches this server shows", () => {
+    const v = view();
+    const card = (id: string, of = v) => profileLines(of, of.rulesets.find((r) => r.id === id)!).map((l) => `${l.allowed ? "+" : "-"}${l.switch}`);
+    expect(card("official")).toEqual(["-sandbox", "-adminLevel", "-askedGifts", "-byHand", "-agentGives", "-code", "-rehearsals", "-testList"]);
+    expect(card("relaxed")).toEqual(["+sandbox", "+adminLevel", "+askedGifts", "+byHand", "+agentGives", "-code", "+rehearsals", "+testList"]);
+    expect(card("developer").every((l) => l.startsWith("+"))).toBe(true);
+    // Custom's list is this server's switches as they stand, and none while another profile is chosen
+    expect(card("custom")).toEqual(["+sandbox", "+adminLevel", "+askedGifts", "+byHand", "+agentGives", "+code", "-rehearsals", "+testList"]);
+    expect(card("custom", view({}, "official"))).toEqual([]);
+    // a server with no stories and no Tester key shows neither switch, on any card
+    const fewer = { ...v, switches: v.switches.filter((s) => s.id !== "rehearsals" && s.id !== "testList") };
+    for (const id of ["official", "relaxed", "developer", "custom"]) expect(card(id, fewer)).toHaveLength(6);
+    // only Developer says what still holds
+    expect(v.rulesets.filter((r) => r.holds?.length).map((r) => r.id)).toEqual(["developer"]);
+  });
+
+  it("puts the switches under their headings, leaves an empty heading out, and says which values loosen", () => {
+    const v = view();
+    expect(grouped(v).map((g) => [g.title, g.switches.map((s) => s.id)])).toEqual([
+      ["Who agents answer", ["sandbox", "adminLevel"]],
+      ["Gifts", ["askedGifts", "byHand", "agentGives"]],
+      ["Development and testing", ["code", "rehearsals", "testList"]],
     ]);
-    expect(wouldChange(view(), "official").map((c) => c.title)).toHaveLength(7);
-    const sandbox = view().switches[0];
+    expect(grouped({ ...v, switches: v.switches.filter((s) => s.group !== "testing") }).map((g) => g.id)).toEqual(["answers", "gifts"]);
+    // every value has its tick or cross and its phrase
+    for (const s of v.switches) for (const x of s.values) expect([typeof x.allowed, typeof x.line]).toEqual(["boolean", "string"]);
+    const sandbox = v.switches[0];
     if (!sandbox) throw new Error("no switch");
     expect([loosens(sandbox, "everyone"), loosens(sandbox, "nobody"), loosens(sandbox, "team")]).toEqual([true, false, false]);
+    expect(OFFICIAL.sandbox).toBe(sandbox.sets?.official);
   });
 });
 

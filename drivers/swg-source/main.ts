@@ -26,6 +26,7 @@
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { configuredProblem } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
@@ -88,6 +89,9 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
+  // `relaxed` named every switch at its loosest until 0.48 (#426): refused with what to write, never read as a narrower or a wider one
+  const renamed = configuredProblem(config.ruleset);
+  if (renamed) fail(renamed);
   // A character that answers by itself asks the Studio service, with the key the two share: the runner's (#283).
   const shared = () => runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8")).key;
   if (env.SWG_MCP_VOICE_URL) {

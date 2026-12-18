@@ -73,7 +73,8 @@ services:
       # the web application private above, when nobody but the owner can reach it). This file sets
       # it off unless GM_WEB_ACTIONS=on: with GM_WEB=private, set GM_WEB_ACTIONS=on too.
       SWG_MCP_WEB_ACTIONS: ${GM_WEB_ACTIONS:-off}
-      # The ruleset (official, relaxed or custom) until a person chooses one on the Rules page. Unset: Official
+      # The ruleset (official, developer or custom; relaxed is refused at the start, see docs/mcp-server.md)
+      # until a person chooses one on the Rules page. Unset: Official
       # for a new installation; a server upgraded from before rulesets keeps Custom, as it behaved.
       SWG_MCP_RULESET: ${GM_RULESET:-}
     volumes:

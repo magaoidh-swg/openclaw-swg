@@ -72,7 +72,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     about: "Who works on this server, and what the server allows at all.",
     items: [
       { to: "/team", needs: "agents", label: "Team", about: "This server's agents, one card each: what each is for, its names in game and who may use them, what it may do alone and what waits for you, its limits, its model, its prompts and lessons, and its switch." },
-      { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows at all, for everyone: Official, Relaxed or Custom, each switch with what it does and what a person sees when it refuses, and the test list." },
+      { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom), each switch, and the test list." },
     ],
   },
   {
@@ -131,7 +131,7 @@ export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => b
   }
   if (tester !== false) return item.about;
   if (item.to === "/connect") return "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Developer key opens everything. Every tool is listed under it.";
-  if (item.to === "/rules") return "What this server allows at all, for everyone: Official, Relaxed or Custom, each switch with what it does and what a person sees when it refuses.";
+  if (item.to === "/rules") return "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom) and each switch.";
   return item.about;
 }
 

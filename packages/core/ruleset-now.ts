@@ -5,13 +5,20 @@
  */
 import { sharedStore, type Store } from "./store.js";
 import {
+  ALWAYS_HELD,
   changeLine,
+  lineOf,
+  linesOf,
   OFFICIAL,
   planRuleset,
+  PRESETS,
   RULESET_WORDS,
   RULESETS,
   rulesetFrom,
+  SWITCH_GROUPS,
   SWITCHES,
+  type Preset,
+  type RuleLine,
   type RulesetChange,
   type RulesetConfig,
   type RulesetNow,
@@ -42,7 +49,7 @@ export async function rulesetNow(settings: RulesetSettings): Promise<RulesetNow>
   }
 }
 
-/** The Rules page's view of the ruleset: every switch with its words, its value now, and what each ruleset sets. */
+/** The Rules page's view of the ruleset: each profile with what it allows and refuses, and every switch with its words, its value now, and what each profile sets. */
 export interface WebRuleset {
   ruleset: RulesetNow["ruleset"];
   from: RulesetNow["from"];
@@ -51,18 +58,28 @@ export interface WebRuleset {
   configured?: RulesetNow["ruleset"];
   /** What this server's driver says about the ruleset on it: on Core3, that the Sandbox is its only agent in game. */
   notes?: string[];
-  rulesets: Array<{ id: RulesetNow["ruleset"]; label: string; means: string }>;
+  /** The name the profile was saved under before an upgrade renamed it. */
+  renamedFrom?: string;
+  /**
+   * The profiles. `means`: who it is for, in one line. `lines`: what it allows (a tick) and refuses (a cross), one for
+   * each switch, from the values it sets; Custom has none. `holds`: on Developer, what no profile lifts.
+   */
+  rulesets: Array<{ id: RulesetNow["ruleset"]; label: string; means: string; lines: RuleLine[]; holds?: string[] }>;
+  /** The headings the switches stand under, in the page's order. */
+  groups: Array<{ id: string; title: string }>;
   switches: Array<{
     id: SwitchId;
     title: string;
+    group: string;
     what: string;
-    refuses: string;
+    whenRefused: string;
     heldWhere: string;
     held: boolean;
     value: string;
-    values: Array<{ value: string; label: string; means: string }>;
-    official: string;
-    relaxed: string;
+    /** Strictest first. `allowed` and `line`: the value's tick or cross and its phrase. */
+    values: Array<{ value: string; label: string; means: string; allowed: boolean; line: string }>;
+    /** The value each profile but Custom sets. */
+    sets: Record<Preset, string>;
   }>;
 }
 
@@ -74,18 +91,23 @@ export function webRuleset(now: RulesetNow, notes: readonly string[] = []): WebR
     ...(now.by ? { by: now.by } : {}),
     ...(now.at ? { at: now.at } : {}),
     ...(now.configured ? { configured: now.configured } : {}),
-    rulesets: RULESETS.map((id) => ({ id, ...RULESET_WORDS[id] })),
+    ...(now.renamedFrom ? { renamedFrom: now.renamedFrom } : {}),
+    rulesets: RULESETS.map((id) => ({ id, ...RULESET_WORDS[id], lines: id === "custom" ? [] : linesOf(PRESETS[id]), ...(id === "developer" ? { holds: [...ALWAYS_HELD] } : {}) })),
+    groups: SWITCH_GROUPS.map((g) => ({ ...g })),
     switches: SWITCHES.map((s) => ({
       id: s.id,
       title: s.title,
+      group: s.group,
       what: s.what,
-      refuses: s.refuses,
+      whenRefused: s.whenRefused,
       heldWhere: s.heldWhere,
       held: s.held,
       value: now.switches[s.id],
-      values: s.values.map((v) => ({ ...v })),
-      official: s.values[0].value,
-      relaxed: s.values[s.values.length - 1].value,
+      values: s.values.map((v) => {
+        const line = lineOf(s.id, v.value);
+        return { value: v.value, label: v.label, means: v.means, allowed: line.allowed, line: line.text };
+      }),
+      sets: { official: PRESETS.official[s.id], relaxed: PRESETS.relaxed[s.id], developer: PRESETS.developer[s.id] },
     })),
   };
 }

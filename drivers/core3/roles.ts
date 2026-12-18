@@ -67,7 +67,7 @@ export const DEVELOPER: Role = {
  * staff only, and the Sandbox is its one agent in game, so a ruleset that lets nobody use the Sandbox leaves none.
  */
 export const CORE3_RULESET_NOTE =
-  "On this server the Sandbox is the only agent in game, and the game takes tells from its staff only. Under Official, or with the Sandbox for nobody, no agent answers in game at all; under Relaxed it still answers the team alone. Official becomes useful here once Core3 has a Support agent.";
+  "On this server the Sandbox is the only agent in game, and the game takes tells from its staff only. Under Official, or with the Sandbox for nobody, no agent answers in game at all; under Relaxed and under Developer it answers the team alone. Official becomes useful here once Core3 has a Support agent.";
 
 export const STAFF: Role = {
   name: "staff",

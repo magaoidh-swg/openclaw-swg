@@ -37,6 +37,11 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   requests another site could.
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
+- **What is allowed and refused is a list of ticks and crosses whose lines come from the service**, not a
+  paragraph and not text the page writes (#426). The Rules page is the model: each switch value carries one
+  phrase in `packages/core/ruleset.ts` (`allows` or `refuses`, naming the thing and not the verdict, so two
+  lists read line against line), `webRuleset` sends them as `lines`, and `Mark` in
+  `apps/web/src/pages/rules.tsx` draws the green tick or red cross with the word for a screen reader.
 
 ## The places a new page touches
 
@@ -104,6 +109,11 @@ game:
 5. Say in the pull request what you looked at, and what you could not: with no game no tool call
    succeeds.
 
+- **Behind a password** (`SWG_MCP_WEB_PASSWORD` in place of `SWG_MCP_WEB=open`, to see a control ask for it
+  again): a headless browser signs in from the page itself, `fetch("/api/login")` with JSON in
+  `page.evaluate` after loading `/`, and puts state in the same way through the page's own `POST`s. Several
+  trials on one machine each take their own ports: `SWG_MCP_PORT`, `SWG_MCP_HOST=127.0.0.1`, and
+  `bun dev --port <n> --strictPort` with `GM_CORE_URL`.
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and

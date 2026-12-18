@@ -6,6 +6,39 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Rules page: four profiles, each a list of ticks and crosses (#426)
+
+**Read this before you update a running server.**
+
+- **The profile named Relaxed is narrower, and the one that sets every switch to its loosest is named Developer.**
+  Relaxed is now for a small private server or for testing: the Sandbox for the team (not for every player), gifts
+  when asked, a person's grant free, names for the team alone, anything an agent's tools give, rehearsals on, the
+  test list as any setting, and the Developer key on test characters only. Developer sets what Relaxed set until
+  0.48.
+- **Store migration 43 runs at the first start.** A server whose saved ruleset is `relaxed` has it rewritten to
+  `developer`: every switch stays exactly as it was, neither wider nor narrower, and who chose it and when are kept.
+  A row `ruleset.was` saved by `upgrade` records that the update renamed it; the Rules page says so until a person
+  saves another choice. A store with another ruleset, or none, is not touched.
+- **`SWG_MCP_RULESET=relaxed` (or `ruleset: "relaxed"` in the settings file) is refused, and the service does not
+  start.** Write `developer` to keep the server as it was. The service cannot tell whether a file means the Relaxed
+  of before or today's, and reading it as today's would make a running server stricter with nobody choosing that.
+  Today's Relaxed is chosen on the Rules page, or written as `custom` with `rules` (`sandbox` `team`, `code` `test`,
+  every other switch at its loosest). Check the configuration before the update.
+
+What changed for a person:
+
+- The Rules page shows four profile cards. Each has one line saying who it is for and a list from the service: a
+  green tick for what the profile allows, a red cross for what it refuses. Developer also lists what still holds
+  under every profile: the reward table's caps, the budgets, and that an agent asked by a player acts on that player
+  only. This change lifts none of them.
+- The switches are compact rows under three headings (Who agents answer, Gifts, Development and testing): the value
+  as a select under Custom or a badge otherwise, each value with its tick or cross, and one line for what a person
+  sees when it refuses. The paragraphs about the password are one line.
+- Choosing a profile that loosens a switch asks for the password again, as before; from Developer, Relaxed and
+  Official are stricter and ask nothing.
+- `/api/ruleset` answers each profile's `lines` (and Developer's `holds`), the switches' `group`, `whenRefused` and
+  `sets`, and each value's `allowed` and `line`; a switch's `refuses`, `official` and `relaxed` are gone.
+
 ## Server 0.48.0
 
 A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A

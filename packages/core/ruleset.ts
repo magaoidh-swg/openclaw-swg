@@ -1,8 +1,9 @@
 /**
  * The ruleset of the server (issue #322, docs/proposals/rulesets-and-agents.md section 4): what this
- * server allows at all, for everyone. One choice, Official, Relaxed or Custom, and under Custom one
- * value for each switch. Official gives nobody what they did not earn, the people who run the server
- * included; Relaxed lets anyone ask for anything; Custom sets each switch.
+ * server allows at all, for everyone. One choice of four profiles (#426): Official, Relaxed, Developer
+ * or Custom, and under Custom one value for each switch. Official gives nobody what they did not earn,
+ * the people who run the server included; Relaxed is for a small private server or testing; Developer
+ * sets every switch to its loosest; Custom sets each switch.
  *
  * Pure: no I/O, no clock. The rows it reads are the store's `setting` rows `ruleset` and
  * `ruleset.<switch>` (ruleset-now.ts reads and writes them); the places that hold each boundary ask
@@ -10,32 +11,39 @@
  * a sentence in a prompt.
  */
 
-/** The three rulesets. */
-export const RULESETS = ["official", "relaxed", "custom"] as const;
+/** The four profiles, strictest first; Custom is each switch on its own. */
+export const RULESETS = ["official", "relaxed", "developer", "custom"] as const;
 export type Ruleset = (typeof RULESETS)[number];
 
-/** The ruleset and the switches as a person reads them. */
+/** A profile as a person reads it: its name, and one line saying who it is for. */
 export const RULESET_WORDS: Record<Ruleset, { label: string; means: string }> = {
-  official: {
-    label: "Official",
-    means: "Nobody gets what they did not earn, the people who run the server included. Agents give only what the game's own systems pay for something done, a grant by hand waits like an agent's, and nobody may ask an agent for things for themselves.",
-  },
-  relaxed: {
-    label: "Relaxed",
-    means: "Anyone may ask for anything for themselves. This application still holds the reward table's caps, the budgets, and the rule that an agent asked by a player acts on that player only.",
-  },
-  custom: {
-    label: "Custom",
-    means: "Each switch below is chosen one by one.",
-  },
+  official: { label: "Official", means: "A community server, run as the original official servers were" },
+  relaxed: { label: "Relaxed", means: "A small private server, or testing" },
+  developer: { label: "Developer", means: "Everything unlocked" },
+  custom: { label: "Custom", means: "Choose each switch" },
 };
 
-/** One value of a switch: what it is called and what it means for this server. */
-export interface SwitchValue {
-  value: string;
-  label: string;
-  means: string;
-}
+/**
+ * What no profile lifts, Developer included: the Rules page lists it on the Developer card. Held by
+ * packages/core/budget.ts and packages/core/turns.ts, never by a switch.
+ */
+export const ALWAYS_HELD: readonly string[] = ["The reward table caps what an agent gives", "Budgets count what an agent gives", "An agent asked by a player acts on that player only"];
+
+/**
+ * One value of a switch: what it is called, what it means for this server, and one short phrase for
+ * the Rules page's lists: `allows` (the thing, with a green tick) or `refuses` (the thing, with a red
+ * cross), never both. The phrase names the thing and not the verdict, so that two profiles' lists read
+ * line against line: "Gifts because a player asked" with a cross under one and a tick under the other.
+ */
+export type SwitchValue = { value: string; label: string; means: string } & ({ allows: string; refuses?: undefined } | { refuses: string; allows?: undefined });
+
+/** The headings the Rules page groups the switches under, in its order. */
+export const SWITCH_GROUPS = [
+  { id: "answers", title: "Who agents answer" },
+  { id: "gifts", title: "Gifts" },
+  { id: "testing", title: "Development and testing" },
+] as const;
+export type SwitchGroup = (typeof SWITCH_GROUPS)[number]["id"];
 
 /** One rule of a ruleset. */
 export interface SwitchDef {
@@ -43,13 +51,15 @@ export interface SwitchDef {
   id: string;
   /** Its title on the Rules page. */
   title: string;
+  /** The heading it stands under on the Rules page. */
+  group: SwitchGroup;
   /** What it does, in one sentence. */
   what: string;
   /** Its values, strictest first: a change to a value further down this list loosens the server. */
   values: readonly SwitchValue[];
-  /** What a person sees when the service refuses because of it. */
-  refuses: string;
-  /** Where the service holds it, for the reader of the Rules page. */
+  /** What a person sees when the service refuses because of it, in one line. */
+  whenRefused: string;
+  /** Where the service holds it. */
   heldWhere: string;
   /**
    * The service holds it in this version. False: it is saved and shown, and the service holds it
@@ -63,97 +73,105 @@ export const SWITCHES = [
   {
     id: "sandbox",
     title: "Who may use the Sandbox",
+    group: "answers",
     what: "The Sandbox does what the one who asks asks, for them: move me, heal me, give me. This is the widest a name bound to it may be; a name's own setting may be narrower.",
     values: [
-      { value: "nobody", label: "Nobody", means: "No name answers for the Sandbox. A tell to one is refused and its sender is told why." },
-      { value: "team", label: "The team", means: "A Sandbox name may answer the game's admins, or the characters it lists, and nobody else." },
-      { value: "everyone", label: "Everyone", means: "A Sandbox name may answer every player: any player may ask it for things for themselves, inside the caps and the budgets." },
+      { value: "nobody", label: "Nobody", means: "No name answers for the Sandbox. A tell to one is refused and its sender is told why.", refuses: "The Sandbox, for anyone" },
+      { value: "team", label: "The team", means: "A Sandbox name may answer the game's admins, or the characters it lists, and nobody else.", allows: "The Sandbox, for the team" },
+      { value: "everyone", label: "Everyone", means: "A Sandbox name may answer every player: any player may ask it for things for themselves, inside the caps and the budgets.", allows: "The Sandbox, for every player" },
     ],
-    refuses: "The player, once in ten minutes: \"GM is not available on this server: its rules let nobody ask for things for themselves.\" The Tells page: refused, reason ruleset.",
+    whenRefused: "The player is told the name is not available on this server, once in ten minutes; the Tells page shows it refused.",
     heldWhere: "Where a player's tell is sent to a name, and where a name is saved.",
     held: true,
   },
   {
     id: "askedGifts",
     title: "Gifts given because someone asked",
+    group: "gifts",
     what: "Whether an agent answering a player may give credits, items, experience or skills because it was asked, outside a ticket's approved plan.",
     values: [
-      { value: "never", label: "Never", means: "An agent in a player's turn gives nothing because it was asked: what a player has comes from what they do." },
-      { value: "yes", label: "Yes", means: "An agent may give what it is asked for, inside the reward table and the budgets; over them it waits for a person." },
+      { value: "never", label: "Never", means: "An agent in a player's turn gives nothing because it was asked: what a player has comes from what they do.", refuses: "Gifts because a player asked" },
+      { value: "yes", label: "Yes", means: "An agent may give what it is asked for, inside the reward table and the budgets; over them it waits for a person.", allows: "Gifts because a player asked" },
     ],
-    refuses: "The agent's tool result: \"this server's ruleset gives nothing because it was asked: credits, items, experience and skills come from what a player does.\" Refused, not kept for approval.",
+    whenRefused: "The agent is told this server gives nothing because it was asked. Nothing waits for approval.",
     heldWhere: "On every call of an agent, before anything waits for approval.",
     held: true,
   },
   {
     id: "byHand",
     title: "A person's grant",
+    group: "gifts",
     what: "Whether a grant a person makes on the Tools page, or a program with the Developer key, is held like an agent's.",
     values: [
-      { value: "held", label: "Held like an agent's", means: "A grant by hand to a character who is not on the test list waits on the Approvals page and is held to the reward table and the budgets; over them it is refused." },
-      { value: "free", label: "Free", means: "A person's own grant goes through at once, also over the table and the budgets, and is recorded with the reasons." },
+      { value: "held", label: "Held like an agent's", means: "A grant by hand to a character who is not on the test list waits on the Approvals page and is held to the reward table and the budgets; over them it is refused.", refuses: "A grant by hand without approval" },
+      { value: "free", label: "Free", means: "A person's own grant goes through at once, also over the table and the budgets, and is recorded with the reasons.", allows: "A grant by hand without approval" },
     ],
-    refuses: "The Tools page: \"waiting for approval: under this ruleset a grant by hand to a character who is not on the test list waits like an agent's, and is held to the reward table for their level.\"",
+    whenRefused: "The Tools page says the grant waits for approval; over the reward table or a budget it is refused.",
     heldWhere: "Where every gift is held to the reward table and the budgets.",
     held: true,
   },
   {
     id: "adminLevel",
     title: "Names for the team alone",
+    group: "answers",
     what: "Whether a name in game may answer the game's admins (the team) and nobody else, a way to an agent that players do not have.",
     values: [
-      { value: "no", label: "Not allowed", means: "Every name of Support and the Game Master is for everyone: the team's characters are treated as any player's." },
-      { value: "yes", label: "Allowed", means: "A name may answer the game's admins only, or the characters it lists." },
+      { value: "no", label: "Not allowed", means: "Every name of Support and the Game Master is for everyone: the team's characters are treated as any player's.", refuses: "Names that answer the team alone" },
+      { value: "yes", label: "Allowed", means: "A name may answer the game's admins only, or the characters it lists.", allows: "Names that answer the team alone" },
     ],
-    refuses: "The page where names are set: \"Under this ruleset every name is for everyone: a name for the team would give the team a way players do not have.\" A tell to such a name kept from before: refused, reason ruleset.",
+    whenRefused: "The name is not saved, and a tell to one kept from before is refused.",
     heldWhere: "Where a name is saved and where a tell is sent to it.",
     held: true,
   },
   {
     id: "agentGives",
     title: "What an agent may give",
+    group: "gifts",
     what: "What an agent may give a character at all.",
     values: [
-      { value: "earned", label: "Only what was earned", means: "What the game's own systems pay for something done: a quest's own reward, an arc's payout, an event's token, the one quest item of a ticket's plan." },
-      { value: "anything", label: "Anything its tools give", means: "Held to the reward table and the budgets, like every gift." },
+      { value: "earned", label: "Only what was earned", means: "What the game's own systems pay for something done: a quest's own reward, an arc's payout, an event's token, the one quest item of a ticket's plan.", refuses: "Gifts that were not earned in game" },
+      { value: "anything", label: "Anything its tools give", means: "Held to the reward table and the budgets, like every gift.", allows: "Gifts that were not earned in game" },
     ],
-    refuses: "The agent's tool result: \"this server's ruleset gives only what was earned: credits, items, experience and skills come from what a player does.\"",
+    whenRefused: "The agent is told this server gives only what was earned.",
     heldWhere: "Where every gift is held to the reward table and the budgets.",
     held: true,
   },
   {
     id: "code",
     title: "What the Developer key may change",
+    group: "testing",
     what: "What a program connected with the Developer key may change: code in the game, the database and the console included.",
     values: [
-      { value: "test", label: "Test characters only", means: "A change that names a character must name one on the test list. Code, a database write or a console command names nobody, so it waits for a person; \"nothing waits\" counts as \"risky actions wait\"." },
-      { value: "on", label: "Everything", means: "The Developer key may do everything its approval policy lets through." },
+      { value: "test", label: "Test characters only", means: "A change that names a character must name one on the test list. Code, a database write or a console command names nobody, so it waits for a person; \"nothing waits\" counts as \"risky actions wait\".", refuses: "The Developer key, on more than test characters" },
+      { value: "on", label: "Everything", means: "The Developer key may do everything its approval policy lets through.", allows: "The Developer key, on more than test characters" },
     ],
-    refuses: "The coding agent's tool result: \"this server's ruleset lets a Developer key change test characters only\", or \"waiting for approval\".",
+    whenRefused: "The coding agent is told the key changes test characters only, or that its call waits for approval.",
     heldWhere: "On every call, and in the Developer key's approval policy.",
     held: true,
   },
   {
     id: "rehearsals",
     title: "Rehearsing a draft in game",
+    group: "testing",
     what: "Whether a draft story may be played in game for a team or test character, with nothing paid and nothing kept.",
     values: [
-      { value: "off", label: "Off", means: "No draft is rehearsed in game." },
-      { value: "on", label: "On", means: "A draft may be rehearsed for one character of the team or on the test list." },
+      { value: "off", label: "Off", means: "No draft is rehearsed in game.", refuses: "Rehearsing a draft in game" },
+      { value: "on", label: "On", means: "A draft may be rehearsed for one character of the team or on the test list.", allows: "Rehearsing a draft in game" },
     ],
-    refuses: "No button on a draft's page; a call says \"rehearsals are off under this ruleset\".",
+    whenRefused: "A draft has no Rehearse button, and a call says rehearsals are off.",
     heldWhere: "Where a rehearsal is started or steered. Ending one is always allowed.",
     held: true,
   },
   {
     id: "testList",
     title: "Who may be put on the test list",
+    group: "testing",
     what: "A test character is exempt from these rules, so adding one is itself a rule.",
     values: [
-      { value: "held", label: "Held", means: "Adding a test character asks for the web application's password again (an open one refuses it; one declared private does not ask), and is recorded for the audit report." },
-      { value: "free", label: "As any setting", means: "The test list is changed like any other setting." },
+      { value: "held", label: "Held", means: "Adding a test character asks for the web application's password again (an open one refuses it; one declared private does not ask), and is recorded for the audit report.", refuses: "Adding a test character without the password" },
+      { value: "free", label: "As any setting", means: "The test list is changed like any other setting.", allows: "Adding a test character without the password" },
     ],
-    refuses: "\"Under this ruleset a test character is exempt from every rule: adding one asks for the password again (unless the web application is declared private) and is recorded.\"",
+    whenRefused: "Adding a test character asks for the password again, and is recorded.",
     heldWhere: "Where the test list is saved.",
     held: true,
   },
@@ -166,17 +184,24 @@ export const SWITCH_IDS: readonly SwitchId[] = SWITCHES.map((s) => s.id);
 
 /** What Official sets. */
 export const OFFICIAL: Switches = { sandbox: "nobody", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", code: "test", rehearsals: "off", testList: "held" };
-/** What Relaxed sets. */
-export const RELAXED: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "on", testList: "free" };
+/**
+ * What Relaxed sets (#426): a small private server, or testing. The team may ask the Sandbox, gifts are
+ * given when asked, a person's grant is free and a draft may be rehearsed; the Sandbox is not for every
+ * player and the Developer key changes test characters only.
+ */
+export const RELAXED: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "test", rehearsals: "on", testList: "free" };
+/** What Developer sets: every switch at its loosest. Until #426 these were the values of the profile named Relaxed. */
+export const DEVELOPER: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "on", testList: "free" };
 /**
  * How a server behaved before rulesets: the Sandbox (the staff mode) for the team, gifts when asked,
  * a person's grant free, the admin level counts, everything an agent's tools give, code on,
  * rehearsals off (there were none), the test list as any setting. A running server is upgraded to
- * Custom with these (store migration 35), never to Official or Relaxed by itself.
+ * Custom with these (store migration 35), never to another profile by itself.
  */
 export const AS_BEFORE: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "off", testList: "free" };
 
-export const PRESETS: Record<Exclude<Ruleset, "custom">, Switches> = { official: OFFICIAL, relaxed: RELAXED };
+export type Preset = Exclude<Ruleset, "custom">;
+export const PRESETS: Record<Preset, Switches> = { official: OFFICIAL, relaxed: RELAXED, developer: DEVELOPER };
 
 /** The setting row of the ruleset, and of each switch under Custom. */
 export const RULESET_KEY = "ruleset";
@@ -184,6 +209,24 @@ export const switchKey = (id: SwitchId): string => `${RULESET_KEY}.${id}`;
 
 /** Who saved the rows a running server's upgrade wrote. */
 export const UPGRADE_BY = "upgrade";
+
+/**
+ * The row that says a profile was renamed by an upgrade (#426, store migration 43): its value is the
+ * name the profile was saved under. A server that had chosen Relaxed while Relaxed set every switch to
+ * its loosest is Developer now, with every switch as it was. Taken away by the next choice a person saves.
+ */
+export const RENAMED_KEY = `${RULESET_KEY}.was`;
+
+/**
+ * `relaxed` in the configuration (SWG_MCP_RULESET, or `ruleset` in the settings file) is refused at the
+ * start (#426): until 0.48 it set every switch to its loosest, which is `developer` now, and reading it
+ * as today's Relaxed would make a running server stricter without anyone choosing that. The sentence
+ * says what to write; undefined when the value is anything else.
+ */
+export function configuredProblem(ruleset: unknown): string | undefined {
+  if (typeof ruleset !== "string" || ruleset.trim().toLowerCase() !== "relaxed") return undefined;
+  return "the ruleset relaxed (SWG_MCP_RULESET, or ruleset in the settings file) is not read from the configuration: until version 0.48 it set every switch to its loosest, and that profile is named developer now. Write developer to keep this server as it was. Today's Relaxed (the Sandbox for the team, the Developer key on test characters only) is chosen on the Rules page, or written as custom with rules in the settings file.";
+}
 
 export const isRuleset = (v: unknown): v is Ruleset => typeof v === "string" && (RULESETS as readonly string[]).includes(v);
 
@@ -212,6 +255,8 @@ export interface RulesetNow {
   at?: string;
   /** What the configuration says, when it says something: shown beside what was saved. */
   configured?: Ruleset;
+  /** The name this profile was saved under before an upgrade renamed it (store migration 43): `relaxed`. */
+  renamedFrom?: string;
 }
 
 /** A setting row, as the store keeps it. */
@@ -257,7 +302,9 @@ export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config:
   if (row && isRuleset(row.value)) {
     const ruleset = row.value;
     const switches = ruleset === "custom" ? customOf((id) => saved[switchKey(id)]?.value) : PRESETS[ruleset];
-    return { ruleset, switches, from: "saved", by: row.by, at: row.updated, ...configured };
+    const was = saved[RENAMED_KEY];
+    const renamed = ruleset === "developer" && was?.by === UPGRADE_BY ? { renamedFrom: was.value } : {};
+    return { ruleset, switches, from: "saved", by: row.by, at: row.updated, ...configured, ...renamed };
   }
   if (config.ruleset) {
     const switches = config.ruleset === "custom" ? customOf((id) => config.rules?.[id]) : PRESETS[config.ruleset];
@@ -266,7 +313,7 @@ export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config:
   return { ruleset: "official", switches: OFFICIAL, from: "unset" };
 }
 
-/** The switches that a change from `before` to `after` loosens: toward Relaxed's value. */
+/** The switches that a change from `before` to `after` loosens: toward Developer's value. */
 export function loosened(before: Switches, after: Switches): SwitchId[] {
   return SWITCH_IDS.filter((id) => looseness(id, after[id]) > looseness(id, before[id]));
 }
@@ -303,7 +350,8 @@ export interface RulesetPlan {
  * with a sentence a person can act on.
  *
  * - `ruleset: null`: every row is taken away, and the configuration's ruleset (or Official) stands.
- * - Official or Relaxed: the row says so, and Custom's switch rows are taken away.
+ * - Official, Relaxed or Developer: the row says so, and Custom's switch rows are taken away.
+ * - Every change takes away the row that says an upgrade renamed the profile: a person has chosen since.
  * - Custom from another ruleset: every switch starts from the ruleset it was made from, and the
  *   switches given change some of them.
  * - Switches alone: only under Custom.
@@ -314,7 +362,7 @@ export function planRuleset(now: RulesetNow, change: RulesetChange, config: Rule
   if (asked === null) {
     if (switchesGiven) throw new RulesetProblem("Give either the ruleset or its switches, not both, when you go back to the configuration's.");
     const after = rulesetFrom({}, config);
-    return { writes: [[RULESET_KEY, undefined], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after: after.switches, ruleset: after.ruleset, loosens: loosened(now.switches, after.switches), cleared: true };
+    return { writes: [[RULESET_KEY, undefined], [RENAMED_KEY, undefined], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after: after.switches, ruleset: after.ruleset, loosens: loosened(now.switches, after.switches), cleared: true };
   }
   if (asked !== undefined && !isRuleset(asked)) throw new RulesetProblem(`The ruleset is one of ${RULESETS.join(", ")}.`);
   const ruleset: Ruleset = asked ?? now.ruleset;
@@ -331,20 +379,20 @@ export function planRuleset(now: RulesetNow, change: RulesetChange, config: Rule
   }
   if (ruleset !== "custom") {
     const after = PRESETS[ruleset];
-    return { writes: [[RULESET_KEY, ruleset], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after, ruleset, loosens: loosened(now.switches, after), cleared: false };
+    return { writes: [[RULESET_KEY, ruleset], [RENAMED_KEY, undefined], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after, ruleset, loosens: loosened(now.switches, after), cleared: false };
   }
   if (now.ruleset !== "custom" || now.from !== "saved") given = { ...now.switches, ...given };
   if (!Object.keys(given).length && now.ruleset === "custom" && now.from === "saved") throw new RulesetProblem("Nothing to save: the ruleset is Custom already. Give the switches to change.");
   const after = { ...now.switches, ...given } as Switches;
   const writes: Array<[string, string | undefined]> = [];
-  if (now.ruleset !== "custom" || now.from !== "saved") writes.push([RULESET_KEY, "custom"]);
+  if (now.ruleset !== "custom" || now.from !== "saved") writes.push([RULESET_KEY, "custom"], [RENAMED_KEY, undefined]);
   for (const id of SWITCH_IDS) if (given[id] !== undefined) writes.push([switchKey(id), given[id]]);
   return { writes, after, ruleset, loosens: loosened(now.switches, after), cleared: false };
 }
 
 /** A switch's value in words: "The team". */
 export function valueWords(id: SwitchId, value: string): SwitchValue {
-  return def(id).values.find((v) => v.value === value) ?? { value, label: value, means: "" };
+  return def(id).values.find((v) => v.value === value) ?? { value, label: value, means: "", allows: value };
 }
 
 /** One line for the activity log and the page's notice: what a change set. */
@@ -358,3 +406,21 @@ export function changeLine(before: RulesetNow, plan: RulesetPlan): string {
 
 /** A ruleset's name, for a refusal: "this server's ruleset (Official)". */
 export const rulesetNamed = (now: Pick<RulesetNow, "ruleset">): string => `this server's ruleset (${RULESET_WORDS[now.ruleset].label})`;
+
+/** One line of a profile's list on the Rules page: a tick for what it allows, a cross for what it refuses. */
+export interface RuleLine {
+  switch: SwitchId;
+  allowed: boolean;
+  text: string;
+}
+
+/** A switch value's line: its `allows` phrase with a tick, or its `refuses` phrase with a cross. */
+export function lineOf(id: SwitchId, value: string): RuleLine {
+  const v = valueWords(id, value);
+  return v.allows !== undefined ? { switch: id, allowed: true, text: v.allows } : { switch: id, allowed: false, text: v.refuses };
+}
+
+/** What a set of switches allows and refuses, one line for each switch, in the order of the Rules page's headings. */
+export function linesOf(switches: Switches): RuleLine[] {
+  return SWITCH_GROUPS.flatMap((g) => SWITCHES.filter((s) => s.group === g.id).map((s) => lineOf(s.id, switches[s.id])));
+}

@@ -49,8 +49,9 @@ One instance of the application serves one game server. A second server gets a s
    mode that holds every tool cannot be bound to a name everyone may use. One that gives the one
    who asks what they ask for (`forStaff`, the Sandbox, id `staff`) is bound no wider than the
    server's ruleset lets it (`packages/core/ruleset.ts`): nobody under Official, the team, or
-   everyone only when a person chose Relaxed or a Custom Sandbox for everyone, which asks for the
-   password again and is never set by an upgrade; `checkName` refuses a wider name and `routeTell`
+   everyone only when a person chose Developer or a Custom Sandbox for everyone, which asks for the
+   password again and is never set by an upgrade (the profiles are Official, Relaxed, Developer and
+   Custom; a profile that is renamed keeps every switch a server had, store migration 43); `checkName` refuses a wider name and `routeTell`
    refuses a tell to one kept from before. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
@@ -203,6 +204,9 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - The game is restarted only with nobody online and after a backup.
 - A new default must not make a running server less safe without saying so at the top of the
   changelog entry: the developer mode's "nobody is asked" is such a one.
+- A name that a store or a configuration already holds is never given another meaning in place: the
+  saved value is moved to the name that keeps what it meant (store migration 43, `relaxed` to
+  `developer`), and the configuration's is refused at the start with what to write (#426).
 - A tool's name says what it does and nothing about the kind of server: `status`, never a prefix
   for the driver or the era. One instance offers one driver's tools, and a host names them
   `<server name>__<tool>` by itself ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).

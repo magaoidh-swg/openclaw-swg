@@ -1,6 +1,7 @@
 // The ruleset (issue #322): what is read from the rows, what a change writes, and which changes loosen.
 import { describe, expect, it } from "vitest";
-import { AS_BEFORE, changeLine, loosened, OFFICIAL, planRuleset, RELAXED, RulesetProblem, rulesetConfig, rulesetFrom, SWITCHES, SWITCH_IDS, type SettingRow } from "./ruleset.ts";
+import { ALWAYS_HELD, AS_BEFORE, changeLine, configuredProblem, DEVELOPER, linesOf, loosened, OFFICIAL, planRuleset, PRESETS, RELAXED, RENAMED_KEY, RulesetProblem, RULESETS, RULESET_WORDS, rulesetConfig, rulesetFrom, SWITCH_GROUPS, SWITCHES, SWITCH_IDS, type SettingRow, type SwitchDef } from "./ruleset.ts";
+import { webRuleset } from "./ruleset-now.ts";
 
 const row = (value: string, by = "operator"): SettingRow => ({ value, by, updated: "2026-12-17T10:00:00.000Z" });
 const upgraded: Record<string, SettingRow> = {
@@ -32,14 +33,97 @@ describe("the ruleset as it stands", () => {
     expect(rulesetConfig("lenient", [])).toEqual({});
   });
 
-  it("orders every switch's values strictest first: Official sets the first, Relaxed the last", () => {
+  it("orders every switch's values strictest first: Official sets the first, Developer the last, Relaxed one between", () => {
+    const at = (s: (typeof SWITCHES)[number], v: string) => s.values.findIndex((x) => x.value === v);
     for (const s of SWITCHES) {
       expect(OFFICIAL[s.id]).toBe(s.values[0].value);
-      expect(RELAXED[s.id]).toBe(s.values[s.values.length - 1].value);
+      expect(DEVELOPER[s.id]).toBe(s.values[s.values.length - 1].value);
+      expect(at(s, RELAXED[s.id])).toBeGreaterThanOrEqual(0);
       expect(s.values.map((v) => v.value)).toContain(AS_BEFORE[s.id]);
       expect(s.what.length).toBeGreaterThan(20);
-      expect(s.refuses.length).toBeGreaterThan(20);
+      // one line, and no quotation to read through
+      expect(s.whenRefused.length).toBeGreaterThan(20);
+      expect(s.whenRefused.length).toBeLessThan(120);
+      expect(SWITCH_GROUPS.map((g) => g.id)).toContain(s.group);
     }
+    expect(SWITCH_GROUPS.every((g) => SWITCHES.some((s) => s.group === g.id))).toBe(true);
+  });
+
+  it("has four profiles (#426): Developer is what Relaxed was, and Relaxed stands between Official and Developer", () => {
+    expect(RULESETS).toEqual(["official", "relaxed", "developer", "custom"]);
+    // exactly the values the profile named Relaxed set before #426
+    expect(DEVELOPER).toEqual({ sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "on", testList: "free" });
+    expect(RELAXED).toEqual({ sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "test", rehearsals: "on", testList: "free" });
+    // from Official to Relaxed to Developer nothing is made stricter, and each step loosens something
+    expect(loosened(RELAXED, OFFICIAL)).toEqual([]);
+    expect(loosened(DEVELOPER, RELAXED)).toEqual([]);
+    expect(loosened(OFFICIAL, RELAXED)).toEqual(["sandbox", "askedGifts", "byHand", "adminLevel", "agentGives", "rehearsals", "testList"]);
+    expect(loosened(RELAXED, DEVELOPER)).toEqual(["sandbox", "code"]);
+    expect(RULESETS.map((r) => RULESET_WORDS[r].means)).toEqual(["A community server, run as the original official servers were", "A small private server, or testing", "Everything unlocked", "Choose each switch"]);
+  });
+
+  it("gives every value of every switch one phrase, what it allows or what it refuses, and a profile its list from them", () => {
+    for (const s of SWITCHES as readonly SwitchDef[]) {
+      for (const v of s.values) {
+        const phrase = v.allows ?? v.refuses;
+        expect(phrase.length).toBeGreaterThan(10);
+        expect(phrase.length).toBeLessThan(70);
+        expect(phrase.endsWith(".")).toBe(false);
+        expect(v.allows === undefined).not.toBe(v.refuses === undefined);
+      }
+      // the strictest value refuses and the loosest allows
+      expect(s.values[0]?.refuses).toBeDefined();
+      expect(s.values.at(-1)?.allows).toBeDefined();
+    }
+    expect(linesOf(OFFICIAL).every((l) => !l.allowed)).toBe(true);
+    expect(linesOf(DEVELOPER).every((l) => l.allowed)).toBe(true);
+    // a line for each switch, in the order of the page's headings, so that two profiles read line against line
+    expect(linesOf(RELAXED)).toEqual([
+      { switch: "sandbox", allowed: true, text: "The Sandbox, for the team" },
+      { switch: "adminLevel", allowed: true, text: "Names that answer the team alone" },
+      { switch: "askedGifts", allowed: true, text: "Gifts because a player asked" },
+      { switch: "byHand", allowed: true, text: "A grant by hand without approval" },
+      { switch: "agentGives", allowed: true, text: "Gifts that were not earned in game" },
+      { switch: "code", allowed: false, text: "The Developer key, on more than test characters" },
+      { switch: "rehearsals", allowed: true, text: "Rehearsing a draft in game" },
+      { switch: "testList", allowed: true, text: "Adding a test character without the password" },
+    ]);
+    expect(linesOf(OFFICIAL).map((l) => l.switch)).toEqual(linesOf(DEVELOPER).map((l) => l.switch));
+  });
+
+  it("gives the Rules page each profile's list, what Developer still holds, and what each profile sets for a switch", () => {
+    const view = webRuleset(rulesetFrom({ ruleset: row("relaxed") }));
+    expect(view.rulesets.map((r) => [r.id, r.lines.length, r.holds])).toEqual([["official", 8, undefined], ["relaxed", 8, undefined], ["developer", 8, [...ALWAYS_HELD]], ["custom", 0, undefined]]);
+    expect(ALWAYS_HELD).toHaveLength(3);
+    expect(view.groups.map((g) => g.title)).toEqual(["Who agents answer", "Gifts", "Development and testing"]);
+    const sandbox = view.switches.find((s) => s.id === "sandbox");
+    expect(sandbox).toMatchObject({ group: "answers", value: "team", sets: { official: "nobody", relaxed: "team", developer: "everyone" } });
+    expect(sandbox?.values.map((v) => [v.value, v.allowed])).toEqual([["nobody", false], ["team", true], ["everyone", true]]);
+    for (const s of view.switches) for (const p of ["official", "relaxed", "developer"] as const) expect(s.sets[p]).toBe(PRESETS[p][s.id]);
+  });
+});
+
+describe("a server that chose Relaxed before #426", () => {
+  // as store migration 43 leaves it: the row says developer, with who chose it, and a row says the upgrade renamed it
+  const migrated = { ruleset: row("developer"), [RENAMED_KEY]: row("relaxed", "upgrade") };
+
+  it("is Developer with every switch as it was, and says it was renamed", () => {
+    expect(rulesetFrom(migrated)).toMatchObject({ ruleset: "developer", switches: DEVELOPER, from: "saved", by: "operator", renamedFrom: "relaxed" });
+    // a row a person could not have written by a choice says nothing, and neither does one beside another profile
+    expect(rulesetFrom({ ruleset: row("developer"), [RENAMED_KEY]: row("relaxed") }).renamedFrom).toBeUndefined();
+    expect(rulesetFrom({ ruleset: row("official"), [RENAMED_KEY]: row("relaxed", "upgrade") }).renamedFrom).toBeUndefined();
+  });
+
+  it("loses the note with the next choice a person saves, whatever it is", () => {
+    const now = rulesetFrom(migrated);
+    for (const change of [{ ruleset: "relaxed" }, { ruleset: "official" }, { ruleset: "custom" }, { ruleset: null }]) expect(planRuleset(now, change).writes).toContainEqual([RENAMED_KEY, undefined]);
+    // choosing today's Relaxed from there makes the server stricter, and asks nothing
+    expect(planRuleset(now, { ruleset: "relaxed" })).toMatchObject({ after: RELAXED, loosens: [] });
+  });
+
+  it("refuses relaxed in the configuration with what to write, and nothing else", () => {
+    for (const v of ["relaxed", " Relaxed "]) expect(configuredProblem(v)).toMatch(/Write developer to keep this server as it was/);
+    for (const v of ["official", "developer", "custom", "lenient", undefined, 3]) expect(configuredProblem(v)).toBeUndefined();
   });
 });
 
@@ -53,9 +137,13 @@ describe("a change", () => {
     expect(plan.loosens).toEqual([]);
   });
 
-  it("to Relaxed loosens every switch Custom-as-before held tighter", () => {
-    expect(planRuleset(now, { ruleset: "relaxed" }).loosens).toEqual(["sandbox", "rehearsals"]);
-    expect(planRuleset(rulesetFrom({}), { ruleset: "relaxed" }).loosens).toEqual(SWITCH_IDS);
+  it("to Developer loosens every switch Custom-as-before held tighter; to Relaxed only what Relaxed sets looser", () => {
+    expect(planRuleset(now, { ruleset: "developer" }).loosens).toEqual(["sandbox", "rehearsals"]);
+    expect(planRuleset(rulesetFrom({}), { ruleset: "developer" }).loosens).toEqual(SWITCH_IDS);
+    // Relaxed against a server as it behaved before rulesets: a rehearsal is new, the Developer key is held tighter
+    expect(planRuleset(now, { ruleset: "relaxed" })).toMatchObject({ loosens: ["rehearsals"], after: RELAXED });
+    // from Developer every other profile is stricter or the same, and asks nothing
+    for (const to of ["official", "relaxed"]) expect(planRuleset(rulesetFrom({ ruleset: row("developer") }), { ruleset: to }).loosens).toEqual([]);
   });
 
   it("of one switch under Custom writes that switch alone, and says whether it loosens", () => {
@@ -71,15 +159,15 @@ describe("a change", () => {
     const plan = planRuleset(official, { ruleset: "custom", switches: { code: "on" } });
     expect(plan.after).toEqual({ ...OFFICIAL, code: "on" });
     expect(plan.writes).toContainEqual(["ruleset", "custom"]);
-    expect(plan.writes.filter(([k]) => k.startsWith("ruleset."))).toHaveLength(SWITCH_IDS.length);
+    expect(plan.writes.filter(([k]) => SWITCH_IDS.some((id) => k === `ruleset.${id}`))).toHaveLength(SWITCH_IDS.length);
     expect(plan.loosens).toEqual(["code"]);
   });
 
   it("back to the configuration takes every row away", () => {
-    const plan = planRuleset(now, { ruleset: null }, { ruleset: "relaxed" });
+    const plan = planRuleset(now, { ruleset: null }, { ruleset: "developer" });
     expect(plan.cleared).toBe(true);
     expect(plan.writes.every(([, v]) => v === undefined)).toBe(true);
-    expect(plan.after).toEqual(RELAXED);
+    expect(plan.after).toEqual(DEVELOPER);
     expect(planRuleset(now, { ruleset: null }).after).toEqual(OFFICIAL);
   });
 
@@ -91,8 +179,8 @@ describe("a change", () => {
     expect(() => planRuleset(now, { ruleset: "custom" })).toThrow(/Nothing to save/);
   });
 
-  it("loosens when any switch moves toward Relaxed's value", () => {
+  it("loosens when any switch moves toward Developer's value", () => {
     expect(loosened(OFFICIAL, AS_BEFORE)).toEqual(["sandbox", "askedGifts", "byHand", "adminLevel", "agentGives", "code", "testList"]);
-    expect(loosened(RELAXED, OFFICIAL)).toEqual([]);
+    expect(loosened(DEVELOPER, OFFICIAL)).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@
  * (packages/web/api.ts). The web application shows what this driver's tools make possible.
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { configuredProblem } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { readFileSync } from "node:fs";
 import { createAgents, offText } from "../../packages/core/agents.js";
@@ -110,6 +111,9 @@ async function main(): Promise<void> {
   if (env.SWG_MCP_DATABASE_URL?.trim()) config.databaseUrl = env.SWG_MCP_DATABASE_URL.trim();
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
+  // `relaxed` named every switch at its loosest until 0.48 (#426): refused with what to write, never read as a narrower or a wider one
+  const renamed = configuredProblem(config.ruleset);
+  if (renamed) fail(renamed);
   if (env.SWG_MCP_STATE_DIR) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   const settings = resolveSettings(config);
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);

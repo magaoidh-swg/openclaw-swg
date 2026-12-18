@@ -1,13 +1,14 @@
-// Rules: what this server allows at all, for everyone (#322). One choice, Official, Relaxed or Custom,
-// and under Custom each switch. The service holds each switch on every call; loosening asks for the
-// web application's password again, and an open deployment sets it in the configuration instead.
+// Rules: what this server allows at all, for everyone (#322, #426). Four profiles, Official, Relaxed, Developer or
+// Custom, each a card with a tick for what it allows and a cross for what it refuses, and under Custom each switch.
+// Every line comes from the service (packages/core/ruleset.ts): the page writes none of them. The service holds each
+// switch on every call; loosening asks for the web application's password again.
 import { useEffect, useState } from "react";
+import { Check, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAgain } from "@/components/password-again";
 import { TestCharacters } from "@/components/agent-parts";
@@ -16,7 +17,7 @@ import { api, type ModeList } from "@/lib/api";
 import { useHas } from "@/lib/server";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { choiceButton, loosens, rulesSource, wouldChange, type RulesView } from "@/lib/rules";
+import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, type RuleLine, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
 
 type Change = { ruleset?: string | null; switches?: Record<string, string> };
@@ -29,7 +30,7 @@ function useSave(onSaved: (v: RulesView) => void) {
     try {
       const v = await again((password) => api.saveRuleset({ ...change, ...(password ? { password } : {}) }));
       onSaved(v);
-      toast.success(v.line ? `${v.line[0]?.toUpperCase()}${v.line.slice(1)}. It holds from the next call on.` : "Saved.");
+      toast.success(v.line ? `${v.line[0]?.toUpperCase()}${v.line.slice(1)}.` : "Saved.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -40,7 +41,7 @@ function useSave(onSaved: (v: RulesView) => void) {
 
 /**
  * The switches a server can use (#330): a rehearsal needs stories, and the test list a Tester key. One that cannot hold
- * anything on this server is not shown, here or in what a ruleset would change.
+ * anything on this server is not shown, here or in a profile's list.
  */
 export function useShownSwitches(): (v: RulesView) => RulesView {
   const there = useHas();
@@ -49,44 +50,67 @@ export function useShownSwitches(): (v: RulesView) => RulesView {
   return (v) => ({ ...v, switches: v.switches.filter((s) => (s.id !== "rehearsals" || there("stories")) && (s.id !== "testList" || tester)) });
 }
 
-/** The three rulesets, each with what choosing it would change. */
+/** A green tick for what is allowed, a red cross for what is refused, said in words to a screen reader. */
+export function Mark({ allowed }: { allowed: boolean }) {
+  return (
+    <>
+      {allowed ? <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <X aria-hidden className="mt-0.5 size-4 shrink-0 text-red-600" />}
+      <span className="sr-only">{allowed ? "Allowed: " : "Refused: "}</span>
+    </>
+  );
+}
+
+/** A list of what is allowed and refused. */
+function Lines({ lines }: { lines: RuleLine[] }) {
+  return (
+    <ul className="flex flex-col gap-1 text-sm">
+      {lines.map((l) => (
+        <li key={l.switch} className="flex items-start gap-2">
+          <Mark allowed={l.allowed} />
+          <span>{l.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The four profiles, a card each: who it is for, what it allows and refuses, and the button that chooses it. */
 export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
   const { save, busy } = useSave(onSaved);
   const v = useShownSwitches()(all);
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {v.rulesets.map((r) => {
         const current = v.ruleset === r.id;
-        const changes = r.id === "custom" ? [] : wouldChange(v, r.id);
+        const lines = profileLines(v, r);
+        const button = choiceButton(v, r);
         return (
-          <Card key={r.id} className={current ? "border-primary" : undefined} aria-current={current ? "true" : undefined}>
+          <Card key={r.id} className={current ? "ring-2 ring-primary" : undefined} aria-current={current ? "true" : undefined}>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                 {r.label}
                 {current ? <Badge>This server</Badge> : null}
               </CardTitle>
-              <CardDescription>{r.means}</CardDescription>
+              <CardDescription className="xl:min-h-10">{r.means}</CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              {r.id === "custom" ? (
-                <p className="text-sm">{current ? "Choose each switch below." : `Every switch starts as it is now, under ${v.rulesets.find((x) => x.id === v.ruleset)?.label ?? v.ruleset}, and you change the ones you want.`}</p>
-              ) : current ? null : changes.length ? (
+            <CardContent className="flex flex-1 flex-col gap-3">
+              {lines.length ? <Lines lines={lines} /> : null}
+              {r.holds?.length ? (
                 <div className="flex flex-col gap-1">
-                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Choosing it changes</p>
-                  <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
-                    {changes.map((c) => (
-                      <li key={c.title}>
-                        {c.title}: {c.from} → {c.to}
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Still holds</p>
+                  <ul className="flex flex-col gap-1 text-sm">
+                    {r.holds.map((h) => (
+                      <li key={h} className="flex items-start gap-2">
+                        <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                        <span>{h}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
-              ) : (
-                <p className="text-sm">Choosing it changes no switch: they are already as it sets them.</p>
-              )}
-              {choiceButton(v, r) ? (
-                <Button size="sm" variant={r.id === "relaxed" ? "outline" : "default"} disabled={busy} onClick={() => void save({ ruleset: r.id })}>
-                  {choiceButton(v, r)}
+              ) : null}
+              {button ? (
+                <Button size="sm" className="mt-auto" variant={current ? "outline" : "default"} disabled={busy} onClick={() => void save({ ruleset: r.id })}>
+                  {button}
                 </Button>
               ) : null}
             </CardContent>
@@ -97,63 +121,53 @@ export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesVi
   );
 }
 
-/** One switch: what it does, its value, what each value means, and what a person sees when it refuses. */
-function SwitchCard({ s, v, onSaved }: { s: RulesView["switches"][number]; v: RulesView; onSaved: (v: RulesView) => void }) {
+/** One switch, a row: its value (a select under Custom, else a badge), each value with its tick or cross, and what a refusal looks like. */
+function SwitchRow({ s, v, onSaved }: { s: RulesView["switches"][number]; v: RulesView; onSaved: (v: RulesView) => void }) {
   const { save, busy } = useSave(onSaved);
   const value = s.values.find((x) => x.value === s.value);
   const editable = v.actions && v.ruleset === "custom";
   return (
-    <Card id={`switch-${s.id}`} className="scroll-mt-4">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          {s.title}
-          {editable ? null : <Badge variant="secondary">{value?.label ?? s.value}</Badge>}
-          {s.held ? null : <Badge variant="outline">Not held by this version yet</Badge>}
-        </CardTitle>
-        <CardDescription>{s.what}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <div id={`switch-${s.id}`} className="grid scroll-mt-4 gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[17rem_1fr]">
+      <div className="flex flex-col items-start gap-2">
+        <h3 className="text-sm font-medium">{s.title}</h3>
         {editable ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Label htmlFor={`value-${s.id}`} className="sr-only">
-              {s.title}
-            </Label>
-            <Select value={s.value} disabled={busy} onValueChange={(x) => void save({ switches: { [s.id]: x } })}>
-              <SelectTrigger id={`value-${s.id}`} className="w-64" aria-label={s.title}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {s.values.map((x) => (
-                  <SelectItem key={x.value} value={x.value}>
-                    {x.label}
-                    {loosens(s, x.value) ? " (asks for the password)" : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-        <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
+          <Select value={s.value} disabled={busy} onValueChange={(x) => void save({ switches: { [s.id]: x } })}>
+            <SelectTrigger size="sm" className="w-56" aria-label={s.title}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {s.values.map((x) => (
+                <SelectItem key={x.value} value={x.value}>
+                  {x.label}
+                  {loosens(s, x.value) ? " (looser)" : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <Badge variant="secondary">{value?.label ?? s.value}</Badge>
+        )}
+        {s.held ? null : <Badge variant="outline">Not held by this version yet</Badge>}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <ul className="flex flex-col gap-1 text-sm">
           {s.values.map((x) => (
-            <div key={x.value} className="contents">
-              <dt className={x.value === s.value ? "font-medium" : "text-muted-foreground"}>
-                {x.label}
-                {x.value === s.official ? " (Official)" : x.value === s.relaxed ? " (Relaxed)" : ""}
-              </dt>
-              <dd className={x.value === s.value ? "" : "text-muted-foreground"}>{x.means}</dd>
-            </div>
+            <li key={x.value} title={x.means} className={`flex items-start gap-2 ${x.value === s.value ? "" : "text-muted-foreground"}`} aria-current={x.value === s.value ? "true" : undefined}>
+              <Mark allowed={x.allowed ?? false} />
+              <span>
+                <span className={x.value === s.value ? "font-medium" : undefined}>{x.label}</span>: {x.line}
+              </span>
+            </li>
           ))}
-        </dl>
-        <p className="text-sm">
-          <span className="font-medium">When it refuses: </span>
-          {s.refuses}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {s.held ? "Checked " : "Saved and shown now; checked once this part is built: "}
-          {s.heldWhere.charAt(0).toLowerCase() + s.heldWhere.slice(1)}
-        </p>
-      </CardContent>
-    </Card>
+        </ul>
+        {s.whenRefused ? (
+          <p className="text-xs text-muted-foreground">
+            <span className="font-medium">When it refuses: </span>
+            {s.whenRefused}
+          </p>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -164,60 +178,45 @@ export function RulesPage() {
   useEffect(() => setSaved(undefined), [loaded.data]);
   const { save, busy } = useSave(setSaved);
   return (
-    <Page
-      title="Rules"
-      hint="Choose what this server allows at all, for its agents, for the people who run it and for the programs connected to it: Official, Relaxed, or under Custom each switch on its own. Below them is the list of test characters. Every switch is checked on every call; none is a sentence in a prompt."
-    >
+    <Page title="Rules" hint="What this server allows, for everyone.">
       <Loading of={loaded}>
         {(first: RulesView) => {
           const v = shown(saved ?? first);
-          const now = v.rulesets.find((r) => r.id === v.ruleset);
           return (
             <>
               {v.actions ? null : <ActionsOff />}
-              <Section title="This server's ruleset">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg">{now?.label ?? v.ruleset}</CardTitle>
-                    <CardDescription>{now?.means}</CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-2">
+              <Section title="Profile">
+                <Choice v={saved ?? first} onSaved={setSaved} />
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <div className="flex flex-col gap-0.5">
                     <p className="text-sm">{rulesSource(v, when)}</p>
+                    <p className={v.open ? "text-sm text-amber-600 dark:text-amber-400" : "text-xs text-muted-foreground"} role={v.open ? "note" : undefined}>
+                      {looserLine(v)}
+                    </p>
                     {(v.notes ?? []).map((n) => (
                       <p key={n} className="text-sm text-amber-600 dark:text-amber-400" role="note">
                         {n}
                       </p>
                     ))}
-                    {v.open ? (
-                      <p className="text-sm text-amber-600 dark:text-amber-400" role="note">
-                        This web application has no password, so here a rule can be made stricter and never looser: a choice that loosens one is refused. To loosen them, whoever runs this application sets SWG_MCP_RULESET (official,
-                        relaxed or custom; under custom, the rules in the settings file) and then presses &quot;Use the configuration&quot; here, or sets a password (SWG_MCP_WEB_PASSWORD), which this page then asks for.
-                      </p>
-                    ) : v.access === "private" ? (
-                      <p className="text-xs text-muted-foreground">This web application is declared private (SWG_MCP_WEB=private): only the owner can reach it, so making the rules looser asks for nothing more. Every change is recorded with who made it.</p>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">Making the rules looser (Relaxed, or a switch toward it) asks for the web application&apos;s password again. Making them stricter asks nothing.</p>
-                    )}
-                    {v.actions && v.from === "saved" ? (
-                      <div>
-                        <Button size="sm" variant="outline" disabled={busy} onClick={() => void save({ ruleset: null })} title="Take away what was saved here: the configuration's ruleset, or Official, stands">
-                          Use the configuration
-                        </Button>
-                      </div>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              </Section>
-              <Section title="Choose">
-                <Choice v={v} onSaved={setSaved} />
-              </Section>
-              <Section title={v.ruleset === "custom" ? "The switches: choose each" : `The switches, as ${now?.label ?? v.ruleset} sets them`}>
-                <div className="flex flex-col gap-4">
-                  {v.switches.map((s) => (
-                    <SwitchCard key={s.id} s={s} v={v} onSaved={setSaved} />
-                  ))}
+                  </div>
+                  {v.actions && v.from === "saved" ? (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void save({ ruleset: null })}>
+                      Use the configuration
+                    </Button>
+                  ) : null}
                 </div>
               </Section>
+              {grouped(v).map((g) => (
+                <Section key={g.id} title={g.title}>
+                  <Card>
+                    <CardContent className="flex flex-col divide-y">
+                      {g.switches.map((s) => (
+                        <SwitchRow key={s.id} s={s} v={v} onSaved={setSaved} />
+                      ))}
+                    </CardContent>
+                  </Card>
+                </Section>
+              ))}
               <TestList />
             </>
           );
@@ -226,6 +225,13 @@ export function RulesPage() {
     </Page>
   );
 }
+
+/** What being on the test list means: the same ticks and crosses as a profile's card. */
+const TEST_LIST_LINES: RuleLine[] = [
+  { switch: "tester", allowed: true, text: "A Tester key may change them, and nobody else" },
+  { switch: "exempt", allowed: true, text: "Exempt from the switches above" },
+  { switch: "players", allowed: false, text: "A player's character, or a protected one" },
+];
 
 /**
  * The test list (#328: from the Modes page): who a Tester key may change, and who the ruleset exempts. Kept with the QA
@@ -240,14 +246,11 @@ function TestList() {
   useScrollToHash(Boolean(qa));
   if (!list || !qa) return null;
   return (
-    <section id="test-list" className="flex scroll-mt-4 flex-col gap-3">
-      <h2 className="text-sm font-medium">The test list</h2>
+    <section id="test-list" className="flex scroll-mt-4 flex-col gap-2">
+      <h2 className="text-sm font-medium text-muted-foreground">Test list</h2>
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-6">
-          <p className="text-sm">
-            Characters made for trying a change: a coding agent with a Tester key may change them and nobody else, and the ruleset&apos;s switches do not hold them. Put the characters of a test account here, never a player&apos;s. A protected
-            character cannot be one.
-          </p>
+        <CardContent className="flex flex-col gap-3">
+          <Lines lines={TEST_LIST_LINES} />
           <TestCharacters mode={qa} actions={list.actions} onSaved={setSaved} />
         </CardContent>
       </Card>

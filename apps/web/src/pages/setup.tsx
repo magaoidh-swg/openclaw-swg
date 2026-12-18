@@ -156,7 +156,6 @@ export function SetupPage() {
           ) : s.id === "rules" ? (
             rules.data ? (
               <>
-                <p>What this server allows at all, for everyone. Official gives nobody what they did not earn; Relaxed lets anyone ask for anything; Custom chooses each switch. Each is explained on the Rules page, and can be changed there.</p>
                 <Choice
                   v={rules.data}
                   onSaved={() => {

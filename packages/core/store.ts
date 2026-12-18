@@ -1681,6 +1681,22 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `update ticket set state = 'closed', updated = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where closed_as is not null and state <> 'closed'`,
     ],
   },
+  // 43: the profile named Relaxed is narrower (issue #426), and the one that sets every switch to its loosest is
+  // Developer. A server whose saved ruleset is `relaxed` chose those loosest values: its row becomes `developer`, so
+  // every switch stays exactly as it was, neither wider nor narrower, and the row keeps who chose it and when. A row
+  // `ruleset.was` saved by `upgrade` says the upgrade renamed it; the next choice a person saves takes it away. A
+  // store with another ruleset, or none, is not touched. Rows of the table of 13.
+  {
+    id: 43,
+    sqlite: [
+      `insert into setting (k, v, saved_by, updated) select 'ruleset.was', 'relaxed', 'upgrade', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where exists (select 1 from setting where k = 'ruleset' and v = 'relaxed') on conflict (k) do nothing`,
+      `update setting set v = 'developer' where k = 'ruleset' and v = 'relaxed'`,
+    ],
+    postgres: [
+      `insert into setting (k, v, saved_by, updated) select 'ruleset.was', 'relaxed', 'upgrade', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where exists (select 1 from setting where k = 'ruleset' and v = 'relaxed') on conflict (k) do nothing`,
+      `update setting set v = 'developer' where k = 'ruleset' and v = 'relaxed'`,
+    ],
+  },
 ];
 
 const EVENT_RUN_COLUMNS = "event, state, herald, reward, rule, opened, closed, boot, alive, result, updated";

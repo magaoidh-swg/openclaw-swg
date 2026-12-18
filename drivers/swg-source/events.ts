@@ -33,7 +33,7 @@ export interface EventDeps {
   /** Why the game's database cannot be read (a setting is missing); undefined when it can. */
   dbUnset: () => string | undefined;
   sqlplus?: (script: string, signal?: AbortSignal) => Promise<{ code: number; out: string }>;
-  /** The ruleset's name now: official, relaxed or custom. */
+  /** The ruleset's name now: official, relaxed, developer or custom. */
   ruleset: () => Promise<string>;
   /** Bring the world in line now (a herald placed or taken out). */
   syncWorld: () => void;

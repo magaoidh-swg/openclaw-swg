@@ -93,14 +93,14 @@ Settings in the JSON file:
 
 ### The ruleset
 
-What the server allows at all, for everyone: Official, Relaxed or Custom
+What the server allows at all, for everyone: Official, Relaxed, Developer or Custom
 ([design](design/game-master.md#what-the-server-allows-at-all-the-ruleset)). It is chosen on the
 Rules page of the web application and kept in the store. Until a person saves one there, the
 configuration's stands, for both drivers:
 
 | Setting | Values | |
 |---|---|---|
-| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `relaxed`, `custom` | The environment variable wins over the file. Unset: Official |
+| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `developer`, `custom` | The environment variable wins over the file. Unset: Official. `relaxed` is refused and the service does not start: until 0.48 it named every switch at its loosest, which is `developer`, and reading it as the Relaxed of the Rules page would make a running server stricter with nobody choosing that. Relaxed is chosen on the Rules page, or written as `custom` with `rules`: `sandbox` `team`, `code` `test`, and every other switch at its loosest |
 | `rules` in the settings file | An object with a value for each switch: `sandbox` (`nobody`, `team`, `everyone`), `askedGifts` (`never`, `yes`), `byHand` (`held`, `free`), `adminLevel` (`no`, `yes`), `agentGives` (`earned`, `anything`), `code` (`test`, `on`), `rehearsals` (`off`, `on`), `testList` (`held`, `free`) | Read under `custom` only. A switch left out, or a value the service does not know, is Official's |
 
 A server upgraded from before rulesets has its ruleset saved in the store by the upgrade (Custom,

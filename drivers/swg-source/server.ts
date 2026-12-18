@@ -141,7 +141,7 @@ export interface NgeSettings {
   backupSchema: string;
   /** eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
-  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
+  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, developer, custom; `relaxed` is refused at the start, packages/core/ruleset.ts `configuredProblem`), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
   ruleset?: Ruleset;
   /** Under the configuration's Custom: a value for each switch; a switch left out is Official's. */
   rules?: Partial<Record<SwitchId, string>>;
