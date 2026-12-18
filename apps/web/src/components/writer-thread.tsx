@@ -75,6 +75,6 @@ function Welcome() {
 const THREAD: ThreadComponents = { Welcome, ComposerExtra: Making, ComposerEnd: Model, ComposerNote: Problem };
 
 /** The thread of the one conversation. Whatever holds it has a height of its own. */
-export function WriterThread({ autoFocus }: { autoFocus?: boolean }) {
-  return <Thread components={THREAD} autoFocus={autoFocus} />;
+export function WriterThread({ autoFocus, focusOnRunStart }: { autoFocus?: boolean; focusOnRunStart?: boolean }) {
+  return <Thread components={THREAD} autoFocus={autoFocus} focusOnRunStart={focusOnRunStart} />;
 }

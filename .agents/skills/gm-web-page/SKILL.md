@@ -439,6 +439,19 @@ There is one assistant-ui runtime in the application, in `WriterProvider`
   on a 1280 pixel window that showed them in a row. Nothing moves while the panel is closed. `sm:` and `md:` stay: under
   1280 pixels the panel lies over the page. A dialog, a sheet and a popover are drawn outside `<main>`: inside
   them a container class of `main` never applies, so keep the window's classes there.
+- **The composer takes the keyboard when a turn starts** (assistant-ui's `unstable_focusOnRunStart`, on by
+  default). In the panel a turn also starts outside the thread, from a form's box or **Suggest**, and the
+  person must stay where they pressed: the panel's thread has it off (`focusOnRunStart` of `Thread`), and
+  `reveal()` opens the panel without giving it the keyboard.
+- **With the scripted model the thread may not scroll to a new ask** in a long conversation: the newest ask
+  stays at the bottom edge with the arrow down over it. It is the trial's model, not the page: the thread
+  scrolls the ask to the top over some 300 ms, the **Reasoning** block locks the scroll for 200 ms while it
+  opens (`useScrollLock`), and a model that streams its first thought within that time freezes the scroll
+  where it is. With 0.9 seconds before each answer (a hosted model takes longer) the ask is at the top every
+  time. To see it in a trial, put `await asyncio.sleep(0.9)` at the start of `ScriptedModel.stream` in your
+  copy of `apps/studio/tests/form_trial.py`.
+- **A route change is not instant in a browser test**: after a click on a link of the menu, the page you
+  left is still there for a moment, with its box. Wait for something only the new page has before you type.
 - **In a browser test** the box and its field share a label: `getByRole("textbox", { name: "Describe what you
   want" })` is the field, and the panel is `#writer-panel` (`getByRole("complementary", { name: "The Writer"
   })`). The panel's own composer is the textbox inside it.

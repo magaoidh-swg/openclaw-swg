@@ -204,7 +204,7 @@ Studio's side, a headless browser on the page's).
   turn's form tool calls are taken (`FormTurn.calls`). A tool that threw arrives as
   `output.type` `error-text` or `error-json`, and the Writer reads it as a failed call.
 - **An ask from a form is a turn of the person's conversation** (#481): the chat route stores it as
-  any message, so the conversation is listed and kept. Releases 0.52 and 0.53 gave each box a
+  any message, so the conversation is listed and kept. Releases 0.52 to 0.54 gave each box a
   conversation of its own and stored its asks with the part `FORM_PART` (`db.py`); nothing writes
   that part now. Those conversations are still in stores: `ONLY_FORM_ASKS` is the one rule for
   "every ask in it has the mark", `list_conversations` leaves such a conversation out and
