@@ -130,6 +130,22 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   three fields exactly so and a new form gets both. A planet that has not started is listed and
   cannot be chosen.
 
+## A form with rules of its own
+
+- **The rules live in one file with no imports** (`apps/web/src/lib/arc-form.ts` for the arc form),
+  and a test in `packages/web/` holds them to the service's own check: every limit equal to the
+  service's constant, and every "one wrong thing" case refused by both. A rule changed in
+  `packages/core` then fails that test until the form follows.
+- A problem carries the path of its field (`data.phases.0.rewards.1.count`), its reason, and whether
+  it is only an empty field: a wrong value is said on the field at once, an empty one after the
+  person has left it, and all of them in the list under the save button, which stays off until
+  the list is empty.
+- **A button that writes into another component's field** (a slot at the cursor) sets the value with
+  the element's native setter and sends an `input` event, so React sees it; `onMouseDown` with
+  `preventDefault` keeps the field's focus and cursor.
+- The web application's type check is `bun x tsc -b` in `apps/web`. `npx tsc` there installs a
+  package of that name that is not the compiler.
+
 ## Trying it in a browser
 
 The repository has no browser test runner. A page is tried by hand or with a headless browser

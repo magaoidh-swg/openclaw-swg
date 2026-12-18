@@ -27,6 +27,7 @@ import {
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { createResources, type Resources } from "./resources.js";
+import { parseWarRegions, type WarRegion } from "../../packages/core/world.js";
 import { askOver, newsUrlOf, writeOver } from "./voice.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
@@ -258,6 +259,8 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   gm: Gm;
   /** The resource report: read from the game's database on a timer, kept in the store (resources.ts). */
   resources: Resources;
+  /** The game's war score categories, from its own table; empty when it cannot be read. Never throws. */
+  warRegions(signal?: AbortSignal): Promise<WarRegion[]>;
 }
 
 function clip(text: string, max = 1500): string {
@@ -358,6 +361,25 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     // a reading may show a type an approved arc pattern waits for: its draft is written for a person
     afterReading: () => void gm().draftFromPatterns().catch((e: unknown) => console.error(`[swg-gamemaster] arc patterns: ${e instanceof Error ? e.message : String(e)}`)),
   });
+
+  /** The game's war score categories: every row is one a push on the war score may name (the bridge's gcw verb). */
+  const WAR_SCORE_TABLE = "dsrc/sku.0/sys.server/compiled/game/datatables/gcw/gcw_score_category.tab";
+  /** The war score table is the game's own file: read once a day, and again after five minutes when it could not be read. */
+  let warKept: { at: number; rows: WarRegion[] } | undefined;
+  async function warRegions(signal?: AbortSignal): Promise<WarRegion[]> {
+    if (warKept && clock.now() - warKept.at < (warKept.rows.length ? 24 * 60 * 60_000 : 5 * 60_000)) return warKept.rows;
+    let rows: WarRegion[] = [];
+    try {
+      if (settings.serverContainer !== undefined) {
+        const r = await run(settings.serverContainer, ["cat", "--", inMain(WAR_SCORE_TABLE)], { signal, allowFail: true });
+        if (r.code === 0) rows = parseWarRegions(r.stdout);
+      }
+    } catch {
+      // the cluster container is not there: no list, and the form says so
+    }
+    warKept = { at: clock.now(), rows };
+    return rows;
+  }
 
   async function online(signal?: AbortSignal): Promise<OnlineReplay> {
     const name = need("serverContainer");
@@ -1086,6 +1108,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     },
 
     resources,
+    warRegions,
   };
   return api;
 }

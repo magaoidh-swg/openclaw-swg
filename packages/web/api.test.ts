@@ -369,6 +369,30 @@ describe("the operator's actions", () => {
     expect(said.actions).toBe(false);
   });
 
+  it("lists the game's resource classes and war regions for the arc form, and says why when it has none", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const serve = async (o: Partial<Parameters<typeof createWeb>[0]>) => {
+      const web = createWeb({ store: async () => store, info: async () => ({}), tools: () => [], ...o });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const get = async (base: string, path: string) => (await fetch(`${base}${path}`)).json();
+    const classes = [{ name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine"] }];
+    const regions = [{ name: "gcw_region_tatooine_9", planet: "tatooine", region: true }];
+    const base = await serve({ resources: { on: async () => true, view: async () => ({}), classes: async () => classes }, warRegions: async () => regions });
+    expect(await get(base, "/api/resources/classes")).toEqual({ classes });
+    expect(await get(base, "/api/war-regions")).toEqual({ regions });
+    // the game's tables cannot be read now: an empty list with the reason, never a made-up one
+    const unread = await serve({ resources: { on: async () => true, view: async () => ({}), classes: async () => [] }, warRegions: async () => Promise.reject(new Error("no container")) });
+    expect(await get(unread, "/api/resources/classes")).toEqual({ classes: [], problem: "the game's resource tables could not be read" });
+    expect(await get(unread, "/api/war-regions")).toEqual({ regions: [], problem: "the game's war score table could not be read" });
+    const none = await serve({});
+    expect(await get(none, "/api/resources/classes")).toEqual({ classes: [], problem: "this server has no game whose resource classes it can read" });
+    expect(await get(none, "/api/war-regions")).toEqual({ regions: [], problem: "this server has no game whose war regions it can read" });
+  });
+
   it("serves the resource report, and has the feature only while there is a report to show", async () => {
     const store = await openStore({});
     closers.push(() => store.close());
