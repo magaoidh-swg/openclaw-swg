@@ -52,6 +52,24 @@ What changes:
 - **A character's voice** is told a theme that names sides or levels with who it is for: WHAT EVERYONE KNOWS is one
   text for everyone on a planet, so nothing is hidden there.
 
+### The domain model places six of the game's own systems (#487)
+
+- `docs/design/domain.md` gains decision D6: where six game systems that the content does not drive yet belong
+  in the model, each with what it would add, what a player sees, what is left when the game master is off, and
+  what its spike must still show. A set piece (#398) is a world change of kind `theater`; a treasure map (#400) a
+  reward of kind `treasure_map` whose tier the service picks from the character's level; the conversation window
+  (#397) a cast entry's greeting and topics, written and approved by a person; the countdown bar (#396) the last
+  hour of a phase that ends by `days`, behind a setting; NewsNet's call-out (#395) and its fallback (#394) the
+  headline's edition. None is a new kind or record. Nothing is built: documents only.
+- The game map draws the six in a new view, `domain_game_systems`, and says the edition is not saved by decision.
+- A note on the engine's theaters: made at height zero, and only objects that snap to the terrain are lifted
+  (`docs/knowledge/a-theater-is-made-at-height-zero.md`).
+- Three of the spikes were run on a test stack and their results are in the model and two notes: the countdown
+  bar draws our own prompt and the seconds left, counts by itself, has no title and stays at zero until the server
+  closes it (`docs/knowledge/the-countdown-bar-takes-our-text.md`); the crashed X-wing set piece, placed from a
+  script with no self, stood on the ground and went whole with its master; a NewsNet terminal's own bark shows
+  nothing, and its fly text is still to be seen.
+
 ## Server 0.55.0
 
 **The lore keeps to its fields and its time.** A save refuses a field a lore entry's kind does not have, and the
