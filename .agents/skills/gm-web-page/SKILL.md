@@ -130,7 +130,8 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 - **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
   keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
 - **A list that can outgrow its limit is paged by the service** (#455): Activity, the Game log, Turns, Tells,
-  each gift on Given, and Human approvals' "Decided" and "Ran without asking" (#465). The table is given
+  each gift on Given, Human approvals' "Decided" and "Ran without asking" (#465), and an arc's "Who took part"
+  (`/api/ledger`, #489: the ledger's lines added up for each character and phase, a grouped subquery as `from`). The table is given
   `serve` in place of `rows` (`serveOf(SERVED.calls, scope)`,
   `apps/web/src/lib/serve.ts`) and asks the route itself: `offset`, `limit`, `q`, `sort` and each select,
   answered with `rows`, `offset`, `matched` and `total`. The address is the same (`q`, the filters, `sort`,
@@ -165,6 +166,19 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   every time): the filter of one must not filter another.
 - **A select's value is a word, never an id**: a filter's `value` returns what a person reads ("a call an
   agent made", "placed by hand"), or the filter gets `word`. A kind's name from the store is not a choice.
+- **A timeline or a log inside a record** (a story's, a ticket's, an arc's log) is a table with `inner`, sorted by
+  its place in time (`sort` on its index or number, not on a time two lines can share): just its rows while they fit
+  on one page, the controls once they do not.
+- **Left on purpose, and why** (#465, #489), so the question is not asked again. A list is left as it is drawn when it
+  is one of these, and the issue that decides it says so:
+  - **a fixed reference, not records**: the Glossary's ten kinds of lore entry, its terms;
+  - **a form of settings**, where each line is a control of one choice and the set is fixed by the role or the
+    ruleset: the Rules page's switches and its "Agents' tools" (a role's own tools with a checkbox each, all or none
+    of a heading, and a filter of its own);
+  - **the parts of one record a person writes**, read in their written order: an arc's phases, a story's steps, the
+    arc form's reward table (`lore-arc.tsx`, #465);
+  - **a short summary read at once**: a budget card.
+  Anything that grows with use or with the game's traffic is never one of these: it is the shared table.
 - The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
   `packages/web/table.test.ts`. To try a list with many rows and no game, put made-up rows into a SQLite file
   of your own with the store's own methods before the service starts (a few lines of Bun that `openStore({ file })`
@@ -242,10 +256,10 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   of when goes into `WHEN_WORDS` with the kinds that take it, is checked in `checkWhen` (shared) or `checkSchedule`
   (an arc's own), and is read in `inForce`. A form's own sentence or rule about dates lives in `lore-form.ts` and is
   held to `checkContent` by `packages/web/lore-form.test.ts`.
-- **A stricter check and the entries a store already holds**: try it as an upgrade ("What an upgrading
-  server sees", below): save the old shape through the build of `main`, start the branch on that store, and
-  open the entry. `checkContent` throws on the first thing wrong, so a refusal that an old entry meets on
-  every check would hide whatever a form tool's call made wrong: make it a problem the reporting check can
+- **A stricter check and the entries a store already holds**: the product has no backwards
+  compatibility (AGENTS.md, "Where the product stands"), so an entry the check refuses is dropped by a
+  migration or a reset, and no code keeps reading it. `checkContent` throws on the first thing wrong, so a
+  refusal would hide whatever else a form tool's call made wrong: make it a problem the reporting check can
   go on past (`StrayProblem`, and `checkDraft` in `packages/core/content-check.ts`).
 - **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers
   `{ok, saved: false, problems, unconfirmed}`: the save's own refusal in the same words, and the game
@@ -522,7 +536,7 @@ locks the account. If one must be used, launch it once for the whole run. Withou
   not the service's: stop it by the pid that listens on its port (`ss -ltnp`), after checking its
   working folder is yours. From Git Bash on Windows, a path argument such as `/turns` is turned into a
   Windows path: set `MSYS_NO_PATHCONV=1`.
-- **What an upgrading server sees**: build `origin/main` in a worktree of its own (`git worktree add`,
+- **What an upgrading server sees** (only for a migration that is meant to keep rows): build `origin/main` in a worktree of its own (`git worktree add`,
   with `node_modules` linked), start it on a database of your own, put the old state in through its
   data API, stop it, and start your branch on the same database. Remove the worktree after. In the
   container of the checks it is shorter: `git archive origin/main | docker exec -i <it> tar -xf - -C /main`, then
@@ -532,7 +546,7 @@ locks the account. If one must be used, launch it once for the whole run. Withou
 - **Rows that can overlap get a row each in the year view.** Bars on one lane hide each other and their titles
   run together (#486: four themes in force all year drew one bar). The server events still share one lane;
   an arc and a theme have a row each, titled and linked.
-- **An upgrade on PostgreSQL, as a deployed server meets it**: pull the previous release's images
+- **An upgrade on PostgreSQL, as a deployed server meets it** (only for a migration that is meant to keep rows): pull the previous release's images
   (`ghcr.io/magaoidh-swg/swg-gamemaster:<version>`, `-web`, `-studio`), build yours (`docker build -t <yours>-core .`,
   `docker build -t <yours>-web apps/web`), and write a compose file of your own with its own `name:` and port, no
   Docker socket and `SWG_MCP_SERVER_CONTAINER` set to a name that does not exist. Start it on the old images, put

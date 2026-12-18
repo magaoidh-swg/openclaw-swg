@@ -52,37 +52,35 @@ server. The game's own database is read on request and never written.
    you write it. Two branches must not take the same number; the module throws at load when two
    migrations share one.
 2. Add the entry at the end of `MIGRATIONS`, both lists. Never edit or renumber a migration that
-   has merged: a running server has already applied it.
+   has merged: a store that applied it must not apply it again. Migrations keep their numbers and
+   run forward, but they need not keep rows: the product has no backwards compatibility
+   ([AGENTS.md](../../../AGENTS.md), "Where the product stands"), and a store may be reset. A change
+   that makes rows invalid drops them in its migration, or asks for a reset, and says so in one
+   line in the changelog.
 3. **A migration that adds a column to a table must have a higher number than the one that
    creates the table.** Order is by number, not by position in the file.
 4. Branches may merge in any order: a store made by either gets the other's migration when it
    meets the code. That is why a gap in the numbers is allowed while a branch holds one.
-5. **A migration that writes rows** (a running server's default, as 35 writes its ruleset) writes its values out
-   literally in the statement, never imported from a module that may change later, and says in its
-   `where` which stores it is for (35: only one that holds something already; a fresh store gets no row).
-   Test it as an upgrade: open a store, delete its number from `schema_migration`, put a row in, and open it
-   again (`packages/core/store.test.ts`, "migration 35"), on SQLite and on PostgreSQL.
-   **A migration for a choice whose meaning changes** (43: the ruleset `relaxed`, when Relaxed was given
-   narrower values) writes the choice out as what it was: `custom`, a row for every switch with the old
-   value, each with who saved the choice and when, and a row saved by `upgrade` that says what the server
-   had, which the page reads and the next profile chosen takes away. It moves the server to no other
-   profile: nothing looser, nothing narrower. One SQL list serves both backends (`relaxedUpgrade`); only
-   the expression for the time differs. The same name in the configuration cannot be migrated: the service
-   says in its log and on the page what the name means now (`configuredNote` in `packages/core/ruleset.ts`).
-   **A kind of lore that is retired** (46: the three template kinds) is never deleted or renamed in the
-   store: its rows are archived, and its name stays readable (`RETIRED_KINDS` beside `CONTENT_KINDS`, and
-   the type `ContentKind` holds both, so a row read back still type-checks). Write the history line first,
-   then the move, in one list: the line reads the state the row is leaving (`templatesRetired`). Test it
-   with a row of every kind in every state the old release allowed, and check that only the retired
-   kind's rows that were not archived moved, each by one line, with their words and versions as they were.
+5. **A migration that writes rows** writes its values out literally in the statement, never imported
+   from a module that may change later, and says in its `where` which stores it is for (35, which
+   writes the ruleset: only one that holds something already; a fresh store gets no row). When the
+   migration is meant to keep rows, test it as an upgrade: open a store, delete its number from
+   `schema_migration`, put a row in, and open it again (`packages/core/store.test.ts`, "migration
+   35"), on SQLite and on PostgreSQL. A migration that drops what no longer fits is tested on a store
+   that holds such rows and on an empty one.
+   **A choice whose meaning changes** is not carried over: the migration drops the saved choice, or
+   the store is reset, and the server starts from the new default. The same goes for a name in the
+   configuration: it takes its new meaning, and no old value is still read.
+   **A kind of lore that is retired** is dropped with its rows, by a migration or a reset; no
+   retired name is kept readable, unless the feature needs it.
 6. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
    of every other file. **A column is read back where it is listed**: a reader names its columns
    (`select c.n, c.ts, …`) and maps each row by hand, so a new column written but not added to the
    select and the mapping reads back as nothing, without an error. A `turn` of `tool_call` left out
    of `calls` kept the Turns page's "rehearsal" badge from ever showing (#357). The test writes
    the column and reads it back through the method a page uses.
-7. Write the changelog line: "**Store migration N**: …; applied at the first start", under "Read
-   this before you update a running server".
+7. Write the changelog line: "**Store migration N**: …; applied at the first start". When it drops
+   rows or needs a reset, the line says so.
 8. Say in the design document where the new state lives and what survives a restart
    ([section 5](../../../docs/design/game-master.md#5-where-state-lives)).
 

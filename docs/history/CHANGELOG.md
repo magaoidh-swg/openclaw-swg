@@ -6,6 +6,10 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Instructions: early development, one user, no backwards compatibility, and the scale to design for** (#534). Documents only; no code and no store migration. AGENTS.md has a section "Where the product stands": nobody but the owner uses the application, the game's database and the game master's store may be reset, the risk is low, anything changed is built with no backwards compatibility, and the scale is about 500 players online and 1,000 to 1,300 logins a day. The rules that asked for an upgrade path that keeps what a running server saved are rewritten: a change that makes stored rows or a setting invalid says so in one line in its changelog entry, and the upgrade step is a reset of the store or a migration that drops what no longer fits. The skills `gm-workflow`, `gm-store`, `gm-web-page`, `gm-in-game-test` and `swg-source-bridge` follow; a backup is not asked for before a deploy or a restart (the game is still restarted only with nobody online). The principles of AGENTS.md section 2, the public-repository rule and the handling of keys do not change.
+
+- A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
+
 ### One Game master reached by `/tell gm`, the Sandbox merged in (#510)
 
 **Read this before you update a running server.** **Store migration 47**, applied once at the first start, on
@@ -46,6 +50,26 @@ requests too, held by who the call touches (below): under Official nobody may as
 - **A tell to an external agent** (a Writer name kept from before, or a name of the Writer, Tester, Developer or
   Reviewer) is refused with the reason `external`, and the sender is told where that agent is reached.
 - Store migration 47. Nothing in the game changes.
+
+### The lists still drawn by hand use the shared table (#489)
+
+- **Arcs**: the list of arcs is the shared list of cards (a text filter, a "State" select, a sort, pages). An
+  arc's **"Who took part"** is one table, a row for each character in each phase, with what they counted, their
+  newest notes and their payout; it is **paged by the service**: the new route `/api/ledger` (`arc`, `player`,
+  `offset`, `limit`, `q`, `sort` = `when`, `character`, `counted`, `phase`, the selects `phase`, counted from 1, and
+  `paid` = `none`, `owed`, `paid`, `cut`, `over`, `problem`; `choices=1` counts them). The text filter looks in the
+  character's name and in every note of their lines. The arc's **log** is a table inside the record (its newest 200,
+  as before, and it says so when it holds that many). `GET /api/arcs/<id>` no longer answers `ledger` and `payouts`:
+  nothing read them any more.
+- **Tools**: the cards are the shared list: a text filter, the selects "Group", "Who may use it" and "Run from
+  here", a sort, pages; the group headings stay.
+- **A character's conversations**, **a story's timeline** and **a ticket's timeline** are shared tables inside
+  their record: just their rows while they fit on one page, and a text filter, selects and pages once they do not.
+  A timeline still reads oldest first.
+- **Left on purpose:** the Rules page's "Agents' tools" (a form of switches for the role's own tools, with a filter
+  of its own, not a list of records). Named in the skill `gm-web-page` with the other kinds of list left as they
+  are. The Agents page's names, prompts and lessons wait for #510, which rewrites that page.
+- No store migration. Nothing in the game.
 
 ## Server 0.57.0
 

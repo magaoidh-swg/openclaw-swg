@@ -218,6 +218,57 @@ describe("the lists the service pages (#455)", () => {
     expect(((await get("approvals?state=decided")).body as { approvals: unknown[] }).approvals).toHaveLength(30);
   });
 
+  it("gives an arc's ledger a page at a time: a row for each character in each phase, with its payout (#489)", async () => {
+    const { store, page, get } = await start();
+    const line = { ts: NOW, arc: "the-long-dark", what: "count", text: "" };
+    // 40 characters in phase 1 (each counted twice), 5 in phase 2, and one line of another arc
+    for (let i = 0; i < 40; i++) for (const amount of [1, 2]) await store.addParticipation({ ...line, player: `p${String(i).padStart(2, "0")}`, phase: 0, amount, text: i === 7 && amount === 2 ? "Held the bridge at Anchorhead" : "" });
+    for (let i = 0; i < 5; i++) await store.addParticipation({ ...line, player: `p${String(i).padStart(2, "0")}`, phase: 1, what: "credit", amount: 0 });
+    await store.addParticipation({ ...line, arc: "another-arc", player: "p00", phase: 0, amount: 9 });
+    // payouts of phase 1: one owed, one paid, one cut, one over the budget
+    for (const [i, result] of [[0, undefined], [1, "granted 500 credits"], [2, "granted 300 credits, cut to the reward table"], [3, "NOT paid: the arc's budget is spent"]] as const) {
+      await store.addPayout({ player: `p0${i}`, arc: "the-long-dark", phase: 0, rewards: "[]" }, NOW);
+      if (result) await store.markPayoutPaid((await store.payouts({ player: `p0${i}`, arc: "the-long-dark" }))[0]!.n, result, NOW);
+    }
+    const arc = "arc=the-long-dark";
+    const first = await page(`ledger?${arc}&offset=0&limit=25`);
+    expect(first).toMatchObject({ offset: 0, matched: 45, total: 45 });
+    expect(first.rows).toHaveLength(25);
+    // the newest first: phase 2's lines were written last
+    expect(first.rows[0]).toMatchObject({ phase: 1, player: "p04", amount: 0, entries: 1, paid: "none" });
+    const all = [...first.rows, ...(await page(`ledger?${arc}&offset=25&limit=25`)).rows];
+    expect(new Set(all.map((r) => r.n)).size).toBe(45);
+    expect(all.find((r) => r.player === "p07" && r.phase === 0)).toMatchObject({ amount: 3, entries: 2, notes: ["Held the bridge at Anchorhead"] });
+    // the selects and the text look at the whole ledger; a phase is counted from 1, as a person counts it
+    expect(await page(`ledger?${arc}&offset=0&phase=2`)).toMatchObject({ matched: 5, total: 45 });
+    expect(await page(`ledger?${arc}&offset=0&paid=owed`)).toMatchObject({ matched: 1, total: 45 });
+    expect(await page(`ledger?${arc}&offset=0&paid=cut`)).toMatchObject({ matched: 1 });
+    expect(await page(`ledger?${arc}&offset=0&paid=over`)).toMatchObject({ matched: 1 });
+    expect(await page(`ledger?${arc}&offset=0&q=anchorhead`)).toMatchObject({ matched: 1, rows: [{ player: "p07" }] });
+    expect(await page(`ledger?${arc}&offset=0&q=P39`)).toMatchObject({ matched: 1 });
+    expect((await page(`ledger?${arc}&offset=0&sort=-counted`)).rows[0]).toMatchObject({ amount: 3 });
+    // rows that sort alike keep the newest first: the same character's later phase before its earlier one
+    expect((await page(`ledger?${arc}&offset=0&sort=character`)).rows.slice(0, 3).map((r) => [r.player, r.phase])).toEqual([["p00", 1], ["p00", 0], ["p01", 1]]);
+    // within a character, as a character's page would ask
+    expect(await page("ledger?offset=0&player=P00")).toMatchObject({ matched: 3, total: 3 });
+    expect((await get(`ledger?${arc}&choices=1`)).body).toEqual({
+      phase: [
+        { value: "1", count: 40 },
+        { value: "2", count: 5 },
+      ],
+      paid: [
+        { value: "none", count: 41 },
+        { value: "cut", count: 1 },
+        { value: "over", count: 1 },
+        { value: "owed", count: 1 },
+        { value: "paid", count: 1 },
+      ],
+    });
+    expect(refusal(await get("ledger?offset=0&arc=Not%20An%20Arc"))).toBe("arc: not a value this list can have");
+    expect(refusal(await get(`ledger?${arc}&offset=0&phase=0`))).toBe("phase: not a value this list can have");
+    expect(refusal(await get(`ledger?${arc}&offset=0&paid=maybe`))).toBe("paid: one of none, owed, paid, cut, over, problem");
+  });
+
   it("gives the Stories page up to 500 stories, and the tools the 50 they always got", async () => {
     const { store, get } = await start();
     for (let i = 0; i < 60; i++) await store.openStory({ id: `tale-${String(i).padStart(3, "0")}`, player: `p${i}`, title: `Tale ${i}`, brief: "b" }, NOW);

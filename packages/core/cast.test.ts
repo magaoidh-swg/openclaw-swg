@@ -1,7 +1,7 @@
 // A cast entry read as the character it is (#498): the same reading a world change and a story's scene use.
 import { describe, expect, it } from "vitest";
-import { castAppearance, castEntryProblem, castTitles, storyCastProblems, type CastEntry } from "./cast.ts";
-import { checkPlan } from "./plan.ts";
+import { castAppearance, castEntryProblem, castListName, castTitles, storyCastProblems, type CastEntry } from "./cast.ts";
+import { checkPlan, planOutline } from "./plan.ts";
 
 const entry = (patch: Partial<CastEntry> = {}): CastEntry => ({
   kind: "cast",
@@ -68,5 +68,18 @@ describe("a cast entry as a character (#498)", () => {
     expect(await castTitles(scene("tatooine"), get)).toEqual(new Map());
     lore.set("vess-tarkin-k3f9", entry({ kind: "place", title: "Mara Venn" }));
     expect(await castTitles(scene("tatooine"), get)).toEqual(new Map());
+  });
+
+  it("a step list shows a short note beside an archived cast entry's name (#529)", async () => {
+    expect(castListName({ title: "Mara Venn", state: "archived" })).toBe("Mara Venn (archived)");
+    for (const state of ["draft", "approved", "active", "ended"]) expect(castListName({ title: "Mara Venn", state })).toBe("Mara Venn");
+    const lore = new Map<string, CastEntry>([["vess-tarkin-k3f9", entry({ title: "Mara Venn", state: "archived" })]]);
+    const get = async (id: string) => lore.get(id);
+    const outline = planOutline(scene("tatooine"), await castTitles(scene("tatooine"), get));
+    expect(outline).toContain("Cast: Mara Venn (archived) [cast vess-tarkin-k3f9]");
+    lore.set("vess-tarkin-k3f9", entry({ title: "Mara Venn", state: "approved" }));
+    const live = planOutline(scene("tatooine"), await castTitles(scene("tatooine"), get));
+    expect(live).toContain("Cast: Mara Venn [cast vess-tarkin-k3f9]");
+    expect(live).not.toContain("(archived)");
   });
 });

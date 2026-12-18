@@ -33,8 +33,11 @@ This skill is section 4 as steps.
      restart".
    - `docs/stack.md` for anything a person running it must know; `docs/mcp-server.md` for a
      setting.
-   - `docs/history/CHANGELOG.md`: an entry under `## Unreleased` at the top. Start it with "Read
-     this before you update a running server" when a default, a migration or a behaviour changes.
+   - `docs/history/CHANGELOG.md`: an entry under `## Unreleased` at the top. When the change makes
+     stored rows or a setting invalid, or loosens a limit by default, say so in one line at the top
+     of the entry and name the upgrade step: a reset of the store, or a migration that drops what no
+     longer fits. The product has no backwards compatibility ([AGENTS.md](../../../AGENTS.md),
+     "Where the product stands").
    - A new term a page uses: `apps/web/src/lib/words.ts`.
 9. **Write down what you learned** ([AGENTS.md](../../../AGENTS.md), "When you learn
    something"): a fact about an engine in `docs/knowledge/`, a way of working in a skill here, a
@@ -100,10 +103,10 @@ This skill is section 4 as steps.
 - **A release is made by the agent, without asking,** whenever `main` holds merged changes
   that passed the test stack, and **every release is deployed** in the same pass. The owner
   files issues; agents take each one from the issue to deployed, verified and closed, and ask
-  nothing on the way. What that leaves out is the care, not the work: a backup of the game
-  master's store, read back, before the deploy; only the game master's own services recreated;
-  the game restarted only when the release needs it and nobody is online; the deployed server
-  given health checks and one smoke check and nothing else.
+  nothing on the way. What that leaves out is the care, not the work: only the game master's own
+  services recreated; the game restarted only when the release needs it and nobody is online; the
+  deployed server given health checks and one smoke check and nothing else. A backup is not asked
+  for, and a reset of the store or of the game's database is allowed, said in the closing comment.
 - **An unreleased image on a test stack, before any deploy.** CI publishes
   `ghcr.io/magaoidh-swg/swg-gamemaster{,-web,-studio}:sha-<12>` (and `:edge`) for every push to
   `main`. On the test stack: set its game master version to `sha-<12>` of the commit, pull the
@@ -112,10 +115,10 @@ This skill is section 4 as steps.
   the issue's check. A branch that is not merged: build the three images locally from the
   repository (`docker build <repo>#<branch>`, `#<branch>:apps/studio`, `#<branch>:apps/web`),
   never pushed, and delete them after. The store migrates forward only: going back to the release
-  means resetting the test stack's store to its clean state. A change that migrates rows a person
-  made: make such rows on the release first (start the test stack on the release, do the thing the
-  change repairs), then move the pin, so the migration is seen on rows the release wrote and not
-  only on an empty store.
+  means resetting the test stack's store to its clean state. Only a migration that is meant to keep
+  rows is tried on rows: make them on the release first (start the test stack on the release, do the
+  thing the migration keeps), then move the pin. A change that drops what no longer fits, or needs
+  a reset, is seen on a clean store.
 - **Release order:** verified on the test stack on `sha-*` (or a branch's images), the release,
   the test stack moved to the release and the issue's check passed once more, then the deploy
   with health and one smoke check.

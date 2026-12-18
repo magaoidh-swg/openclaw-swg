@@ -1158,11 +1158,9 @@ describe("arcs in the web API", () => {
     // the test's clock is 13:00, an hour into a three-day phase
     expect(one).toMatchObject({ run: { state: "running", phase: 0 }, standing: 'phase 1 of 2 "Rumours": 3 d left', log: [{ kind: "started" }] });
     expect((await fetch(`${base}/api/arcs/the-well-0000`, { headers: { cookie } })).status).toBe(404);
-    // who took part and what they are owed
-    expect(one).toMatchObject({ ledger: [], payouts: [] });
-    await store.addParticipation({ ts: "2026-12-16T12:30:00.000Z", player: "kira", arc: made.id, phase: 0, what: "credit", amount: 0, text: "heard the rumour" });
-    await store.addPayout({ player: "kira", arc: made.id, phase: 0, rewards: '[{"kind":"credits","count":500}]' }, "2026-12-16T12:40:00.000Z");
-    expect(await get(`arcs/${made.id}`)).toMatchObject({ ledger: [{ player: "kira", what: "credit" }], payouts: [{ player: "kira", phase: 0 }] });
+    // who took part is paged by /api/ledger (#489), not sent with the arc
+    expect(one).not.toHaveProperty("ledger");
+    expect(one).not.toHaveProperty("payouts");
     // what the arc has in the world
     expect(await get("world")).toEqual([]);
     await store.addWorldChange({ id: "w-aaaa0001", key: `${made.id}:0:0`, arc: made.id, phase: 0, kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "noble", name: "Vess Tarkin", planet: "naboo", x: -4895, z: 4106 }) }, "2026-12-16T12:45:00.000Z");
@@ -2144,13 +2142,15 @@ describe("the lore's retired kinds and the configuration's setting (#482)", () =
     // as store migration 46 leaves one
     await store.saveContent({ id: "a-debt-0000", kind: "story_template", title: "A debt comes due", summary: "Someone owes.", text: "Hook, journey, turn.", data: "{}", author: "human" }, "operator", "2026-12-01T10:00:00.000Z");
     await store.setContentState("a-debt-0000", "archived", "upgrade", "2026-12-01T10:00:00.000Z");
-    const retired = "a story template is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it";
+    const retired = "a story template is a retired kind: write a playable story (kind story), or copy an approved one, instead";
     for (const state of ["draft", "approved", "active"]) {
       const moved = await post("content/a-debt-0000/state", { state });
       expect(moved.status, state).toBe(400);
       expect(((await moved.json()) as { error: string }).error).toContain(`It stays archived: ${retired}`);
     }
-    expect((await post("content/a-debt-0000/state", { state: "archived" })).status).toBe(200);
+    const again = await post("content/a-debt-0000/state", { state: "archived" });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ id: "a-debt-0000", kind: "story_template", state: "archived", text: "Hook, journey, turn.", updated: "2026-12-01T10:00:00.000Z", version: 1 });
     const copied = await post("content/a-debt-0000/copy", {});
     expect(copied.status).toBe(400);
     expect(((await copied.json()) as { error: string }).error).toContain(`It was not copied: ${retired}`);
@@ -2163,7 +2163,7 @@ describe("the lore's retired kinds and the configuration's setting (#482)", () =
     expect((await get("content?kind=story_template")).map((c: { id: string }) => c.id)).toEqual(["a-debt-0000"]);
     const one = await get("content/a-debt-0000");
     expect(one.content).toMatchObject({ kind: "story_template", state: "archived", text: "Hook, journey, turn.", version: 1 });
-    expect(one.history.map((h: { what: string }) => h.what)).toContain("draft -> archived");
+    expect(one.history.map((h: { what: string }) => h.what)).toEqual(["draft -> archived", "created"]);
     expect(await store.listContent({ states: ["draft"] })).toEqual([]);
   });
 

@@ -29,6 +29,47 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     const id = `the-well-${run}`;
     const player = `kira${run}`;
 
+    it("pages an arc's ledger in the service (#489): a row for each character and phase, its payout's state, notes found by the text", async () => {
+      const s = await get();
+      const arc = `ledger-${run}`;
+      const ts = "2026-12-17T09:00:00.000Z";
+      // twelve characters, one line each, and a second line with a note for one of them: one row each all the same
+      for (let i = 0; i < 12; i++) await s.addParticipation({ ts, arc, phase: i % 2, player: `hero${i}${run}`, what: "count", amount: 2, text: "" });
+      await s.addParticipation({ ts, arc, phase: 1, player: `hero5${run}`, what: "count", amount: 3, text: "Held the PASS" });
+      await s.addPayout({ player: `hero0${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.addPayout({ player: `hero2${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero2${run}` }))[0]!.n, "NOT paid: the arc's budget is spent", ts);
+      // a cut payout says "not paid" in lower case, which SQLite's `like` would take for a problem's "NOT paid"
+      await s.addPayout({ player: `hero3${run}`, arc, phase: 1, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero3${run}` }))[0]!.n, "1335 credits paid, cut to the reward table for level 5: 18,665 of 20,000 credits not paid: the reward table allows 1,335 at level 5", ts);
+      await s.addPayout({ player: `hero4${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero4${run}` }))[0]!.n, "item_stimpack_a_02_01 NOT paid (the game refused it)", ts);
+      const seen = [];
+      for (let offset = 0; offset < 12; offset += 5) seen.push(...(await s.ledgerPage({ arc }, {}, { offset, limit: 5, sort: { by: "counted", dir: "desc" } })).rows);
+      expect(new Set(seen.map((r) => r.n)).size).toBe(12);
+      expect(seen[0]).toMatchObject({ player: `hero5${run}`, amount: 5, entries: 2 });
+      expect(seen.slice(1).every((r) => r.amount === 2 && r.entries === 1)).toBe(true);
+      expect(await s.ledgerPage({ arc }, { phase: 1 }, { offset: 0, limit: 25 })).toMatchObject({ matched: 6, total: 12 });
+      expect(await s.ledgerPage({ arc }, {}, { offset: 0, limit: 25, q: "pass" })).toMatchObject({ matched: 1, rows: [{ player: `hero5${run}`, phase: 1, notes: ["Held the PASS"] }] });
+      expect((await s.ledgerPage({ arc }, { paid: "over" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero2${run}`]);
+      expect((await s.ledgerPage({ arc }, { paid: "cut" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero3${run}`]);
+      expect((await s.ledgerPage({ arc }, { paid: "problem" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero4${run}`]);
+      expect((await s.ledgerPage({ arc, player: `HERO0${run}` }, {}, { offset: 0, limit: 25 })).rows).toMatchObject([{ paid: "owed", payout: { rewards: "[]" } }]);
+      expect(await s.ledgerChoices({ arc })).toEqual({
+        phase: [
+          { value: "1", count: 6 },
+          { value: "2", count: 6 },
+        ],
+        paid: [
+          { value: "none", count: 8 },
+          { value: "cut", count: 1 },
+          { value: "over", count: 1 },
+          { value: "owed", count: 1 },
+          { value: "problem", count: 1 },
+        ],
+      });
+    });
+
     it("pages the calls in the service (#455): rows of one moment are neither repeated nor skipped, and the filters and sorts reach the whole record", async () => {
       const s = await get();
       const who = `page${run}`;
@@ -633,6 +674,22 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.contentHistory(eid)).map((h) => `${h.who}: ${h.what}`)).toEqual(["clock: approved -> ended", "operator: draft -> approved", "operator: created"]);
       // an entry that is not there
       expect(await s.moveContentState(`nobody-${run}`, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
+    });
+
+    it("setting a state to the one an entry already has changes nothing and writes no history line (#529)", async () => {
+      const s = await get();
+      const eid = `still-${run}`;
+      const made = await s.saveContent({ id: eid, kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Quiet.", data: "{}", author: "human" }, "operator", "2026-12-17T09:00:00.000Z");
+      await s.setContentState(eid, "draft", "operator", "2026-12-17T09:01:00.000Z");
+      expect(await s.getContent(eid)).toEqual(made);
+      expect((await s.contentHistory(eid)).map((h) => h.what)).toEqual(["created"]);
+      await s.setContentState(eid, "archived", "operator", "2026-12-17T09:02:00.000Z");
+      const archived = await s.getContent(eid);
+      const history = await s.contentHistory(eid);
+      await s.setContentState(eid, "archived", "someone", "2026-12-17T09:03:00.000Z");
+      expect(await s.getContent(eid)).toEqual(archived);
+      expect(await s.contentHistory(eid)).toEqual(history);
+      expect(history.map((h) => h.what)).toEqual(["draft -> archived", "created"]);
     });
 
     it("an entry kept from before with a field its kind does not have is read back whole, and is refused at its next save by name (#494)", async () => {

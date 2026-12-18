@@ -49,7 +49,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -904,6 +904,8 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
       const held = await store.getContent(stateOf[1] ?? "");
       if (!held) return json(res, 404, { error: "no such content" });
+      // The state it already has: the entry as stored, and nothing is written (#529).
+      if (held.state === body.state) return json(res, 200, held);
       // An entry of a retired kind stays archived (#482, store migration 46): it is read, never told again.
       if (isRetired(held.kind) && body.state !== "archived") return json(res, 400, { error: `It stays archived: ${retiredRefusal(held.kind)}.` });
       // Where it applies is checked again as it is approved: the list of planets is the driver's, and may have changed.
@@ -2057,6 +2059,17 @@ export function createWeb(o: WebOptions): WebHandler {
       const year = Number.isInteger(y) && y >= 2000 && y <= 2200 ? y : thisYear;
       return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1", await resourceNow())) });
     }
+    if (path === "/api/ledger") {
+      // An arc's ledger, a page at a time (#489): a row for each character in each phase, with its payout. It grows
+      // with what players do in the arc, so the service pages it. `arc` and `player` are what the page asks within.
+      const arc = text(q, "arc", CONTENT_ID);
+      const player = text(q, "player", NAME);
+      const scope = { ...(arc ? { arc } : {}), ...(player ? { player } : {}) };
+      if (q.get("choices") === "1") return json(res, 200, await store.ledgerChoices(scope));
+      const page = paging(q, LEDGER_SORTS, { phase: /^([1-9]|[1-9]\d)$/, paid: LEDGER_PAID }, { arc: CONTENT_ID, player: NAME }, true);
+      if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
+      return json(res, 200, await store.ledgerPage(scope, { ...(page.narrow.phase ? { phase: Number(page.narrow.phase) - 1 } : {}), ...(page.narrow.paid ? { paid: page.narrow.paid as LedgerPaid } : {}) }, page.ask));
+    }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
       const arcs = await store.listContent({ kind: "arc" });
@@ -2105,8 +2118,6 @@ export function createWeb(o: WebOptions): WebHandler {
         ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}),
         standing: run ? standing(run, phases, now()) : undefined,
         log: await store.arcLog(id, 200),
-        ledger: await store.participation({ arc: id, limit: 1000 }),
-        payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
           // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout

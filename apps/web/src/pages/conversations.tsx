@@ -4,6 +4,7 @@
 // a conversation nobody used for its name's days is forgotten by itself.
 import { useState } from "react";
 import { toast } from "sonner";
+import { DataList, type ListSort } from "@/components/data-table";
 import { Empty, Loading, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { api, type SessionLine, type SessionRow } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { lineLabel, sizeWords } from "@/lib/sessions";
+import type { TableFilter } from "@/lib/table";
 import { roleWord } from "@/lib/team";
 
 function Lines({ k }: { k: string }) {
@@ -73,7 +75,18 @@ function Row({ s, actions, onChanged }: { s: SessionRow; actions: boolean; onCha
   );
 }
 
-/** A character's kept conversations with the names answered here. */
+/** The most conversations the route gives for one character, newest first (packages/core/store.ts, `sessions`). */
+const SESSIONS_MAX = 500;
+
+const SESSION_FILTERS: TableFilter<SessionRow>[] = [{ id: "by", label: "Answered by", value: (s) => s.agent || undefined, word: (agent) => roleWord(agent) }];
+
+const SESSION_SORTS: ListSort<SessionRow>[] = [
+  { id: "used", label: "Used last", reverse: "Used first", value: (s) => s.updated, first: "desc" },
+  { id: "name", label: "Name, A to Z", reverse: "Name, Z to A", value: (s) => s.name.toLowerCase() },
+  { id: "size", label: "Longest", reverse: "Shortest", value: (s) => s.size, first: "desc" },
+];
+
+/** A character's kept conversations with the names answered here: the shared list inside the character's record (#489). */
 export function ConversationsSection({ player }: { player: string }) {
   const list = useLoad(() => api.sessions({ player: player.toLowerCase() }), [player]);
   const [busy, setBusy] = useState(false);
@@ -84,14 +97,29 @@ export function ConversationsSection({ player }: { player: string }) {
         afresh. Notes are kept apart, above.
       </p>
       <Loading of={list}>
-        {(d: { actions: boolean; sessions: SessionRow[] }) =>
-          d.sessions.length ? (
-            <>
-              <div className="flex flex-col divide-y rounded-lg border">
-                {d.sessions.map((s) => (
-                  <Row key={s.key} s={s} actions={d.actions} onChanged={() => list.reload()} />
-                ))}
-              </div>
+        {(d: { actions: boolean; sessions: SessionRow[] }) => (
+          <>
+            <DataList
+              inner
+              rows={d.sessions}
+              rowKey={(s) => s.key}
+              filters={SESSION_FILTERS}
+              sorts={SESSION_SORTS}
+              sort={{ by: "used", dir: "desc" }}
+              text={(s) => `${s.name} ${s.agent ? roleWord(s.agent) : ""}`}
+              find="A name, e.g. holocron"
+              empty="No conversation is kept with this character."
+              note={d.sessions.length >= SESSIONS_MAX ? `The newest ${SESSIONS_MAX}` : undefined}
+            >
+              {(page) => (
+                <div className="flex flex-col divide-y rounded-lg border">
+                  {page.map((s) => (
+                    <Row key={s.key} s={s} actions={d.actions} onChanged={() => list.reload()} />
+                  ))}
+                </div>
+              )}
+            </DataList>
+            {d.sessions.length ? (
               <div>
                 <Button
                   variant="outline"
@@ -111,11 +139,9 @@ export function ConversationsSection({ player }: { player: string }) {
                   Forget every conversation of {player}
                 </Button>
               </div>
-            </>
-          ) : (
-            <Empty>No conversation is kept with this character.</Empty>
-          )
-        }
+            ) : null}
+          </>
+        )}
       </Loading>
     </Section>
   );

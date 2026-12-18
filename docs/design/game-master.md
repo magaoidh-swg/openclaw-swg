@@ -94,6 +94,13 @@ flowchart TB
 | **One store, two backends** | PostgreSQL when the server runs as a platform with other readers and a growing log; one SQLite file (Node's built-in SQLite, no service, no extra dependency) when it runs alone. The same statements run on both, and numbered migrations bring either up to date at start. Kept apart from the game's database on purpose |
 | **The game's database is never touched** | It belongs to the game. Reading it live gives stale answers and writing to it corrupts state the engine holds in memory |
 
+**The scale to design for.** One instance serves one game server with about 500 players online and
+1,000 to 1,300 different players logging in a day, and no more: the store, its paged lists, the
+activity log, the clock and the budgets are sized for that. Loads past it wait for a measurement
+([docs/stack.md](../stack.md#the-scale-to-design-for)). The product has no backwards compatibility:
+a change may drop the rows it makes invalid, and the store may be reset
+([AGENTS.md](../../AGENTS.md), "Where the product stands").
+
 ## 4. Who decides what
 
 Three kinds of content, and they must not be confused:
@@ -4330,7 +4337,7 @@ sequenceDiagram
 | The player abandons the quest | Everything placed for it is taken out, and the story is closed as abandoned |
 | The character is offline when it is started | It starts at their next login |
 | Can a started story be changed? | No. A run keeps the plan as it was when it started, and the cast entries it resolved then; an edit of the lore changes the next start |
-| A scene's character is a cast entry | The group names `cast`, the entry's id, instead of `creature` (never both). Save and approval refuse unless that entry exists, is a cast entry, is approved, names a creature, and is for the step's planet: the sentence names both planets. Staged, the character is that creature, under the entry's title unless the group gives a name, with the entry's bearing. One that answers by itself is told the entry's summary, its text and what it knows, as a placed character is. The run stores that resolution when it starts, with the plan, so a restart of the service keeps it and a later edit of the entry does not change the run. Where the steps are listed, the group shows the entry's title (and the group's name when it gives one) with the entry's id after it, and a line's speaker shows that name; an entry that is no longer in the lore shows its id and says so. The story form's cast picker offers the entries for the step's planet, and an entry for every planet; with no planet on the step yet it offers all, and one already chosen that no longer fits stays, marked as not for this planet |
+| A scene's character is a cast entry | The group names `cast`, the entry's id, instead of `creature` (never both). Save and approval refuse unless that entry exists, is a cast entry, is approved, names a creature, and is for the step's planet: the sentence names both planets. Staged, the character is that creature, under the entry's title unless the group gives a name, with the entry's bearing. One that answers by itself is told the entry's summary, its text and what it knows, as a placed character is. The run stores that resolution when it starts, with the plan, so a restart of the service keeps it and a later edit of the entry does not change the run. Where the steps are listed, the group shows the entry's title (and the group's name when it gives one) with the entry's id after it, and a line's speaker shows that name; an archived entry shows "archived" beside its name, and an entry that is no longer in the lore shows its id and says so. The story form's cast picker offers the entries for the step's planet, and an entry for every planet; with no planet on the step yet it offers all, and one already chosen that no longer fits stays, marked as not for this planet |
 | What can a scene not do? | Branch on what the player says. The beats are played in order; anything the player says is answered by the in-game agent, outside the script. A story branches on a `choice`: what the player picks in a window |
 
 #### A choice

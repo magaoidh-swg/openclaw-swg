@@ -4,17 +4,21 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
+import { DataList, DataTable, type Column, type ListSort } from "@/components/data-table";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, rewardText, type ArcReward, type ArcView } from "@/lib/api";
+import { api, rewardText, type ArcReward, type ArcView, type LedgerLine, type LedgerPaid } from "@/lib/api";
 import { regionWords, type WarRegion } from "@/lib/arc-form";
 import { byRuleWords, endedWords, factWords, PLACE_WORDS, placeWords } from "@/lib/arcs";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { serveOf } from "@/lib/serve";
+import { SERVED } from "@/lib/served";
+import type { TableFilter } from "@/lib/table";
 import { cn } from "@/lib/utils";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { WorldBadge } from "@/pages/world";
@@ -36,6 +40,17 @@ const stateOf = (a: ArcView) =>
           ? "ready to start"
           : a.arc.state;
 
+/** What an arc's card says under its summary: how it ended or stands, its pattern, or its phases. */
+const arcLine = (a: ArcView) => (a.run ? (endedWords(a.run, a.outcomes) ?? a.standing) : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length === 1 ? "1 phase" : `${a.phases.length} phases`}: ${a.phases.map((p) => p.title).join(" → ")}`);
+
+const ARC_FILTERS: TableFilter<ArcView>[] = [{ id: "state", label: "State", value: stateOf }];
+
+const ARC_SORTS: ListSort<ArcView>[] = [
+  { id: "changed", label: "Changed last", reverse: "Changed first", value: (a) => a.run?.ended ?? a.run?.phaseStarted ?? a.arc.updated, first: "desc" },
+  { id: "title", label: "Title, A to Z", reverse: "Title, Z to A", value: (a) => a.arc.title.toLowerCase() },
+  { id: "state", label: "State", value: stateOf },
+];
+
 export function ArcsPage() {
   const arcs = useLoad(() => api.get<ArcView[]>("arcs"), []);
   return (
@@ -49,25 +64,35 @@ export function ArcsPage() {
       }
     >
       <Loading of={arcs}>
-        {(rows) =>
-          rows.length ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {rows.map((a) => (
-                <Link key={a.arc.id} to={`/arcs/${a.arc.id}`} className="rounded-lg border p-4 transition-colors hover:bg-muted/50">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{a.arc.title}</span>
-                    <StateBadge state={stateOf(a)} />
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">{a.arc.summary}</p>
-                  <p className="mt-2 text-sm">{a.run ? (endedWords(a.run, a.outcomes) ?? a.standing) : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length === 1 ? "1 phase" : `${a.phases.length} phases`}: ${a.phases.map((p) => p.title).join(" → ")}`}</p>
-                  {!a.run && a.armed && (a.place === "waiting" || a.place === "missed") ? <p className="mt-1 text-sm text-muted-foreground">{a.place === "missed" ? "Missed" : "Waits"}: {a.armed.status}</p> : null}
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <Empty>No arcs yet. Write one, or ask the Writer in the Studio for one, then approve it on the Lore page.</Empty>
-          )
-        }
+        {(rows) => (
+          // every arc of the lore, read whole: they are written by people and the Writer, not by the game's traffic
+          <DataList
+            rows={rows}
+            rowKey={(a) => a.arc.id}
+            filters={ARC_FILTERS}
+            sorts={ARC_SORTS}
+            sort={{ by: "changed", dir: "desc" }}
+            text={(a) => `${a.arc.title} ${a.arc.summary} ${a.arc.id} ${a.phases.map((p) => p.title).join(" ")}`}
+            find="Title or what it is about, e.g. harvest"
+            empty="No arcs yet. Write one, or ask the Writer in the Studio for one, then approve it on the Lore page."
+          >
+            {(page) => (
+              <div className="grid gap-3 md:grid-cols-2">
+                {page.map((a) => (
+                  <Link key={a.arc.id} to={`/arcs/${a.arc.id}`} className="rounded-lg border p-4 transition-colors hover:bg-muted/50">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{a.arc.title}</span>
+                      <StateBadge state={stateOf(a)} />
+                    </div>
+                    <p className="mt-1 text-sm text-muted-foreground">{a.arc.summary}</p>
+                    <p className="mt-2 text-sm">{arcLine(a)}</p>
+                    {!a.run && a.armed && (a.place === "waiting" || a.place === "missed") ? <p className="mt-1 text-sm text-muted-foreground">{a.place === "missed" ? "Missed" : "Waits"}: {a.armed.status}</p> : null}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </DataList>
+        )}
       </Loading>
     </Page>
   );
@@ -109,18 +134,83 @@ function PhaseStories({ stories, countBy }: { stories: NonNullable<ArcView["stor
   );
 }
 
-/** Who is in the ledger for one phase, with what each counted, most first. */
-function tookPart(a: ArcView, phase: number): Array<{ player: string; amount: number; notes: string[] }> {
-  const by = new Map<string, { player: string; amount: number; notes: string[] }>();
-  for (const row of a.ledger ?? []) {
-    if (row.phase !== phase) continue;
-    const one = by.get(row.player) ?? { player: row.player, amount: 0, notes: [] };
-    one.amount += row.amount;
-    if (row.text) one.notes.push(row.text);
-    by.set(row.player, one);
-  }
-  return [...by.values()].sort((x, y) => y.amount - x.amount || x.player.localeCompare(y.player));
+/** Where a row of the ledger stands with its payout, as a person reads it. */
+const PAID_WORDS: Record<LedgerPaid, string> = {
+  none: "no payout",
+  owed: "paid at next login",
+  paid: "paid",
+  cut: "paid, cut to the reward table",
+  over: "not paid: over the arc's budget",
+  problem: "payout had a problem",
+};
+
+/**
+ * Who took part (#489): a row for each character in each phase, with what they counted and their payout. The ledger
+ * grows with what players do in the arc, so the service pages it (`/api/ledger`).
+ */
+function LedgerTable({ a, again }: { a: ArcView; again: number }) {
+  const phaseWord = (v: string) => {
+    const p = a.phases[Number(v) - 1];
+    return p ? `${v}. ${p.title}` : `phase ${v}`;
+  };
+  const filters: TableFilter<LedgerLine>[] = [
+    { id: "phase", label: "Phase", word: phaseWord },
+    { id: "paid", label: "Payout", word: (v) => PAID_WORDS[v as LedgerPaid] ?? v },
+  ];
+  const columns: Column<LedgerLine>[] = [
+    { id: "phase", head: "Phase", sort: (r) => r.phase, className: "whitespace-nowrap", cell: (r) => <span title={a.phases[r.phase]?.title}>{r.phase + 1}. {a.phases[r.phase]?.title ?? ""}</span> },
+    {
+      id: "character",
+      head: "Character",
+      sort: (r) => r.player,
+      cell: (r) => (
+        <Link className="font-medium" to={`/characters/${r.player}`}>
+          {r.player}
+        </Link>
+      ),
+    },
+    { id: "counted", head: "What", sort: (r) => r.amount, first: "desc", className: "tabular-nums", cell: (r) => (r.amount ? `counted ${r.amount}` : <span className="text-muted-foreground">took part</span>) },
+    { id: "notes", head: "Notes", className: "max-w-md text-sm whitespace-normal text-muted-foreground", cell: (r) => r.notes.join("; ") },
+    {
+      id: "paid",
+      head: "Payout",
+      cell: (r) =>
+        r.paid === "none" ? (
+          <span className="text-muted-foreground">none</span>
+        ) : (
+          <Badge variant={r.paid === "owed" ? "secondary" : "outline"} title={r.payout?.paid ? `${when(r.payout.paid)}: ${r.payout.result ?? ""}` : r.payout ? rewardsOf(r.payout.rewards) : undefined}>
+            {PAID_WORDS[r.paid]}
+          </Badge>
+        ),
+    },
+    { id: "when", head: "Last", sort: (r) => r.n, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (r) => <span title={r.ts}>{ago(r.ts)}</span> },
+  ];
+  return (
+    <DataTable
+      serve={{ ...serveOf<LedgerLine>(SERVED.ledger, `arc=${encodeURIComponent(a.arc.id)}`), again }}
+      prefix="ledger."
+      rowKey={(r) => r.n}
+      columns={columns}
+      filters={filters}
+      text
+      find="Character or note, e.g. kira"
+      empty="Nobody has taken part yet. A character is listed (the arc's ledger, which its payouts are made from) when something is counted for them, a quest is written for them for the arc, or a person presses “Took part”."
+    />
+  );
 }
+
+type LogLine = NonNullable<ArcView["log"]>[number] & { i: number };
+
+const LOG_COLUMNS: Column<LogLine>[] = [
+  { id: "when", head: "When", sort: (l) => l.i, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (l) => <span title={l.ts}>{when(l.ts)} <span className="text-xs">({ago(l.ts)})</span></span> },
+  { id: "kind", head: "Kind", sort: (l) => l.kind, cell: (l) => <Badge variant="secondary">{l.kind}</Badge> },
+  { id: "text", head: "What", className: "max-w-xl text-sm whitespace-pre-wrap", cell: (l) => l.text },
+];
+
+const LOG_FILTERS: TableFilter<LogLine>[] = [{ id: "kind", label: "Kind", value: (l) => l.kind }];
+
+/** The most lines of an arc's log the arc's route gives (packages/web/api.ts). */
+const LOG_MAX = 200;
 
 const rewardsOf = (json: string): string => {
   try {
@@ -149,6 +239,8 @@ export function ArcPage() {
   const regions = useLoad(() => (named ? api.warRegions().then((r) => r.regions, () => [] as WarRegion[]) : Promise.resolve([] as WarRegion[])), [named]);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
+  // counted up after an action, so the ledger, which the service pages, is asked again
+  const [ledgerAgain, setLedgerAgain] = useState(0);
   const [text, setText] = useState("");
   const [n, setN] = useState("1");
   const [outcome, setOutcome] = useState("");
@@ -170,6 +262,7 @@ export function ArcPage() {
     if (r && !r.isError) {
       setText("");
       detail.reload();
+      setLedgerAgain((n) => n + 1);
     }
   };
   return (
@@ -451,51 +544,7 @@ export function ArcPage() {
             </Section>
 
             <Section title="Who took part">
-              {a.ledger?.length ? (
-                <div className="flex flex-col gap-2">
-                  {a.phases.map((p, i) => {
-                    const people = tookPart(a, i);
-                    const owed = (a.payouts ?? []).filter((x) => x.phase === i);
-                    if (!people.length && !owed.length) return null;
-                    return (
-                      <div key={i} className="rounded-lg border p-3 text-sm">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="secondary">{i + 1}</Badge>
-                          <span className="font-medium">{p.title}</span>
-                          <span className="text-muted-foreground">{people.length} character(s)</span>
-                        </div>
-                        <ul className="mt-2 flex flex-col gap-1">
-                          {people.map((who) => {
-                            const pay = owed.find((x) => x.player === who.player);
-                            return (
-                              <li key={who.player} className="flex flex-wrap items-baseline gap-2">
-                                <Link className="font-medium" to={`/characters/${who.player}`}>
-                                  {who.player}
-                                </Link>
-                                {who.amount ? <span className="tabular-nums">counted {who.amount}</span> : <span className="text-muted-foreground">took part</span>}
-                                {who.notes.length ? <span className="text-muted-foreground">{who.notes.slice(0, 3).join("; ")}</span> : null}
-                                {pay ? (
-                                  pay.paid ? (
-                                    <Badge variant="outline" title={`${when(pay.paid)}: ${pay.result ?? ""}`}>
-                                      {/^NOT paid: the arc's budget/.test(pay.result ?? "") ? "not paid: over the arc's budget" : /NOT paid/.test(pay.result ?? "") ? "payout had a problem" : /cut to the reward table/.test(pay.result ?? "") ? "paid, cut to the reward table" : "paid"}
-                                    </Badge>
-                                  ) : (
-                                    <Badge variant="secondary" title={rewardsOf(pay.rewards)}>
-                                      paid at next login
-                                    </Badge>
-                                  )
-                                ) : null}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <Empty>Nobody has taken part yet. A character is listed (the arc&apos;s ledger, which its payouts are made from) when something is counted for them, a quest is written for them for the arc, or a person presses &quot;Took part&quot;.</Empty>
-              )}
+              <LedgerTable a={a} again={ledgerAgain} />
             </Section>
 
             <Section title="Premise">
@@ -504,26 +553,20 @@ export function ArcPage() {
               </Card>
             </Section>
 
-            <Section title={`Log (${a.log?.length ?? 0})`}>
-              {a.log?.length ? (
-                <Card>
-                  <CardContent className="flex flex-col divide-y">
-                    {[...a.log].reverse().map((l, i) => (
-                      <div key={`${l.ts}-${i}`} className="grid gap-1 py-2 text-sm md:grid-cols-[11rem_6rem_1fr] md:gap-3">
-                        <span className="text-muted-foreground tabular-nums" title={l.ts}>
-                          {when(l.ts)} <span className="text-xs">({ago(l.ts)})</span>
-                        </span>
-                        <span>
-                          <Badge variant="secondary">{l.kind}</Badge>
-                        </span>
-                        <span className="whitespace-pre-wrap">{l.text}</span>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              ) : (
-                <Empty>Nothing has happened yet.</Empty>
-              )}
+            <Section title="Log">
+              {/* the arc's log, newest first, inside the record: the route gives its newest 200 lines */}
+              <DataTable
+                inner
+                rows={(a.log ?? []).map((l, i) => ({ ...l, i }))}
+                rowKey={(l) => l.i}
+                columns={LOG_COLUMNS}
+                filters={LOG_FILTERS}
+                sort={{ by: "when", dir: "desc" }}
+                text={(l) => `${l.kind} ${l.text}`}
+                find="What happened, e.g. advanced"
+                empty="Nothing has happened yet."
+                note={(a.log?.length ?? 0) >= LOG_MAX ? `The newest ${LOG_MAX}` : undefined}
+              />
             </Section>
           </Page>
         );

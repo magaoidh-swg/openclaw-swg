@@ -6,6 +6,30 @@ in a skill (section 3); the facts about the game engines are in
 [docs/knowledge/](docs/knowledge/README.md). This file stays short: when you add to it, ask
 whether a skill or the knowledge base is the better place.
 
+## Where the product stands
+
+The owner's statement of what this is today:
+
+1. **Nobody uses the application right now.** The owner is its only user. It is developed and
+   tried on the owner's private game servers.
+2. **The game's database and the game master's store may be cleared and reset.** Nothing is at
+   stake and nobody is playing for real.
+3. **It is early development, and the risk is low.**
+4. **Anything developed or changed is designed and built with no backwards compatibility.** No
+   running service is supported. A change does not read an old configuration value, keep a
+   redirect for an old link, or keep a row only for the past's sake, unless the feature itself
+   needs it. See "Rules that have cost us before" for what a change that invalidates stored rows
+   or a setting says.
+5. **The scale to design for**, should it become a product others run: about 500 players online
+   and 1,000 to 1,300 different players logging in a day, and no more
+   ([docs/stack.md](docs/stack.md#the-scale-to-design-for)).
+
+**What does not change.** The principles of section 2 (the service decides, a person approves, who
+an agent may act on, the economy, everything recorded) are the product's design, not
+compatibility. The repository is public. Keys are kept as before (their hash, never the key).
+Verifying a change with evidence before its issue closes, trying it on the test stack first, and
+creating nothing test-like on a deployed game master all hold.
+
 ## 1. What this is
 
 A service that lets AI agents work inside a running Star Wars Galaxies server, through the
@@ -49,16 +73,16 @@ One instance of the application serves one game server. A second server gets a s
    name that was told and what the game says about the sender (`packages/core/route.ts`), and a
    mode that holds every tool cannot be bound to a name everyone may use. The Game master, which a
    player reaches, does what a player asks only as far as the ruleset lets it, decided by the service
-   on every call of a turn by who the call touches (#510, `packages/core/ruleset.ts`, `touchRefusal`
-   in `packages/core/roles.ts`): the one who asked (`forSelf`), another player (`forOthers`), or
-   everyone (`forWorld`); a refused call names the rule and is never parked, and a request is never
-   made outside a turn a player started. A switch is looser only when a person chose Developer or a
-   Custom value, which asks for the password again and is never set by an upgrade (the profiles are
-   Official, Relaxed, Developer and Custom; a server that had chosen a profile whose values changed
-   keeps every switch it had, written out as Custom, store migration 43; the Sandbox's switch was
-   written out as the three by store migration 47). A mode that does nothing but requests
-   (`forStaff`: Core3's Game master, id `staff`) is bound no wider than `forSelf` lets it:
-   `checkName` refuses a wider name and `routeTell` refuses a tell to one kept from before. A turn of this
+   on every call of a turn by what the call does and who it touches (#510, `packages/core/ruleset.ts`,
+   `touchRefusal` in `packages/core/roles.ts`, each tool's class in the driver's `roles.ts`): a
+   request for the one who asked (`forSelf`), a call that touches another player (`forOthers`), or a
+   change for everyone (`forWorld`); a refused call names the rule and is never parked, and a request
+   is made only in a turn a player's tell started (or an answer that continues it), never in one the
+   game or the clock started. A switch is looser only when a person chose Developer or a Custom
+   value, which asks for the password again (the profiles are Official, Relaxed, Developer and
+   Custom). A mode that does nothing but requests (`forStaff`: Core3's Game master, id `staff`) is
+   bound no wider than `forSelf` lets it: `checkName` refuses a wider name and `routeTell` refuses a
+   tell to a name that is wider than the ruleset allows. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
    (`packages/core/turns.ts`). Each driver's roles are in its `roles.ts`
@@ -82,8 +106,8 @@ One instance of the application serves one game server. A second server gets a s
    the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
    table for the character's level or over a budget (a character's day, an agent's day, an arc)
    waits for a person, and an arc's payout stops at the arc's budget. One switch of the server's
-   ruleset lifts these caps and budgets, and only these: `caps`, held under Official, Relaxed and every
-   upgrade, off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
+   ruleset lifts these caps and budgets, and only these: `caps`, held under Official and Relaxed,
+   off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
    decision in #426, for a server where nothing is at stake). With it off nothing is cut, parked or
    refused for its size, and everything given is still recorded and can still be undone; the asker rule
    and protected characters hold under every profile. Whatever cuts, parks or refuses by a cap or a
@@ -221,14 +245,15 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   server-side grants). Exercise the minimum of the game system the change hooks into; say in the
   evidence what was stubbed.
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
-- The game is restarted only with nobody online and after a backup.
-- A new default must not make a running server less safe without saying so at the top of the
-  changelog entry: the developer mode's "nobody is asked" is such a one.
-- A name that a store or a configuration already holds is never given another meaning in place: the
-  saved choice is written out as what it was (store migration 43: a saved `relaxed` becomes Custom with
-  every switch it had, and a row that says so), so an update neither loosens nor narrows a server. Where
-  the owner decides a name in the configuration takes a new meaning, the service says so in its log at
-  the start and on the page for as long as the configuration is the source (`configuredNote`, #426).
+- The game is restarted only with nobody online (check first: it is cheap). A backup is not asked
+  for, and a reset of the game's database or the game master's store is a step that needs no
+  question, said in the issue's closing comment.
+- **No backwards compatibility** (see "Where the product stands"). A change that makes stored rows
+  or a setting invalid, or that loosens a limit by default (the developer mode's "nobody is asked"
+  is one), says so at the top of its changelog entry in one line. The upgrade step is a reset of
+  the store, or a migration that drops what no longer fits. No old configuration value is still
+  read, no redirect is kept for an old link, no hidden row is kept for history's sake, unless the
+  feature needs it.
 - A tool's name says what it does and nothing about the kind of server: `status`, never a prefix
   for the driver or the era. One instance offers one driver's tools, and a host names them
   `<server name>__<tool>` by itself ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).
@@ -289,9 +314,9 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   (`KIND_DATA_FIELDS` in `packages/core/kind-fields.ts`, #494): a new field of a kind is added there, or a save
   refuses it. A tool that saves something answers with what was saved, read back, so an agent reports the store
   and not its intention.
-- A check that becomes stricter leaves what the store already holds as it is: such an entry is still read,
-  is refused only at its next save, in a sentence that names what to change, and the page it opens on shows
-  that with a control that fixes it (#494). No migration rewrites what a person wrote.
+- A check that becomes stricter refuses at the save, in a sentence that names what to change. An
+  entry the store holds that fails it is dropped by a migration or by a reset of the store, and no
+  new code is written to keep reading it.
 - A read an agent is told to make before it writes something dated covers the dates it writes for,
   not a fixed horizon from today, and the service checks the saved draft against the same rows: an
   author asked in December for May read 90 days and drafted over an arc armed in May (#318,
