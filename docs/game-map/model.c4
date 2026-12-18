@@ -788,7 +788,7 @@ model {
 
       lore = store 'Lore' {
         #ours
-        description 'Ten kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc. States draft, approved, active, ended, archived. store.ts:225-228'
+        description 'Seven kinds: setting, theme, event, cast, place, story, arc (CONTENT_KINDS); three retired template kinds kept archived (RETIRED_KINDS). States draft, approved, active, ended, archived. gm/packages/core/store.ts'
       }
       runs = store 'Stories, story runs, arc runs' {
         #ours
@@ -815,15 +815,15 @@ model {
 
     lore = store 'The lore (table content)' {
       #ours
-      description 'Ten kinds of entry, each a title, a summary, a text, structured fields and a state: draft, approved, active, ended, archived. A person approves. gm/packages/core/store.ts:225-259'
+      description 'Seven kinds of entry, each a title, a summary, a text, structured fields and a state: draft, approved, active, ended, archived. A person approves. gm/packages/core/store.ts'
 
       setting = loreKind 'setting' {
         #ours
-        description 'What is always true. No field of its own, no time. Told in full in lore and to a character that answers. domain.md 4.1'
+        description 'What is always true. No field of its own, no time. Its summary in situation, its whole text in lore and to a character that answers. The configuration line is told only while no approved setting is for everywhere. domain.md 4.1'
       }
       theme = loreKind 'theme' {
         #ours
-        description 'What is true now. No field of its own and, today, no time: told until a person archives it. domain.md 4.2, G1'
+        description 'What is true now: told only while its time and its switch put it in force, by the same rule as a setting. gm/packages/core/themes.ts; domain.md 4.2'
       }
       event = loreKind 'event' {
         #ours
@@ -845,9 +845,9 @@ model {
         #ours
         description 'A story for the whole server in phases: world changes, what ends a phase, rewards, outcomes, a schedule. Or a pattern, filled for each new resource type. gm/packages/core/arc.ts, schedule.ts, pattern.ts'
       }
-      templates = loreKind 'three templates' {
+      templates = loreKind 'three retired templates' {
         #ours
-        description 'story_template, scene_template, chronicle_template: no field, nothing runs one. domain.md 4.7, G9'
+        description 'story_template, scene_template, chronicle_template: retired, every entry archived by store migration 46 and read only. domain.md 4.7, G9'
         style {
           color gray
           border dashed
@@ -919,7 +919,6 @@ model {
   domain.lore.arc -> domain.lore.event 'schedule.during: runs while the event is in force'
   domain.lore.arc -> domain.lore.cast 'a world change may name a cast entry'
   domain.lore.event -> domain.lore.cast 'its herald may name a cast entry'
-  domain.lore.templates -> domain.lore.story 'Use this template: a new playable story with its words (kinds.ts fromTemplate)'
   domain.records.facts -> domain.lore.arc 'a new resource type: a pattern writes a draft (draftPatternsOnce)'
 
   // the lore to its records

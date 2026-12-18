@@ -13,7 +13,7 @@ import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
-import { fromTemplate, isTemplate } from "@/lib/kinds";
+import { ARC_PATTERN, isPattern, RETIRED_NOTE } from "@/lib/kinds";
 import { CAST_KNOWS, formProblems, problemOf, repeatsYearly, stillNeeded, strayDetails, strayWords, used, whenLine, type FieldProblem } from "@/lib/lore-form";
 import { DescribeBox, type Writer } from "@/components/describe-box";
 import { SuggestButton, Suggested, SuggestingFields } from "@/components/suggest";
@@ -38,7 +38,7 @@ import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays"
 import { WhenItRuns } from "@/components/when-it-runs";
 import { ThemeSwitch, ThemeTime } from "@/components/theme-time";
 import { PatternEditor, PhasesEditor, useArcLists, useArcNeeded } from "@/pages/lore-arc";
-import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { api, CONTENT_KINDS, isRetired, STORED_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, type FieldSpec } from "@/lib/schema";
 import { useHas } from "@/lib/server";
@@ -125,7 +125,7 @@ export function LorePage() {
       }
     >
       <details className="rounded-lg border px-4 py-3 text-sm">
-        <summary className="cursor-pointer font-medium">The ten kinds of entry: who each reaches, and the game system that carries it</summary>
+        <summary className="cursor-pointer font-medium">The seven kinds of entry: who each reaches, and the game system that carries it</summary>
         <div className="mt-3">
           <KindsTable />
         </div>
@@ -134,9 +134,10 @@ export function LorePage() {
         {(rows) => (
           <>
             {state === "all" && where === "all" && side === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
+            {where === "all" && side === "all" ? <ConfigSetting /> : null}
             <DataList
               // by kind, in the order the kinds are explained: a page of the list is whole sections, or the part of one that fits
-              rows={[...rows].sort((x, y) => CONTENT_KINDS.indexOf(x.kind) - CONTENT_KINDS.indexOf(y.kind))}
+              rows={[...rows].sort((x, y) => STORED_KINDS.indexOf(x.kind) - STORED_KINDS.indexOf(y.kind))}
               rowKey={(c) => c.id}
               filters={[
                 { id: "kind", label: "Kind", value: (c) => c.kind, word: (k) => kindLabel(k as ContentKind) },
@@ -147,8 +148,8 @@ export function LorePage() {
               empty="Nothing written yet. Write the first piece here, or ask the Writer in the Studio."
             >
               {(shown) =>
-                CONTENT_KINDS.filter((k) => shown.some((c) => c.kind === k)).map((kind) => (
-                  <Section key={kind} title={`${kindLabel(kind)}: ${KINDS[kind].what}`}>
+                STORED_KINDS.filter((k) => shown.some((c) => c.kind === k)).map((kind) => (
+                  <Section key={kind} title={`${kindLabel(kind)}: ${isRetired(kind) ? "kept archived to be read, not told to agents." : KINDS[kind].what}`}>
                     <div className="grid gap-3 md:grid-cols-2">
                       {shown
                         .filter((c) => c.kind === kind)
@@ -163,6 +164,7 @@ export function LorePage() {
                                 <CardDescription>{c.summary}</CardDescription>
                               </CardHeader>
                               <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                {isPattern(c.kind, c.data) ? <Badge variant="secondary">{ARC_PATTERN.label}</Badge> : null}
                                 {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
                                 {whoBadge(c.scope) ? <Badge variant="secondary">{whoBadge(c.scope)}</Badge> : null}
                                 <Badge variant="outline">written by {authorWord(c.author)}</Badge>
@@ -183,6 +185,32 @@ export function LorePage() {
         )}
       </Loading>
     </Page>
+  );
+}
+
+/**
+ * The configuration's one line `setting` (#482, D1), shown as "from the configuration": agents are told it only while
+ * the lore has no approved setting for everywhere. Nothing when the configuration has none.
+ */
+function ConfigSetting() {
+  const setting = useLoad(() => api.get<{ text: string | null; told: boolean }>("lore/setting"), []);
+  const text = setting.data?.text;
+  if (!text) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between gap-2 text-base">
+          <span>Setting from the configuration</span>
+          <Badge variant="outline">{setting.data?.told ? "told to agents now" : "not told: the lore has a setting for everywhere"}</Badge>
+        </CardTitle>
+        <CardDescription>
+          {setting.data?.told
+            ? "Agents are told this line while the lore has no approved setting for everywhere. Write one and approve it to take its place."
+            : "An approved setting for everywhere has taken its place. It comes back if that setting is archived."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="text-sm whitespace-pre-wrap">{text}</CardContent>
+    </Card>
   );
 }
 
@@ -617,9 +645,12 @@ function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: 
   );
 }
 
-/** A kind in its four parts, beside the form: what it is, who it reaches, the game system that carries it, what a player sees. */
-function KindCard({ kind }: { kind: ContentKind }) {
-  const words = KINDS[kind];
+/**
+ * A kind in its four parts, beside the form: what it is, who it reaches, the game system that carries it, what a player
+ * sees. An arc pattern has a card of its own (#482, D4): it is stored as an arc.
+ */
+function KindCard({ kind, pattern = false }: { kind: ContentKind; pattern?: boolean }) {
+  const words = pattern ? ARC_PATTERN : KINDS[kind];
   return (
     <Card className="@min-[49rem]/main:sticky @min-[49rem]/main:top-4 @min-[49rem]/main:order-last">
       <CardHeader>
@@ -634,7 +665,7 @@ function KindCard({ kind }: { kind: ContentKind }) {
             </div>
           ))}
         </dl>
-        {kind === "arc" ? (
+        {kind === "arc" && !pattern ? (
           <dl className="flex flex-col gap-3 border-t pt-4">
             {ARC_FACTS.map((fact) => (
               <div key={fact.label} className="flex flex-col gap-0.5">
@@ -770,7 +801,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     <WriterMarks marks={marks}>
     <SuggestingFields value={suggesting}>
     <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
-      <KindCard kind={draft.kind} />
+      <KindCard kind={draft.kind} pattern={isPattern(draft.kind, draft.data)} />
       <Card>
         <CardContent className="flex flex-col gap-4">
           <DescribeBox
@@ -950,42 +981,15 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   );
 }
 
-/** The new-entry form as "Use this template" opens it: a playable story that starts with the template's summary and text. */
-function FromTemplate({ id, onSaved }: { id: string; onSaved: (c: Content) => void }) {
-  const source = useLoad(() => api.get<{ content: Content }>(`content/${id}`), [id]);
-  return (
-    <Loading of={source}>
-      {({ content }) => {
-        const start = fromTemplate(content);
-        return (
-          <>
-            <p className="text-sm text-muted-foreground">
-              {start ? (
-                <>
-                  From the {kindLabel(content.kind)} <Link className="underline underline-offset-4" to={`/lore/${content.id}`}>{content.title}</Link>: put in the names, then add the steps.
-                </>
-              ) : (
-                `${content.title} is not a template, so the form starts empty.`
-              )}
-            </p>
-            <Editor initial={{ ...EMPTY_DRAFT, ...(start ?? {}) }} onSaved={onSaved} />
-          </>
-        );
-      }}
-    </Loading>
-  );
-}
-
 export function LoreNewPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const asked = params.get("kind");
-  const from = params.get("from");
   const kind = (CONTENT_KINDS as readonly string[]).includes(asked ?? "") ? (asked as ContentKind) : "theme";
   const saved = (c: Content) => void navigate(`/lore/${c.id}`);
   return (
     <Page title="New lore entry" hint={LORE_LINE}>
-      {from && /^[a-z0-9-]{3,60}$/.test(from) ? <FromTemplate id={from} onSaved={saved} /> : <Editor initial={{ ...EMPTY_DRAFT, kind }} onSaved={saved} />}
+      <Editor initial={{ ...EMPTY_DRAFT, kind }} onSaved={saved} />
     </Page>
   );
 }
@@ -1171,11 +1175,6 @@ export function LoreItemPage() {
           }
           actions={
             <div className="flex flex-wrap gap-2">
-              {isTemplate(c.kind) && c.state !== "archived" ? (
-                <Button asChild>
-                  <Link to={`/lore/new?from=${c.id}`}>Use this template</Link>
-                </Button>
-              ) : null}
               {c.kind === "arc" && c.state !== "draft" ? (
                 <Button asChild>
                   <Link to={`/arcs/${c.id}`}>The arc's run</Link>
@@ -1183,10 +1182,11 @@ export function LoreItemPage() {
               ) : null}
               {/* An arc is switched on by starting it on its own page; a theme by its own switch (#486), which is not a state. */}
               {c.kind === "theme" && c.theme && (c.state === "approved" || c.state === "active") ? <ThemeSwitch id={c.id} title={c.title} on={c.theme.on} onChanged={() => detail.reload()} /> : null}
+              {/* An entry of a retired kind stays archived (#482): the service refuses any other state for it. */}
               {NEXT[c.state]
-                .filter((n) => !(c.kind === "arc" && n.to === "active") && !(c.kind === "theme" && c.state === "approved" && n.to === "active"))
+                .filter((n) => !(c.kind === "arc" && n.to === "active") && !(c.kind === "theme" && c.state === "approved" && n.to === "active") && !(isRetired(c.kind) && n.to !== "archived"))
                 .map((n, i) => (
-                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" && !isTemplate(c.kind) ? "default" : "outline"} onClick={() => move(n.to)}>
+                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" ? "default" : "outline"} onClick={() => move(n.to)}>
                     {n.label}
                   </Button>
                 ))}
@@ -1224,7 +1224,21 @@ export function LoreItemPage() {
               </Card>
             </Section>
           ) : null}
+          {isRetired(c.kind) ? (
+            <Section title="Its words">
+              <Card>
+                <CardHeader>
+                  <CardDescription>{RETIRED_NOTE}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3 text-sm">
+                  <p className="font-medium">{c.summary}</p>
+                  <p className="leading-relaxed whitespace-pre-wrap">{c.text}</p>
+                </CardContent>
+              </Card>
+            </Section>
+          ) : (
           <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
+          )}
           <Section title="History">
             <Card>
               <CardContent className="flex flex-col divide-y text-sm">

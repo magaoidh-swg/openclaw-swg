@@ -221,9 +221,22 @@ export interface CharacterSummary {
   lastSeen: string;
 }
 
-/** What a piece of content is. */
-export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
-export type ContentKind = (typeof CONTENT_KINDS)[number];
+/** What a piece of content is: the seven kinds a new entry, a save, a copy and a tool's `kind` take (#482, D1). */
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "arc"] as const;
+/**
+ * The three template kinds, retired (#482, D4): no field, nothing ran one, and the game has no system for one. The store
+ * still reads an entry of them, archived by store migration 46 with its words and its versions; nothing new is saved
+ * with them, and none is moved out of archived.
+ */
+export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_template"] as const;
+/** Every kind the store holds: the seven, then the retired three. */
+export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
+/** Any kind an entry in the store may have, the retired three included. */
+export type ContentKind = (typeof STORED_KINDS)[number];
+/** A kind a new entry may have. */
+export type LiveKind = (typeof CONTENT_KINDS)[number];
+export type RetiredKind = (typeof RETIRED_KINDS)[number];
+export const isRetired = (kind: string): kind is RetiredKind => (RETIRED_KINDS as readonly string[]).includes(kind);
 /** draft: being written. approved: agents may use it. active: in force now. ended, archived: kept, not used. */
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
 export type ContentState = (typeof CONTENT_STATES)[number];
@@ -1881,7 +1894,25 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [THEME_TURN_TABLE, themesUpgrade("min(count(*), 50)", `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`)],
     postgres: [THEME_TURN_TABLE, themesUpgrade("least(count(*), 50)", `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)],
   },
+  // 46: the three template kinds are retired (issue #482, domain.md D1 and D4). Every entry of them that is not archived
+  // is archived, with a line in its history by `upgrade` that says from which state, as a person's move writes it. Its
+  // title, summary, text, data, scope and version are kept: the store still reads it, and the Lore page opens it. No
+  // other entry is touched. The kinds are written out here, never imported (RETIRED_KINDS may change).
+  {
+    id: 46,
+    sqlite: templatesRetired(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: templatesRetired(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
 ];
+
+/** Migration 46's two statements: the history line first, while the state it moved from is still there to read. */
+function templatesRetired(now: string): string[] {
+  const of = `kind in ('story_template', 'scene_template', 'chronicle_template') and state <> 'archived'`;
+  return [
+    `insert into content_history (content, ts, who, what, title, text) select id, ${now}, 'upgrade', state || ' -> archived (store migration 46: the template kinds are retired)', title, '' from content where ${of} order by id`,
+    `update content set state = 'archived', updated = ${now} where ${of}`,
+  ];
+}
 
 type ThemeTurnRow = { theme: string; switched: string; switched_by: string | null; switched_at: string | null; force: string; since: string | null; cause: string | null; why: string | null; updated: string };
 function themeTurnOf(r: ThemeTurnRow): ThemeTurn {

@@ -307,6 +307,7 @@ async function main(): Promise<void> {
   const web = webOn
     ? createWeb({
         driver: "swg-source",
+        ...(settings.setting ? { setting: settings.setting } : {}),
         password: webPassword || undefined,
         declaredPrivate: webPrivate,
         ...(webAllow ? { allow: webAllow.entries } : {}),

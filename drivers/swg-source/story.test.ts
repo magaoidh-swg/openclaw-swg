@@ -619,8 +619,9 @@ describe("draft and lore", () => {
 
     // lore: every line says where; planet= keeps what applies there
     const all = await server.gm.lore({});
-    expect(all).toContain(`Spice shortage: Prices up. [rori, tatooine]  (${id(spice)})`);
-    expect(all).toContain(`The long peace: Nothing stirs.  (${peace})`);
+    // a theme by its whole text in lore, as a setting (#482, D5)
+    expect(all).toContain(`Spice shortage: Spice is scarce. [rori, tatooine]  (${id(spice)})`);
+    expect(all).toContain(`The long peace: Quiet.  (${peace})`);
     expect(all).toContain("The Hutts [tatooine]: Jabba's people run the port.");
     const naboo = await server.gm.lore({ planet: "naboo" });
     expect(naboo.split("\n")[0]).toBe("ON naboo (and everywhere): what does not apply there is left out");
@@ -647,7 +648,7 @@ describe("draft and lore", () => {
     const store = await sharedStore({ file }, {});
     const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
     const write = async (title: string, summary: string, more: Record<string, unknown> = {}) => {
-      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title, summary, text: "x", ...more }))?.[1] ?? "";
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title, summary, text: `${summary} In full.`, ...more }))?.[1] ?? "";
       await store.setContentState(id, "approved", "operator", at(-10));
       return id;
     };
@@ -671,7 +672,7 @@ describe("draft and lore", () => {
       const lore = await server.gm.lore({});
       const themes = lore.slice(lore.indexOf("THEMES"), lore.indexOf("SERVER EVENTS")).split("\n").slice(1, -1);
       expect(themes.sort()).toEqual(
-        [`The long peace: Nothing stirs.  (${peace})`, `Dust storms (until 2026-12-18 12:00 UTC): Storms all week. [tatooine]  (${dust})`, `coming: Harvest fair (from 2026-12-19 12:00 UTC until 2026-12-22 12:00 UTC): Lanterns everywhere.  (${fair})`].sort(),
+        [`The long peace: Nothing stirs. In full.  (${peace})`, `Dust storms (until 2026-12-18 12:00 UTC): Storms all week. In full. [tatooine]  (${dust})`, `coming: Harvest fair (from 2026-12-19 12:00 UTC until 2026-12-22 12:00 UTC): Lanterns everywhere. In full.  (${fair})`].sort(),
       );
       // the entry itself is read whole whatever its time
       expect(await server.gm.lore({ id: far })).toContain("Not yet.");
@@ -726,14 +727,49 @@ describe("draft and lore", () => {
     await store.setContentState(theme, "active", "operator", "2026-12-16T12:10:00.000Z");
     await store.setContentState(cast, "approved", "operator", "2026-12-16T12:10:00.000Z");
     const lore = await server.gm.lore({});
-    expect(lore).toContain(`The Spice Shortage: Prices up, tempers short.  (${theme})`);
+    expect(lore).toContain(`The Spice Shortage: Spice is scarce on Tatooine.  (${theme})`);
     expect(lore).toContain("cast: 1");
+    // the three template kinds are retired (#482): not counted, not listed by kind, not saved
+    expect(lore).toContain("ALSO IN THE LORE (lore kind=<kind> lists them, id=<id> reads one)\ncast: 1, place: 0, story: 0");
+    await expect(server.gm.lore({ kind: "story_template" })).rejects.toThrow(/kind must be one of setting, theme, event, cast, place, story, arc/);
+    for (const kind of ["story_template", "scene_template", "chronicle_template"]) await expect(server.gm.draft({ kind, title: "A debt", summary: "Owed.", text: "Hook, turn." })).rejects.toThrow(`a ${kind.replace(/_/g, " ")} is a retired kind`);
     expect(await server.gm.lore({ kind: "cast" })).toContain("[cast] Vess Tarkin: A moisture farmer who owes Dravis money.");
     await expect(server.gm.draft({ kind: "dragon", title: "x", summary: "y", text: "z" })).rejects.toThrow(/kind must be one of/);
     await expect(server.gm.draft({ kind: "event", title: "x", summary: "y", text: "z" })).rejects.toThrow(/needs starts/);
     await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "" })).rejects.toThrow(/text/);
     await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "z", data: [1] })).rejects.toThrow(/data: an object/);
     await expect(server.gm.draft({ id: "nope-0000", title: "x", summary: "y", text: "z" })).rejects.toThrow(/no content nope-0000/);
+  });
+
+  it("tells a setting by one rule, and the configuration's line only while the lore has no approved setting for everywhere (#482, D1 and D5)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { setting: "The war has reached the Outer Rim." });
+    const store = await sharedStore({ file }, {});
+    const at = "2026-12-16T12:10:00.000Z";
+    const id = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
+    // with no setting in the lore, the configuration's line is told, in lore first and in situation last
+    expect(await server.gm.lore({})).toMatch(/^SETTING\nThe war has reached the Outer Rim\.\nTHEMES/);
+    expect(await server.gm.situation({ player: "kira" })).toMatch(/\nSETTING\nThe war has reached the Outer Rim\.$/);
+    // a setting for some planets does not take its place
+    const hutts = id(await server.gm.draft({ kind: "setting", title: "The Hutts", summary: "The Hutts own Mos Eisley.", text: "Jabba's people run the port.", planets: ["tatooine"] }));
+    await store.setContentState(hutts, "approved", "operator", at);
+    expect(await server.gm.lore({})).toContain("SETTING\nThe war has reached the Outer Rim.\nThe Hutts [tatooine]: Jabba's people run the port.\n");
+    // a draft for everywhere does not either
+    const era = id(await server.gm.draft({ kind: "setting", title: "The year after Yavin", summary: "The Empire rules.", text: "The Empire rules the galaxy. Lord Vader is its enforcer." }));
+    expect(await server.gm.situation({ player: "kira" })).toContain("SETTING\nThe war has reached the Outer Rim.");
+    // approved, it does: lore gives its whole text, situation its summary, and neither the configuration's line
+    await store.setContentState(era, "approved", "operator", at);
+    const lore = await server.gm.lore({});
+    expect(lore).not.toContain("Outer Rim");
+    expect(lore).toContain("SETTING\n");
+    expect(lore).toContain("The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.");
+    const situation = await server.gm.situation({ player: "kira" });
+    expect(situation).not.toContain("Outer Rim");
+    expect(situation).toContain("setting: The year after Yavin: The Empire rules.");
+    expect(situation).toContain("setting: The Hutts [tatooine]: The Hutts own Mos Eisley.");
+    // archived, the configuration's line comes back
+    await store.setContentState(era, "archived", "operator", at);
+    expect(await server.gm.situation({ player: "kira" })).toMatch(/\nSETTING\nThe war has reached the Outer Rim\.$/);
   });
 });
 
@@ -7282,8 +7318,8 @@ function whoAndWhere(label: string, where: () => Promise<{ storyFile?: string; d
 
       // lore is nobody's in particular: every line, each with who and where it is for
       const all = await server.gm.lore({});
-      expect(all).toContain(`The garrison tightens: Patrols double. [side imperial]  (${garrison})`);
-      expect(all).toContain(`The long peace: Nothing stirs.  (${peace})`);
+      expect(all).toContain(`The garrison tightens: Stormtroopers on every corner. [side imperial]  (${garrison})`);
+      expect(all).toContain(`The long peace: Quiet.  (${peace})`);
       expect(all).toMatch(/The Anchorhead cell, phase 1 of 2 "The call": 0 of 6 messages carried\. Rebel agents ask for couriers\. \[tatooine; side rebel; levels 20 to 40\]/);
       expect(all).toMatch(/Veterans' muster \(2026-12-16T06:00Z to 2026-12-30T23:00Z\) \[level 80 and above\]: Old hands gather\./);
       expect(await server.gm.lore({ id: cell })).toContain("\napplies on tatooine, to side rebel; levels 20 to 40\n");

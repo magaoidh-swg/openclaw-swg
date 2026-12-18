@@ -263,7 +263,7 @@ describe("a character knows the world it lives in (#335)", () => {
     };
     await save({ id: "the-era-a1b2", kind: "setting", title: "The year after Yavin", summary: "The era.", text: "The Empire rules the galaxy. Lord Vader is its enforcer.", data: "{}" });
     await save({ id: "tatooine-life-c3d4", kind: "setting", title: "Life on Tatooine", summary: "Water.", text: "Water is worth more than credits.", data: "{}", scope: { planets: ["tatooine"] } });
-    await save({ id: "fear-e5f6", kind: "theme", title: "Fear of the Empire", summary: "People whisper about patrols.", text: "...", data: "{}" }, "active");
+    await save({ id: "fear-e5f6", kind: "theme", title: "Fear of the Empire", summary: "People whisper about patrols.", text: "Patrols double at night.", data: "{}" }, "active");
     await save({ id: "a-draft-g7h8", kind: "setting", title: "Unapproved", summary: "Not yet.", text: "The Hutts rule.", data: "{}" }, "draft");
     const arcData = (planet: string) => JSON.stringify({ phases: [{ title: "Raids", text: "Raids.", world: [{ kind: "npc", planet, x: 0, z: 0, mobile: "commoner" }] }], outcomes: [{ id: "held", label: "Theed held" }, { id: "fell", label: "Theed fell" }] });
     await save({ id: "the-raids-i9j0", kind: "arc", title: "The Raids", summary: "Secretly paid by the governor.", text: "x", data: arcData("naboo") });
@@ -299,7 +299,7 @@ describe("a character knows the world it lives in (#335)", () => {
     const planets: Array<string | undefined> = [];
     await voiceOn(store, asked, planets).heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "Who rules the galaxy?", raw: "{}" });
     // the setting for everywhere and the theme; not tatooine's setting, not a draft
-    expect(asked[0]?.everyone).toBe("The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.\nFear of the Empire: People whisper about patrols.");
+    expect(asked[0]?.everyone).toBe("The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.\nFear of the Empire: Patrols double at night.");
     // the arc that ended on naboo, by the sentence it ended on; not the one on tatooine, and nothing of its summary
     expect(asked[0]?.past).toBe("The Raids ended: Theed held. 20 days ago.");
     expect(asked[0]?.world).toBe("The news here lately, which you have heard like anyone else:\nThe harvest fair opens in Theed.");
@@ -320,7 +320,7 @@ describe("a character knows the world it lives in (#335)", () => {
     await voiceOn(store, asked, planets).heardAs({ ts: "t", type: "scene", scene, actor: "9003", kind: "heard", who: "kira", text: "Any news?", raw: "{}" }, { character: "Old Rell", about: "A character in the story.", world: "", place: "the cantina, on the planet tatooine", planet: "tatooine" });
     expect(asked[0]).toMatchObject({
       character: "Old Rell",
-      everyone: "The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.\nLife on Tatooine: Water is worth more than credits.\nFear of the Empire: People whisper about patrols.",
+      everyone: "The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.\nLife on Tatooine: Water is worth more than credits.\nFear of the Empire: Patrols double at night.",
       past: "The Dunes ended: Theed held. 2 days ago.",
       // no news on tatooine: the block is left out
       world: "",

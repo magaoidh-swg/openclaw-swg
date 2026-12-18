@@ -6,22 +6,19 @@ import { dataFields, KIND_DATA_FIELDS as HANDED_ON } from "./content-form.ts";
 import { KIND_DATA_FIELDS, KIND_WORDS, strayFields, strayRefusal } from "./kind-fields.ts";
 import { fillPattern } from "./pattern.ts";
 import { spotFrom } from "./spots.ts";
-import { CONTENT_KINDS, type ContentKind, type WorldChange } from "./store.ts";
+import { CONTENT_KINDS, RETIRED_KINDS, type ContentKind, type LiveKind, type WorldChange } from "./store.ts";
 
 const entry = { title: "The year", summary: "A year after Yavin.", text: "The Empire rules." };
 /** The least `data` each kind is saved with. */
-const LEAST: Record<Exclude<ContentKind, "story">, Record<string, unknown>> = {
+const LEAST: Record<Exclude<LiveKind, "story">, Record<string, unknown>> = {
   setting: {},
   theme: {},
   event: {},
   cast: {},
   place: { planet: "tatooine", x: 10, z: 20 },
-  story_template: {},
-  scene_template: {},
-  chronicle_template: {},
   arc: { phases: [{ title: "The raids", text: "Raiders gather." }] },
 };
-const KINDS = CONTENT_KINDS.filter((kind): kind is Exclude<ContentKind, "story"> => kind !== "story");
+const KINDS = CONTENT_KINDS.filter((kind): kind is Exclude<LiveKind, "story"> => kind !== "story");
 const save = (kind: ContentKind, data: unknown, more: Record<string, unknown> = {}) => checkContent({ ...entry, kind, data, ...(kind === "event" ? { starts: "2026-12-19T18:00:00Z" } : {}), ...more }, "an-entry");
 const refusal = (run: () => unknown): string => {
   try {
@@ -52,15 +49,23 @@ describe("a field in data that the kind does not have (#494)", () => {
     expect(() => save("cast", { mobile: "commoner", mood: "nervous", knows: ["The well went dry."] })).not.toThrow();
   });
 
-  it("a setting and a template take no field at all; a theme takes its time and its headlines and nothing else (#486)", () => {
+  it("a setting takes no field at all; a theme takes its time and its headlines and nothing else (#486)", () => {
     expect(KIND_DATA_FIELDS.theme.fields).toEqual(["schedule", "headlines"]);
     expect(refusal(() => save("theme", { tone: "grim" }))).toBe("data.tone is not a field of a theme. The data of a theme has schedule and headlines: take it out, and put what it says in one of those or in the entry's text");
-    for (const kind of ["setting", "story_template", "scene_template", "chronicle_template"] as const) {
+    for (const kind of ["setting"] as const) {
       expect(KIND_DATA_FIELDS[kind].fields, kind).toEqual([]);
       expect(refusal(() => save(kind, { faction: "hutt" })), kind).toBe(`data.faction is not a field of ${KIND_WORDS[kind]}. ${KIND_WORDS[kind][0]?.toUpperCase()}${KIND_WORDS[kind].slice(1)} has no fields in data: take it out, and put what it says in the entry's text`);
       // no data, an empty one and one given as text are the same thing
       for (const none of [undefined, null, "", {}, "{}"]) expect(() => save(kind, none), `${kind} ${JSON.stringify(none)}`).not.toThrow();
       expect(refusal(() => save(kind, '{"faction":"hutt"}')), kind).toContain("data.faction is not a field");
+    }
+  });
+
+  it("a retired template kind is refused whatever its data, by the sentence that says it is retired (#482)", () => {
+    for (const kind of RETIRED_KINDS) {
+      expect(kind in KIND_DATA_FIELDS, kind).toBe(false);
+      expect(strayFields(kind, { faction: "hutt" }), kind).toEqual([]);
+      for (const data of [undefined, {}, { faction: "hutt" }]) expect(refusal(() => save(kind, data)), kind).toBe(`a ${kind.replace(/_/g, " ")} is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it. Write a playable story (kind story), or copy an approved one, instead`);
     }
   });
 

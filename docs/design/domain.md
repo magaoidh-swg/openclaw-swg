@@ -30,10 +30,10 @@ kind's table does not have (`KIND_DATA_FIELDS`, `packages/core/kind-fields.ts`; 
 
 ## 1. The short version
 
-- **The lore** is ten kinds of entry in one table (`content`): `setting`, `theme`, `event`, `cast`,
-  `place`, `story`, `arc` and three templates. A person or the Writer writes a draft; only a person
-  approves it. Five kinds carry fields the game is driven from. Five are a title, a summary and a
-  text.
+- **The lore** is seven kinds of entry in one table (`content`): `setting`, `theme`, `event`, `cast`,
+  `place`, `story`, `arc`. A person or the Writer writes a draft; only a person approves it. Five
+  kinds carry fields the game is driven from; a setting and a theme are words, told apart by time.
+  The store still reads three retired template kinds, every entry of them archived (4.7).
 - **Records** are what the lore makes when it runs: an arc's run, its place on the roadmap, its
   world changes, its ledger and payouts, an event's attendance, a story's run, the headlines, the
   gifts. No person approves a record: a rule or a tool writes it.
@@ -95,7 +95,7 @@ flowchart TB
         owner["Owner and team<br/>write, approve, arm, switch"]
     end
     subgraph lore["Layer 1: the lore (table content)"]
-        kinds["setting, theme, event, cast, place,<br/>story, arc, three templates"]
+        kinds["setting, theme, event, cast, place,<br/>story, arc"]
     end
     subgraph records["Layer 2: records (the store's other tables)"]
         runs["arc run, roadmap entry, world change,<br/>ledger line, payout, gift, event run,<br/>attendance, story record and run, headline"]
@@ -176,8 +176,8 @@ Beside those, the store keeps for every entry (`Content`, `packages/core/store.t
 
 **What `data` may hold.** Only the fields of the entry's kind: the tables of section 4, which are
 `KIND_DATA_FIELDS` (`packages/core/kind-fields.ts`) for every kind but a playable story and
-`PLAN_FIELDS` (`packages/core/plan.ts`) for that. A setting, a theme and the three templates have
-none.
+`PLAN_FIELDS` (`packages/core/plan.ts`) for that. A setting has none; a theme has its time and its
+headlines.
 
 - **A save refuses any other key by name**, with the fields the kind has and what to do:
   `data.creature is not a field of a cast entry. The data of a cast entry has mobile, mood and
@@ -225,7 +225,7 @@ stateDiagram-v2
   server event: the clock sets one whose time cannot come again to `ended` (`endOver`,
   `packages/core/when-clock.ts`; 4.3), from `approved` or from `active`, in one statement that
   moves it only from the state it was read in (`moveContentState`, `store.ts`). **No code moves a
-  setting, a theme, a cast entry, a place, a story or a template.**
+  setting, a theme, a cast entry, a place or a story.**
 - **In canon** means `approved` or `active` (`CANON_STATES`, `store.ts:231`). Only that is told to
   in-game agents.
 
@@ -239,7 +239,7 @@ line for each entry (id, kind, title, dates, where, summary: `formatContentLine`
 `packages/core/content.ts`); `lore id=<id>` is the whole entry. `drafts=true` adds drafts. With
 `planet=`, what applies only elsewhere is left out.
 
-## 4. The ten kinds
+## 4. The seven kinds
 
 ### 4.1 `setting`
 
@@ -258,14 +258,18 @@ No field of its own: a save refuses any field in `data`.
    by itself is told the themes in force where it stands whether or not a setting applies there
    (`everyoneKnows`, `packages/core/voice-world.ts`; #486).
 5. **In the game.** Nothing. With the game master off, nothing remains.
-6. **Told.** `lore`: under SETTING, its title and its **whole text**. `situation`: only a setting
-   written for some planets, and of it the **summary**; one for everywhere is not in `situation`.
-   A character that answers by itself: title and whole text, first in WHAT EVERYONE KNOWS, the
-   block cut at 3,000 characters (`EVERYONE_MAX`).
+6. **Told**, by the one rule for a setting and a theme (D5, #482): its **summary** with every
+   `situation` on its planets (`setting: <title>: <summary>`, for everywhere too); its **whole
+   text** in `lore` (under SETTING, with its title) and to a character that answers by itself
+   (first in WHAT EVERYONE KNOWS, the block cut at 3,000 characters, `EVERYONE_MAX`). The Lore
+   form says so beside it (`KINDS.setting`, `apps/web/src/lib/kinds.ts`).
 
-**The same thing lives in two more places.** The service's configuration holds one line called
-`setting` (`drivers/swg-source/main.ts:317`), printed first under SETTING in `lore` and last, under
-its own heading, in every `situation`. And a theme with no time behaves as a setting does (4.2).
+**The configuration's line is the fallback only** (D1, #482). The service's configuration may hold
+one line called `setting` (`drivers/swg-source/tools.ts`, `settings.setting`). `lore` prints it
+first under SETTING, and `situation` last under its own heading, **only while the lore has no
+approved setting for everywhere** (`configSettingTold`, `packages/core/content.ts`). The Lore page
+shows it as "Setting from the configuration", and whether it is told now (`GET /api/lore/setting`).
+A theme with no time is always in force, but it is told as a theme (4.2).
 
 ### 4.2 `theme`
 
@@ -342,15 +346,15 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
    so out of force, switched off, or with the game master off, nothing of it remains in the game.
    A season that needs characters, objects or weather is a theme and an arc with the same time.
    Its two headlines are news (5.7) and reach the NewsNet terminals as every headline does.
-6. **Told.** Only a theme in force, on its planets. `lore`: under THEMES, title, until when (where
-   its time has an end), **summary** and id; one whose time begins within seven days is told as
+6. **Told.** Only a theme in force, on its planets, by the one rule a setting is told by (D5, #482).
+   `lore`: under THEMES, title, until when (where its time has an end), its **whole text** and id; one whose time begins within seven days is told as
    `coming:` with its dates, so that a story can lead into it; `(none in force)` when the lore has
    themes and none is in force. `situation`: the themes in force where the character is,
    `theme: <title> (until …): <summary>`, and `coming theme:` for one that begins within seven days;
    one for other sides or levels than the character's is left out (section 7, #496).
-   A character that answers by itself: the themes in force where it stands, title and summary,
-   after the settings, **whether or not a setting applies there**. A theme with no time is told
-   exactly as before it had one.
+   A character that answers by itself: the themes in force where it stands, title and **whole
+   text**, after the settings, **whether or not a setting applies there**. A theme with no time is
+   told as one always in force.
 
 ### 4.3 `event` (a server event)
 
@@ -543,38 +547,23 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 6. **Told.** Counted in `lore`; `lore kind=story` lists them; `story action=plan` reads one. An
    agent is told nothing of a story while it runs. Not in `situation`.
 
-### 4.7 to 4.9 `story_template`, `scene_template`, `chronicle_template`
+### 4.7 The three retired templates: `story_template`, `scene_template`, `chronicle_template`
 
-1. **What they are for.** As described: "a story's shape with the names left open", "a cast, their
-   lines and reactions, and a place", "a quest's tasks with the places and targets left open"
-   (`CONTENT_KIND_HELP`). The question: "what shape could an agent or a person start from?"
-2. **Fields.**
+Retired (D1, D4, #482). They had no field of their own, nothing in the service ran, filled or told
+apart the three, and the game has no system for one. The store still reads them (`RETIRED_KINDS`,
+`packages/core/store.ts`), so an entry keeps its words and its versions; it is not a kind a new
+entry, a save, a copy or a tool's `kind` argument takes (`CONTENT_KINDS`).
 
-<!-- fields:story_template -->
-Takes `planets` (where it applies).
-
-No field of its own: a save refuses any field in `data`.
-<!-- /fields:story_template -->
-
-<!-- fields:scene_template -->
-Takes `planets` (where it applies).
-
-No field of its own: a save refuses any field in `data`.
-<!-- /fields:scene_template -->
-
-<!-- fields:chronicle_template -->
-Takes `planets` (where it applies).
-
-No field of its own: a save refuses any field in `data`.
-<!-- /fields:chronicle_template -->
-
-3. **Life.** The common one.
-4. **Relations.** None.
-5. **In the game.** Nothing. Nothing in the service runs one, fills one or tells the three apart.
-   On the web, "Use this template" opens the same new playable story from any of the three, with
-   the template's summary and text (`fromTemplate`, `apps/web/src/lib/kinds.ts`).
-6. **Told.** Counted in `lore`; `lore kind=<kind>` lists them. The storytelling skill tells an
-   in-game agent to look there (`skills/swg-source/swg-source-storytelling/SKILL.md`).
+- **Store migration 46** archived every entry of them that was not archived, with a line in its
+  history by `upgrade` (`approved -> archived (store migration 46: the template kinds are
+  retired)`). No other entry changed.
+- **Refused**: a save of one (`checkContent`, by `retiredRefusal`, `packages/core/content.ts`), a
+  copy (`POST /api/content/<id>/copy`), and any state but `archived` (`POST
+  /api/content/<id>/state`).
+- **Read**: the Lore page lists them under their own heading, "(retired)", and opens one read
+  only, with its words and its history. Archived, it is in no read an agent makes.
+- **What is left of the idea**: a copy ("Tell it again", for every kind) and an arc pattern (4.10,
+  D4), shown as its own card, "Arc pattern", beside the form and on the list.
 
 ### 4.10 `arc`
 
@@ -1042,7 +1031,7 @@ flowchart LR
 | 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | A theme is in force by its time and its switch, and ended by the clock when its time cannot come again (`clockThemes`). An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
 | 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
 | 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12)**. Who and where it is for is held by the service (`scope`, #496) |
-| 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
+| 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are retired and archived (G9) |
 | 4 and 6 to 7 | Quests, characters, a herald, the weather, the news | The game | Players | Works |
 | 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
 | 8 to 9 | A story run's step; an attendance row; a ledger line | `storyrun.ts`; `events.ts`; the `complete` event in `gm.ts`; `storyFinished` (`arc-stories.ts`) | A rule | Works: a finished story the running phase names is a ledger line, and counts when the phase counts by its stories (#497). `arc action=count` stays for what only a person or an agent can judge |
@@ -1065,10 +1054,10 @@ flowchart LR
 | G6 | **Closed (#496): who an entry is for is held by the service.** A theme, an event and an arc say their sides and levels in `scope`, and `situation` and an arc's ledger hold them (section 7). Left of it: an arc saved before with a line of `audience` keeps it, told as written, until a person takes it out | `fitsWho`, `notFor`, `packages/core/scope.ts`; `drivers/swg-source/who.ts`; `gm_bridge_player.java:1249-1254` |
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
-| G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
+| G9 | **Closed (#482): the three templates are retired.** Every entry of them is archived and read only (store migration 46); the chooser offers seven kinds | 4.7 |
 | G10 | **Closed (#494): a field in `data` that the kind does not have is refused**, for every kind, by name (section 3). Left of it: an entry saved before keeps such a field until a person takes it out, and the two fields the service writes (`seen`, `from`) are taken with any shape. The check and the placement of a cast entry read `data.mobile` (`worldRefs`, `packages/core/names.ts`; `putIn`, `drivers/swg-source/gm.ts`), and `data.creature` is refused with that name | `checkContent`, `packages/core/content.ts`; `tests/generated.test.ts` holds the tables to what a save takes |
-| G11 | **A setting and a theme differ in how much of their text is sent**, and nothing on the form says so. (Closed by #486: a theme in force is told to a character that answers by itself whether or not a setting applies there) | 4.1, 4.2; `everyoneKnows` |
-| G12 | **The setting is in three places**: the kind, a theme with no time (always in force), and one line of the configuration | `main.ts:317`; `lore` and `situation` in `gm.ts` |
+| G11 | **Closed (#486, #482): a setting and a theme are told by one rule**: the summary with every `situation` on their planets, the whole text in `lore` and to a character that answers by itself, said on the form. A theme is told whether or not a setting applies there | 4.1, 4.2; `everyoneKnows` |
+| G12 | **Closed (#482): the setting is in one place.** The configuration's line is told only while the lore has no approved setting for everywhere, and the Lore page shows it as from the configuration | 4.1; `configSettingTold`, `packages/core/content.ts` |
 | G13 | **The end of an arc proposes nothing.** What follows exists only if a person wrote and armed it before | No code |
 | G14 | **Three things are called a story**: the lore's playable story, one character's story record, and a story's run | 4.6, 5.8, 5.9 |
 | G15 | **What happened here knows arcs only**, and only characters that answer by themselves are told | `happenedHere` |
@@ -1084,6 +1073,8 @@ game's database. Settled before this document and not reopened: a theme is not f
 setting; a setting is what is always true, a theme is what is true now and has a time (#486).
 
 ### D1. Seven kinds stay; the three templates go; nothing is added; no kind changes its name in the store
+
+**Decided, and built (#482; 4.1, 4.7).**
 
 | Today | Decision | Why |
 |---|---|---|
@@ -1201,6 +1192,8 @@ check and no second clock.
   to 6 January").
 
 ### D4. Template, pattern, copy: two of the three stay
+
+**Decided, and built (#482; 4.7).**
 
 | | What it is | Who fills it | Decision |
 |---|---|---|---|
@@ -1487,7 +1480,7 @@ client or the game's database.
 | 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock. **Built** (4.3, 5.6, section 7) | D3 | G2, half of G1 | After 1. Before 3 |
 | 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap rows. **Built** (4.2, 5.12) | D3 | G1 | After 2 |
 | 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more. **Built** (section 7) | D2 | G6 | After 1. Beside 2 and 3 |
-| 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
+| 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name. **Built** (4.1, 4.2, 4.7; store migration 46) | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
 | 6 | #497 | A phase names its playable stories and counts by them. **Built** (4.10, 5.4, section 6) | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
 | 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
 | 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
@@ -1541,7 +1534,7 @@ client or the game's database.
 | What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed. Whether an event is in force is computed from its dates on each read: an event that ended meanwhile is set to `ended` at the first tick, its holiday stopped and its attendance closed at its end. So is a theme: what turned while the service was down is one line each at the first tick, and its switch is kept |
 | What survives a restart of the game? | Everything in the store. In the game: quests in journals, waypoints, the war score, the login message. Everything placed, the weather, the holiday list, the NewsNet editions and the map entries are put back by the service within a minute of the game being up ([nothing placed is saved](../knowledge/nothing-placed-is-saved.md)) |
 | What is in the client or the game's database? | Nothing of ours |
-| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON; D6 adds fields and values and no table. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, the record `theme_turn` of that issue's own (store migration 45; 5.12), as an event's run is (5.6) |
+| What would the decisions add to the store? | One migration, for the three template kinds (D1): store migration 46, built (4.7). Everything else is a field in `data` or `scope`, which are JSON; D6 adds fields and values and no table. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, the record `theme_turn` of that issue's own (store migration 45; 5.12), as an event's run is (5.6) |
 
 The whole design, with every lifecycle in full, is [game-master.md](game-master.md); this document
 is its model of the content. The same model drawn against the game's systems is in

@@ -9,7 +9,7 @@
  * It stands in a file of its own because content.ts reads it and content-form.ts reads content.ts; content-form.ts
  * hands it on, so whoever describes an entry's fields finds it there. Pure: no I/O.
  */
-import type { ContentKind } from "./store.js";
+import { isRetired, type ContentKind, type LiveKind } from "./store.js";
 import { wordsOf } from "./when.js";
 
 export interface KindFields {
@@ -34,9 +34,10 @@ export interface KindFields {
 /**
  * Which of `dataFields()` each kind's `data` holds, which of them a save refuses to go without, and which fields
  * the service writes itself. A key that is in neither list is refused (`strayFields`). A story is not here: its
- * fields are PLAN_FIELDS (plan.ts), and checkPlan refuses what is not one of them.
+ * fields are PLAN_FIELDS (plan.ts), and checkPlan refuses what is not one of them. Nor are the three retired
+ * template kinds (#482): nothing new is saved with them.
  */
-export const KIND_DATA_FIELDS: Readonly<Record<Exclude<ContentKind, "story">, KindFields>> = {
+export const KIND_DATA_FIELDS: Readonly<Record<Exclude<LiveKind, "story">, KindFields>> = {
   setting: { fields: [] },
   // a theme's time (#486): the words of when a theme takes, and the two lines the news prints when it turns
   theme: { fields: ["schedule", "headlines"], only: { schedule: wordsOf("theme") } },
@@ -47,9 +48,6 @@ export const KIND_DATA_FIELDS: Readonly<Record<Exclude<ContentKind, "story">, Ki
     required: ["planet", "x", "z"],
     service: { seen: "When and from which world change a person kept the point as a good spot, and what stood there: {at, from, what} (spots.ts)." },
   },
-  story_template: { fields: [] },
-  scene_template: { fields: [] },
-  chronicle_template: { fields: [] },
   arc: {
     fields: ["phases", "outcomes", "audience", "schedule", "pattern"],
     required: ["phases"],
@@ -76,10 +74,10 @@ const listed = (names: readonly string[]): string => (names.length > 1 ? `${name
 
 /**
  * The keys of an entry's `data` that its kind does not have, in the order they were written. A story has none
- * here: checkPlan names its own. `data` is the object itself.
+ * here: checkPlan names its own; nor has a retired kind, which is never saved again. `data` is the object itself.
  */
 export function strayFields(kind: ContentKind, data: unknown): string[] {
-  if (kind === "story" || typeof data !== "object" || data === null || Array.isArray(data)) return [];
+  if (kind === "story" || isRetired(kind) || typeof data !== "object" || data === null || Array.isArray(data)) return [];
   const mine = KIND_DATA_FIELDS[kind];
   // by its own name only: `constructor` is on every object, and is no field of any kind
   return Object.keys(data).filter((key) => !mine.fields.includes(key) && !(mine.service && Object.hasOwn(mine.service, key)));
@@ -89,7 +87,7 @@ export function strayFields(kind: ContentKind, data: unknown): string[] {
  * Why an entry with those keys is not saved: the keys, the fields the kind does have, and what to do. One sentence
  * for a save, a check and the tool `draft`.
  */
-export function strayRefusal(kind: Exclude<ContentKind, "story">, keys: readonly string[]): string {
+export function strayRefusal(kind: Exclude<LiveKind, "story">, keys: readonly string[]): string {
   const { fields } = KIND_DATA_FIELDS[kind];
   const named = keys.slice(0, 8).map((key) => `data.${key.slice(0, 40)}`);
   const more = keys.length > named.length ? ` and ${keys.length - named.length} more` : "";
