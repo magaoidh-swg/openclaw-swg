@@ -337,6 +337,24 @@ export function dataFields(): Json {
   return { ...arcFields(), ...otherFields() };
 }
 
+/**
+ * Which of `dataFields()` each kind's `data` holds, and which of them a save refuses to go without. The checks
+ * decide this kind by kind (checkContent); it is said once here for the field tables of docs/design/domain.md
+ * (`bun run gen`), and packages/core/content-form.test.ts holds it to the checks. A story is not here: its fields
+ * are PLAN_FIELDS (plan.ts).
+ */
+export const KIND_DATA_FIELDS: Readonly<Record<Exclude<(typeof CONTENT_KINDS)[number], "story">, { fields: readonly string[]; required?: readonly string[] }>> = {
+  setting: { fields: [] },
+  theme: { fields: [] },
+  event: { fields: ["holiday", "attendance"] },
+  cast: { fields: ["mobile", "mood", "knows"] },
+  place: { fields: ["planet", "x", "z"], required: ["planet", "x", "z"] },
+  story_template: { fields: [] },
+  scene_template: { fields: [] },
+  chronicle_template: { fields: [] },
+  arc: { fields: ["phases", "outcomes", "audience", "schedule", "pattern"], required: ["phases"] },
+};
+
 /** What the pages get (`bun run gen` writes it to apps/web/src/lib/content-form.generated.ts). */
 export function formDefinition(): Json {
   return {
