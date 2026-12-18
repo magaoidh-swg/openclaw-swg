@@ -1,5 +1,5 @@
 // A provider, one of its models and an effort, as the Settings page chooses them for a job and the
-// Team page for an agent (#328). The models are the provider's own list, asked of the Studio.
+// Agents page for an agent (#328). The models are the provider's own list, asked of the Studio.
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

@@ -1,5 +1,5 @@
 // A name's form and row, and the Tells page. A name is what a player types after /tell: it is bound
-// to one agent and says who may use it; the Team page shows each agent's names on its card (#328).
+// to one agent and says who may use it; the Agents page shows each agent's names in its tab (#328, #425).
 // The service reads the game's tells itself and records, for each, the name it went to or why it was
 // refused, and this application's own agent answers it (the Turns page). A name kept from before
 // every name was answered here (issue #229) waits for a person to save it.
@@ -42,7 +42,7 @@ const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(
 
 /**
  * The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. `agent`: the agent
- * whose card it is on (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
+ * whose tab it is in (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
  * run on, for the price check of a cents limit (#288).
  */
 export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; suggest?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
@@ -199,7 +199,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
 }
 
 /**
- * One name of an agent, on its card of the Team page (#328): who may use it, its limits, and what a person can do with it.
+ * One name of an agent, on its tab of the Agents page (#328): who may use it, its limits, and what a person can do with it.
  * `agent`: the agent it is changed as, when the name is answered here; `children`: the name's prompt and lessons.
  */
 export function NameRow({ name, list, agent, answer, onChanged, children }: { name: TellName; list: NameList; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onChanged: () => void; children?: ReactNode }) {

@@ -16,7 +16,7 @@ export const NOTES_MAX = 20;
 export const NOTE_SOURCES = ["agent", "person"] as const;
 export type NoteSource = (typeof NOTE_SOURCES)[number];
 
-/** One note (migration 29). `player` and `name` are lower case, as lanes and the Team page key them. */
+/** One note (migration 29). `player` and `name` are lower case, as lanes and the Agents page key them. */
 export interface PlayerNote {
   n: number;
   player: string;
@@ -46,7 +46,7 @@ export function noteCharacter(v: unknown): string {
 /** A name answered in game as notes key it, or a NoteProblem. */
 export function noteName(v: unknown): string {
   const n = typeof v === "string" ? v.trim().toLowerCase() : "";
-  if (!NAME.test(n)) throw new NoteProblem("name: the name in game the note belongs to, as the Team page has it (Support, for example)");
+  if (!NAME.test(n)) throw new NoteProblem("name: the name in game the note belongs to, as the Agents page has it (Support, for example)");
   return n;
 }
 

@@ -97,7 +97,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
         ) : null}
         <span className="text-sm">
           <PlayerLink player={turn.player} /> to{" "}
-          <Link className="underline underline-offset-4" to={`/team#${nameAnchor(turn.name)}`}>
+          <Link className="underline underline-offset-4" to={`/agents#${nameAnchor(turn.name)}`}>
             {turn.name}
           </Link>{" "}
           <span className="text-muted-foreground">({roleWord(turn.mode)})</span>
@@ -147,13 +147,13 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
       {turn.prompt ? (
         <p className="text-xs text-muted-foreground">
           Ran with{" "}
-          <Link className="underline underline-offset-2" to={`/team#${nameAnchor(turn.name)}`}>
+          <Link className="underline underline-offset-2" to={`/agents#${nameAnchor(turn.name)}`}>
             {turn.prompt === "built-in" ? "the built-in prompt" : turn.prompt.startsWith("v") ? `prompt ${turn.prompt}` : turn.prompt}
           </Link>
           {turn.lessons?.length ? (
             <>
               {" and "}
-              <Link className="underline underline-offset-2" to={`/team#${nameAnchor(turn.name)}`}>
+              <Link className="underline underline-offset-2" to={`/agents#${nameAnchor(turn.name)}`}>
                 lessons {turn.lessons.join(", ")}
               </Link>
             </>
@@ -193,7 +193,7 @@ export function TurnsPage() {
     setParams(next);
   };
   const answered = (names.data?.names ?? []).filter((n) => n.answers);
-  // the Feedback and Team pages link to one turn: the list opens the page it is on, and then the page scrolls to it
+  // the Feedback and Agents pages link to one turn: the list opens the page it is on, and then the page scrolls to it
   const linked = /^#turn-(\d+)$/.exec(hash)?.[1];
   const page = params.get("page") ?? "";
   useScrollToHash(Boolean(turns.data), page);
@@ -202,8 +202,8 @@ export function TurnsPage() {
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
           No agent has a name in game yet. Add a name, or save one kept from before an update, on the{" "}
-          <Link className="underline underline-offset-4" to="/team">
-            Team page
+          <Link className="underline underline-offset-4" to="/agents">
+            Agents page
           </Link>
           , and the Studio&apos;s runner answers its tells.
         </p>

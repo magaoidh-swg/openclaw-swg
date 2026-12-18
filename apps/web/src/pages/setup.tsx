@@ -172,7 +172,7 @@ export function SetupPage() {
           ) : s.id === "key" ? (
             settings && !studioDown ? (
               <>
-                <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Team page.</p>
+                <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Agents page.</p>
                 <div className="grid gap-3 lg:grid-cols-2">
                   {settings.providers
                     .filter((p) => p.id === "anthropic" || p.id === "xai")
@@ -193,8 +193,8 @@ export function SetupPage() {
             names.data && names.data.intake !== "off" ? (
               <>
                 <p>
-                  A name is what a player types after /tell. The game&apos;s chat server writes tells for {(names.data.chatNames?.length ? names.data.chatNames : [names.data.chatName]).join(", ")} (its setting agentChatName): give each agent one of them. Who may use each, its limits and its model are on its card of the{" "}
-                  <Link to="/team">Team page</Link>.
+                  A name is what a player types after /tell. The game&apos;s chat server writes tells for {(names.data.chatNames?.length ? names.data.chatNames : [names.data.chatName]).join(", ")} (its setting agentChatName): give each agent one of them. Who may use each, its limits and its model are on its tab of the{" "}
+                  <Link to="/agents">Agents page</Link>.
                 </p>
                 {inside.map((m) => (
                   <div key={m.name} className="flex flex-col gap-2 rounded-md border p-3">

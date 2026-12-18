@@ -101,7 +101,7 @@ function Warnings({ failing, ceilings, waiting }: { failing: FailingJob[]; ceili
           // names kept from before every name was answered here (issue #229): nothing answers them until a person saves each
           <p>
             {waiting}{" "}
-            <Link className="underline underline-offset-4" to="/team">
+            <Link className="underline underline-offset-4" to="/agents">
               Names
             </Link>
           </p>
@@ -212,8 +212,8 @@ export function NowPage() {
                     {there("modes") && there("agents") ? (
                       <span>
                         Keys set in the server&apos;s configuration: {["developer", ...(o.roles ?? [])].map((r) => roleWord(r)).join(", ")}. Each agent&apos;s switch and keys are on the{" "}
-                        <Link className="underline-offset-4 hover:underline" to="/team">
-                          Team page
+                        <Link className="underline-offset-4 hover:underline" to="/agents">
+                          Agents page
                         </Link>
                         .
                       </span>

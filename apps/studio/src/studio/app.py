@@ -206,7 +206,7 @@ class JobView(BaseModel):
 
 
 class AgentModelView(BaseModel):
-    """The model of one agent answered in game, as its card on the Team page shows it (#328).
+    """The model of one agent answered in game, as its tab on the Agents page shows it (#328).
 
     ``own``: a model chosen for the agent itself. Without one, the fields are the job "Answering a player in game"'s,
     which its turns use.
@@ -265,7 +265,7 @@ class PromptRun(BaseModel):
 
 
 class BuiltInPrompt(BaseModel):
-    """A job's prompt as this release writes it, with its hash: the versions on the Team page are made from it."""
+    """A job's prompt as this release writes it, with its hash: the versions on the Agents page are made from it."""
 
     slot: str
     job: JobId
@@ -326,7 +326,7 @@ async def stored(db: Database) -> tuple[dict[JobId, JobSaved], dict[ProviderId, 
 
 
 async def stored_agents(db: Database) -> dict[str, AgentSaved]:
-    """The models chosen for agents on the Team page: the rows of `studio.job` under `agent:<role>` (#328)."""
+    """The models chosen for agents on the Agents page: the rows of `studio.job` under `agent:<role>` (#328)."""
     agents: dict[str, AgentSaved] = {}
     for key, (provider, model, effort) in (await db.jobs()).items():
         role = key.removeprefix(AGENT_KEY)
@@ -350,7 +350,7 @@ async def choice_of(app: FastAPI, settings: Settings, job: JobId) -> ModelChoice
 
 
 async def choice_of_agent(app: FastAPI, settings: Settings, role: str) -> ModelChoice:
-    """The model a turn of an agent runs on now: its own from the Team page, else the answer job's (#328)."""
+    """The model a turn of an agent runs on now: its own from the Agents page, else the answer job's (#328)."""
     db: Database = app.state.db
     jobs, providers = await stored(db)
     vault: Vault = app.state.vault
@@ -1144,7 +1144,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.48.0",
+        version="0.49.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",

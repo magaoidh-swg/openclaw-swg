@@ -84,7 +84,7 @@ function AddNote({ names, actions, player: fixed, onAdded }: { names: string[]; 
     }
     setBusy(false);
   };
-  if (!names.length) return <p className="text-sm text-muted-foreground">No agent has a name in game yet: a note belongs to one of the names on the Team page.</p>;
+  if (!names.length) return <p className="text-sm text-muted-foreground">No agent has a name in game yet: a note belongs to one of the names on the Agents page.</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {fixed === undefined ? <Input className="w-40" aria-label="The character" placeholder="Character, e.g. kira" value={player} disabled={!actions} onChange={(e) => setPlayer(e.target.value)} /> : null}
@@ -126,7 +126,7 @@ export function PlayersSection({ player }: { player?: string } = {}) {
       <Loading of={list}>
         {(d: NoteList) => {
           const groups = byCharacter(d.notes);
-          // a name as the Team page writes it, for a note keyed in lower case
+          // a name as the Agents page writes it, for a note keyed in lower case
           const shown = (key: string) => d.names.find((n) => n.toLowerCase() === key) ?? key;
           return (
             <>

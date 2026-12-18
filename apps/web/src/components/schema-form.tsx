@@ -184,7 +184,7 @@ const SHAPES = [
 ] as const;
 
 /** Details with no fixed fields: a name and a value in each row. A value that is itself a list or a group is kept as it is. */
-export function Pairs({ id, value, only, onChange, add = "Add a detail" }: { id: string; value: Record<string, unknown>; only?: string; onChange: (value: Record<string, unknown>) => void; add?: string }) {
+export function Pairs({ id, value, only, onChange, add = "Add a detail", placeholders = { name: "name", value: "value" } }: { id: string; value: Record<string, unknown>; only?: string; onChange: (value: Record<string, unknown>) => void; add?: string; placeholders?: { name: string; value: string } }) {
   const [rows, setRows] = useState<Pair[]>(() => Object.entries(value));
   let pairs = rows;
   // The value was changed from outside (another entry was loaded): start from it again.
@@ -205,7 +205,7 @@ export function Pairs({ id, value, only, onChange, add = "Add a detail" }: { id:
         const shape = typeof held === "number" ? "number" : typeof held === "boolean" ? "boolean" : "text";
         return (
           <div key={i} className="flex flex-wrap items-center gap-2">
-            <Input id={`${id}-${i}-name`} aria-label={`Detail ${i + 1} name`} className="w-44" placeholder="name" value={name} onChange={(e) => change(i, [e.target.value, held])} />
+            <Input id={`${id}-${i}-name`} aria-label={`Detail ${i + 1} name`} className="w-44" placeholder={placeholders.name} value={name} onChange={(e) => change(i, [e.target.value, held])} />
             {Array.isArray(held) || isRecord(held) ? (
               <span className="text-sm text-muted-foreground">{Array.isArray(held) ? `a list of ${held.length}` : `a group of ${Object.keys(held).length} fields`}, kept as it was written</span>
             ) : (
@@ -232,7 +232,7 @@ export function Pairs({ id, value, only, onChange, add = "Add a detail" }: { id:
                 ) : shape === "number" ? (
                   <Input aria-label={`Detail ${i + 1} value`} className="w-40" type="number" step="any" value={typeof held === "number" ? held : ""} onChange={(e) => change(i, [name, e.target.value === "" || Number.isNaN(Number(e.target.value)) ? 0 : Number(e.target.value)])} />
                 ) : (
-                  <Input aria-label={`Detail ${i + 1} value`} className="min-w-48 flex-1" placeholder="value" value={typeof held === "string" ? held : ""} onChange={(e) => change(i, [name, e.target.value])} />
+                  <Input aria-label={`Detail ${i + 1} value`} className="min-w-48 flex-1" placeholder={placeholders.value} value={typeof held === "string" ? held : ""} onChange={(e) => change(i, [name, e.target.value])} />
                 )}
               </>
             )}

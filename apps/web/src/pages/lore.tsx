@@ -9,13 +9,15 @@ import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-pi
 import { outsidePlanets, planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
 import { Group, Pairs } from "@/components/schema-form";
 import { KindsTable } from "@/pages/words";
-import { KINDS } from "@/lib/words";
+import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
+import { fromTemplate, isTemplate } from "@/lib/kinds";
+import { formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { atRichest, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
@@ -39,6 +41,9 @@ const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
   archived: [{ to: "draft", label: "Reopen as draft" }],
 };
 
+/** What the lore is for, in one line: the list page and the new-entry page say the same. */
+const LORE_LINE = "Write lore entries for this server. They power dynamic, AI-driven quests and events through the game's own systems.";
+
 export function LorePage() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "all";
@@ -56,7 +61,7 @@ export function LorePage() {
   return (
     <Page
       title="Lore"
-      hint="Everything written about this server's world: what is true in it, who lives there, and the stories and arcs to play. It is the script, not a record of what happened in the game (that is under Records). You and the Writer write it; in-game agents see what you have approved."
+      hint={LORE_LINE}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Select value={where} onValueChange={(v) => choose("planet", v)}>
@@ -90,7 +95,7 @@ export function LorePage() {
       }
     >
       <details className="rounded-lg border px-4 py-3 text-sm">
-        <summary className="cursor-pointer font-medium">The ten kinds of entry, each with an example</summary>
+        <summary className="cursor-pointer font-medium">The ten kinds of entry: who each reaches, and the game system that carries it</summary>
         <div className="mt-3">
           <KindsTable />
         </div>
@@ -169,8 +174,7 @@ function StartingSetting() {
       <CardHeader>
         <CardTitle className="text-base">Start with a setting</CardTitle>
         <CardDescription>
-          The setting says what any ordinary person of your galaxy knows: when the game is set, who rules, the war. Agents read it, and a character that answers by itself knows it, in its own voice, and nothing later. Until one is approved, such a
-          character knows only its own facts. This saves a draft of the game&apos;s own era for you to edit and approve.
+          Saves a draft of the game&apos;s own era for you to edit and approve. Until a setting is approved, a character that answers by itself knows only its own facts.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -643,15 +647,15 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
 }
 
 /** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
-const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help: string; number?: boolean; placeholder?: string }>>> = {
+const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string }>>> = {
   cast: [
-    { key: "mobile", label: "Appears as", help: "The creature this character is when it is put into the world, by the game's name for it. Look one up in the Studio, or with the tool catalog.", placeholder: "noble" },
-    { key: "mood", label: "Bearing", help: "How it stands or sits, by the game's name for it. Can be left empty.", placeholder: "npc_sitting_chair" },
+    { key: "mobile", label: "Appears as", help: "The game's name for the creature it is when placed.", placeholder: "noble" },
+    { key: "mood", label: "Bearing (optional)", help: "How it stands or sits, by the game's name.", placeholder: "npc_sitting_chair" },
   ],
   place: [
-    { key: "planet", label: "Planet", help: "The planet the spot is on.", placeholder: "tatooine" },
-    { key: "x", label: "X", help: "East to west, from -8000 to 8000.", number: true },
-    { key: "z", label: "Z", help: "North to south, from -8000 to 8000. In game, /loc shows both.", number: true },
+    { key: "planet", label: "Planet", placeholder: "tatooine" },
+    { key: "x", label: "X", help: "East to west.", number: true, placeholder: "3900" },
+    { key: "z", label: "Z", help: "North to south. In game, /loc shows both.", number: true, placeholder: "-4600" },
   ],
 };
 
@@ -661,7 +665,7 @@ const LISTS: Partial<Record<ContentKind, Array<{ key: string; label: string; hel
     {
       key: "knows",
       label: "What it knows",
-      help: "Short facts, one in each row. When this character answers players by itself, it is told that it knows these, who it is and the news, and nothing else about the world: asked for more, it says it does not know.",
+      help: "Short facts, one a row: all it knows of this server when it answers players by itself.",
       add: "Add a fact",
       placeholder: "The well went dry nine days ago.",
       max: 20,
@@ -669,6 +673,15 @@ const LISTS: Partial<Record<ContentKind, Array<{ key: string; label: string; hel
     },
   ],
 };
+
+/** What is wrong with a field, under it: red when what is written is wrong, quiet while nothing is written yet. */
+function Problem({ of }: { of?: FieldProblem }) {
+  return of ? (
+    <p role={of.empty ? undefined : "alert"} className={`text-xs ${of.empty ? "text-muted-foreground" : "text-destructive"}`}>
+      {of.problem}
+    </p>
+  ) : null;
+}
 
 /** A list of short lines, a row each. An empty row is kept while it is being written and left out when the entry is saved. */
 function Lines({ id, label, value, add, placeholder, max, length, onChange }: { id: string; label: string; value: string[]; add: string; placeholder: string; max: number; length: number; onChange: (value: string[]) => void }) {
@@ -721,13 +734,11 @@ function HolidayPicker({ value, onChange }: { value: string; onChange: (value: s
           ))}
         </SelectContent>
       </Select>
-      <p className="max-w-xl text-xs text-muted-foreground">
-        {value
-          ? row?.started === "off"
-            ? "This game was not started with this holiday's key, so it cannot run here: saving will say so. The key is set in the game's configuration, before a start (Settings, Holidays)."
-            : "This server starts the holiday on the event's start and stops it on its end. The event needs an end."
-          : "Name a holiday to have this server start the game's own holiday (its decorations, vendors and quests) for the event's dates."}
-      </p>
+      {value ? (
+        <p className="max-w-xl text-xs text-muted-foreground">
+          {row?.started === "off" ? "This game was not started with this holiday's key, so it cannot run here: saving will say so." : "Starts on the event's start and stops on its end."}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -736,7 +747,7 @@ function HolidayPicker({ value, onChange }: { value: string; onChange: (value: s
  * An event that counts attendance (#325): a herald placed at its place, the rule (minutes within reach, or a word said to
  * the herald), and the one token every account that comes gets when it ends.
  */
-function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holiday?: string; onChange: (value: AttendanceFields | undefined) => void }) {
+function AttendanceEditor({ value, holiday, problems, onChange }: { value: unknown; holiday?: string; problems: readonly FieldProblem[]; onChange: (value: AttendanceFields | undefined) => void }) {
   const on = isRecord(value);
   const a = (on ? value : newAttendance()) as AttendanceFields;
   const herald = isRecord(a.herald) ? a.herald : {};
@@ -751,7 +762,7 @@ function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holida
         Count attendance, and give everyone who came the same token
       </label>
       <p className="max-w-2xl text-xs text-muted-foreground">
-        A herald stands at the event&apos;s place from its start to its end. Whoever stays within {HERALD_REACH} m of it for the minutes below, or says its word to it, attended. When the event ends, each account that attended gets the token once, at its next login: two characters of one player are paid once. The event needs an end.
+        Whoever stays within {HERALD_REACH} m of the herald for the minutes below, or says its word, attended. Each account is paid once, at its next login after the event ends.
       </p>
       {on ? (
         <>
@@ -760,11 +771,13 @@ function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holida
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="herald-planet">The herald&apos;s planet</Label>
               <PlanetSelect id="herald-planet" label="The herald's planet" className="w-48" value={typeof herald.planet === "string" ? herald.planet : undefined} onChange={(planet) => set({ herald: { ...herald, planet } })} />
+              <Problem of={problemOf(problems, "herald-planet")} />
             </div>
             {(["x", "z"] as const).map((k) => (
               <div key={k} className="flex flex-col gap-1.5">
                 <Label htmlFor={`herald-${k}`}>{k}</Label>
-                <Input id={`herald-${k}`} className="w-28" type="number" min={-8000} max={8000} step={1} value={typeof herald[k] === "number" ? herald[k] : ""} onChange={(e) => set({ herald: { ...herald, [k]: e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value) } })} />
+                <Input id={`herald-${k}`} className="w-28" type="number" min={-8000} max={8000} step={1} placeholder={k === "x" ? "3520" : "-4800"} aria-invalid={problemOf(problems, `herald-${k}`)?.empty === false} value={typeof herald[k] === "number" ? herald[k] : ""} onChange={(e) => set({ herald: { ...herald, [k]: e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value) } })} />
+                <Problem of={problemOf(problems, `herald-${k}`)} />
               </div>
             ))}
           </div>
@@ -773,6 +786,7 @@ function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holida
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="herald-mobile">The herald&apos;s creature</Label>
               <Input id="herald-mobile" className="w-48" placeholder="commoner" value={herald.mobile ?? ""} onChange={(e) => set({ herald: { ...herald, mobile: e.target.value.trim().toLowerCase() } })} />
+              <Problem of={problemOf(problems, "herald-mobile")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="herald-name">Its name over its head</Label>
@@ -780,11 +794,13 @@ function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holida
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="attendance-minutes">Minutes within reach</Label>
-              <Input id="attendance-minutes" className="w-28" type="number" min={1} max={240} value={a.minutes ?? ATTENDANCE_MINUTES} onChange={(e) => set({ minutes: e.target.value === "" ? undefined : Number(e.target.value) })} />
+              <Input id="attendance-minutes" className="w-28" type="number" min={1} max={240} placeholder="10" value={a.minutes ?? ATTENDANCE_MINUTES} onChange={(e) => set({ minutes: e.target.value === "" ? undefined : Number(e.target.value) })} />
+              <Problem of={problemOf(problems, "attendance-minutes")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="attendance-word">Or its word (optional)</Label>
               <Input id="attendance-word" className="w-40" placeholder="present" value={a.word ?? ""} onChange={(e) => set({ word: e.target.value.trim() || undefined })} />
+              <Problem of={problemOf(problems, "attendance-word")} />
             </div>
           </div>
           <div className="flex flex-wrap items-end gap-4">
@@ -809,13 +825,12 @@ function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holida
             {reward.kind === "static_item" ? (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="attendance-count">How many each</Label>
-                <Input id="attendance-count" className="w-24" type="number" min={1} max={50} value={reward.count ?? 1} onChange={(e) => set({ reward: { ...reward, count: Number(e.target.value) || 1 } })} />
+                <Input id="attendance-count" className="w-24" type="number" min={1} max={50} placeholder="5" value={reward.count ?? 1} onChange={(e) => set({ reward: { ...reward, count: Number(e.target.value) || 1 } })} />
               </div>
             ) : null}
           </div>
           <p className="max-w-2xl text-xs text-muted-foreground">
-            {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets; an event's payouts together are held to the budget of an arc.` : "This token is not one this page offers: saving says whether the ruleset allows it."}{" "}
-            A holiday&apos;s currency is offered only when the event names that holiday above. The game&apos;s gear tokens (heroic, battlefield, Galactic Civil War) buy gear with stats: they are not offered here, and Official refuses them.
+            {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets.` : "This token is not one this page offers: saving says whether the ruleset allows it."}
           </p>
         </>
       ) : null}
@@ -896,7 +911,7 @@ function EventAttendance({ id }: { id: string }) {
   );
 }
 
-function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: string; onChange: (data: string) => void }) {
+function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; data: string; problems: readonly FieldProblem[]; onChange: (data: string) => void }) {
   const held = readDetails(data);
   const lists = LISTS[kind] ?? [];
   // a list has rows of its own below: it is not one of the "other details"
@@ -916,7 +931,7 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
   return (
     <div className="flex flex-col gap-4">
       {kind === "event" ? <HolidayPicker value={typeof held.holiday === "string" ? held.holiday : ""} onChange={(v) => set("holiday", v || undefined)} /> : null}
-      {kind === "event" ? <AttendanceEditor value={held.attendance} holiday={typeof held.holiday === "string" ? held.holiday : undefined} onChange={(v) => set("attendance", v)} /> : null}
+      {kind === "event" ? <AttendanceEditor value={held.attendance} holiday={typeof held.holiday === "string" ? held.holiday : undefined} problems={problems} onChange={(v) => set("attendance", v)} /> : null}
       {kind === "place" ? <PlacePicker planet={typeof held.planet === "string" ? held.planet : undefined} onPick={(p) => write({ ...held, planet: p.planet, x: p.x, z: p.z })} /> : null}
       {kind === "place" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => write({ ...held, x, z })} /> : null}
       {fields.length ? (
@@ -927,11 +942,11 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
               {field.key === "planet" ? (
                 <PlanetSelect id={`detail-${field.key}`} label={field.label} className="w-56" value={typeof held.planet === "string" ? held.planet : undefined} onChange={(planet) => set("planet", planet)} />
               ) : field.number ? (
-                <Input id={`detail-${field.key}`} className="w-32" type="number" min={-8000} max={8000} step={1} value={typeof held[field.key] === "number" ? (held[field.key] as number) : ""} onChange={(e) => set(field.key, e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value))} />
+                <Input id={`detail-${field.key}`} className="w-32" type="number" min={-8000} max={8000} step={1} placeholder={field.placeholder} aria-invalid={problemOf(problems, `detail-${field.key}`)?.empty === false} value={typeof held[field.key] === "number" ? (held[field.key] as number) : ""} onChange={(e) => set(field.key, e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value))} />
               ) : (
-                <Input id={`detail-${field.key}`} className="w-56" placeholder={field.placeholder} value={typeof held[field.key] === "string" ? (held[field.key] as string) : ""} onChange={(e) => set(field.key, e.target.value.trim().toLowerCase())} />
+                <Input id={`detail-${field.key}`} className="w-56" placeholder={field.placeholder} aria-invalid={problemOf(problems, `detail-${field.key}`)?.empty === false} value={typeof held[field.key] === "string" ? (held[field.key] as string) : ""} onChange={(e) => set(field.key, e.target.value.trim().toLowerCase())} />
               )}
-              <p className="max-w-64 text-xs text-muted-foreground">{field.help}</p>
+              {problemOf(problems, `detail-${field.key}`) ? <Problem of={problemOf(problems, `detail-${field.key}`)} /> : field.help ? <p className="max-w-64 text-xs text-muted-foreground">{field.help}</p> : null}
             </div>
           ))}
         </div>
@@ -949,15 +964,15 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
       })}
       <div className="flex flex-col gap-1.5">
         <Label>Other details (optional)</Label>
-        <p className="text-xs text-muted-foreground">Facts an agent gets with this entry, each with a name: a faction, a price, a password.</p>
-        <Pairs id="detail" value={others} onChange={(more) => write({ ...fixed, ...more })} />
+        <p className="text-xs text-muted-foreground">Facts an agent gets with this entry, each with a name.</p>
+        <Pairs id="detail" value={others} placeholders={{ name: "faction", value: "hutt" }} onChange={(more) => write({ ...fixed, ...more })} />
       </div>
     </div>
   );
 }
 
 /** A story's quests and their steps, as the fields the Studio fills in. Closed until asked for: most stories are changed by telling the Studio. */
-function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChange: (data: string) => void }) {
+function StoryEditor({ id, data, problem, onChange }: { id?: string; data: string; problem?: FieldProblem; onChange: (data: string) => void }) {
   const tools = useTools();
   const [open, setOpen] = useState(false);
   const all = tools?.tools.find((t) => t.name === "draft")?.parameters.properties?.data?.properties;
@@ -965,7 +980,7 @@ function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChan
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        {id ? "The quests and steps are shown below. To change them, tell the Studio what should be different: it revises this same draft." : "A story's quests and steps are written by the Studio from your telling. Describe the story there."}
+        {id ? "To change the quests and steps, tell the Studio what should be different: it revises this same draft." : "The Studio writes a story's quests and steps from your telling."}
       </p>
       {spec ? (
         <div>
@@ -974,8 +989,41 @@ function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChan
           </Button>
         </div>
       ) : null}
+      <Problem of={problem} />
       {open && spec ? <Group id="story" spec={spec} value={readDetails(data)} onChange={(v) => onChange(JSON.stringify(isRecord(v) ? v : {}))} /> : null}
     </div>
+  );
+}
+
+/** A kind in its four parts, beside the form: what it is, who it reaches, the game system that carries it, what a player sees. */
+function KindCard({ kind }: { kind: ContentKind }) {
+  const words = KINDS[kind];
+  return (
+    <Card className="lg:sticky lg:top-4 lg:order-last">
+      <CardHeader>
+        <CardTitle className="text-base first-letter:uppercase">{words.label}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 text-sm">
+        <dl className="flex flex-col gap-3">
+          {KIND_PARTS.map((part) => (
+            <div key={part.key} className="flex flex-col gap-0.5">
+              <dt className="text-xs font-medium text-muted-foreground">{part.label}</dt>
+              <dd>{words[part.key]}</dd>
+            </div>
+          ))}
+        </dl>
+        {kind === "arc" ? (
+          <dl className="flex flex-col gap-3 border-t pt-4">
+            {ARC_FACTS.map((fact) => (
+              <div key={fact.label} className="flex flex-col gap-0.5">
+                <dt className="text-xs font-medium text-muted-foreground">{fact.label}</dt>
+                <dd>{fact.text}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -984,6 +1032,11 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const dated = draft.kind === "event";
+  const example = KINDS[draft.kind].example;
+  // what is wrong as it stands, said on each field while the person types; the service still decides on save
+  const problems = formProblems(draft);
+  const needed = stillNeeded(problems);
+  const wrong = (field: string) => problemOf(problems, field)?.empty === false;
   async function save() {
     setSaving(true);
     try {
@@ -999,95 +1052,147 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
     }
   }
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-4">
-        {id ? null : (
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <KindCard kind={draft.kind} />
+      <Card>
+        <CardContent className="flex flex-col gap-4">
+          {id ? null : (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="kind">Kind</Label>
+              <Select value={draft.kind} onValueChange={(v) => set("kind", v as ContentKind)}>
+                <SelectTrigger id="kind" className="w-64">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {KIND_GROUPS.map((group) => (
+                    <SelectGroup key={group.title}>
+                      <SelectLabel>{group.title}</SelectLabel>
+                      {group.kinds.map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {kindLabel(k)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
-            <Label>Kind</Label>
-            <Select value={draft.kind} onValueChange={(v) => set("kind", v as ContentKind)}>
-              <SelectTrigger className="w-64">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {CONTENT_KINDS.map((k) => (
-                  <SelectItem key={k} value={k}>
-                    {kindLabel(k)}
-                  </SelectItem>
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor="title">Title</Label>
+              <span className="text-xs text-muted-foreground tabular-nums">{used(draft.title, "title")}</span>
+            </div>
+            <Input id="title" placeholder={example.title} aria-invalid={wrong("title")} value={draft.title} onChange={(e) => set("title", e.target.value)} />
+            <Problem of={problemOf(problems, "title")} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor="summary">Summary</Label>
+              <span className="text-xs text-muted-foreground tabular-nums">{used(draft.summary, "summary")}</span>
+            </div>
+            <Input id="summary" placeholder={example.summary} aria-invalid={wrong("summary")} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
+            {problemOf(problems, "summary") ? <Problem of={problemOf(problems, "summary")} /> : <p className="text-xs text-muted-foreground">What an agent sees when it skims the lore.</p>}
+          </div>
+          <WhereItApplies kind={draft.kind} data={draft.data} value={draft.where} own={own} onChange={(where) => set("where", where)} />
+          {draft.kind === "arc" && draft.where.on && outsidePlanets(draft.data, draft.where.planets).length ? (
+            <div role="alert" className="text-xs text-destructive">
+              Outside the planets ticked, so it would be refused on save: {outsidePlanets(draft.data, draft.where.planets).join("; ")}. Move it, or tick its planet.
+            </div>
+          ) : null}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor="text">Text</Label>
+              <span className="text-xs text-muted-foreground tabular-nums">{used(draft.text, "text")}</span>
+            </div>
+            <Textarea id="text" rows={12} placeholder={example.text} aria-invalid={wrong("text")} value={draft.text} onChange={(e) => set("text", e.target.value)} />
+            {problemOf(problems, "text") ? <Problem of={problemOf(problems, "text")} /> : <p className="text-xs text-muted-foreground">Written for a game master who was not in the room.</p>}
+          </div>
+          {dated ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="starts">Starts</Label>
+                <Input id="starts" type="datetime-local" value={draft.starts} onChange={(e) => set("starts", e.target.value)} />
+                <Problem of={problemOf(problems, "starts")} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ends">Ends</Label>
+                <Input id="ends" type="datetime-local" aria-invalid={wrong("ends")} value={draft.ends} onChange={(e) => set("ends", e.target.value)} />
+                <Problem of={problemOf(problems, "ends")} />
+              </div>
+            </div>
+          ) : null}
+          {draft.kind === "arc" ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="audience">Who it is for (optional)</Label>
+                <Input
+                  id="audience"
+                  maxLength={200}
+                  placeholder="Rebel characters on Tatooine"
+                  value={typeof readDetails(draft.data).audience === "string" ? (readDetails(draft.data).audience as string) : ""}
+                  onChange={(e) => {
+                    const { audience: _, ...rest } = readDetails(draft.data);
+                    set("data", JSON.stringify(e.target.value ? { ...rest, audience: e.target.value } : rest));
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">Empty: everyone. Agents are told it; this application does not check it.</p>
+              </div>
+              <PatternEditor data={draft.data} onChange={(data) => set("data", data)} />
+              <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
+              {isRecord(readDetails(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
+            </>
+          ) : draft.kind === "story" ? (
+            <StoryEditor id={id} data={draft.data} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
+          ) : (
+            <DetailsEditor kind={draft.kind} data={draft.data} problems={problems} onChange={(data) => set("data", data)} />
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={save} disabled={saving || needed.length > 0}>
+              {id ? "Save a new version" : "Create draft"}
+            </Button>
+            {needed.length ? (
+              <ul aria-label="Still needed" className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <li>Still needed:</li>
+                {needed.map((label) => (
+                  <li key={label}>
+                    <Badge variant="outline">{label}</Badge>
+                  </li>
                 ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              {KINDS[draft.kind].what} For example: {KINDS[draft.kind].example}
-            </p>
+              </ul>
+            ) : null}
           </div>
-        )}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="title">Title</Label>
-          <Input id="title" maxLength={80} value={draft.title} onChange={(e) => set("title", e.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="summary">Summary</Label>
-          <Input id="summary" maxLength={300} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
-          <p className="text-xs text-muted-foreground">One or two sentences. This is what an agent sees when it skims the lore.</p>
-        </div>
-        <WhereItApplies kind={draft.kind} data={draft.data} value={draft.where} own={own} onChange={(where) => set("where", where)} />
-        {draft.kind === "arc" && draft.where.on && outsidePlanets(draft.data, draft.where.planets).length ? (
-          <div role="alert" className="text-xs text-destructive">
-            Outside the planets ticked, so it would be refused on save: {outsidePlanets(draft.data, draft.where.planets).join("; ")}. Move it, or tick its planet.
-          </div>
-        ) : null}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="text">Text</Label>
-          <Textarea id="text" rows={12} maxLength={8000} value={draft.text} onChange={(e) => set("text", e.target.value)} />
-          <p className="text-xs text-muted-foreground">Written for a game master who was not in the room when you decided this.</p>
-        </div>
-        {dated ? (
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="starts">Starts</Label>
-              <Input id="starts" type="datetime-local" value={draft.starts} onChange={(e) => set("starts", e.target.value)} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ends">Ends</Label>
-              <Input id="ends" type="datetime-local" value={draft.ends} onChange={(e) => set("ends", e.target.value)} />
-            </div>
-          </div>
-        ) : null}
-        {draft.kind === "arc" ? (
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+const EMPTY_DRAFT: Draft = { kind: "theme", title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } };
+
+/** The new-entry form as "Use this template" opens it: a playable story that starts with the template's summary and text. */
+function FromTemplate({ id, onSaved }: { id: string; onSaved: (c: Content) => void }) {
+  const source = useLoad(() => api.get<{ content: Content }>(`content/${id}`), [id]);
+  return (
+    <Loading of={source}>
+      {({ content }) => {
+        const start = fromTemplate(content);
+        return (
           <>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="audience">Who it is for</Label>
-              <Input
-                id="audience"
-                maxLength={200}
-                placeholder="Everyone on the server"
-                value={typeof readDetails(draft.data).audience === "string" ? (readDetails(draft.data).audience as string) : ""}
-                onChange={(e) => {
-                  const { audience: _, ...rest } = readDetails(draft.data);
-                  set("data", JSON.stringify(e.target.value ? { ...rest, audience: e.target.value } : rest));
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                Leave it empty for an arc that everyone lives in. Or name who it concerns that the game cannot check: one faction ("Rebel characters"), a guild, new players, a few named characters. The game master is told, and stages it for them; this application does not check it: a character outside it who takes part is counted and paid like anyone.
-                Planets go in "Where it applies" above, where they are checked and used. For a single character, a playable story is the better fit.
-              </p>
-            </div>
-            <PatternEditor data={draft.data} onChange={(data) => set("data", data)} />
-            <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
-            {isRecord(readDetails(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
+            <p className="text-sm text-muted-foreground">
+              {start ? (
+                <>
+                  From the {kindLabel(content.kind)} <Link className="underline underline-offset-4" to={`/lore/${content.id}`}>{content.title}</Link>: put in the names, then add the steps.
+                </>
+              ) : (
+                `${content.title} is not a template, so the form starts empty.`
+              )}
+            </p>
+            <Editor initial={{ ...EMPTY_DRAFT, ...(start ?? {}) }} onSaved={onSaved} />
           </>
-        ) : draft.kind === "story" ? (
-          <StoryEditor id={id} data={draft.data} onChange={(data) => set("data", data)} />
-        ) : (
-          <DetailsEditor kind={draft.kind} data={draft.data} onChange={(data) => set("data", data)} />
-        )}
-        <div>
-          <Button onClick={save} disabled={saving}>
-            {id ? "Save a new version" : "Create draft"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+        );
+      }}
+    </Loading>
   );
 }
 
@@ -1095,10 +1200,12 @@ export function LoreNewPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const asked = params.get("kind");
+  const from = params.get("from");
   const kind = (CONTENT_KINDS as readonly string[]).includes(asked ?? "") ? (asked as ContentKind) : "theme";
+  const saved = (c: Content) => void navigate(`/lore/${c.id}`);
   return (
-    <Page title="Write for the lore" hint="It starts as a draft. In-game agents see it once you approve it.">
-      <Editor initial={{ kind, title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } }} onSaved={(c) => navigate(`/lore/${c.id}`)} />
+    <Page title="New lore entry" hint={LORE_LINE}>
+      {from && /^[a-z0-9-]{3,60}$/.test(from) ? <FromTemplate id={from} onSaved={saved} /> : <Editor initial={{ ...EMPTY_DRAFT, kind }} onSaved={saved} />}
     </Page>
   );
 }
@@ -1116,11 +1223,11 @@ function StartStory({ id }: { id: string }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Start it for a character</CardTitle>
-        <CardDescription>The first quest goes into their journal, and the server runs every step from there: it places what a step needs, plays the scenes, and completes them. A character who is offline gets it at their next login.</CardDescription>
+        <CardDescription>The first quest goes into their journal. A character who is offline gets it at their next login.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Input aria-label="Character to start the story for" className="w-56" placeholder="Character (first name)" value={player} onChange={(e) => setPlayer(e.target.value)} />
+          <Input aria-label="Character to start the story for" className="w-56" placeholder="kira" value={player} onChange={(e) => setPlayer(e.target.value)} />
           <Button
             disabled={busy || !player.trim()}
             onClick={async () => {
@@ -1168,7 +1275,7 @@ function RehearseStory({ content }: { content: Content }) {
       <CardHeader>
         <CardTitle className="text-base">Rehearse it in game</CardTitle>
         <CardDescription>
-          Play it for one character of the test list or of the team, while you write it: nothing is paid, and nothing goes into their history, the news, the Given page or an arc. Try one step alone (placed beside them, with no quest in the journal), or the whole story from its first quest. A rehearsal plays the draft as it is when it starts: after a change, try the step again, or end and start again. Nothing is placed while another player is within 32 m.
+          Play it for one test or team character: nothing is paid or kept. Nothing is placed while another player is within 32 m.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
@@ -1179,7 +1286,7 @@ function RehearseStory({ content }: { content: Content }) {
         ) : (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Input aria-label="Character to rehearse it with" className="w-56" placeholder="Character (first name)" value={player} onChange={(e) => setPlayer(e.target.value)} />
+              <Input aria-label="Character to rehearse it with" className="w-56" placeholder="kira" value={player} onChange={(e) => setPlayer(e.target.value)} />
               <select aria-label="The step to try" className="h-9 rounded-md border bg-background px-2 text-sm" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
                 {steps.map((st, i) => (
                   <option key={`${st.quest}-${st.step}`} value={i}>
@@ -1284,6 +1391,11 @@ export function LoreItemPage() {
           }
           actions={
             <div className="flex flex-wrap gap-2">
+              {isTemplate(c.kind) && c.state !== "archived" ? (
+                <Button asChild>
+                  <Link to={`/lore/new?from=${c.id}`}>Use this template</Link>
+                </Button>
+              ) : null}
               {c.kind === "arc" && c.state !== "draft" ? (
                 <Button asChild>
                   <Link to={`/arcs/${c.id}`}>The arc's run</Link>
@@ -1293,7 +1405,7 @@ export function LoreItemPage() {
               {NEXT[c.state]
                 .filter((n) => !(c.kind === "arc" && n.to === "active"))
                 .map((n, i) => (
-                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" ? "default" : "outline"} onClick={() => move(n.to)}>
+                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" && !isTemplate(c.kind) ? "default" : "outline"} onClick={() => move(n.to)}>
                     {n.label}
                   </Button>
                 ))}

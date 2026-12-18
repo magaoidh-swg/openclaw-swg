@@ -19,7 +19,7 @@ export { changesSomething };
 
 type ApprovalSettings = Pick<NgeSettings, "approvalPolicy" | "approvalHours" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile">;
 
-/** A role's policy from the settings file, or its built-in one: what stands until a person saves another on the Team page. */
+/** A role's policy from the settings file, or its built-in one: what stands until a person saves another on the Agents page. */
 export function policyOf(settings: Pick<NgeSettings, "approvalPolicy">, role: string): ApprovalPolicy {
   return policyFrom(settings, role).policy;
 }

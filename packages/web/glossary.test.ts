@@ -1,4 +1,4 @@
-// "What the words mean" (apps/web/src/lib/words.ts, #330). The file imports the application's own modules, so it is
+// The Glossary (apps/web/src/lib/words.ts, #330). The file imports the application's own modules, so it is
 // read here as text: every word a server's features hide is a word of the list, and no entry speaks of what the pages
 // no longer have.
 import { readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ const words = [...source.matchAll(/word: "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]
 const needsBlock = /export const WORD_NEEDS[^=]*= \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? "";
 const needs = [...needsBlock.matchAll(/^\s+(?:"((?:[^"\\]|\\.)*)"|([A-Za-z]+)): "([a-z]+)",$/gm)].map((m) => ({ word: m[1] ?? m[2] ?? "", feature: m[3] ?? "" }));
 
-describe("what the words mean", () => {
+describe("the Glossary", () => {
   it("hides a word only by a feature a server can lack, and only a word that is in the list", () => {
     expect(needs.length).toBeGreaterThan(40);
     for (const n of needs) {
@@ -77,11 +77,11 @@ describe("what the words mean", () => {
     expect(aboutFor(item("/connect"), there, tester)).not.toMatch(/Tester/);
     expect(aboutFor(item("/connect"), there, tester)).toContain("a Developer key opens everything");
     expect(aboutFor(item("/rules"), there, tester)).not.toMatch(/test list/);
-    // the word on "What the words mean" names what a server may lack only as "where this server has them"
+    // the word in the Glossary names what a server may lack only as "where this server has them"
     const recordsWord = source.slice(source.indexOf('word: "Records"'), source.indexOf('word: "Records"') + 400);
     expect(recordsWord).toContain("activity, given and feedback, and where this server has them tells, turns, changes, model use, the game log and the audit");
     expect(needs.find((n) => n.word === "Said it would act, made no call")?.feature).toBe("turns");
-    // the words page and the menu read these; a server with a Tester key and every tab keeps every word
+    // the Glossary and the menu read these; a server with a Tester key and every tab keeps every word
     const all = () => true;
     expect(SWG_SOURCE_MODES.some((m) => m.name === "qa")).toBe(true);
     expect(aboutFor(item("/records"), all, true)).toBe("Who did what, for looking back, a tab each: activity, tells, turns, changes, given, feedback, model use, the game log and the audit.");

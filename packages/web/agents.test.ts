@@ -1,9 +1,9 @@
 // The rules behind the Agents and Model use pages (apps/web/src/lib/agents.ts): the line for an MCP
 // client's configuration, and tokens and cost as a person reads them.
 import { describe, expect, it } from "vitest";
-import { agentState, clientConfig, connectsWith, costWords, dollars, harnessConfigs, KEY_KINDS, keyKindOf, type AgentLike, keyUnderRules, splitAgents, tokenCount } from "../../apps/web/src/lib/agents.ts";
+import { agentState, clientConfig, connectsWith, offMeans, costWords, dollars, harnessConfigs, KEY_KINDS, keyKindOf, type AgentLike, keyUnderRules, splitAgents, tokenCount } from "../../apps/web/src/lib/agents.ts";
 
-describe("the Team page's words", () => {
+describe("the Agents page's words", () => {
   it("writes the entry for an MCP client's configuration from this server's address and the token", () => {
     const config = JSON.parse(clientConfig("https://gm.example.net/", "swgm_made-up-token")) as { mcpServers: Record<string, { type: string; url: string; headers: Record<string, string> }> };
     expect(config.mcpServers["swg-gamemaster"]).toEqual({ type: "http", url: "https://gm.example.net/mcp", headers: { Authorization: "Bearer swgm_made-up-token" } });
@@ -71,7 +71,15 @@ describe("the Model use page's words", () => {
   });
 });
 
-describe("how the Team page says an agent connects", () => {
+describe("what switching an agent off does, as its switch's confirm says it (#425)", () => {
+  it("says every request is refused, with the configuration's key too, and what the Writer's off stops", () => {
+    expect(offMeans({ defined: "support" })).toBe("Every request of it is refused until a person switches it on again.");
+    expect(offMeans({ defined: "gamemaster" }, "SWG_MCP_TOKEN_GAMEMASTER")).toBe("Every request of it is refused until a person switches it on again, with the key SWG_MCP_TOKEN_GAMEMASTER too.");
+    expect(offMeans({ defined: "author" })).toBe("Every request of it is refused until a person switches it on again. The Studio chat cannot read the game or save drafts while it is off.");
+  });
+});
+
+describe("how the Agents page says an agent connects", () => {
   const fixed = [
     { role: "developer", variable: "SWG_MCP_TOKEN" },
     { role: "author", variable: "SWG_MCP_TOKEN_AUTHOR" },

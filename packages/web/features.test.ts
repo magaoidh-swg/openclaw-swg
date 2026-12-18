@@ -23,7 +23,7 @@ describe("what an instance has", () => {
     expect(featuresOf({ tools: ["undo"] })).toEqual([]);
     expect(featuresOf({ tools: ["undo"], changes: true })).toEqual(["changes"]);
     expect(featuresOf({ tools: [], changes: true, modes: true, agents: true, maps: true })).toEqual(["modes", "agents", "map"]);
-    // the Tells and Team pages come with the service's own intake of the game's inbox
+    // the Tells and Agents pages come with the service's own intake of the game's inbox
     expect(featuresOf({ tools: ["tell"] })).toEqual([]);
     expect(featuresOf({ tools: [], tells: true })).toEqual(["tells", "names"]);
     expect(featuresOf({ tools: [], tells: true, turns: true })).toEqual(["tells", "names", "turns", "usage"]);
@@ -62,7 +62,7 @@ describe("the navigation of this server", () => {
   it("the web application knows the features the service answers from, each with its words", () => {
     expect([...SHOWN]).toEqual([...FEATURES]);
     expect(Object.keys(FEATURE_WORDS).sort()).toEqual([...FEATURES].sort());
-    // every page's need is a feature, a tab of Records included, and every feature but the map and the names (parts of pages: the names are on the Team page, #328) has a page
+    // every page's need is a feature, a tab of Records included, and every feature but the map and the names (parts of pages: the names are on the Agents page, #328) has a page
     const needed = new Set(NAV.flatMap((g) => g.items.flatMap((i) => [i, ...(i.tabs ?? [])]).flatMap((i) => (i.needs ? [i.needs] : []))));
     expect([...needed].sort()).toEqual(FEATURES.filter((f) => f !== "map" && f !== "names").sort());
   });
@@ -75,15 +75,15 @@ describe("the navigation of this server", () => {
   });
 
   it("hides what the server does not have, and a group that is left empty", () => {
-    expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "What the words mean"]);
+    expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "Glossary"]);
     expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["Home", "Records", "Setup"]);
     expect(RECORDS.filter((t) => has({ features: ["usage"] }, t.needs)).map((t) => t.label)).toContain("Model use");
     // Home, Records (with its activity), Settings and the words are on every server
-    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Home", "Records", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
+    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Home", "Records", "Settings", "Glossary"]) expect(pages(features)).toContain(page);
   });
 
   it("shows only what needs nothing until the service has answered", () => {
-    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Home", "Records", "Settings", "What the words mean"]);
+    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Home", "Records", "Settings", "Glossary"]);
     expect(has(undefined, "lore")).toBe(false);
     expect(has(undefined, undefined)).toBe(true);
     expect(has({ features: ["lore"] }, "lore")).toBe(true);
@@ -118,19 +118,22 @@ describe("the navigation after #329", () => {
     expect(NAV.map((g) => g.group)).toEqual(["Home", "In the game", "Write", "Team", "Records", "Setup"]);
     expect(NAV.find((g) => g.group === "Records")?.items.map((i) => i.label)).toEqual(["Records"]);
     expect(RECORDS.map((t) => t.label)).toEqual(["Activity", "Tells", "Turns", "Changes", "Given", "Feedback", "Model use", "Game log", "Audit"]);
-    // the pages that went: Modes, Agents, Names (#328), Prompts, Memory, Tools and Now by that name
+    // the pages that went: Modes, Names (#328), Team by that name (#425), Prompts, Memory, Tools and Now by that name
     const labels = NAV.flatMap((g) => g.items.map((i) => i.label));
-    for (const gone of ["Modes", "Agents", "Names", "Prompts", "Memory", "Tools", "Now"]) expect(labels).not.toContain(gone);
+    for (const gone of ["Modes", "Team", "Names", "Prompts", "Memory", "Tools", "Now"]) expect(labels).not.toContain(gone);
+    // the agents' page is called Agents, at /agents (#425)
+    expect(NAV.find((g) => g.group === "Team")?.items.map((i) => [i.label, i.to])).toEqual([["Agents", "/agents"], ["Rules", "/rules"]]);
   });
 
   it("opens every old address at its new place", () => {
     expect(movedTo("/records", "")).toBe("/activity");
-    expect(movedTo("/memory", "")).toBe("/team");
-    expect(movedTo("/prompts", "")).toBe("/team");
-    expect(movedTo("/prompts", "#name-holocron")).toBe("/team#name-holocron");
-    expect(movedTo("/prompts", "#story")).toBe("/team#author");
+    expect(movedTo("/memory", "")).toBe("/agents");
+    expect(movedTo("/prompts", "")).toBe("/agents");
+    expect(movedTo("/prompts", "#name-holocron")).toBe("/agents#name-holocron");
+    expect(movedTo("/prompts", "#story")).toBe("/agents#author");
     expect(movedTo("/prompts", "#review")).toBe("/feedback");
-    expect(movedTo("/team", "")).toBeUndefined();
+    expect(movedTo("/team", "#support")).toBe("/agents#support");
+    expect(movedTo("/agents", "")).toBeUndefined();
   });
 });
 
