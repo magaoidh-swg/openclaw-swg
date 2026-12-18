@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { AgentToolsProblem, countWords, groupOf, mustStay, namesHeld, planTools, rowNames, switchedOffRefusal, TOOL_GROUPS, TOOLS_UNREAD_REFUSAL, toolsLine, toolsMode, toolsOff, toolsOffKey } from "./agent-tools.ts";
+import { ABOUT_MAX, aboutLine, AgentToolsProblem, countWords, groupOf, mustStay, namesHeld, planTools, rowNames, switchedOffRefusal, TOOL_GROUPS, TOOLS_UNREAD_REFUSAL, toolsLine, toolsMode, toolsOff, toolsOffKey } from "./agent-tools.ts";
 import { agentToolsPlan, agentToolsView, narrowed, saveAgentTools, toolsHeldOff, toolsOffNow } from "./agent-tools-now.ts";
 import { MCP_PATH, offeredNow, runTool, serveHttp, type McpOptions } from "./mcp.ts";
 import { withModeApprovals } from "./mode-approvals.ts";
@@ -134,6 +134,20 @@ describe("the rules of an agent's tools", () => {
     expect(countWords(16, 2)).toBe("14 of 16 tools");
     expect(countWords(1, 0)).toBe("1 of 1 tool");
     expect(toolsLine("Support", { switchedOff: ["grant"], switchedOn: ["heal"] }, 5, 1)).toBe("Support: switched off grant; switched on heal. It has 4 of 5 tools");
+  });
+
+  it("one line about a tool: the first sentence of its description, without Read-only, cut at a word when long", () => {
+    expect(aboutLine("Read-only. Recent log lines.")).toBe("Recent log lines.");
+    expect(aboutLine("Make one actor of a scene do one thing. Actions (do):\n- say: a line")).toBe("Make one actor of a scene do one thing.");
+    expect(aboutLine("Spawn 1-6 actors next to a character: NPCs you direct, e.g. guards. They report what happens.")).toBe("Spawn 1-6 actors next to a character: NPCs you direct, e.g. guards.");
+    expect(aboutLine("No full stop here")).toBe("No full stop here");
+    // a line that leads into a list ends where its last whole sentence does
+    expect(aboutLine("Show one online character text you wrote. how:\n- say")).toBe("Show one online character text you wrote.");
+    expect(aboutLine("What a storyteller needs to know, in one call:\n- who")).toBe("What a storyteller needs to know, in one call.");
+    expect(aboutLine("")).toBe("");
+    const long = aboutLine(`heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), ${"clearbuffs, ".repeat(20)}and more.`);
+    expect(long.length).toBeLessThanOrEqual(ABOUT_MAX + 1);
+    expect(long).toMatch(/[a-z)]…$/);
   });
 
   it("the words-only part of a mode follows that mode's row", () => {
