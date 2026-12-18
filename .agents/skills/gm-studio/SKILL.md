@@ -16,11 +16,16 @@ source for how Strands is used, and this skill does not repeat it.
   turn from the service, runs an `Agent` with the turn's token, reports the end), `voice.py` (one
   line for a character), `news.py` (a rule-made headline in a bulletin's voice), `models.py` (providers,
   jobs, keys), `usage.py` (model calls and prices), `exam.py` (eight questions that try a voice
-  model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
+  model), `forms.py` (the form tools and a turn that waits for the page), `db.py` (PostgreSQL, its
+  own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
   of the `author` role and holds that role's tools and nothing else: it reads the game and the
   lore and saves drafts. It cannot change the game or approve its own draft, because the role
-  holds no tool that does. Do not give it a tool of its own.
+  holds no tool that does. Do not give it a tool of its own. **The one exception is the form tools**
+  (issue #433, below): tools a page runs on a form a person has open. They are an exception because
+  they change neither the store nor the game, and they are narrow: the names in `FORM_TOOLS` of
+  `forms.py` and no other, only on a turn whose request names a `form`, and on that turn the Writer
+  does not hold `draft` (`WITHHELD`). The agent still never saves and never approves.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
   and file tools). The authoring chat gives it its stored conversation as messages. The runner's
   turns keep theirs with Strands' own `SnapshotSessionManager` over `ServiceStorage` and summarise
@@ -117,6 +122,52 @@ source for how Strands is used, and this skill does not repeat it.
 - **Who may call it**: a signed-in operator (`require_operator` asks the service's `/api/me`
   about the session cookie), or the service itself for a voice line (`require_service`).
 
+## Form tools: a turn that spans two requests
+
+The Lore page's new-entry form has a box, **Describe what you want**: the Writer fills in the form,
+the person reads it, edits it and saves it (issue #433). The Writer does that with a form tool,
+`set_fields`, which is not the game master's: assistant-ui runs it in the page, on the form's state.
+Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
+Studio's side, headless Edge on the page's).
+
+- **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
+  for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
+  `type: "frontend"` with an `execute`), and the box adds `form: {kind, fields}`. `offered()` refuses
+  (422) a name not in `FORM_TOOLS`, and tools with no form.
+- **How the Strands tool waits for the page.** A form tool is a `PythonAgentTool` whose function is
+  `async` and awaits an `asyncio.Future` (`PageTools.ask`). Strands awaits an async tool function in
+  the agent's own loop, so the turn simply stops there. For that the turn cannot belong to the
+  request: `form_turn` in `app.py` runs it in a task of its own (`FormTurn`), which puts what happens
+  on a queue; the request that is open reads the queue (`serve_form_turn`). When a call starts to
+  wait, the request's stream ends; the turn stays parked in `app.state.form_turns` by conversation.
+  The page's next request (its last message has the role `tool`) hands the answer to
+  `FormTurn.answer`, the future resolves, and that request serves the queue from there on.
+- **Which finish reason makes the page post again.** `controller.add_message_finish("tool-calls")`,
+  and nothing else. assistant-ui posts the conversation again only when the message ended with
+  that reason **and every tool call in it has a result** (`should-continue.js` in
+  `@assistant-ui/core`). A stream that just ends counts as complete, because the page has run the
+  tool by then. Two consequences:
+  - **One of the game master's tool calls is streamed only with its result** on a form's turn
+    (`FormTurn.held`): a call left open in the message would hold the page back for ever.
+  - `maxSteps` of the page's runtime is 2 unless set: each form tool call is a step
+    (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`).
+- **What the second request carries.** The conversation again, ending in
+  `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
+  with a result for every tool call of the message, the game master's included: only the ids of this
+  turn's form tool calls are taken (`FormTurn.calls`). A tool that threw arrives as
+  `output.type` `error-text` or `error-json`, and the Writer reads it as a failed call.
+- **One turn, however many requests**: stored once and its model use recorded once, by the turn's
+  own task as it ends, without the time the page took. A page that never answers ends it after
+  `STUDIO_FORM_WAIT_S` (120 seconds), and it is still stored; an answer that comes later gets 409
+  with a sentence. A person who asks again ends the turn that waits. A restart of the Studio loses a
+  parked turn and nothing else: the form is in the browser.
+- **The prompt** of such a turn ends with a section the service writes (`form_rules`): what the turn
+  is for, and the form as it is now. It comes after the job's instructions and the lessons, and no
+  person edits it.
+- **A new form tool** (issue #433's later steps): its name in `FORM_TOOLS`, its rules in a file
+  without React under `apps/web/src/lib/` held to the service's check by a test, its arguments taken
+  from `CONTENT_FORM.schema` (never written a second time), and its answer the form read back.
+
 ## Tests without a model
 
 No test calls a real model, and none needs a key.
@@ -127,6 +178,7 @@ No test calls a real model, and none needs a key.
 | `ScriptedModel` | `apps/studio/tests/test_usage.py` | A Strands `Model` that answers each request with the next scripted text and usage: for anything that must run a real `Agent` |
 | `core_service()` | `apps/studio/tests/test_app.py` | The game master service's `/api/me`, as an `httpx.MockTransport` |
 | `speaker` | `create_app(…, speaker=…)` | The function that gets a voice line or a headline, for `test_voice.py` and `test_news.py` |
+| `StrandsRunner(settings, tools=…, model=…)` | `apps/studio/tests/test_forms.py` | The real authoring agent with a scripted model and plain `@tool` functions for the game master's: for what depends on how Strands runs a tool (a form's turn) |
 | `ScriptedToolModel`, `Core` | `apps/studio/tests/test_runner.py` | A model that answers each request with a tool call or words, slow on purpose when asked; and the service's `/runner` routes. The tools are plain `@tool` functions instead of the turn's MCP connection (`create_app(…, turn_tools=…)`) |
 
 - The database is real: set `TEST_DATABASE_URL`. Without it most tests are skipped
@@ -134,6 +186,15 @@ No test calls a real model, and none needs a key.
 - Run, from `apps/studio`: `uv run ruff format --check src tests`, `uv run ruff check src tests`,
   `uv run ty check src tests`, `uv run pytest -q`. Everything is typed and `ty` is strict: a new
   function has annotations.
+- **On Windows the tests that use the database cannot run**: psycopg's async mode refuses the
+  default event loop there ("cannot use the ProactorEventLoop"), and the pool times out after 30
+  seconds. Run them in a Linux container: `node:22-bookworm` with `postgresql` from apt and `uv`
+  from its installer holds the service, the Studio and the database for one trial.
+- `apps/studio/tests/form_trial.py` is the Studio with a scripted model in place of a real one, not
+  collected by pytest: everything else is real (the database, the service's tools over MCP, the
+  stream). Start it beside the service to try a form's turn in a browser; its head says how. The
+  service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
+  `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn
   against a running service and model. Use it when you change how Strands is called, and say in
   the pull request which model answered.

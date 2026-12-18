@@ -22,7 +22,7 @@ from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
 from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Path, Query, Request, status
 from fastapi.middleware import Middleware
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from strands import Agent
 
 from studio.agent import (
@@ -41,6 +41,18 @@ from studio.auth import Operator, Service, SessionChecker
 from studio.config import RUNNER_KEY_SHARED, Settings, runner_key_shared, runner_secret
 from studio.db import Conversation, Database, Message
 from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
+from studio.forms import (
+    Ended,
+    Failed,
+    FormState,
+    FormToolRefused,
+    FormTurn,
+    OfferedTool,
+    PageAnswer,
+    Waiting,
+    answer_text,
+    offered,
+)
 from studio.jobs import NO_AUTHOR, has_authoring, not_offered, service_jobs
 from studio.models import (
     AGENT_KEY,
@@ -145,15 +157,34 @@ class Health(BaseModel):
 
 
 class Part(BaseModel):
-    """One part of a message as assistant-ui sends it; only text parts are read."""
+    """One part of a message as assistant-ui sends it: text, and a form tool's answer (#433). Others are not read."""
+
+    model_config = ConfigDict(populate_by_name=True)
 
     type: str
     text: str | None = None
+    call_id: str | None = Field(default=None, alias="toolCallId", max_length=200)
+    # {"type": "json" | "text" | "error-json" | "error-text" | "content", "value": ...}
+    output: JsonValue = None
 
 
 class ChatMessage(BaseModel):
     role: str
     content: list[Part] | str
+
+    def answers(self) -> dict[str, PageAnswer]:
+        """The form tools' answers this message carries, by the call they answer."""
+        if isinstance(self.content, str):
+            return {}
+        found: dict[str, PageAnswer] = {}
+        for part in self.content:
+            if part.type != "tool-result" or not part.call_id:
+                continue
+            output = part.output
+            kind = str(output.get("type", "")) if isinstance(output, dict) else ""
+            value = output.get("value") if isinstance(output, dict) and "value" in output else output
+            found[part.call_id] = PageAnswer(answer_text(value), is_error=kind.startswith("error"))
+        return found
 
 
 class ChatRequest(BaseModel):
@@ -166,6 +197,11 @@ class ChatRequest(BaseModel):
         default=None,
         description="The model chosen in the chat for this conversation. Without it, the job's model from Settings.",
     )
+    tools: dict[str, OfferedTool] = Field(
+        default_factory=dict[str, OfferedTool],
+        description="The tools the page runs itself. Only the form tools are taken, and only with a form (#433).",
+    )
+    form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
 
 
 class ProviderView(BaseModel):
@@ -1019,6 +1055,161 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
         await db.add_message(conversation_id, "assistant", "".join(text), parts)
 
 
+FORM_TURN_GONE = (
+    "The turn that was filling this form has ended: it waited too long for the page, or the Studio was restarted."
+    " Nothing was saved. Describe what you want again."
+)
+FORM_TURN_BUSY = "This form's turn is being answered already. Wait for it to end, then ask again."
+
+
+def form_timed_out(seconds: float) -> str:
+    return (
+        f"\n\n(The page did not answer the form tool within {seconds:.0f} seconds, so the turn ended."
+        " Whatever was set in the form before is still there; nothing was saved.)"
+    )
+
+
+async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
+    turn: FormTurn,
+    parked: dict[str, FormTurn],
+    runner: ChatRunner,
+    db: Database,
+    conversation_id: str,
+    history: Sequence[Turn],
+    prompt: str,
+    choice: ModelChoice,
+    live: LivePrompt | None = None,
+) -> None:
+    """Run a turn that comes from a form (#433), in a task of its own: it goes on across the page's requests.
+
+    What it does goes to ``turn.frames`` for the request that serves it; it is stored once, and its use of the
+    model recorded once, however it ends: the Writer's last word, an error, or a page that never answered.
+    """
+    text: list[str] = []
+    parts: list[JsonValue] = []
+    began = time.monotonic()
+    used: Tokens | None = None
+    failed: Exception | None = None
+    try:
+        async for event in runner.run(
+            history,
+            prompt,
+            choice,
+            live.text if live else None,
+            [lesson.text for lesson in live.lessons] if live else (),
+            page=turn.page,
+        ):
+            match event:
+                case Used():
+                    used = event.tokens
+                    continue
+                case TextDelta():
+                    text.append(event.text)
+                case ToolStarted():
+                    if event.name in turn.page.names:
+                        turn.calls.add(event.call_id)
+                    parts.append(
+                        {"type": "tool-call", "id": event.call_id, "name": event.name, "args": dict(event.args)}
+                    )
+                case ToolFinished():
+                    result = event.result[:STORED_RESULT_MAX]
+                    parts.append(
+                        {"type": "tool-result", "id": event.call_id, "result": result, "isError": event.is_error}
+                    )
+                case _:
+                    pass
+            turn.frames.put_nowait(event)
+    except Exception as error:  # noqa: BLE001 - the person sees what went wrong, and the turn is still stored
+        failed = error
+        problem = explain(error)
+        text.append(f"\n\n(The authoring agent stopped: {problem})")
+        turn.frames.put_nowait(Failed(problem))
+    finally:
+        if parked.get(conversation_id) is turn:
+            del parked[conversation_id]
+        # the time the page took to answer is not the model's
+        await record_call(db, choice, began + turn.waited, used, failed, prompt=live.words() if live else None)
+        if turn.timed_out:
+            text.append(form_timed_out(turn.wait_s))
+        elif not "".join(text).strip():
+            words = closing_words(parts)
+            text.append(words)
+            turn.frames.put_nowait(TextDelta(words))
+        await db.add_message(conversation_id, "assistant", "".join(text), parts)
+        turn.frames.put_nowait(Ended())
+
+
+async def serve_form_turn(controller: RunController, turn: FormTurn) -> None:  # noqa: PLR0912 - one branch a frame
+    """Send what a form's turn does to the page until the turn ends, or until it waits for the page.
+
+    A wait ends the stream with the finish reason "tool-calls": that, and a result for every tool call the
+    page was shown, is what makes assistant-ui post the conversation again. So one of the game master's tool
+    calls is shown only with its result: a call left open would hold the page back.
+    """
+    turn.serving = True
+    try:
+        while True:
+            frame = await turn.frames.get()
+            match frame:
+                case TextDelta():
+                    controller.append_text(frame.text)
+                case Thought():
+                    controller.append_reasoning(frame.text)
+                case ToolStarted():
+                    if frame.name in turn.page.names:
+                        asked = await controller.add_tool_call(frame.name, frame.call_id)
+                        asked.append_args_text(json.dumps(frame.args, ensure_ascii=False))
+                    else:
+                        turn.held[frame.call_id] = frame
+                case ToolFinished():
+                    started = turn.held.pop(frame.call_id, None)
+                    if isinstance(started, ToolStarted):
+                        call = await controller.add_tool_call(started.name, started.call_id)
+                        call.append_args_text(json.dumps(started.args, ensure_ascii=False))
+                        call.set_response(frame.result, is_error=frame.is_error)
+                case Failed():
+                    controller.add_error(frame.problem)
+                case Waiting():
+                    if turn.page.answered(frame.call_id):
+                        continue
+                    controller.add_message_finish("tool-calls")
+                    return
+                case Ended():
+                    return
+                case _:
+                    pass
+    finally:
+        turn.serving = False
+
+
+@asynccontextmanager
+async def form_turns(app: FastAPI) -> AsyncGenerator[None]:
+    """The turns that wait for a page, by conversation. They are ended, and stored, before the Studio stops."""
+    parked: dict[str, FormTurn] = {}
+    app.state.form_turns = parked
+    try:
+        yield
+    finally:
+        for turn in list(parked.values()):
+            await turn.stop()
+
+
+def go_on(turn: FormTurn | None, messages: Sequence[ChatMessage]) -> DataStreamResponse:
+    """The page ran a form tool and posts the conversation again: the turn that waits for it goes on."""
+    if turn is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_GONE)
+    if turn.serving:
+        raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_BUSY)
+    taken = [turn.answer(call_id, answer) for message in messages for call_id, answer in message.answers().items()]
+    if not any(taken):
+        raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_GONE)
+
+    async def serve(controller: RunController) -> None:
+        await serve_form_turn(controller, turn)
+
+    return DataStreamResponse(create_run(serve))
+
+
 def chat_routes(api: APIRouter, settings: Settings) -> None:
     @api.post("/chat")
     async def chat(request: Request, _: Operator, body: Annotated[ChatRequest, Body()]) -> DataStreamResponse:
@@ -1027,6 +1218,17 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         conversation = await db.get_conversation(body.conversation)
         if conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such conversation")
+        try:
+            page_tools = offered(body.tools, body.form)
+        except FormToolRefused as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        parked: dict[str, FormTurn] = request.app.state.form_turns
+        waiting = parked.get(conversation.id)
+        if body.messages and body.messages[-1].role == "tool":
+            return go_on(waiting, body.messages)
+        if waiting is not None:
+            # The person asked again while a turn waited for the page: that turn ends here, and is stored.
+            await waiting.stop()
         prompt = last_user_text(body.messages)
         if not prompt:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the message is empty")
@@ -1059,6 +1261,18 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             if slot
             else None
         )
+
+        if page_tools and body.form is not None:
+            turn = FormTurn(page_tools, body.form, settings.form_wait_s)
+            parked[conversation.id] = turn
+            turn.task = asyncio.create_task(
+                form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live)
+            )
+
+            async def fill(controller: RunController) -> None:
+                await serve_form_turn(controller, turn)
+
+            return DataStreamResponse(create_run(fill))
 
         async def run(controller: RunController) -> None:
             await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live)
@@ -1127,12 +1341,12 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         try:
             if database is not None:
                 app.state.db = database
-                async with answering(app, settings, client, turn_tools):
+                async with answering(app, settings, client, turn_tools), form_turns(app):
                     yield
             else:
                 async with Database.open(settings.database_url) as db:
                     app.state.db = db
-                    async with answering(app, settings, client, turn_tools):
+                    async with answering(app, settings, client, turn_tools), form_turns(app):
                         yield
         finally:
             if settling is not None:

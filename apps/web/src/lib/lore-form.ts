@@ -53,6 +53,8 @@ function line(field: "title" | "summary", label: string, value: string, out: Fie
   const length = value.trim().length;
   if (!length) out.push({ field, label, problem: `${label} is required.`, empty: true });
   else if (length > LIMITS[field]) out.push({ field, label, problem: `${length - LIMITS[field]} over the ${LIMITS[field]} characters a ${field} may have.`, empty: false });
+  // a typed value cannot hold a line break; one set by the Writer or pasted by a script can, and the service refuses it
+  else if (/[\r\n]/.test(value)) out.push({ field, label, problem: `A ${field} is one line: take the line break out.`, empty: false });
 }
 
 /** A coordinate pair's problems: `prefix` names the fields (`detail-` for a place, `herald-` for a herald). */

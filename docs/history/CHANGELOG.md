@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer fills in the form you have open: the first part (#433)
+
+- **Describe what you want.** On the new lore entry form, on a server that has the Studio, a box takes a
+  sentence and the Writer fills in the title, the summary and the text. It saves nothing: on such a turn
+  the Writer does not hold the tool that saves a draft. A value the form's rules refuse is not put in,
+  and the box says why. **Undo what the Writer set** puts those fields back as they were. Phases, world
+  changes and rewards are not filled in yet.
+- **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers what the
+  service would refuse, in the save's own words, and which game names it could not confirm.
+- **A character of the lore whose creature the game does not have is now refused on save**, with the
+  close names, when a game answers. Before, the web application saved it.
+  With no game to ask, nothing changes.
+- A title or a summary with a line break is now said on the field. The service always refused it.
+- The limits and choices of a lore entry's fields are described once (`packages/core/content-form.ts`):
+  the forms' rules and the Writer's `draft` tool read them and no longer hold copies.
+- `STUDIO_FORM_WAIT_S` (default 120): how long the Studio waits for the page during such a turn.
+
 ### The Rules page: four profiles, each a list of ticks and crosses (#426)
 
 **Read this before you update a running server.**

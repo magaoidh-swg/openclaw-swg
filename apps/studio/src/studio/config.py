@@ -38,6 +38,11 @@ class Settings(BaseSettings):
 
     server_name: str = Field(default="this server", description="How the agent names the game server to a person.")
     history_limit: int = Field(default=40, description="Most earlier messages of a conversation sent to the model.")
+    form_wait_s: float = Field(
+        default=120.0,
+        gt=0,
+        description="How long a turn that fills a form waits for the page's answer to a form tool before it ends.",
+    )
     runner: bool = Field(
         default=True,
         description="Run the turns of the names of the Agents page. Off: they expire.",

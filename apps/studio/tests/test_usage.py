@@ -276,6 +276,7 @@ class CountingRunner:
         choice: ModelChoice,
         instructions: str | None = None,
         lessons: Sequence[str] = (),
+        page: object = None,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, choice
         yield TextDelta("Written. ")

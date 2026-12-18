@@ -3245,6 +3245,47 @@ In-game agents see content that is approved or active. A server event is announc
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
 
+### The Writer fills in a form
+
+The other way round from the chat: the person has the form open and stays in it (issue #433). On the
+new-entry page of the Lore a box, **Describe what you want**, sends a turn to the Studio with the
+form as it is now and one tool the page runs itself, `set_fields` (the title, the summary and the
+text). The box is there only on a server that has the Studio, and only while it answers.
+
+```mermaid
+sequenceDiagram
+    participant P as Admin
+    participant W as Web application (the form)
+    participant S as Studio service
+    participant C as Game master service
+    P->>W: "A theme about a spice shortage"
+    W->>S: chat turn with the form and the tool set_fields
+    S->>C: lore, catalog (role author, without draft)
+    C-->>S: what exists
+    S-->>W: the call set_fields, then the stream ends: "tool-calls"
+    Note over S: the turn waits, at most two minutes
+    W->>W: the form's rules: a value that breaks one is refused whole
+    W->>C: POST /api/content/check (saves nothing)
+    C-->>W: what a save would refuse, names not confirmed
+    W->>S: the conversation again, with the tool's answer
+    S-->>W: the same turn goes on: the Writer's last words
+    P->>W: reads, edits, undoes or saves
+    W->>C: POST /api/content (the person's save, checked in full)
+```
+
+| What | How it is held |
+|---|---|
+| The Writer saves nothing on such a turn | It does not hold `draft` there, and `set_fields` only changes the form in the browser |
+| Which tools a page may give it | The names on the Studio's own list and no other, and only with a form; anything else is refused before a model is asked |
+| A value it sets | The form's own rules, as for a typed value. One that breaks a rule is refused whole, the form is left as it was, and the Writer is told why |
+| What the person can take back | The fields the Writer set since the last ask, as they were before: one step |
+| One description of a form's fields | `packages/core/content-form.ts`, from the constants the checks use: the form's rules, the Writer's `draft` tool and `set_fields` read it, and a test tries each bound against the save's check |
+| The check that saves nothing | `POST /api/content/check` runs what the save runs before it writes, and answers its refusal and the game names it could not confirm. With no game, or no catalog to ask, every name is "not confirmed" with the reason |
+| What a restart loses | A Studio restarted while a turn waits for the page loses that turn: the page says so in a sentence. The form is in the browser and is untouched |
+
+So far `set_fields` is the only form tool, and the box is on the new-entry form only. Phases, world
+changes, rewards and a suggestion for one field are later steps of issue #433.
+
 ### Where a lore entry applies
 
 An entry of eight kinds (setting, theme, event, cast, the three templates, arc) may say **where it

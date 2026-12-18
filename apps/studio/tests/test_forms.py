@@ -1,0 +1,349 @@
+"""A turn that comes from a form (#433): the Writer calls a tool the page runs, and the turn spans two requests.
+
+No model: the real runner and the real Strands agent with a scripted model, plain Python functions in place of
+the game master's tools, and this test in place of the page. The database is real (TEST_DATABASE_URL).
+"""
+
+import asyncio
+import json
+import os
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from strands import tool
+from test_app import GOOD_COOKIE, PAGE, core_service
+from test_runner import ScriptedToolModel, Step
+
+from studio.agent import StrandsRunner
+from studio.app import FORM_TURN_GONE, ChatMessage, create_app
+from studio.config import Settings
+from studio.db import Database
+from studio.forms import FORM_TOOLS, FormState, OfferedTool, PageAnswer, PageTools, form_rules, offered, tools_for
+
+DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+needs_database = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
+
+SET_FIELDS = {
+    "description": "Sets the title, the summary and the text of the form.",
+    "parameters": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}, "summary": {"type": "string"}, "text": {"type": "string"}},
+    },
+}
+FORM = {"kind": "theme", "fields": {"title": "", "summary": "Spice is short.", "text": ""}}
+ASKED = "A theme about a spice shortage on Tatooine."
+
+
+@tool
+def lore(kind: str = "") -> str:
+    """What the lore holds."""
+    return f"SETTING\n(nothing written yet{kind})"
+
+
+@tool
+def draft(kind: str, title: str) -> str:
+    """Saves a draft."""
+    return f"draft saved: {kind} {title}"
+
+
+@dataclass
+class Page:
+    """This test as the page: it posts what assistant-ui posts, and reads the stream."""
+
+    client: httpx.AsyncClient
+    model: ScriptedToolModel
+    conversation: str
+
+    async def ask(self, text: str = ASKED, **more: Any) -> httpx.Response:
+        body = {
+            "conversation": self.conversation,
+            "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}],
+            "tools": {"set_fields": SET_FIELDS},
+            "form": FORM,
+            "runConfig": {},
+        }
+        return await self.client.post("/studio/chat", json=body | more)
+
+    async def answer(self, call_id: str, value: object, kind: str = "json") -> httpx.Response:
+        """The page ran the tool: the conversation again, ending with the tool's answer."""
+        body = {
+            "conversation": self.conversation,
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": ASKED}]},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool-call", "toolCallId": call_id, "toolName": "set_fields", "input": {}}],
+                },
+                {
+                    "role": "tool",
+                    "content": [
+                        {
+                            "type": "tool-result",
+                            "toolCallId": call_id,
+                            "toolName": "set_fields",
+                            "output": {"type": kind, "value": value},
+                        }
+                    ],
+                },
+            ],
+            "tools": {"set_fields": SET_FIELDS},
+            "form": FORM,
+        }
+        return await self.client.post("/studio/chat", json=body)
+
+    async def stored(self) -> list[dict[str, Any]]:
+        detail = (await self.client.get(f"/studio/conversations/{self.conversation}")).json()
+        messages: list[dict[str, Any]] = detail["messages"]
+        return messages
+
+    async def calls(self) -> int:
+        total: int = (await self.client.get("/studio/usage?days=1")).json()["total"]["calls"]
+        return total
+
+
+def frames(stream: str) -> list[tuple[str, Any]]:
+    """The lines of assistant-ui's data stream: a code and its JSON."""
+    return [(line[0], json.loads(line[2:])) for line in stream.splitlines() if len(line) > 2 and line[1] == ":"]
+
+
+def of(stream: str, code: str) -> list[Any]:
+    return [value for found, value in frames(stream) if found == code]
+
+
+@pytest.fixture
+async def page(request: pytest.FixtureRequest) -> AsyncGenerator[Page]:
+    assert DATABASE_URL
+    script, wait_s = request.param
+    settings = Settings(
+        database_url=DATABASE_URL,
+        mcp_token=SecretStr("t" * 32),
+        core_url="http://core",
+        runner=False,
+        form_wait_s=wait_s,
+    )
+    model = ScriptedToolModel(script)
+    runner = StrandsRunner(settings, tools=[lore, draft], model=model)
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, runner=runner, database=database, core=core_service())
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
+        ):
+            client.cookies.set("gm_session", GOOD_COOKIE)
+            conversation = (await client.post("/studio/conversations", json={})).json()["id"]
+            yield Page(client, model, conversation)
+
+
+def script(*steps: Step, wait_s: float = 30.0) -> Any:
+    return pytest.mark.parametrize("page", [(list(steps), wait_s)], indirect=True)
+
+
+FILLS = (
+    Step(tool="lore", args={}),
+    Step(tool="set_fields", args={"title": "The Spice Shortage"}),
+    Step(text="I set the title."),
+)
+
+
+@needs_database
+@script(*FILLS)
+async def test_a_form_tool_is_run_by_the_page_and_the_turn_goes_on(page: Page) -> None:
+    before = await page.calls()
+    first = await page.ask()
+    assert first.status_code == 200
+    # request 1: the game master's tool with its result, then the form tool's call with none: the page runs it
+    started = of(first.text, "b")
+    assert [(call["toolName"], call["toolCallId"]) for call in started] == [("lore", "t1"), ("set_fields", "t2")]
+    assert [result["toolCallId"] for result in of(first.text, "a")] == ["t1"]
+    assert json.loads("".join(d["argsTextDelta"] for d in of(first.text, "c") if d["toolCallId"] == "t2")) == {
+        "title": "The Spice Shortage"
+    }
+    # the finish reason that makes assistant-ui post the conversation again once its tool has a result
+    assert [finish["finishReason"] for finish in of(first.text, "d")] == ["tool-calls"]
+    assert frames(first.text)[-1][0] == "d"
+    # the turn waits: the model was asked twice, nothing is stored yet beyond what the person wrote
+    assert len(page.model.prompts) == 2
+    assert [message["role"] for message in await page.stored()] == ["user"]
+
+    # on a form's turn the Writer holds the form tool and no tool that saves
+    names = [spec["name"] for spec in page.model.prompts[0]["specs"]]
+    assert sorted(names) == ["lore", "set_fields"]
+    system = str(page.model.prompts[0]["system"])
+    assert "THIS TURN COMES FROM A FORM" in system
+    assert "kind theme" in system
+    assert "- title: (empty)" in system
+    assert "- summary: Spice is short." in system
+
+    # request 2: the page's answer wakes the same turn, which ends in this request's stream
+    second = await page.answer("t2", {"set": ["title"], "form": {"title": "The Spice Shortage"}})
+    assert second.status_code == 200
+    assert "".join(of(second.text, "0")) == "I set the title. "
+    assert of(second.text, "b") == []
+    assert "tool-calls" not in second.text
+    # what the page answered is what the model read as the tool's result
+    results = [
+        block["toolResult"]
+        for message in page.model.prompts[2]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert [(r["toolUseId"], r["status"]) for r in results] == [("t1", "success"), ("t2", "success")]
+    assert json.loads(results[1]["content"][0]["text"]) == {
+        "set": ["title"],
+        "form": {"title": "The Spice Shortage"},
+    }
+
+    # one stored turn, one row of model use, though it took two requests
+    user, assistant = await page.stored()
+    assert user["text"] == ASKED
+    assert assistant["text"] == "I set the title. "
+    assert [(part["type"], part["id"]) for part in assistant["parts"]] == [
+        ("tool-call", "t1"),
+        ("tool-result", "t1"),
+        ("tool-call", "t2"),
+        ("tool-result", "t2"),
+    ]
+    assert assistant["parts"][2]["args"] == {"title": "The Spice Shortage"}
+    assert await page.calls() == before + 1
+    # the turn is over: an answer that comes again finds nothing waiting
+    again = await page.answer("t2", "late")
+    assert (again.status_code, again.json()["detail"]) == (409, FORM_TURN_GONE)
+
+
+@needs_database
+@script(
+    Step(tool="set_fields", args={"title": "x" * 500}),
+    Step(tool="set_fields", args={"title": "Short"}),
+    Step(text="Done."),
+)
+async def test_a_refusal_by_the_page_reaches_the_writer_which_sets_it_again(page: Page) -> None:
+    first = await page.ask()
+    assert [finish["finishReason"] for finish in of(first.text, "d")] == ["tool-calls"]
+    refused = await page.answer("t1", "Refused, nothing was set: the title is too long.", kind="error-text")
+    # the turn waits a second time, in the second request
+    assert [call["toolCallId"] for call in of(refused.text, "b")] == ["t2"]
+    assert [finish["finishReason"] for finish in of(refused.text, "d")] == ["tool-calls"]
+    told = [
+        block["toolResult"]
+        for message in page.model.prompts[1]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert told[0]["status"] == "error"
+    assert "too long" in told[0]["content"][0]["text"]
+    last = await page.answer("t2", "Set: title.", kind="text")
+    assert "".join(of(last.text, "0")) == "Done. "
+    assert [part["isError"] for part in (await page.stored())[1]["parts"] if part["type"] == "tool-result"] == [
+        True,
+        False,
+    ]
+
+
+@needs_database
+@script(*FILLS, wait_s=0.3)
+async def test_a_page_that_never_answers_ends_the_turn_which_is_still_stored(page: Page) -> None:
+    before = await page.calls()
+    first = await page.ask()
+    assert [finish["finishReason"] for finish in of(first.text, "d")] == ["tool-calls"]
+    await asyncio.sleep(1.0)
+    user, assistant = await page.stored()
+    assert user["role"] == "user"
+    assert "did not answer the form tool" in assistant["text"]
+    assert "nothing was saved" in assistant["text"]
+    assert [part["type"] for part in assistant["parts"]] == ["tool-call", "tool-result", "tool-call"]
+    assert await page.calls() == before + 1
+    late = await page.answer("t2", "Set: title.")
+    assert (late.status_code, late.json()["detail"]) == (409, FORM_TURN_GONE)
+    assert len(page.model.prompts) == 2
+
+
+@needs_database
+@script(*FILLS, Step(text="Starting over."))
+async def test_asking_again_ends_the_turn_that_waits(page: Page) -> None:
+    await page.ask()
+    # no form this time: an ordinary turn of the same conversation
+    again = await page.ask("Never mind. What is in the lore?", tools={}, form=None)
+    assert again.status_code == 200
+    stored = await page.stored()
+    assert [message["role"] for message in stored] == ["user", "assistant", "user", "assistant"]
+    assert [part["type"] for part in stored[1]["parts"]] == ["tool-call", "tool-result", "tool-call"]
+    # the ordinary turn holds the tool that saves, and no form tool
+    assert sorted(spec["name"] for spec in page.model.prompts[-1]["specs"]) == ["draft", "lore"]
+    assert "THIS TURN COMES FROM A FORM" not in str(page.model.prompts[-1]["system"])
+    assert (await page.answer("t2", "Set: title.")).status_code == 409
+
+
+@needs_database
+@script(*FILLS)
+async def test_only_the_form_tools_are_taken_from_a_page_and_only_with_a_form(page: Page) -> None:
+    other = await page.ask(tools={"set_fields": SET_FIELDS, "approve": {"description": "Approves.", "parameters": {}}})
+    assert other.status_code == 422
+    assert "approve: not a tool a page may give the Writer" in other.json()["detail"]
+    bare = await page.ask(form=None)
+    assert bare.status_code == 422
+    assert "names no form" in bare.json()["detail"]
+    # an answer for a call no turn made, and an answer when no turn waits
+    assert (await page.answer("t9", "x")).status_code == 409
+    await page.ask()
+    assert (await page.answer("t9", "x")).status_code == 409
+    assert len(page.model.prompts) == 2
+    assert [message["role"] for message in await page.stored()] == ["user"]
+
+
+def test_the_form_tools_of_a_request() -> None:
+    form = FormState(kind="theme", fields={"title": "", "text": "y" * 5000})
+    tool_ = OfferedTool(description="Sets fields.", parameters={"type": "object"})
+    assert offered({}, None) == {}
+    assert offered({}, form) == {}
+    assert offered({"set_fields": tool_}, form) == {"set_fields": tool_}
+    assert frozenset({"set_fields"}) == FORM_TOOLS
+    with pytest.raises(ValueError, match="draft: not a tool"):
+        offered({"draft": tool_}, form)
+    with pytest.raises(ValueError, match="names no form"):
+        offered({"set_fields": tool_}, None)
+
+    page = PageTools({"set_fields": tool_}, form)
+    held = tools_for([lore, draft], page)
+    assert [t.tool_name for t in held] == ["lore", "set_fields"]
+    assert tools_for([lore, draft], None) == [lore, draft]
+    rules = form_rules(page)
+    assert "You hold no tool that saves on this turn" in rules
+    assert "- title: (empty)" in rules
+    # a long text is cut: the Writer is shown the form, not sent it whole
+    assert len(rules) < 4000
+
+
+async def test_an_answer_that_comes_before_the_call_asks_is_kept() -> None:
+    page = PageTools({}, FormState(kind="theme"))
+    page.answer("a", PageAnswer("early"))
+    assert (await page.ask("a")).text == "early"
+    waiting = asyncio.create_task(page.ask("b"))
+    await asyncio.sleep(0)
+    assert page.waits()
+    page.answer("b", PageAnswer("no", is_error=True))
+    assert (await waiting).is_error
+    assert not page.waits()
+
+
+def test_the_answers_a_message_carries() -> None:
+    message = ChatMessage.model_validate(
+        {
+            "role": "tool",
+            "content": [
+                {"type": "tool-result", "toolCallId": "a", "output": {"type": "json", "value": {"set": ["title"]}}},
+                {"type": "tool-result", "toolCallId": "b", "output": {"type": "error-text", "value": "refused"}},
+                {"type": "tool-result", "toolCallId": "c", "output": "plain"},
+                {"type": "text", "text": "words"},
+            ],
+        }
+    )
+    assert message.answers() == {
+        "a": PageAnswer('{"set": ["title"]}'),
+        "b": PageAnswer("refused", is_error=True),
+        "c": PageAnswer("plain"),
+    }
+    assert ChatMessage(role="user", content="hello").answers() == {}

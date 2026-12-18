@@ -31,6 +31,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   // a line of the Audit page (#389)
   "Client housekeeping": "audit",
   Lore: "lore",
+  "Describe what you want": "studio",
   Kind: "lore",
   "Template (of the lore)": "lore",
   "Comm call": "stories",
@@ -473,6 +474,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
     group: "What is written",
     words: [
       { word: "Lore", means: "Everything written about this server's world and approved by a person: what is true, who lives there, and the stories and arcs to play. It is the script, not the record of what happened: that is under Records." },
+      {
+        word: "Describe what you want",
+        means:
+          "A box on top of the new lore entry form, on a server that has the Studio. You say what you want and the Writer fills in the title, the summary and the text of the form in front of you. It saves nothing and approves nothing: you read what it wrote, change it and save it yourself. A value the form's own rules refuse is not put in, and the box says why. Undo what the Writer set puts those fields back as they were before your last request. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
+      },
       { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
       { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
       {
