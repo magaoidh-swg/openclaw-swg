@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
-import { rulesetFrom } from "./ruleset.ts";
+import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -630,14 +630,17 @@ if (url) {
   });
 }
 
-/** Migration 43 (#426): a saved `relaxed` is `developer`, with who chose it and when kept, and a row that says the upgrade renamed it. */
+/** Migration 43 (#426): a saved `relaxed` is `custom` with every switch written out as Relaxed set it and the caps held, who chose it and when kept, and a row that says what it had. */
 async function expectRenamed(s: Store): Promise<void> {
   const saved = await s.settings();
-  expect(saved.ruleset).toEqual({ value: "developer", by: "operator", updated: "2026-12-01T10:00:00.000Z" });
+  const kept = { by: "operator", updated: "2026-12-01T10:00:00.000Z" };
+  expect(saved.ruleset).toEqual({ value: "custom", ...kept });
+  for (const id of SWITCH_IDS) expect(saved[`ruleset.${id}`]).toEqual({ value: RELAXED_BEFORE[id], ...kept });
   expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
   expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-  // the switches a person reads are exactly those the server was held to: every one at its loosest
-  expect(rulesetFrom(saved)).toMatchObject({ ruleset: "developer", switches: { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "on", testList: "free" }, renamedFrom: "relaxed" });
+  // nothing is looser and nothing narrower than the server was held to, and the page is told what it had
+  expect(rulesetFrom(saved)).toMatchObject({ ruleset: "custom", switches: RELAXED_BEFORE, renamedFrom: "relaxed" });
+  expect(RELAXED_BEFORE.caps).toBe("held");
 }
 
 /** Any other saved ruleset is left as it was by migration 43, and gets no row. */

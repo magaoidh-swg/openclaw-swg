@@ -23,8 +23,10 @@ export interface RulesView {
   by?: string;
   at?: string;
   configured?: Profile;
-  /** The name the profile was saved under before an update renamed it (#426): `relaxed`. */
+  /** The name the profile was saved under before an update wrote it out as Custom, every switch as it was (#426): `relaxed`. */
   renamedFrom?: string;
+  /** While the configuration is the source and names a profile whose meaning changed: what changed. */
+  configNote?: string;
   /** What this server's driver says about the ruleset on it. */
   notes?: string[];
   /** `means`: who the profile is for, in one line. `lines`: what it allows and refuses. `holds`: what Developer still holds. */
@@ -54,8 +56,17 @@ export function rulesSource(v: RulesView, when: (iso: string) => string): string
   const at = v.at ? ` on ${when(v.at)}` : "";
   if (v.by === "upgrade") return `Set by the update that brought rulesets${at}: every switch as this server behaved before.`;
   const by = v.by ?? "a person";
-  if (v.renamedFrom) return `Chosen as ${v.renamedFrom[0]?.toUpperCase()}${v.renamedFrom.slice(1)} by ${by}${at}. An update renamed that profile ${label(v, v.ruleset)}: every switch is as it was.`;
   return `Saved by ${by}${at}.${v.configured ? ` The configuration says ${label(v, v.configured)}.` : ""}`;
+}
+
+/**
+ * The one line for a server an update wrote out as Custom because the profile it had chosen means something else now
+ * (#426, store migration 43); undefined for every other server.
+ */
+export function upgradeNote(v: Pick<RulesView, "renamedFrom" | "ruleset">): string | undefined {
+  if (!v.renamedFrom || v.ruleset !== "custom") return undefined;
+  const was = `${v.renamedFrom[0]?.toUpperCase()}${v.renamedFrom.slice(1)}`;
+  return `This server had the old ${was}. Its switches are unchanged and shown as Custom. Choose Developer for no caps, or ${was} for the new milder set.`;
 }
 
 /** What a looser rule asks for on this web application, in one line. */

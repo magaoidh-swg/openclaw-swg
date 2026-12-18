@@ -7,6 +7,7 @@ import { sharedStore, type Store } from "./store.js";
 import {
   ALWAYS_HELD,
   changeLine,
+  configuredNote,
   lineOf,
   linesOf,
   OFFICIAL,
@@ -58,8 +59,10 @@ export interface WebRuleset {
   configured?: RulesetNow["ruleset"];
   /** What this server's driver says about the ruleset on it: on Core3, that the Sandbox is its only agent in game. */
   notes?: string[];
-  /** The name the profile was saved under before an upgrade renamed it. */
+  /** The name the profile was saved under before an upgrade wrote it out as Custom, every switch as it was. */
   renamedFrom?: string;
+  /** While the configuration is the source and names a profile whose meaning changed: what changed, for the page to show. */
+  configNote?: string;
   /**
    * The profiles. `means`: who it is for, in one line. `lines`: what it allows (a tick) and refuses (a cross), one for
    * each switch, from the values it sets; Custom has none. `holds`: on Developer, what no profile lifts.
@@ -92,6 +95,7 @@ export function webRuleset(now: RulesetNow, notes: readonly string[] = []): WebR
     ...(now.at ? { at: now.at } : {}),
     ...(now.configured ? { configured: now.configured } : {}),
     ...(now.renamedFrom ? { renamedFrom: now.renamedFrom } : {}),
+    ...(now.from === "configuration" && configuredNote(now.ruleset) ? { configNote: configuredNote(now.ruleset) } : {}),
     rulesets: RULESETS.map((id) => ({ id, ...RULESET_WORDS[id], lines: id === "custom" ? [] : linesOf(PRESETS[id]), ...(id === "developer" ? { holds: [...ALWAYS_HELD] } : {}) })),
     groups: SWITCH_GROUPS.map((g) => ({ ...g })),
     switches: SWITCHES.map((s) => ({

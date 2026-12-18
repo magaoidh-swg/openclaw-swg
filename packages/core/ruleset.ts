@@ -3,7 +3,7 @@
  * server allows at all, for everyone. One choice of four profiles (#426): Official, Relaxed, Developer
  * or Custom, and under Custom one value for each switch. Official gives nobody what they did not earn,
  * the people who run the server included; Relaxed is for a small private server or testing; Developer
- * sets every switch to its loosest; Custom sets each switch.
+ * sets every switch to its loosest, the reward caps and the budgets included; Custom sets each switch.
  *
  * Pure: no I/O, no clock. The rows it reads are the store's `setting` rows `ruleset` and
  * `ruleset.<switch>` (ruleset-now.ts reads and writes them); the places that hold each boundary ask
@@ -25,9 +25,10 @@ export const RULESET_WORDS: Record<Ruleset, { label: string; means: string }> = 
 
 /**
  * What no profile lifts, Developer included: the Rules page lists it on the Developer card. Held by
- * packages/core/budget.ts and packages/core/turns.ts, never by a switch.
+ * packages/core/roles.ts (`asker`, packages/core/turns.ts) and each driver's guard of its protected
+ * characters, never by a switch.
  */
-export const ALWAYS_HELD: readonly string[] = ["The reward table caps what an agent gives", "Budgets count what an agent gives", "An agent asked by a player acts on that player only"];
+export const ALWAYS_HELD: readonly string[] = ["An agent asked by a player acts on that player only", "A change to a protected character waits for a person"];
 
 /**
  * One value of a switch: what it is called, what it means for this server, and one short phrase for
@@ -137,6 +138,19 @@ export const SWITCHES = [
     held: true,
   },
   {
+    id: "caps",
+    title: "Reward caps and budgets",
+    group: "gifts",
+    what: "Whether a gift is held to the reward table for the character's level, the credit cap, the bulk count and the budgets (a character's day, an agent's day, an arc). Everything given is recorded either way, and what can be undone still can.",
+    values: [
+      { value: "held", label: "Held", means: "A gift above the reward table for the character's level, above the credit cap or the bulk count, or over a budget waits for a person; an arc's payout is cut to the table and stops at the arc's budget.", refuses: "Gifts above the reward caps or over a budget" },
+      { value: "off", label: "Off", means: "Nothing is capped and no budget is a limit: a gift of any size goes on, and an arc pays what it is written to pay. Everything given is still recorded in the given ledger and the activity log.", allows: "Gifts above the reward caps or over a budget" },
+    ],
+    whenRefused: "The agent is told its call waits for approval, with the cap or the budget it is over; an arc's log says what was cut.",
+    heldWhere: "Where every gift is held to the reward table and the budgets, where an arc is approved, started and paid, and where a story's rewards are checked.",
+    held: true,
+  },
+  {
     id: "code",
     title: "What the Developer key may change",
     group: "testing",
@@ -183,22 +197,31 @@ export type Switches = { [K in (typeof SWITCHES)[number] as K["id"]]: K["values"
 export const SWITCH_IDS: readonly SwitchId[] = SWITCHES.map((s) => s.id);
 
 /** What Official sets. */
-export const OFFICIAL: Switches = { sandbox: "nobody", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", code: "test", rehearsals: "off", testList: "held" };
+export const OFFICIAL: Switches = { sandbox: "nobody", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", caps: "held", code: "test", rehearsals: "off", testList: "held" };
 /**
  * What Relaxed sets (#426): a small private server, or testing. The team may ask the Sandbox, gifts are
  * given when asked, a person's grant is free and a draft may be rehearsed; the Sandbox is not for every
  * player and the Developer key changes test characters only.
  */
-export const RELAXED: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "test", rehearsals: "on", testList: "free" };
-/** What Developer sets: every switch at its loosest. Until #426 these were the values of the profile named Relaxed. */
-export const DEVELOPER: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "on", testList: "free" };
+export const RELAXED: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "test", rehearsals: "on", testList: "free" };
+/** What Developer sets: every switch at its loosest, the reward caps and the budgets off. */
+export const DEVELOPER: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" };
 /**
  * How a server behaved before rulesets: the Sandbox (the staff mode) for the team, gifts when asked,
  * a person's grant free, the admin level counts, everything an agent's tools give, code on,
- * rehearsals off (there were none), the test list as any setting. A running server is upgraded to
+ * the caps and budgets held, rehearsals off (there were none), the test list as any setting. A running server is upgraded to
  * Custom with these (store migration 35), never to another profile by itself.
  */
-export const AS_BEFORE: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", code: "on", rehearsals: "off", testList: "free" };
+export const AS_BEFORE: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "off", testList: "free" };
+
+/**
+ * What the profile named Relaxed set until 0.49, with the caps held as they then always were: store migration 43
+ * writes exactly these as a Custom ruleset for a server that had saved it, so its upgrade changes nothing.
+ */
+export const RELAXED_BEFORE: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "on", testList: "free" };
+
+/** Are gifts held to the reward caps and the budgets? Asked by every place that cuts, parks or refuses for one. */
+export const capsHeld = (now: Pick<RulesetNow, "switches"> | undefined): boolean => now?.switches.caps !== "off";
 
 export type Preset = Exclude<Ruleset, "custom">;
 export const PRESETS: Record<Preset, Switches> = { official: OFFICIAL, relaxed: RELAXED, developer: DEVELOPER };
@@ -211,23 +234,24 @@ export const switchKey = (id: SwitchId): string => `${RULESET_KEY}.${id}`;
 export const UPGRADE_BY = "upgrade";
 
 /**
- * The row that says a profile was renamed by an upgrade (#426, store migration 43): its value is the
+ * The row that says an upgrade rewrote a saved profile (#426, store migration 43): its value is the
  * name the profile was saved under. A server that had chosen Relaxed while Relaxed set every switch to
- * its loosest is Developer now, with every switch as it was. Taken away by the next choice a person saves.
+ * its loosest is Custom now, with every switch as it was (`RELAXED_BEFORE`): no profile of today sets
+ * exactly those. Taken away by the next profile a person chooses.
  */
 export const RENAMED_KEY = `${RULESET_KEY}.was`;
 
 /**
- * `relaxed` in the configuration (SWG_MCP_RULESET, or `ruleset` in the settings file) is refused at the
- * start (#426): until 0.48 it set every switch to its loosest, which is `developer` now, and reading it
- * as today's Relaxed would make a running server stricter without anyone choosing that. The sentence
- * says what to write; undefined when the value is anything else.
+ * `relaxed` in the configuration (SWG_MCP_RULESET, or `ruleset` in the settings file) names today's Relaxed (#426).
+ * Until 0.49 the name set every switch to its loosest; today's is stricter in two switches (the Sandbox for the team,
+ * the Developer key on test characters only) and looser in none, so a server is never opened by the name. The service
+ * says so in its log at the start, and the Rules page while the configuration is the source.
  */
-export function configuredProblem(ruleset: unknown): string | undefined {
-  if (typeof ruleset !== "string" || ruleset.trim().toLowerCase() !== "relaxed") return undefined;
-  return "the ruleset relaxed (SWG_MCP_RULESET, or ruleset in the settings file) is not read from the configuration: until version 0.48 it set every switch to its loosest, and that profile is named developer now. Write developer to keep this server as it was. Today's Relaxed (the Sandbox for the team, the Developer key on test characters only) is chosen on the Rules page, or written as custom with rules in the settings file.";
-}
+export const CONFIGURED_RELAXED_NOTE =
+  "The configuration says relaxed (SWG_MCP_RULESET). Up to version 0.49 that name unlocked everything; it now names the Relaxed profile: the Sandbox for the team, and the Developer key on test characters only. The profile with everything unlocked is developer.";
 
+/** What to say about the configuration's ruleset name, when the name changed its meaning; undefined for every other. */
+export const configuredNote = (ruleset: unknown): string | undefined => (typeof ruleset === "string" && ruleset.trim().toLowerCase() === "relaxed" ? CONFIGURED_RELAXED_NOTE : undefined);
 export const isRuleset = (v: unknown): v is Ruleset => typeof v === "string" && (RULESETS as readonly string[]).includes(v);
 
 const def = (id: SwitchId): SwitchDef => SWITCHES.find((s) => s.id === id) as SwitchDef;
@@ -255,7 +279,7 @@ export interface RulesetNow {
   at?: string;
   /** What the configuration says, when it says something: shown beside what was saved. */
   configured?: Ruleset;
-  /** The name this profile was saved under before an upgrade renamed it (store migration 43): `relaxed`. */
+  /** The name the profile was saved under before an upgrade wrote it out as Custom (store migration 43): `relaxed`. */
   renamedFrom?: string;
 }
 
@@ -303,7 +327,7 @@ export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config:
     const ruleset = row.value;
     const switches = ruleset === "custom" ? customOf((id) => saved[switchKey(id)]?.value) : PRESETS[ruleset];
     const was = saved[RENAMED_KEY];
-    const renamed = ruleset === "developer" && was?.by === UPGRADE_BY ? { renamedFrom: was.value } : {};
+    const renamed = ruleset === "custom" && was?.by === UPGRADE_BY ? { renamedFrom: was.value } : {};
     return { ruleset, switches, from: "saved", by: row.by, at: row.updated, ...configured, ...renamed };
   }
   if (config.ruleset) {
@@ -351,7 +375,8 @@ export interface RulesetPlan {
  *
  * - `ruleset: null`: every row is taken away, and the configuration's ruleset (or Official) stands.
  * - Official, Relaxed or Developer: the row says so, and Custom's switch rows are taken away.
- * - Every change takes away the row that says an upgrade renamed the profile: a person has chosen since.
+ * - A profile chosen takes away the row that says an upgrade wrote the profile out; a switch changed under
+ *   Custom does not, so the note stays until a profile is chosen.
  * - Custom from another ruleset: every switch starts from the ruleset it was made from, and the
  *   switches given change some of them.
  * - Switches alone: only under Custom.

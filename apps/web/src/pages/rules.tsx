@@ -17,7 +17,7 @@ import { api, type ModeList } from "@/lib/api";
 import { useHas } from "@/lib/server";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, type RuleLine, type RulesView } from "@/lib/rules";
+import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, upgradeNote, type RuleLine, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
 
 type Change = { ruleset?: string | null; switches?: Record<string, string> };
@@ -193,7 +193,7 @@ export function RulesPage() {
                     <p className={v.open ? "text-sm text-amber-600 dark:text-amber-400" : "text-xs text-muted-foreground"} role={v.open ? "note" : undefined}>
                       {looserLine(v)}
                     </p>
-                    {(v.notes ?? []).map((n) => (
+                    {[upgradeNote(v), v.configNote, ...(v.notes ?? [])].filter((n): n is string => Boolean(n)).map((n) => (
                       <p key={n} className="text-sm text-amber-600 dark:text-amber-400" role="note">
                         {n}
                       </p>
