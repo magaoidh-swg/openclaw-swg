@@ -6771,7 +6771,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(offered.map((tool) => tool.name)).toEqual(["set_fields", "add_phase", "change_phase", "remove_phase", "add_world_change", "change_world_change", "remove_world_change", "set_rewards", "set_arc_plan"]);
     expect(writer.tools.map((tool) => tool.name)).toContain("catalog");
 
-    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", audience: "Everyone on Tatooine", planets: ["tatooine"] })).toContain("Set in the form: title, summary, text, planets, audience.");
+    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", planets: ["tatooine"], sides: ["neutral", "rebel"], levels: { min: 10 } })).toContain("Set in the form: title, summary, text, planets, sides, levels.");
     expect(await calls("add_phase", { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3 })).toMatch(/^Added phase 1: The raids\. Nothing was saved/);
     expect(await calls("add_phase", { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone" })).toContain("phase 2: The siege");
 
@@ -6806,7 +6806,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
 
     // what the person reads under the box: a line for each call, never its arguments
     expect(form().steps.map((step) => step.line)).toEqual([
-      "Set the title, the summary, the text, where it applies and who it is for.",
+      "Set the title, the summary, the text, where it applies, the sides it is for and the levels it is for.",
       "Added phase 1: The raids.",
       "Added phase 2: The siege.",
       expect.stringMatching(/^Refused: .*crime_lord/),
@@ -6823,9 +6823,9 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     const saved = await save();
     expect(saved.status).toBe(200);
     const [entry] = await store.listContent({ kind: "arc" });
-    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"] } });
+    // who and where as the Writer set it (#496): kept in the scope, in the service's order, the highest level filled in
+    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"], sides: ["rebel", "neutral"], levels: { min: 10, max: 90 } } });
     expect(JSON.parse(entry?.data ?? "{}")).toEqual({
-      audience: "Everyone on Tatooine",
       phases: [
         { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3, world: [{ kind: "npc", planet: "tatooine", x: 60, z: -5100, name: "a raider", count: 3, attackable: true, mobile: "criminal" }] },
         { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 60, z: -5000 }], rewards: [{ kind: "credits", count: 500 }], onTime: "fell", onCount: "held" },

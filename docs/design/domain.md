@@ -162,7 +162,7 @@ Beside those, the store keeps for every entry (`Content`, `packages/core/store.t
 | `data` | JSON text, up to 8,000 characters (60,000 for a story) | The kind's own fields and no other; section 4 and "What `data` may hold" below |
 | `state` | `draft`, `approved`, `active`, `ended`, `archived` | Below |
 | `author` | `human`, `ai`, `both` | Who wrote its versions |
-| `scope` | none, or `{"planets":[...]}` | Where it applies; section 7 |
+| `scope` | none, or `{"planets":[...], "sides":[...], "levels":{"min","max"}}` with the words it names | Who and where it is for; section 7 |
 | `version`, `created`, `updated` | number, two times | Each save is a new version, kept in `content_history` |
 
 **What `data` may hold.** Only the fields of the entry's kind: the tables of section 4, which are
@@ -265,7 +265,7 @@ its own heading, in every `situation`. And a theme with no time behaves as a set
 2. **Fields.**
 
 <!-- fields:theme -->
-Takes `planets` (where it applies).
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for).
 
 No field of its own: a save refuses any field in `data`.
 <!-- /fields:theme -->
@@ -295,7 +295,7 @@ No field of its own: a save refuses any field in `data`.
    event does not take it; only an arc does"; `checkWhen`, `packages/core/when.ts`).
 
 <!-- fields:event -->
-Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -515,7 +515,7 @@ No field of its own: a save refuses any field in `data`.
    `pattern`; it has no schedule and no dates and is never started (`checkContent`).
 
 <!-- fields:arc -->
-Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -630,7 +630,7 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
    (5.10). The arc itself touches nothing: "Nothing here touches the game"
    (`packages/core/arc.ts:1-8`).
 6. **Told.** `lore`: under ARCS, each running arc with its phase's text (up to 400 characters), how
-   it stands and `[only for: <audience>]`; an arc on the roadmap that starts within seven days, by
+   it stands, `[only for: <audience>]` when it keeps such a line, and who and where it is for; an arc on the roadmap that starts within seven days, by
    title and summary and never its phases (`comingFor`, `COMING_DAYS`); approved arcs not started;
    patterns, marked "never started". `situation`: the running arcs that apply on the planet (phase
    text up to 300 characters) and the coming ones. A character that answers by itself: the phase
@@ -877,21 +877,32 @@ creatures, rewards, relics and templates. A name the game does not have refuses 
 close names. A name nobody could ask about (the game is down) is saved and reported as unconfirmed.
 
 **What is not a relation and reads like one.** A story's scene cast and the `cast` kind; a step's
-`place` and the `place` kind; an arc's `audience` and anything the game knows of a character; a
-theme and the setting it colours.
+`place` and the `place` kind; an arc's `audience` (a line kept from before) and anything the game
+knows of a character; a theme and the setting it colours.
 
 ## 7. Who, where and when, as they are written today
 
-**Where** is one field, on eight kinds: `scope.planets`, 1 to 12 of the game's ground planets, or
-none for everywhere (`checkScope`, `packages/core/scope.ts`; any other key is refused: "where it
-applies takes planets only"). A place and a story take none: their planets are those their own
-fields name (`entryPlanets`). A space zone counts as its planet (`groundOf`).
+**Who and where** is one object, the entry's `scope` (D2, #496), checked by `checkScope`
+(`packages/core/scope.ts`; any other key is refused: "who and where takes planets, sides and levels
+only"). Each word left out is everyone, everywhere:
 
-**Who** is written three ways, and none is checked against the game:
+| Word | Field | Held to | Taken by | The game's answer for a character |
+|---|---|---|---|---|
+| Where | `scope.planets` | 1 to 12 of the game's ground planets | Eight kinds; a place and a story take none: their planets are those their own fields name (`entryPlanets`) | `planet:` of the bridge's `situation`; a space zone counts as its planet (`groundOf`) |
+| Which side | `scope.sides` | One or two of `rebel`, `imperial`, `neutral` (all three is none) | A theme, an event, an arc (`WHO_KINDS`); not an event that names a holiday or counts attendance | `faction:` of `situation`, `faction=` of `inspect` (`drivers/swg-source/who.ts`); a character on leave counts as neutral |
+| Which levels | `scope.levels` | `{min, max}`, 1 to 90 (1 to 90 is none) | The same | `profession: …, level N` of `situation`, `level=` of `inspect` |
+
+The service holds them (`fitsWho`, `notFor`): `situation` leaves out a theme, an event or an arc
+the character is not for; `lore` says who and where each line is for; an arc's ledger refuses a
+character outside its sides or levels (`arc action=count` and `credit`, `chronicle arc=`). A word
+of the character the game does not give is not known: nothing is hidden by it, and a ledger line
+for that character waits for a person.
+
+Two other fields say who, and neither is who may see an entry:
 
 | Kind | Field | What it is | Who judges it |
 |---|---|---|---|
-| `arc` | `data.audience` | One line of free text, up to 200 characters ("Rebel characters on Tatooine") | An agent that reads `[only for: …]`. The service cannot |
+| `arc` | `data.audience` | A line of free text kept from before sides and levels, up to 200 characters ("Rebel characters on Tatooine"). No form or tool offers it | Nobody: it is told as written (`[only for: …]`, `FOR:`) until a person takes it out |
 | `story` | `data.for` | One character's first name | Nobody: it is printed ("Written for …") |
 | `story` | `data.level` | A level, 1 to 90 | The service, for the rewards only |
 
@@ -937,7 +948,7 @@ flowchart LR
 | 1 to 2 | A draft entry | `draft` (`gm.ts`), `POST /api/content`, `checkDraft` | A person, the Writer, an agent | Works |
 | 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | **A theme has no time (G1).** An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
 | 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
-| 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12). Who it is for is free text (G6)** |
+| 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12)**. Who and where it is for is held by the service (`scope`, #496) |
 | 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
 | 4 and 6 to 7 | Quests, characters, a herald, the weather, the news | The game | Players | Works |
 | 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
@@ -958,7 +969,7 @@ flowchart LR
 | G3 | **A phase's count is moved only by an agent or a person** (`arc action=count`). `counts` is free words; no event of the game moves it | `gm.ts`, the `count` action |
 | G4 | **A playable story has no tie to an arc.** A phase cannot name the stories that belong to it, and a story run's completion writes no ledger line: only an agent's own `chronicle` with `arc=` does | `storyrun.ts` holds no arc; the `complete` event in `gm.ts` |
 | G5 | **Nothing starts a playable story by rule.** A model or a person calls `story action=start` | `storyrun.ts` |
-| G6 | **Who an entry is for is free text a model judges** (`audience`), though the game reports each character's faction and level. The service filters by planet and by nothing else | `checkAudience`, `arc.ts`; `gm_bridge_player.java:1249-1254` |
+| G6 | **Closed (#496): who an entry is for is held by the service.** A theme, an event and an arc say their sides and levels in `scope`, and `situation` and an arc's ledger hold them (section 7). Left of it: an arc saved before with a line of `audience` keeps it, told as written, until a person takes it out | `fitsWho`, `notFor`, `packages/core/scope.ts`; `drivers/swg-source/who.ts`; `gm_bridge_player.java:1249-1254` |
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
 | G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
@@ -1016,7 +1027,7 @@ setting; a setting is what is always true, a theme is what is true now and has a
 
 ### D2. One vocabulary for who and where: `scope`, with planets, sides and levels
 
-**Decided.** Who and where an entry is for is one object, the `scope` every entry already has, with
+**Decided, and built (#496; section 7).** Who and where an entry is for is one object, the `scope` every entry already has, with
 three words, each a list the game can answer:
 
 | Word | Field | Held to | The game's answer for a character |
@@ -1127,7 +1138,7 @@ check and no second clock.
 | `cast` | Nearly | An unknown field in `data` is refused (G10). A story's scene may name a cast entry by `id`, as a world change does (G7) |
 | `place` | Yes | Nothing. A step and a world change keep their own point: a story in play must not move because a place was edited. The form may fill a point from a place |
 | `story` | Yes, for one character | A phase may name it (below) |
-| `arc` | Nearly | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. `audience` gives way to D2 |
+| `arc` | Nearly | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. Who it is for is its `scope` (D2, built) |
 
 **The loop after these.** A phase that names stories and counts by them turns by itself once an
 agent or a person has started the stories: arrows 8 to 9 need no hand. What still needs a model or
@@ -1152,7 +1163,7 @@ client or the game's database.
 | 1 | #494 | An unknown field in `data` is refused for every kind. **Built** (section 3) | D5 | G10 | First: it is small, and every later change adds its fields to `KIND_DATA_FIELDS`, or a save refuses them |
 | 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock. **Built** (4.3, 5.6, section 7) | D3 | G2, half of G1 | After 1. Before 3 |
 | 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
-| 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
+| 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more. **Built** (section 7) | D2 | G6 | After 1. Beside 2 and 3 |
 | 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
 | 6 | #497 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
 | 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |

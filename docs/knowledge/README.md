@@ -58,6 +58,7 @@ in `swgsource-src`.
 | [The weather is not saved, and no native reads it](weather-is-not-saved-or-read.md) | `setWeatherData` is real, every planet starts clear, nothing reads it back or resets it: the service sets it again and keeps what was there for the undo |
 | [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |
 | [The bridge's tell answers "sent" to a player who is offline](a-tell-to-an-offline-player-is-sent.md) | "Sent" is not "delivered": ask who is online before an answer that matters; a tell can come from any name |
+| [A character on leave has no faction, as the game reports it](a-character-on-leave-has-no-faction.md) | `getFaction` answers nothing for a war status of neutral: `situation` says `on leave` or `neutral`, `inspect` says `faction=null`; who an entry is for counts both as neutral |
 
 ## SWG Source: data
 

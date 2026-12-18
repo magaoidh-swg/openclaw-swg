@@ -16,7 +16,8 @@ describe("set_fields", () => {
     const pick = (from: Record<string, unknown>, ...names: string[]) => Object.fromEntries(names.map((name) => [name, from[name]]));
     const theme = setFieldsTool("theme");
     expect(theme.name).toBe("set_fields");
-    expect(theme.parameters.properties).toEqual({ ...commonFields(), planets: placing.planets });
+    // who it is for (#496): a theme, an event and an arc take sides and levels; no other kind does
+    expect(theme.parameters.properties).toEqual({ ...commonFields(), ...pick(placing, "planets", "sides", "levels") });
     expect(theme.parameters.additionalProperties).toBe(false);
     expect(theme.description).toContain("Saves nothing");
     // each kind: the fields every entry has, where it applies, its dates, and the details of its kind
@@ -25,9 +26,11 @@ describe("set_fields", () => {
     // an event's one word of when beside its dates: the schedule's repeat, as the service describes it, with "" to take it out
     const repeat = { ...((arcFields() as { schedule: { properties: { repeat: Record<string, unknown> } } }).schedule.properties.repeat), enum: ["yearly", ""] };
     expect(setFieldsTool("event").parameters.properties).toEqual({ ...commonFields(), ...placing, repeat, ...pick(other, "holiday", "attendance") });
-    expect(Object.keys(setFieldsTool("event").parameters.properties as object)).toEqual(["title", "summary", "text", "planets", "starts", "ends", "repeat", "holiday", "attendance"]);
+    expect(Object.keys(setFieldsTool("event").parameters.properties as object)).toEqual(["title", "summary", "text", "planets", "sides", "levels", "starts", "ends", "repeat", "holiday", "attendance"]);
     expect(fieldNames("arc")).not.toContain("repeat");
-    expect(setFieldsTool("arc").parameters.properties).toEqual({ ...commonFields(), ...placing, audience: (arcFields() as Record<string, unknown>).audience });
+    // an arc's line of who it is for, kept from before sides and levels, is offered by no form (#496)
+    expect(setFieldsTool("arc").parameters.properties).toEqual({ ...commonFields(), ...placing });
+    expect(fieldNames("arc")).not.toContain("audience");
     expect(setFieldsTool("story").parameters.properties).toEqual(commonFields());
     expect(fieldNames("story")).toEqual(["title", "summary", "text"]);
     expect(FORM_STEPS).toBeGreaterThan(2);
@@ -111,9 +114,23 @@ describe("set_fields", () => {
     expect(setFields(draft({ kind: "event" }), { attendance: { herald: { ...herald, x: 9000 }, reward: { kind: "badge", name: "bdg_fair" } } })).toEqual({ ok: false, problems: ["attendance: Off the map: from -8000 to 8000."] });
     expect(setFields(draft({ kind: "event" }), { attendance: "yes" })).toEqual({ ok: false, problems: ["attendance: give it as an object with its fields."] });
 
-    const arc = setFields(draft({ kind: "arc" }), { audience: "Rebel characters on Tatooine" });
-    expect(arc).toMatchObject({ ok: true, set: ["audience"] });
-    expect(setFields(draft({ kind: "arc" }), { audience: "x".repeat(201) })).toEqual({ ok: false, problems: ["audience: one line of up to 200 characters."] });
+    expect(setFields(draft({ kind: "arc" }), { audience: "Rebel characters on Tatooine" })).toMatchObject({ ok: false, problems: [expect.stringMatching(/^audience: not a field of this form/)] });
+  });
+
+  it("sets who it is for: the sides and levels the service takes, or why not (#496)", () => {
+    const set = setFields(draft({ kind: "arc", where: { on: true, planets: ["tatooine"] } }), { sides: ["Imperial", "rebel"], levels: { min: 20 } });
+    expect(set).toMatchObject({ ok: true, set: ["sides", "levels"] });
+    // the planets are kept, the sides in the service's order
+    if (set.ok) expect(set.draft.where).toEqual({ on: true, planets: ["tatooine"], sides: ["rebel", "imperial"], levels: { min: 20 } });
+    if (set.ok) expect(entryOf(set.draft).scope).toEqual({ planets: ["tatooine"], sides: ["rebel", "imperial"], levels: { min: 20 } });
+    // [] and {} are everyone
+    const cleared = setFields(draft({ kind: "theme", where: { on: false, planets: [], sides: ["rebel"], levels: { max: 10 } } }), { sides: [], levels: {} });
+    if (cleared.ok) expect(entryOf(cleared.draft).scope).toBeNull();
+    expect(setFields(draft({ kind: "theme" }), { sides: ["hutt"] })).toEqual({ ok: false, problems: ["sides: hutt is not a side. The sides: rebel, imperial, neutral; [] for every side."] });
+    expect(setFields(draft({ kind: "theme" }), { levels: { min: 0 } })).toMatchObject({ ok: false, problems: [expect.stringMatching(/^levels: \{"min": 20, "max": 40\}, each a whole number from 1 to 90/)] });
+    expect(setFields(draft({ kind: "theme" }), { levels: { min: 40, max: 20 } })).toEqual({ ok: false, problems: ["levels: The lowest level (40) is above the highest (20)."] });
+    // a kind that is for nobody in particular has neither
+    expect(setFields(draft({ kind: "cast" }), { sides: ["rebel"] })).toMatchObject({ ok: false, problems: [expect.stringMatching(/^sides: not a field of this form/)] });
   });
 
   it("sets the fields given and leaves the others, without changing the form it was given", () => {
@@ -135,10 +152,10 @@ describe("set_fields", () => {
   });
 
   it("refuses what is not one of its fields, and what is not text", () => {
-    expect(setFields(draft(), { kind: "arc" })).toEqual({ ok: false, problems: ["kind: not a field of this form. It has: title, summary, text, planets."] });
+    expect(setFields(draft(), { kind: "arc" })).toEqual({ ok: false, problems: ["kind: not a field of this form. It has: title, summary, text, planets, sides, levels."] });
     expect(setFields(draft(), { data: "{}", title: "Fine" })).toMatchObject({ ok: false });
     expect(setFields(draft(), { title: 7 })).toEqual({ ok: false, problems: ["title: give it as text."] });
-    expect(setFields(draft(), {})).toEqual({ ok: false, problems: ["Nothing to set: give at least one of title, summary, text, planets."] });
+    expect(setFields(draft(), {})).toEqual({ ok: false, problems: ["Nothing to set: give at least one of title, summary, text, planets, sides, levels."] });
     for (const wrong of [null, undefined, "title", ["title"], 3]) expect(setFields(draft(), wrong)).toMatchObject({ ok: false });
   });
 
@@ -181,6 +198,8 @@ describe("set_fields", () => {
       "- summary: Spice is scarce.",
       "- text: (empty)",
       "- planets: (everywhere)",
+      "- sides: (every side)",
+      "- levels: (every level)",
       "The service's check of the whole form: it would take this form as it is.",
       "Names of the game the service could not confirm:",
       "- creature womp_rat: this server has no game to ask",
@@ -198,7 +217,7 @@ describe("set_fields", () => {
     expect(fieldWords(["title"])).toBe("the title");
     expect(fieldWords(["title", "summary", "text"])).toBe("the title, the summary and the text");
     expect(setLine(["title", "text"])).toBe("Set the title and the text.");
-    expect(setLine(["planets", "starts", "mobile", "knows", "attendance", "audience"])).toBe("Set where it applies, the start, what it appears as, what it knows, who is counted and paid and who it is for.");
+    expect(setLine(["planets", "sides", "levels", "starts", "mobile", "knows", "attendance"])).toBe("Set where it applies, the sides it is for, the levels it is for, the start, what it appears as, what it knows and who is counted and paid.");
     expect(refusedLine(["title: 3 over the 80 characters a title may have.", "kind: not a field of this form. It has: title, summary, text."])).toBe("Refused: Title: 3 over the 80 characters a title may have. kind: not a field of this form. It has: title, summary, text.");
     // what the service's check refused is said as the service says it, ended as a sentence where it has no end
     expect(refusedLine(['the game has no creature "krayt_dragn" (close: krayt_dragon)'])).toBe('Refused: the game has no creature "krayt_dragn" (close: krayt_dragon).');
