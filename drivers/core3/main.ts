@@ -32,6 +32,7 @@ import { createTurnDesk, RUNNER_PATH, runnerRoutes, studioJobs } from "../../pac
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { CORE3_EVENT_KINDS } from "./events.js";
+import { waitsFor } from "./held.js";
 import { createCore3Intake } from "./intake.js";
 import { BOOK, CORE3_RULESET_NOTE, DEVELOPER, MODES, onlyLooks, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
@@ -239,6 +240,8 @@ async function main(): Promise<void> {
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         budgets: () => ({ characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc }),
+        // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
+        waits: () => waitsFor(options.tools.map((t) => t.name), settings),
         // The Team page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),

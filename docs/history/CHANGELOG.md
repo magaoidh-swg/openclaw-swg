@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **"What the words mean" is the Glossary, and the Approvals page is headed Human approvals and says what waits
+  for a person and what does not** (#428). The menu entry, the page's title and every link and document say
+  Glossary; its address `/words` stays, and `/glossary` opens it too. The Approvals page (its menu entry keeps
+  the name) lost the card "An agent cannot say yes for you" and its paragraphs: it now has how an approval goes in
+  four steps, the list **Waits for a person** (from every agent; unless its agent acts alone inside its list; only
+  while a setting says so) with this server's caps and budgets in it, and the list **Runs without asking** with
+  examples. Both lists are the service's, on `GET /api/approvals` (`waits`, `runs`): they are declared beside
+  the reasons in code (`packages/core/held.ts`, `drivers/<driver>/held.ts`), only what this server's tools can
+  raise is listed, and `tests/held.test.ts` reads every `needsPerson`, `needsApproval` and `NeedsApproval` in
+  the sources, so a new reason without its line fails the tests. Four terms are new in the Glossary: Protected
+  character, Cap (of a grant), Stop everything (the stop switch), Broadcast. Nothing to set.
+
 ## Server 0.49.0
 
 A turn keeps what it was given for itself, and the Turns page shows it (#436). No game change: any GM bridge from 8

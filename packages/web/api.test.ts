@@ -7,6 +7,7 @@ import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
 import { TURN_LIMITS_DEFAULT, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
+import { CORE_HELD, waitsView } from "../core/held.ts";
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
@@ -1102,6 +1103,37 @@ describe("approvals in the data API", () => {
     }
     expect(given).toEqual([]);
     expect((await get("approvals?state=waiting")).approvals).toHaveLength(1);
+  });
+
+  it("says what waits for a person on this server and what does not, before any call was made (#428)", async () => {
+    // a server that was given no lists shows none
+    const bare = await startWith(true);
+    expect(await bare.get("approvals?state=waiting")).toMatchObject({ approvals: [], waits: [], runs: [] });
+    // the lists come from what the service declares beside its reasons, for the tools and numbers of this server
+    const store = await openStore({});
+    const lists = waitsView(CORE_HELD, [{ what: "Reading a character", tool: "inspect", args: {} }, { what: "A tell to a player", tool: "tell", args: {} }, { what: "A waypoint", tool: "player", args: {} }], {
+      tools: ["grant", "inspect", "tell"],
+      numbers: { creditsCap: 10_000, bulkCount: 5, characterDay: 100_000, agentDay: 300_000, arc: 500_000 },
+      changes: (tool) => tool !== "inspect",
+    });
+    const web = createWeb({ password: PASSWORD, store: async () => store, info: async () => ({}), waits: () => lists, now: () => Date.parse("2026-12-16T13:00:00.000Z") });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    expect((await fetch(`${base}/api/approvals`)).status).toBe(401);
+    const cookie = await signIn(base);
+    for (const state of ["waiting", "decided", "unasked"]) {
+      const answer = (await (await fetch(`${base}/api/approvals?state=${state}`, { headers: { cookie } })).json()) as { waits: Array<{ what: string; kind: string }>; runs: Array<{ what: string; reads: boolean }> };
+      expect(answer.waits[0]).toEqual({ what: "A grant of more than 10,000 credits at once", kind: "held" });
+      expect(answer.waits.map((w) => w.kind)).toEqual(["held", "held", "held", "held", "held", "held", "setting", "setting", "setting"]);
+      // no arc tool here, so nothing about an arc; no placeholder left unfilled
+      expect(answer.waits.map((w) => w.what).join("\n")).not.toMatch(/\barc\b|[{}]/);
+      expect(answer.runs).toEqual([
+        { what: "Reading a character", reads: true },
+        { what: "A tell to a player", reads: false },
+      ]);
+    }
   });
 
   it("lists what ran without asking apart from what a person decided", async () => {

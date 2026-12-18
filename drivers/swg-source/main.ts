@@ -44,6 +44,7 @@ import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
 import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { onlyLooks } from "./changes.js";
+import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { accessOf, auditBlocked, webStartLines } from "../../packages/web/again.js";
@@ -362,6 +363,8 @@ async function main(): Promise<void> {
         attendance: game ? { view: async (id) => game?.gm.eventView(id), ...(webActions ? { close: async (id) => (game ? game.gm.closeEvent(id) : "this server has no game") } : {}) } : undefined,
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
+        // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
+        waits: () => waitsFor(options.tools.map((t) => t.name), settings),
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         // A name's scenarios on a prompt version (issue #144, slice 9): each in a sandbox of this service, its turn run by the Studio.

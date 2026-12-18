@@ -52,7 +52,7 @@ function AccessSection() {
         <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
           <ReachNotes words={reached} />
           <p>
-            {words.change} The other ways are explained on <Link className="underline underline-offset-4" to="/words">What the words mean</Link>, under Declared private and Allowed addresses.
+            {words.change} The other ways are explained on <Link className="underline underline-offset-4" to="/words">Glossary</Link>, under Declared private and Allowed addresses.
           </p>
         </CardContent>
       </Card>

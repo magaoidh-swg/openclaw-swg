@@ -121,7 +121,7 @@ written per driver (`packages/web/features.ts`):
 | `modes`, `agents`, `map` | The service was given that part (roles, agents with tokens, the planets' maps) |
 
 Each page of the navigation says which feature it needs (`apps/web/src/lib/nav.ts`); a page that
-needs nothing (Now, Agent activity, Tools, Settings, What the words mean) is on every server.
+needs nothing (Now, Agent activity, Tools, Settings, Glossary) is on every server.
 
 ## Safety
 
