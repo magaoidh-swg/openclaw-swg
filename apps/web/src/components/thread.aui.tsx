@@ -116,7 +116,8 @@ const reasoningDuration = (timing: ThreadGroupPart["timing"]) =>
  * conversation and have no registered UI render through it instead of the
  * tool group; without it they render like any other tool call.
  * `ComposerExtra` renders in the composer's action row beside the attach
- * button.
+ * button, `ComposerEnd` in the same row before the send button, and
+ * `ComposerNote` in a line under the composer (issue #483).
  */
 export type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
@@ -131,6 +132,8 @@ export type ThreadComponents = {
     | undefined;
   TaskGroup?: ComponentType<{ group: ThreadGroupPart }> | undefined;
   ComposerExtra?: ComponentType | undefined;
+  ComposerEnd?: ComponentType | undefined;
+  ComposerNote?: ComponentType | undefined;
 };
 
 const messageGroupBy = groupPartByType({
@@ -166,6 +169,11 @@ const taskAwareGroupBy = (
 export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
+  /**
+   * Whether the composer takes the keyboard when a turn starts (the default). Off where a turn can start outside
+   * the thread (the Writer's panel: a form's box, Suggest), so that the person stays where they pressed.
+   */
+  focusOnRunStart?: boolean | undefined;
 };
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
@@ -210,19 +218,21 @@ const ThreadHistorySkeleton: FC = () => (
 export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
+  focusOnRunStart = true,
 }) => {
   const isEmpty = useAuiState(isNewChatView);
 
   return (
     <ThreadComponentsContext.Provider value={components}>
-      <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} />
+      <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} focusOnRunStart={focusOnRunStart} />
     </ThreadComponentsContext.Provider>
   );
 };
 
-const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
+const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean; focusOnRunStart: boolean }> = ({
   isEmpty,
   autoFocus,
+  focusOnRunStart,
 }) => {
   const { Welcome = ThreadWelcome } = useContext(ThreadComponentsContext);
 
@@ -276,7 +286,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
           >
             <ThreadScrollToBottom />
             <ThreadFollowupSuggestions />
-            <Composer autoFocus={autoFocus} />
+            <Composer autoFocus={autoFocus} focusOnRunStart={focusOnRunStart} />
             <AuiIf condition={(s) => isNewChatView(s) && s.composer.isEmpty}>
               <ThreadSuggestions />
             </AuiIf>
@@ -529,7 +539,8 @@ const ThreadSuggestionItem: FC = () => {
   );
 };
 
-const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
+const Composer: FC<{ autoFocus: boolean; focusOnRunStart: boolean }> = ({ autoFocus, focusOnRunStart }) => {
+  const { ComposerNote } = useContext(ThreadComponentsContext);
   return (
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone asChild>
@@ -543,18 +554,20 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
             className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
             rows={1}
             autoFocus={autoFocus}
+            unstable_focusOnRunStart={focusOnRunStart}
             enterKeyHint="send"
             aria-label="Message input"
           />
           <ComposerAction />
         </div>
       </ComposerPrimitive.AttachmentDropzone>
+      {ComposerNote ? <ComposerNote /> : null}
     </ComposerPrimitive.Root>
   );
 };
 
 const ComposerAction: FC = () => {
-  const { ComposerExtra } = useContext(ThreadComponentsContext);
+  const { ComposerExtra, ComposerEnd } = useContext(ThreadComponentsContext);
   // The stop control only cancels the send while no run it could stop is going.
   const isSending = useAuiState(
     (s) =>
@@ -563,16 +576,17 @@ const ComposerAction: FC = () => {
   );
 
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center justify-between">
+    <div className="aui-composer-action-wrapper relative flex items-center justify-between gap-1.5">
       {ComposerExtra ? (
-        <div className="aui-composer-action-start flex items-center gap-1.5">
+        <div className="aui-composer-action-start flex shrink-0 items-center gap-1.5">
           <ComposerAddAttachment />
           <ComposerExtra />
         </div>
       ) : (
         <ComposerAddAttachment />
       )}
-      <div className="flex items-center gap-1.5">
+      <div className="aui-composer-action-end flex min-w-0 items-center gap-1.5">
+        {ComposerEnd ? <ComposerEnd /> : null}
         <AuiIf condition={(s) => s.thread.capabilities.dictation}>
           <AuiIf condition={(s) => s.composer.dictation == null}>
             <ComposerPrimitive.Dictate asChild>

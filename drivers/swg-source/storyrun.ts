@@ -174,6 +174,12 @@ export interface StoryRunDeps {
    * server has no model to ask, and the in-game agent is woken to answer as before.
    */
   speak?: (ev: AgentEvent, part: { character: string; about: string; knows?: string[]; world: string; place: string; planet?: string; rehearsal?: boolean }) => Promise<void>;
+  /**
+   * A run was played to its end (never a rehearsal, never an abandoned run): the arcs whose running phase names its
+   * story take the character into their ledger (#497, packages/core/arc-stories.ts). Answers a line for the story's
+   * record, or nothing. Unset: no arc hears of it.
+   */
+  finished?: (run: RunState) => Promise<string | undefined>;
 }
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
@@ -690,6 +696,15 @@ export function createStoryRunner(d: StoryRunDeps) {
         console.error(`[swg-gamemaster] rehearsal ${run.story} ended and is not listed among the ended ones: ${says(e)}`);
       }
       return;
+    }
+    // the arcs hear of it first: the story's record is closed after, so their line is in it (#497)
+    if (how === "done" && d.finished) {
+      try {
+        const line = await d.finished(run);
+        if (line) await note(run.story, "arc", line);
+      } catch (e) {
+        await note(run.story, "run", `the arcs whose phase names this story could not be told it was finished: ${says(e)}`);
+      }
     }
     try {
       await d.closeStory(run.story, how, text);

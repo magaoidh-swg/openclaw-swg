@@ -11,7 +11,7 @@ import { dirname } from "node:path";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
-import { parseScope, sameScope, scopeText, scopeWords, type Scope } from "./scope.js";
+import { parseScope, sameScope, scopeChange, scopeText, type Scope } from "./scope.js";
 
 export interface Story {
   id: string;
@@ -251,7 +251,7 @@ export interface Content {
   /** For events and arcs: when it runs (ISO), when known. */
   starts?: string;
   ends?: string;
-  /** Where it applies (packages/core/scope.ts): the planets it is for. Unset: everywhere. */
+  /** Who and where it is for (packages/core/scope.ts): its planets, sides and levels. Unset: everyone, everywhere. */
   scope?: Scope;
   created: string;
   updated: string;
@@ -367,6 +367,31 @@ export interface Participation {
 }
 
 /**
+ * A theme's record (issue #486, packages/core/themes.ts): the person's switch, and the turn the clock last saw. Whether
+ * a theme is in force is computed on each read and kept nowhere; this is what is not in the entry: On and Off (a
+ * person's yes for the clock: a save of the entry would be a new version), and what the clock last wrote of it, so
+ * that each turn is one line in the activity and one headline. A theme with no row is switched on and was never
+ * seen in force.
+ */
+export interface ThemeTurn {
+  /** The theme's id in the lore. */
+  theme: string;
+  /** The person's switch. Off: out of force at once, whatever its time says; its time and its text are kept. */
+  on: boolean;
+  switchedBy?: string;
+  switchedAt?: string;
+  /** What the clock last saw: in force, or out of it. */
+  force: "in" | "out";
+  /** When the clock saw it turn. */
+  since?: string;
+  /** What turned it, in a word: THEME_CAUSES of themes.ts. */
+  cause?: string;
+  /** The same in a sentence, as the activity has it. */
+  why?: string;
+  updated: string;
+}
+
+/**
  * An event of the lore that counts attendance (issue #325, packages/core/attendance.ts): opened when it begins, with its
  * herald placed and its reward fixed; closed when it ends, when one payout for each account that attended is queued.
  * `waiting`: it should be open and is not, with why (`result`).
@@ -430,7 +455,7 @@ export interface Payout {
   result?: string;
 }
 
-export const NEWS_SOURCES = ["arc", "story", "operator", "agent", "resources"] as const;
+export const NEWS_SOURCES = ["arc", "story", "operator", "agent", "resources", "theme"] as const;
 export type NewsSource = (typeof NEWS_SOURCES)[number];
 /** published: in the edition until it expires. waiting: written, not yet approved by a person. removed: taken out by a person or an agent. */
 export const NEWS_STATES = ["published", "waiting", "removed"] as const;
@@ -789,6 +814,12 @@ export interface Store {
   getContent(id: string): Promise<Content | undefined>;
   listContent(filter: { kind?: ContentKind; states?: readonly ContentState[] }): Promise<Content[]>;
   setContentState(id: string, state: ContentState, by: string, now: string): Promise<void>;
+  /**
+   * Move an entry from the state it was read in to another, in one statement, and answer whether it moved. For a move
+   * decided from a read with nobody there (the clock ends an event whose time is over, #495): of two processes that
+   * share the store one writes, and an entry a person moved meanwhile is left as they put it.
+   */
+  moveContentState(id: string, from: ContentState, to: ContentState, by: string, now: string): Promise<boolean>;
   /** Earlier versions and state changes, newest first. */
   contentHistory(id: string): Promise<Array<{ ts: string; who: string; what: string; title: string; text: string }>>;
   /** Start a run of an arc at its first phase. One run per arc. */
@@ -886,6 +917,17 @@ export interface Store {
   eventRuns(filter?: { states?: readonly EventRunState[]; limit?: number }): Promise<EventRun[]>;
   /** Write an event's run whole: inserted the first time, replaced after. */
   putEventRun(run: Omit<EventRun, "updated">, now: string): Promise<void>;
+  /** Every theme's record (#486): its switch and the turn the clock last saw. A theme never switched and never seen in force has none. */
+  themeTurns(): Promise<ThemeTurn[]>;
+  /** A person's switch of a theme: On or Off, with who and when. What the clock last saw is left as it is. */
+  switchTheme(theme: string, on: boolean, by: string, now: string): Promise<ThemeTurn>;
+  /**
+   * The clock saw a theme turn: written only while the record still says `from`, so two clocks in one minute write
+   * one turn (one line in the activity, one headline). Answers whether it wrote.
+   */
+  turnTheme(theme: string, from: ThemeTurn["force"], to: ThemeTurn["force"], cause: string, why: string, now: string): Promise<boolean>;
+  /** Why a theme that stays out of force is out now, when that changed (it was switched on out of season): no turn, no line. */
+  noteTheme(theme: string, cause: string, why: string, now: string): Promise<void>;
   /** The characters at an event, first seen first. */
   attendance(event: string): Promise<Attendance[]>;
   /** The characters whose presence is open, at every event, or for one character. */
@@ -1120,6 +1162,16 @@ const UNPREFIX: string[] = [
  * written only into a store that already holds something. The values are written out here, not read
  * from ruleset.ts, because a merged migration never changes.
  */
+const THEME_TURN_TABLE = `create table theme_turn (theme text primary key, switched text not null, switched_by text, switched_at text, force text not null, since text, cause text, why text, updated text not null)`;
+
+/**
+ * Migration 45's row: the number of themes at once for a store that already tells more themes than the default (3).
+ * The values are written out here and never imported: the default and the most may change later.
+ */
+function themesUpgrade(many: string, now: string): string {
+  return `insert into setting (k, v, saved_by, updated) select 'themesAtOnce', cast(${many} as text), 'upgrade', ${now} from content where kind = 'theme' and state in ('approved', 'active') having count(*) > 3 on conflict (k) do nothing`;
+}
+
 function rulesetUpgrade(now: string): string {
   const rows = [
     ["ruleset", "custom"],
@@ -1817,7 +1869,34 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table turn add column given text`],
     postgres: [`alter table turn add column given text`],
   },
+  // 45: a theme has a time and a switch (issue #486). `theme_turn` is a theme's record beside its entry: the person's
+  // switch (On, Off) and the turn the clock last saw (in force or out, since when, what turned it), so that each turn
+  // is written once. A theme with no row is on. Whether a theme is in force is computed, never stored here as the
+  // truth. And at most so many themes are in force on one planet (the setting themesAtOnce, 3 unless set): a store
+  // that already holds more approved themes than that gets the setting written as the number it holds, saved by
+  // `upgrade`, so the update takes none of them out of what agents are told. A store with fewer gets no row.
+  // Rows of the table of 13, counted from the table of 4.
+  {
+    id: 45,
+    sqlite: [THEME_TURN_TABLE, themesUpgrade("min(count(*), 50)", `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`)],
+    postgres: [THEME_TURN_TABLE, themesUpgrade("least(count(*), 50)", `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)],
+  },
 ];
+
+type ThemeTurnRow = { theme: string; switched: string; switched_by: string | null; switched_at: string | null; force: string; since: string | null; cause: string | null; why: string | null; updated: string };
+function themeTurnOf(r: ThemeTurnRow): ThemeTurn {
+  return {
+    theme: r.theme,
+    on: r.switched !== "off",
+    ...(r.switched_by ? { switchedBy: r.switched_by } : {}),
+    ...(r.switched_at ? { switchedAt: r.switched_at } : {}),
+    force: r.force === "in" ? "in" : "out",
+    ...(r.since ? { since: r.since } : {}),
+    ...(r.cause ? { cause: r.cause } : {}),
+    ...(r.why ? { why: r.why } : {}),
+    updated: r.updated,
+  };
+}
 
 const EVENT_RUN_COLUMNS = "event, state, herald, reward, rule, opened, closed, boot, alive, result, updated";
 type EventRunRow = { event: string; state: string; herald: string | null; reward: string; rule: string; opened: string | null; closed: string | null; boot: string | null; alive: string | null; result: string | null; updated: string };
@@ -2863,7 +2942,7 @@ function build(db: Db, kind: string, where: string): Store {
         ]);
         // a change of where it applies is said in the history: it changes what agents are told
         const was = parseScope((old as { scope?: string | null }).scope as string | null);
-        const what = sameScope(was, c.scope) ? "edited" : `edited (where: ${scopeWords(was)} to ${scopeWords(c.scope)})`;
+        const what = sameScope(was, c.scope) ? "edited" : `edited (${scopeChange(was, c.scope)})`;
         await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, what, c.title, c.text]);
       }
       return (await this.getContent(c.id)) as Content;
@@ -2894,6 +2973,13 @@ function build(db: Db, kind: string, where: string): Store {
       if (!old) throw new Error(`no content ${id}`);
       await db.run("update content set state = ?, updated = ? where id = ?", [state, now, id]);
       await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${old.state} -> ${state}`, old.title, ""]);
+    },
+
+    async moveContentState(id, from, to, by, now) {
+      const moved = await db.all<{ title: string }>("update content set state = ?, updated = ? where id = ? and state = ? returning title", [to, now, id, from]);
+      if (moved.length !== 1) return false;
+      await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${from} -> ${to}`, moved[0]?.title ?? "", ""]);
+      return true;
     },
 
     async contentHistory(id) {
@@ -3349,6 +3435,30 @@ function build(db: Db, kind: string, where: string): Store {
 
     async markPayoutPaid(n, result, now) {
       await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
+    },
+
+    async themeTurns() {
+      return (await db.all<ThemeTurnRow>("select theme, switched, switched_by, switched_at, force, since, cause, why, updated from theme_turn order by theme")).map(themeTurnOf);
+    },
+
+    async switchTheme(theme, on, by, now) {
+      const rows = await db.all<ThemeTurnRow>(
+        "insert into theme_turn (theme, switched, switched_by, switched_at, force, updated) values (?, ?, ?, ?, 'out', ?) on conflict (theme) do update set switched = excluded.switched, switched_by = excluded.switched_by, switched_at = excluded.switched_at, updated = excluded.updated returning theme, switched, switched_by, switched_at, force, since, cause, why, updated",
+        [theme, on ? "on" : "off", by, now, now],
+      );
+      return themeTurnOf(rows[0] as ThemeTurnRow);
+    },
+
+    async turnTheme(theme, from, to, cause, why, now) {
+      // a theme first seen has no row: it is on, and out of force
+      await db.run("insert into theme_turn (theme, switched, force, updated) values (?, 'on', 'out', ?) on conflict (theme) do nothing", [theme, now]);
+      const moved = await db.all<{ theme: string }>("update theme_turn set force = ?, since = ?, cause = ?, why = ?, updated = ? where theme = ? and force = ? returning theme", [to, now, cause, why.slice(0, 500), now, theme, from]);
+      return moved.length === 1;
+    },
+
+    async noteTheme(theme, cause, why, now) {
+      await db.run("insert into theme_turn (theme, switched, force, updated) values (?, 'on', 'out', ?) on conflict (theme) do nothing", [theme, now]);
+      await db.run("update theme_turn set cause = ?, why = ?, updated = ? where theme = ?", [cause, why.slice(0, 500), now, theme]);
     },
 
     async getEventRun(event) {

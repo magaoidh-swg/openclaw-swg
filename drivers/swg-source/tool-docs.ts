@@ -248,12 +248,11 @@ export const TOOL_DOCS: ToolDocs = {
           starts: "2026-12-19T18:00:00Z",
           ends: "2026-12-21T23:00:00Z",
           planets: ["tatooine"],
-          data: { city: "mos_espa" },
         },
       },
       {
         ask: "Keep Vess Tarkin as a recurring character.",
-        args: { kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.", text: "Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.", data: { creature: "commoner", planet: "tatooine", faction: "neutral" } },
+        args: { kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.", text: "Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.", planets: ["tatooine"], data: { mobile: "commoner", mood: "nervous", knows: ["Dravis pays the raiders to hit the caravans out of Bestine."] } },
       },
     ],
   },

@@ -9,8 +9,8 @@ The game is a C++ server that runs Java scripts and loads compiled tables. This 
 few scripts (the GM bridge) and reaches them with console lines.
 
 **How the engine itself works is the shared skill `swg-source-server`**, in the plugin
-`swg-source` of [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills)
-([the skill](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/SKILL.md)):
+`swg-source` of [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills)
+([the skill](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/SKILL.md)):
 processes and zones, scripts and triggers and the order they run in, objvars and script
 variables, datatables, string ids, natives that are stubs or stop the process, the console and
 `runScript`, compiling one script, the planetary map, quests, named money accounts, the game

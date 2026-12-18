@@ -6,16 +6,25 @@
  */
 import type { Content } from "./store.js";
 
-/** The same moment a year on, in UTC: 29 February becomes 28 February. Undefined stays undefined. */
-export function yearOn(iso: string | undefined): string | undefined {
-  if (!iso) return undefined;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return undefined;
-  const year = d.getUTCFullYear() + 1;
+/**
+ * The same moment so many years on, in UTC, counted from the moment itself and not year by year: 29 February
+ * becomes 28 February in a year that has none, and is 29 February again four years on.
+ */
+export function yearsOn(ms: number, years: number): number {
+  const d = new Date(ms);
+  const year = d.getUTCFullYear() + years;
   const month = d.getUTCMonth();
   const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const day = Math.min(d.getUTCDate(), last);
-  return new Date(Date.UTC(year, month, day, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds())).toISOString();
+  return Date.UTC(year, month, day, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
+}
+
+/** The same moment a year on, in UTC: 29 February becomes 28 February. Undefined stays undefined. */
+export function yearOn(iso: string | undefined): string | undefined {
+  if (!iso) return undefined;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return undefined;
+  return new Date(yearsOn(t, 1)).toISOString();
 }
 
 /** The key under which the clock keeps the id of an arc's next-year copy, so it is written once. */

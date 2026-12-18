@@ -98,7 +98,8 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
+| Studio | Your conversation with the Writer at full width, and the list of the others. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form; open another conversation, which the Writer's panel then goes on in |
+| Ask the Writer (the Writer's panel, on every other page) | The same conversation beside the page you are on, kept when you move to another page, close the panel or reload. On a page with a form of the Lore or the headline's form the composer reads This form | Talk; choose the model as on the Studio page; begin a new conversation; have the Writer fill in the form on the page, and change it with a follow-up. It saves nothing on a form and approves nothing |
 | Lore | The lore entries of this server, by kind and state. The form groups the ten kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. A template's page has Use this template, which opens a new playable story with its words. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
 
 **Team**: who works on this server, and what it allows at all.
@@ -118,7 +119,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 | Feedback | What people said about tickets, stories, calls agents made and the Studio's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
-| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
+| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and effort, and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Audit | For the owner alone: behind a password it is asked for every time, declared private it is shown, and an open deployment refuses it with what to set instead (the tab's line and the Tools page's refusal of the tool `audit` say which): what was given and by whom, the calls that changed the game, the test list's changes, the team's characters by account (short labels, never an id) and their bazaar listings now, what the game's own customer service and god mode logs say the team did (admin commands with their targets and arguments, god mode, trades, credits; read from the files' newest end in the game's container, with names only), and "Not covered": which of the game's own logs are off (with the lines that turn them on), where their files start, what the game never records | Choose the last 7, 30 or 90 days; nothing is changed |
 
@@ -195,10 +196,14 @@ In the Studio you say what you are making (anything, a story, an arc), and that 
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
 has one: higher thinks longer and costs more.
 
-**The chat chooses its own model.** Above each conversation in the Studio are what you are making,
-the provider, the model (listed by the provider, or typed when it cannot list them), the effort,
-and for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
-key or address set are offered: keys are entered on the Settings page, never in the chat. A new
+**The chat chooses its own model.** The composer of each conversation in the Studio holds two
+controls in its bottom row. Beside the attach button is what you are making, each choice with what
+it is for. Before the send button is the model, which reads as the model and its effort
+("claude-sonnet-5-5 · Low"; the provider's own effort is not named) and opens the four choices: the
+provider, the model (listed by the provider, or typed when it cannot list them), the effort, and
+for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
+key or address set are offered: keys are entered on the Settings page, never in the chat; a
+conversation whose provider is no longer set up says so in a line under the composer. A new
 conversation starts from the job's model here; choosing what you are making moves the model to
 that job's. The choice is kept with the conversation and shown again when it is opened. The
 Studio checks it on every turn and refuses an effort or a switch the provider does not take, in a
@@ -206,7 +211,9 @@ sentence. When the model thinks aloud, its thinking shows in the chat as it happ
 kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by
-model and by day, for the last 7 or 30 days, with the failures. The cost shown is an estimate:
+model and by day, for the last 7 or 30 days, with the failures. The table by model has a row for each
+effort a model ran at ("anthropic claude-sonnet-5-5 · High"; "Default" is the provider's own effort),
+so what a higher effort did to the cost can be read there. The cost shown is an estimate:
 tokens times a price list the application carries, with the day it was read from the providers' own
 pages. Anthropic's and xAI's models are in the list; a model on your own machine costs nothing per
 token; OpenAI and a compatible server show as "unknown" until their prices are added, and are never
@@ -467,8 +474,16 @@ the Now page say so. Two things must be true for a turn to run:
   needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
-**The Writer filling in a form** (issue #433): the box **Describe what you want** on a lore entry's
-form and on the News page's headline form is a turn of the Studio chat. It runs with the model of the
+**The Writer's panel** (issue #481): **Ask the Writer**, at the top of the menu on a server that has
+the Studio, opens a person's conversation with the Writer beside the page they are on. It is one
+conversation: the Studio page shows the same one at full width, and the panel goes on in whichever
+was opened last. Which one that is, and whether the panel is open, is kept by the browser alone; the
+Studio stores conversations as before and nothing new. From 1280 pixels of width the panel stands
+beside the page, below that it lies over it. It needs nothing set: no variable, no migration.
+
+**The Writer filling in a form** (issue #433): on a lore entry's form and on the News page's
+headline form, what is typed into the box **Describe what you want** or into the panel is a turn of
+that conversation with the form's tools. It runs with the model of the
 job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
 **Studio chat** on every other and on the News page. The turn waits for the page while it sets the
 fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
@@ -477,9 +492,14 @@ phase pays, how it can end), each a request of its own in the one turn, so the m
 an arc** must call tools well: a small local model is not enough. A story is written whole in one
 call (`set_story`: every quest with its steps), which a refusal makes the model write again in full,
 so the model for **Writing a story** must hold a long, nested call together. **Suggest** beside a
-field is a turn of the same chat with the model of **Suggesting a value for one field**, whatever kind
-of entry the form holds. Where the model streams its
-thinking, the box shows it folded, as the Studio page does.
+field is a turn of the same conversation with the model of **Suggesting a value for one field**, whatever kind
+of entry the form holds and whatever model the conversation chose. The Writer's words and, where the
+model streams any, its thinking are read in the panel. A turn on a form is given the conversation
+so far (the newest `STUDIO_HISTORY_LIMIT` messages, 40 unless set): a long conversation makes each
+ask on a form cost more than a first one, and **New conversation** in the panel begins a short one.
+The conversations that a form's box kept to itself before the panel are still not among the Studio
+page's conversations, and the Studio removes each a day after its last ask; every ask stays counted
+on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the

@@ -45,6 +45,11 @@ error above its last line has failed.
   SQLite file takes seconds and some sixty time out at 5000 ms; in memory the whole suite takes
   seconds. `TMPDIR=/dev/shm` works, but `/dev/shm` holds 64 MB and a run leaves about 25 MB there:
   empty it before each run, or start the container with `--tmpfs /tmp:size=1g` instead.
+- **The Studio's tests with a database do not run on Windows**: with `TEST_DATABASE_URL` set, every one
+  that opens the store ends in `PoolTimeout` after "Psycopg cannot use the 'ProactorEventLoop'", and a
+  whole run waits half a minute for each. On Windows run ruff, ty and the tests that need no database
+  (`uv run pytest -q` without the variable: the others are skipped), and the whole suite in a Linux
+  container as below, or leave it to CI's `studio` job (seen 2026-12-18).
 - **The Studio's checks without `uv` on the machine**: any Debian container with `curl`, uv from
   its own installer (`curl -LsSf https://astral.sh/uv/install.sh | sh`, then `~/.local/bin` on the
   PATH), on a copy of `apps/studio`: `uv sync --locked` fetches Python 3.15 itself (uv 0.14.0,
@@ -64,6 +69,10 @@ error above its last line has failed.
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
   in a sequence diagram's message ends the statement, and a second `:` in a state diagram's
   transition label is an error; GitHub then shows the diagram as an error box. A flowchart node named `call` (or `click`, `style`, `end`) is a keyword and fails to parse: name it otherwise.
+- **The game map is not checked by any test either.** After a change to `docs/game-map/model.c4` or
+  `views.c4`: `npx -y likec4@latest validate docs/game-map`, and read its whole output. A description
+  is one text in single quotes: an apostrophe inside it ends it, and every element after it is then
+  unknown. Its README says how to add to the model without changing the views drawn before.
 
 ## Generated files
 
@@ -71,6 +80,8 @@ error above its last line has failed.
 |---|---|---|
 | `docs/tools/swg-source.md`, `docs/tools/core3.md` | The tools' descriptions and `tool-docs.ts` | `UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts` (and `drivers/core3/…`) |
 | `drivers/<driver>/guides.generated.ts` | `skills/<driver>/` and `prompts/<driver>.md` | `bun run gen` |
+| `apps/web/src/lib/content-form.generated.ts` | `packages/core/content-form.ts` | `bun run gen` |
+| The field tables of `docs/design/domain.md`, each between `<!-- fields:<name> -->` and `<!-- /fields:<name> -->` | `packages/core/content-form.ts` (`formDefinition`, `KIND_DATA_FIELDS`) and `PLAN_FIELDS` of `packages/core/plan.ts` | `bun run gen`. A new kind or a new part needs its two markers in the document first: the generator says which. A new field of `dataFields()` needs its kind in `KIND_DATA_FIELDS` |
 | `packages/core/game-lists.generated.ts` | The game's experience types and animation moods, read from the public fork of its data at one commit | `bun scripts/game-lists.mjs <commit>` (it reads `raw.githubusercontent.com`); `tests/game-lists.test.ts` holds the file to the generator's output |
 
 `tests/generated.test.ts` and the two `tool-docs.test.ts` fail when one is stale. Commit the
@@ -108,6 +119,9 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   reads the console line `game (any|<pid>) runScript gm.gm_bridge <method> <query>`, records the
   call in `calls`, and answers `OK <id> …` or appends a `result` event to the events file.
 - What it holds: who is online (`online`), every character's level (`levels`, 34 unless said),
+  every character's side (`world.sides`: "Rebel", "Imperial", "on leave", "neutral", or "" for a game that
+  cannot say; unset, `situation` has no CHARACTER part and `inspect` says `faction=neutral`), where a character
+  stands (`world.where`, tatooine unless said),
   the names its tables do not have (`UNKNOWN`), its quest items (`QUEST_ITEMS`), where nobody can
   stand (`BAD_PLACES`), two planets that run (`game enumerate`, from `world.zones`: delete a zone to take it down, give
   it a new number to bring it back as another process), what bridge 1 keeps (the places on the map `world.map`, the
@@ -115,6 +129,11 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   (`world.silent`, `world.tablesDown`, `world.manyQuests` for a quest id of its own each time, and `more.bridge0` for a
   game from before the bridge carried a version: it answers nothing to `hello` and the verbs after it).
 - A window's answer is an event the test hands in: `server.gm.gameEvents([answerEvent(id, "yes")])`.
+- **Its clock is one variable of the test file** (`tick` in `drivers/swg-source/story.test.ts`), shared by every
+  test after it. A test of what happens later (an arc's schedule, an event's end, the same window a year on) reads
+  where it stands (`const T0 = tick`), moves it, calls what the minute's tick calls (`gm.clock()`, `gm.syncHolidays()`,
+  `gm.syncEvents()`), and puts it back in `finally`. Give such a test a store file of its own: the clock's end of
+  events looks at every event in the store.
 - **The fake engine runs in the test's runtime, and the two HTTP servers differ at an upgrade**: on
   Node the upgraded socket still carries the request's body, in Bun it carries only what comes after
   (an exec's stdin). `fake-docker.ts` takes the start call's body off only when it is there
@@ -152,4 +171,7 @@ answers the service's `docker exec` calls, and the test decides what the game sa
 - Test a guard in code. Never ask a live agent to call a destructive tool to see it refuse.
 - A rule a page uses lives in a file without React (`apps/web/src/lib/*.ts`) and is tested from
   `packages/web/*.test.ts`.
+- A playable story a test saves straight into the store (`store.saveContent`, past `checkContent`) needs every
+  quest's `rewards`, even `[]`: without it `planRefs` throws, `entryPlanets` swallows that and reads no planets,
+  and a check of where the story is played passes for the wrong reason (#497).
 - A page is tried in a browser: skill `gm-web-page`.

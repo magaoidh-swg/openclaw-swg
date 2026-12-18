@@ -1,6 +1,7 @@
-// The "When it runs" fields of an arc on the Lore page, without React: reading the schedule out of
-// an arc's structured fields and writing a change back, with nothing empty kept. No imports, so it
-// is tested as it is (packages/web/schedule-form.test.ts).
+// The "When it runs" fields of an arc on the Lore page, and the time of a theme (#486), without React:
+// reading the schedule out of an entry's structured fields and writing a change back, with nothing empty
+// kept. One schedule: each kind takes its own words of it (packages/core/when.ts). No imports, so it is
+// tested as it is (packages/web/schedule-form.test.ts).
 
 export interface FollowForm {
   arc: string[];
@@ -18,6 +19,10 @@ export interface ScheduleForm {
   endsWithEvent?: boolean;
   hold?: { playersBelow?: number; minutes?: number };
   repeat?: "yearly";
+  /** A theme: in force while this arc runs. */
+  with?: string;
+  /** A theme: out of force when this fact of the game is true: a resource type gone (from a planet), or with so few days left. */
+  until?: { kind?: "resource"; type?: string; planet?: string; days?: number };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -57,6 +62,11 @@ export function tidySchedule(s: ScheduleForm): ScheduleForm {
   if (isRecord(out.players) && out.players.min === undefined && out.players.max === undefined) delete out.players;
   if (isRecord(out.hold) && out.hold.playersBelow === undefined) delete out.hold;
   if (!out.during) delete out.endsWithEvent;
+  // a fact of the game is a resource type: without one there is no fact
+  if (isRecord(out.until)) {
+    if (typeof out.until.type !== "string" || !out.until.type.trim()) delete out.until;
+    else out.until = { ...out.until, kind: "resource" };
+  }
   return out as ScheduleForm;
 }
 

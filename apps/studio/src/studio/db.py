@@ -83,6 +83,36 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             "alter table studio.model_call add column prompt text",
         ),
     ),
+    (
+        7,
+        (
+            # No change of shape: a person's message that came from a form's box carries the part {"type": "form"}
+            # (FORM_PART, #480). The ones stored before that are told by what only a form's turn can hold, a call
+            # of a form tool in their conversation (the names of studio.forms.FORM_TOOLS as they were then; a
+            # migration is not changed when that list is). A box had a conversation of its own, never a person's.
+            'update studio.message u set parts = \'[{"type": "form"}]\'::jsonb'
+            " where u.role = 'user' and u.parts = '[]'::jsonb and exists ("
+            " select 1 from studio.message m,"
+            " jsonb_array_elements(case when jsonb_typeof(m.parts) = 'array' then m.parts else '[]'::jsonb end) part"
+            " where m.conversation = u.conversation and part->>'type' = 'tool-call' and part->>'name' in ("
+            "'set_fields', 'add_phase', 'change_phase', 'remove_phase', 'add_world_change', 'change_world_change',"
+            " 'remove_world_change', 'set_rewards', 'set_arc_plan', 'set_story', 'suggest_field'))",
+        ),
+    ),
+)
+
+# What a person's message carries in its parts when it was asked from a form's box of its own (#480): until the
+# Writer's panel (#481) each box kept a conversation of the Studio to itself, and its asks were stored with this
+# part. Nothing is stored with it any more: an ask that comes with a form is a turn of the person's one
+# conversation. It is read only to tell the conversations those boxes left behind.
+FORM_PART: dict[str, JsonValue] = {"type": "form"}
+# A conversation in which every ask carries that part: a box's working memory from before the panel, not one a
+# person opened. It is not listed on the Studio page and is forgotten a day after its last ask. A conversation with
+# one message stored without the part is a person's, whatever else is in it.
+ONLY_FORM_ASKS: LiteralString = (
+    "(exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user')"
+    " and not exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user'"
+    ' and not m.parts @> \'[{"type": "form"}]\'::jsonb))'
 )
 
 # How many of a job's newest runs are read to see whether it keeps failing.
@@ -236,16 +266,20 @@ class Database:
         return [(row["at"], str(row["prompt"] or "not recorded"), bool(row["ok"])) for row in rows]
 
     async def usage_sums(self, since: datetime) -> list[Sum]:
-        """The model calls since a time, added up by day (UTC), job, model and in-game name (a turn's, else none)."""
+        """The model calls since a time, by day (UTC), job, model, effort and in-game name (a turn's, else none).
+
+        A call kept without an effort ran at the provider's own, and is counted as "default".
+        """
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "select (at at time zone 'UTC')::date as day, job, provider, model, name, count(*) as calls,"
+                    "select (at at time zone 'UTC')::date as day, job, provider, model, name,"
+                    " coalesce(nullif(effort, ''), 'default') as effort, count(*) as calls,"
                     " count(*) filter (where not ok) as failures, sum(requests) as requests,"
                     " sum(input_tokens) as input, sum(output_tokens) as output,"
                     " coalesce(sum(cache_read_tokens), 0) as cache_read,"
                     " coalesce(sum(cache_write_tokens), 0) as cache_write, sum(seconds) as seconds"
-                    " from studio.model_call where at >= %s group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5",
+                    " from studio.model_call where at >= %s group by 1, 2, 3, 4, 5, 6 order by 1, 2, 3, 4, 5, 6",
                     (since,),
                 )
             ).fetchall()
@@ -288,15 +322,24 @@ class Database:
         return conversation
 
     async def list_conversations(self, limit: int = 100) -> list[Conversation]:
+        """The conversations of the Studio page, newest first: never one a form's box kept to itself (#480)."""
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "select id, title, created, updated, choice from studio.conversation"
-                    " order by updated desc limit %s",
+                    "select id, title, created, updated, choice from studio.conversation c"
+                    " where not " + ONLY_FORM_ASKS + " order by updated desc limit %s",
                     (limit,),
                 )
             ).fetchall()
         return [Conversation.model_validate(row) for row in rows]
+
+    async def forget_form_asks(self, before: datetime) -> int:
+        """Remove the conversations a form's box kept to itself, last asked before ``before``. What they used stays."""
+        async with self._pool.connection() as conn:
+            done = await conn.execute(
+                "delete from studio.conversation c where c.updated < %s and " + ONLY_FORM_ASKS, (before,)
+            )
+            return done.rowcount
 
     async def get_conversation(self, conversation_id: str) -> Conversation | None:
         async with self._pool.connection() as conn:

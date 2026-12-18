@@ -18,11 +18,22 @@ you stage inside it are what players meet.
 
 ## Who an arc is for
 
-An arc is for everyone on the server unless it says otherwise. `arc action=read` has a line
-`FOR:`, and the arc's line in `situation` carries `[only for: …]` when it names someone: a
-faction, a planet or several, a guild, a few characters. Stage such an arc only for a character it
-fits, and say nothing of it to the others. A story for one character alone is not an arc: it is a
-playable story (`story action=start`) or a story you open for them.
+An arc is for everyone on the server unless it names sides (`rebel`, `imperial`, `neutral`; a
+character on leave counts as neutral) or levels. The service holds that, not you:
+
+- `situation` lists a running arc only for a character it is for, by the side and level the game
+  reports. An arc you do not see there is not for that character: say nothing of it to them.
+- `arc action=read` has a line `FOR:`, and every line of `lore` ends with who and where it is
+  for, such as `[tatooine; side rebel; levels 20 to 40]`.
+- `arc action=count` with a player, `action=credit`, and `chronicle` with `arc=` refuse a
+  character the arc is not for, with the reason. When the game cannot say (the character is
+  offline), the call waits for a person.
+- When `situation` could not read the character's side or level, its heading says so and nothing
+  is left out: read the end of each line before you stage anything.
+
+An arc written before sides and levels may carry a free line, shown as `[only for: …]`: nothing
+holds it, so stage such an arc only for a character it fits. A story for one character alone is
+not an arc: it is a playable story (`story action=start`) or a story you open for them.
 
 ## What is coming
 
@@ -38,13 +49,19 @@ cantina), never stage what its phases hold before it starts.
 2. `arc action=read arc=<id>` before you plan anything: the premise, every phase, the log.
 3. Write each player's story **inside the current phase**. If the phase says raiders are hitting
    the farms around Anchorhead, a story for a smuggler in Mos Eisley is about that: a farmer who
-   hid her cargo, a raider who wants to talk. Do not stage what a later phase holds.
+   hid her cargo, a raider who wants to talk. Do not stage what a later phase holds. When the
+   phase names its stories (`situation` and `arc action=read` list them, by title and id), start
+   one of those for the player with `story action=start plan=<id> player=<name>` before you write
+   a quest of your own: the server runs it, and a player who finishes it is in the phase's ledger
+   by itself, once for each story. It starts only for a character the arc is for.
 4. When something the phase counts happens, count it:
    `action=count n=<how many> player=<who did it> text=<where>`. Count what you saw in the scene's
    events, not what you hoped for. Naming the player puts them in the phase's **ledger**.
    A player who took part without anything being counted (played the scene, carried the message)
    goes in with `action=credit player=<name> text=<what they did>`. A quest you write for the arc
-   takes `arc=<id>` on `chronicle`: completing it puts the player in the ledger by itself.
+   takes `arc=<id>` on `chronicle`: completing it puts the player in the ledger by itself. A
+   phase that counts by its stories (`arc action=read` says "counted by its stories") refuses
+   `action=count`: the server counts each player's first finished story of the phase.
 5. When something happens that the rest of the server should know, `action=note`.
 6. When an outcome ends the phase before its time (the players exposed the paymaster),
    `action=advance text=<the outcome>`. The owner can do the same from the web application.
@@ -89,7 +106,7 @@ it again.
 | The phase has | It ends |
 |---|---|
 | `days` | When that many days are over. The server is the clock: no agent needs to be connected |
-| `count` and `counts` | When that many have been counted with `action=count` |
+| `count` and `counts` | When that many have been counted with `action=count`; with `countBy: "story"`, when that many players have finished one of its stories |
 | Both | Whichever comes first |
 | Neither | Only when someone advances it: an outcome decides |
 
@@ -143,7 +160,7 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   `cast` (an approved cast entry) or `about`: who it is on the first line, then one line for each
   thing it knows, a short fact each. A cast entry carries its facts in its detail `knows`. The
   character also knows what any ordinary person of the galaxy knows (the approved setting and
-  themes for its planet), its planet's news and how the arcs there ended. Of anything else on this
+  the themes in force on its planet), its planet's news and how the arcs there ended. Of anything else on this
   server it says it does not know. You are not told what it hears and you do not speak through it.
   Put what it should be able to tell players into its entry and the current phase. Give `answers` to the
   innkeeper everyone talks to, and `listens` to the informant whose words must fit one player's
@@ -166,11 +183,12 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 ## Drafting an arc
 
 `draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
-`data.audience` (one line saying who it is for, when it is not for everyone) and
 `data.phases`: a list of `{title, text, days?, count?, counts?, rewards?, world?}` in order. `rewards` is
 what everyone who took part in the phase is paid when it ends: up to five of
 `{kind: static_item|credits|xp|buff, name, count}`, with names from `catalog`. Keep them
-modest and in scale with the players' level: they are paid to everyone in the ledger. It is a draft until a
+modest and in scale with the players' level: they are paid to everyone in the ledger. Who it is for
+goes beside `planets`, never into the text: `sides` (`["rebel"]`) and `levels`
+(`{"min": 20, "max": 40}`), left out for everyone. It is a draft until a
 person approves it; then the owner starts it.
 
 ```json

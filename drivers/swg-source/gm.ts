@@ -133,8 +133,10 @@ import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, roadmapWindow, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
 import { draftWarnings, roadmapArcs } from "../../packages/core/roadmap-read.js";
-import { arcOutside, entryPlanets, groundOf, inScope, labelled, whereLabel } from "../../packages/core/scope.js";
+import { appliesWords, arcOutside, fitsWho, groundOf, inForceHead, inScope, labelled, namesWho, notFor, whereLabel, whoWords, type Who } from "../../packages/core/scope.js";
+import { whoInInspect, whoInSituation } from "./who.js";
 import { scopeProblemsIn } from "../../packages/core/scope-store.js";
+import { arcsNaming, phaseStories, storiesGone, storyFinished, storyProblemsIn } from "../../packages/core/arc-stories.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
 import type { ArcMove } from "../../packages/core/arc.js";
 import { MODES } from "./roles.js";
@@ -186,7 +188,11 @@ import { checkAttendance, rewardVerdict, rewardWords } from "../../packages/core
 import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
-import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { checkContent, CONTENT_KIND_HELP, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
+import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
+import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
+import { strayFields } from "../../packages/core/kind-fields.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
 
@@ -880,7 +886,12 @@ export function createGm(d: GmDeps) {
       const phases = phasesOf(arc);
       const text = phases[run.phase]?.text ?? "";
       const audience = audienceOf(arc);
-      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`, whereLabel(arc)));
+      // the playable stories of the phase (#497): an agent starts one of these where it would write a quest of its own
+      const told = await phaseStories(store, phases[run.phase]);
+      const offers = told.length
+        ? ` Its stories: ${told.map((t) => `"${t.title}" (${t.id})`).join(", ")}; story action=start plan=<id> player=<name> starts one, and finishing it puts the character in the ledger${phases[run.phase]?.countBy === "story" ? " and counts" : ""}.`
+        : "";
+      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}  (${arc.id})`, whereLabel(arc)));
     }
     return out;
   }
@@ -1147,6 +1158,28 @@ export function createGm(d: GmDeps) {
     } catch {
       return undefined;
     }
+  }
+
+  /** A character's side and level as the game says them now (the bridge's inspect); a word it does not say is left out. Never throws. */
+  async function whoOf(player: string, signal?: AbortSignal): Promise<Pick<Who, "side" | "level">> {
+    try {
+      return whoInInspect(await readVerb("inspect", { player }, signal));
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * An arc that is for some sides or levels takes no line in its ledger for a character it is not for (#496): the
+   * ledger decides who is paid. Outside: refused, with the arc's sides and levels in the sentence. The game cannot
+   * say (the character is offline, or it does not answer): a person decides, it is never taken for a yes or a no.
+   * An arc for everyone asks the game nothing.
+   */
+  async function heldToWho(arc: Content, player: string, doing: string, undone: string, signal?: AbortSignal): Promise<void> {
+    if (!namesWho(arc.scope)) return;
+    const verdict = notFor(arc.scope, await whoOf(player, signal));
+    if (verdict.is === "out") throw new Refusal(`${player} ${verdict.why}: the arc "${arc.title}" is for ${whoWords(arc.scope)}. ${undone}`);
+    if (verdict.is === "unknown") needsApproval(`${doing} the arc "${arc.title}", which is for ${whoWords(arc.scope)}: the game could not say ${player}'s ${verdict.missing} (they are offline, or the game did not answer)`);
   }
 
   // What is given is held to the table and the budgets, and recorded, as every driver does it (packages/core/gifts.ts).
@@ -1650,6 +1683,7 @@ export function createGm(d: GmDeps) {
         ask: d.voice,
         news: async (planet) => editionText(await editionFor(planet)),
         ...(d.resourceVoice ? { resources: d.resourceVoice } : {}),
+        resourceFacts: () => arcFacts(),
         say: async (actor, text, player) => {
           try {
             await readVerb("actor", { oid: actor, do: "say", text, target: player });
@@ -1662,7 +1696,39 @@ export function createGm(d: GmDeps) {
       })
     : undefined;
 
+  /**
+   * A run of a playable story was played to its end (#497): the arcs whose running phase names the story take the
+   * character into their ledger, held to who each is for, and a phase that counts by its stories may end on it. One
+   * line for the story's record, or nothing when no running phase names it.
+   */
+  async function storyDone(run: { player: string; content: string }): Promise<string | undefined> {
+    const store = await stories();
+    const content = await store.getContent(run.content);
+    const title = content?.title ?? run.content;
+    const nowIso = d.iso();
+    let who: Pick<Who, "side" | "level"> | undefined;
+    const done = await storyFinished(store, { player: run.player, content: run.content, title }, nowIso, async (arc) => notFor(arc.scope, (who ??= await whoOf(run.player))));
+    if (!done.length) return undefined;
+    const now = Date.parse(nowIso);
+    for (const c of done) {
+      if (c.after === c.before) continue;
+      const arc = await store.getContent(c.arc);
+      const phases = arc ? phasesOf(arc) : [];
+      const phase = phases[c.phase];
+      if (arc && phase?.count && passedHalf(c.before, c.after, phase.count)) await report(store, { what: "count_half", arc: c.arc, title: c.title, index: c.phase, count: c.after, of: phase.count, counts: phase.counts ?? "counted" }, arcPlanet(phases, arc.scope), true);
+    }
+    const moved = done.some((c) => c.after !== c.before) ? await tickArcs(store, now, await newsOptions(), await arcFacts()) : [];
+    if (moved.length) {
+      void api.payPending();
+      void api.syncWorld();
+      void api.syncNews();
+    }
+    const lines = done.map((c) => (c.ledger ? `in the ledger of "${c.title}" for phase ${c.phase + 1}${c.after !== c.before ? `, counted (${c.after})` : ""}` : `not in the ledger of "${c.title}": ${c.why}`));
+    return `${run.player} finished it: ${lines.join("; ")}.${moved.length ? ` ${moved.map((m) => m.text).join(" ")}` : ""}`;
+  }
+
   const runner = createStoryRunner({
+    finished: (run) => storyDone(run),
     speak: voice ? (ev, part) => voice.heardAs(ev, part) : undefined,
     store: () => stories(),
     iso: d.iso,
@@ -1804,6 +1870,10 @@ export function createGm(d: GmDeps) {
           throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
         }
         name = p.name.trim();
+        // the bare template makes a map with no tier (no min, max or mob): it cannot place its treasure (#400)
+        if (k === "template" && name.toLowerCase().startsWith("object/tangible/treasure_map/")) {
+          throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
+        }
       }
       let count: number | undefined;
       if (k === "credits") {
@@ -2103,10 +2173,22 @@ export function createGm(d: GmDeps) {
       for (const c of of("setting")) out.push(`${c.title}${whereLabel(c)}: ${c.text}`);
       if (out.length === head) out.push("(nothing written yet)");
       out.push("THEMES");
-      out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}${whereLabel(c)}  (${c.id})`) : ["(none)"]));
+      // only the themes in force (themes.ts: approved, switched on, their time has come, and room for them), each with
+      // until when; one whose time begins within seven days is told as coming, so that a story can lead into it (#486)
+      const themes = (await themesNow(store, now, await arcFacts())).filter((t) => here(t.theme)).flatMap((t) => {
+        const told = themeTold(t, now);
+        const c = t.theme;
+        return told ? [`${told.as === "coming" ? "coming: " : ""}${c.title}${toldDates(told)}: ${c.summary}${whereLabel(c)}  (${c.id})`] : [];
+      });
+      out.push(...(themes.length ? themes : [of("theme").length ? "(none in force)" : "(none)"]));
       out.push("SERVER EVENTS");
-      const events = of("event").map((c) => ({ c, at: appliesNow(c, now) })).filter((e) => e.at !== "no");
-      out.push(...(events.length ? events.map(({ c, at }) => `${at === "upcoming" ? "upcoming" : "running"}: ${formatContentLine(c)}`) : ["(none running or near)"]));
+      // by its time (when.ts): running in its window, upcoming two weeks before one, each year's for one that comes back
+      const events = of("event").flatMap((c) => {
+        const force = inForce(c, now);
+        const at = toldAs(force, now);
+        return at ? [`${at}: ${formatContentLine(c, windowNow(force))}`] : [];
+      });
+      out.push(...(events.length ? events : ["(none running or near)"]));
       out.push("ARCS");
       const arcs = await arcLines(store, now, 400, here);
       out.push(...(arcs.length ? arcs : ["(none running)"]));
@@ -2130,8 +2212,16 @@ export function createGm(d: GmDeps) {
       if (old && old.state !== "draft") throw new Refusal(`${id} is ${old.state}, not a draft: only the owner changes approved content. Write a new draft and say which piece it replaces.`);
       let input;
       try {
-        // where it applies (#197): the planets given (none is everywhere), or as it was when planets is left out
-        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope: p.planets !== undefined ? p.planets : old?.scope }, id, CHRONICLE_PLANETS);
+        // who and where (#197, #496): each word as given (none is everywhere, every side, every level), or as it was when it is left out
+        const was = old?.scope;
+        const named = (v: unknown) => v !== undefined;
+        const scope =
+          !named(p.sides) && !named(p.levels) && !namesWho(was)
+            ? named(p.planets)
+              ? p.planets
+              : was
+            : { planets: named(p.planets) ? p.planets : (was?.planets ?? []), sides: named(p.sides) ? p.sides : was?.sides, levels: named(p.levels) ? p.levels : was?.levels };
+        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope }, id, CHRONICLE_PLANETS);
       } catch (e) {
         if (e instanceof ContentProblem) throw new Refusal(e.message);
         throw e;
@@ -2174,8 +2264,10 @@ export function createGm(d: GmDeps) {
       // where it applies (#197): an arc's world changes inside its planets, a character placed only on theirs
       const outside = await scopeProblemsIn(store, input);
       if (outside.length) throw new Refusal(`it is placed outside where it applies. Nothing was saved.\n${outside.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nMove what is outside, or change planets${old ? `, and save again with id=${id}` : ""}.`);
+      // the playable stories an arc's phases name (#497): approved stories of the lore, inside where the arc applies
+      const named = await storyProblemsIn(store, input);
+      if (named.length) throw new Refusal(`a phase names a story that is not an approved playable story of the lore inside where the arc applies. Nothing was saved.\n${named.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nName approved stories (lore kind=story), or leave stories out${old ? `, and save again with id=${id}` : ""}.`);
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
-      const where = entryPlanets(saved);
       // an arc's dates against what runs or is on the roadmap (#318): a warning on the draft, never a refusal
       const overlaps = saved.kind === "arc" ? await draftWarnings(store, saved, Date.parse(d.iso())) : [];
       const warned = overlaps.length
@@ -2184,7 +2276,7 @@ export function createGm(d: GmDeps) {
       // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
       const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
       const kept = stored ? `\nWHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", ${appliesWords(saved)}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -2239,6 +2331,8 @@ export function createGm(d: GmDeps) {
           written = undefined; // a plan that cannot be read is the runner's to refuse
         }
         const whom = player ?? written?.for;
+        // a story a running phase names is held to who its arc is for (#496, #497): it would put the character in the ledger
+        if (whom) for (const named of await arcsNaming(store, plan)) await heldToWho(named.arc, whom, `starting "${content?.title ?? plan}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
         if (content && whom && Array.isArray(written?.quests)) {
           await holdToBudget(whom, everyQuest(written as Plan).map((q) => ({ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards) })), undefined, signal);
         }
@@ -2423,7 +2517,8 @@ export function createGm(d: GmDeps) {
         return [
           `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
           arc.summary,
-          `FOR: ${audienceOf(arc) ?? "everyone on the server"}`,
+          // who it is for, as the service holds it (its sides and levels, #496); a line written before those is told as written
+          `FOR: ${namesWho(arc.scope) ? `${whoWords(arc.scope)}${audienceOf(arc) ? `. As written: ${audienceOf(arc)}` : ""}` : (audienceOf(arc) ?? "everyone on the server")}`,
           "PREMISE",
           arc.text,
           ...(outcomesOf(arc).length
@@ -2440,8 +2535,10 @@ export function createGm(d: GmDeps) {
           "PHASES",
           ...phases.map(
             (ph, i) =>
-              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map((w) => worldText(w)).join("; ")}` : ""}`,
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}${ph.countBy === "story" ? " (counted by its stories)" : ""}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map((w) => worldText(w)).join("; ")}` : ""}${ph.stories?.length ? `\n       its stories (finishing one puts the character in the ledger): ${ph.stories.join(", ")}` : ""}`,
           ),
+          // a story a phase names that is no longer approved (#497): runs in play still count, no new one starts
+          ...(await storiesGone(store, arc)).map((g) => `STORY NOT IN THE LORE: phase ${g.phase + 1} "${g.phaseTitle}" names ${g.story}${g.title ? ` ("${g.title}")` : ""}, which is ${g.gone}. Runs of it in play still count; no new one can be started.`),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
             const spent = await store.giftSum({ arc: id });
@@ -2511,14 +2608,18 @@ export function createGm(d: GmDeps) {
       };
       if (action === "credit") {
         if (!who) throw new Refusal("credit needs player: the character who took part");
+        await heldToWho(arc, who, `putting ${who} in the ledger of`, "Nothing was put in its ledger.");
         await ledgerLine(who);
         await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "credit", amount: 0, text: why });
         return `${who} is in the ledger for phase ${run.phase + 1} "${phase?.title}"${phase?.rewards?.length ? "; they are paid when it ends" : ""}`;
       }
       if (action === "count") {
         if (!phase?.count) throw new Refusal(`phase ${run.phase + 1} "${phase?.title}" counts nothing: it ends ${phase?.days ? "by time" : "when advanced"}. To record that a player took part, use action=credit`);
+        // a phase that counts by its stories is counted by the service, when a character finishes one (#497)
+        if (phase.countBy === "story") throw new Refusal(`phase ${run.phase + 1} "${phase.title}" counts by its stories: each character's first finished story of the phase counts one, by rule, and nothing else moves its count. Start one for a character with story action=start plan=<id> (${(phase.stories ?? []).join(", ")}); to put someone in its ledger for something else they did, use action=credit`);
         const n = wholeIn(p.n, "n", 1, 1000, 1);
         const total = run.count + n;
+        if (who) await heldToWho(arc, who, `counting for ${who} in`, "Nothing was counted. To count what was done without naming who did it, leave player out.");
         if (who) await ledgerLine(who);
         if (who) await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "counted", amount: n, text: why });
         await store.updateArcRun(id, { count: total }, nowIso);
@@ -2548,11 +2649,14 @@ export function createGm(d: GmDeps) {
     },
 
     /**
-     * The arcs' part of the clock, every minute (packages/core/arc-clock.ts): what the schedule
-     * expires, the phases that end, what it starts and what it misses. An arc it starts has its world
-     * changes placed. Throws only when the store cannot be read.
+     * The lore's part of the clock, every minute. The arcs (packages/core/arc-clock.ts): what the schedule
+     * expires, the phases that end, what it starts and what it misses; an arc it starts has its world
+     * changes placed. Then the events (packages/core/when-clock.ts): one whose time cannot come again is
+     * ended. Then the themes (packages/core/themes.ts), after the arcs and the events they may depend on: each
+     * that came into force or went out of it gets its line in the activity and its headline, and one whose time
+     * cannot come again is ended. Throws only when the store cannot be read.
      */
-    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[] }> {
+    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[]; lore: LoreMove[]; themes: ThemeMove[] }> {
       const store = await stories();
       const at = nowMs ?? Date.parse(d.iso());
       const done = await clockArcs(store, at, {
@@ -2575,7 +2679,11 @@ export function createGm(d: GmDeps) {
         void api.payPending();
         void api.syncWorld();
       }
-      return done;
+      const lore = await endOver(store, at);
+      const themes = await clockThemes(store, at, await arcFacts());
+      // a theme's headline is news like any other: the terminals get the edition
+      if (themes.length) void api.syncNews();
+      return { ...done, lore, themes };
     },
 
     /**
@@ -2914,7 +3022,8 @@ export function createGm(d: GmDeps) {
           const id = storyId(filled.title, Math.random());
           // Where the draft applies (#197): the pattern's own planets, or else the planet its slots were filled with.
           // A pattern for everywhere whose world changes lie on other planets keeps its drafts for everywhere, as before.
-          const scope = arc.scope ?? (arcOutside(filled.data, { planets: [planet] }).length ? undefined : { planets: [planet] });
+          // the pattern's own planets; with none, the type's planet when everything it places is there. Its sides and levels are kept
+          const scope = arc.scope?.planets.length || arcOutside(filled.data, { planets: [planet] }).length ? arc.scope : { ...arc.scope, planets: [planet] };
           let input;
           try {
             input = checkContent({ kind: "arc", ...filled, title: filled.title.slice(0, 80), summary: filled.summary.slice(0, 300), scope }, id, CHRONICLE_PLANETS);
@@ -2927,7 +3036,10 @@ export function createGm(d: GmDeps) {
           }
           const saved = await store.saveContent({ ...input, author: "both" }, "resource report", nowIso);
           await store.kvSet(done, saved.id);
-          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page`, nowIso);
+          // a field the pattern holds and an arc does not have is not carried into its drafts (fillPattern, #494): the log says which
+          const left = strayFields("arc", JSON.parse(arc.data));
+          const leftOut = left.length ? `. Left out of the draft: ${left.map((key) => `data.${key.slice(0, 40)}`).join(", ")}, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page` : "";
+          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page${leftOut}`, nowIso);
           written.push(saved.id);
           break;
         }
@@ -3230,19 +3342,31 @@ export function createGm(d: GmDeps) {
       // Where the character is, as a ground planet (its space zone counts as it): what applies elsewhere is not told
       // (#197). Not known: nothing is hidden, and each line says where it applies.
       const onPlanet = groundOf(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1], CHRONICLE_PLANETS);
-      const here = (c: Content) => onPlanet === undefined || inScope(c, onPlanet);
+      // Who the character is, from the same report: the side and the level (#496). An entry for another side or other
+      // levels is not told. A word the report does not give is not known: nothing is hidden by it.
+      const who: Who = { ...(onPlanet ? { planet: onPlanet } : {}), ...whoInSituation(report) };
+      const here = (c: Content) => fitsWho(c, who);
+      // whether anything in force names a side or levels: only then does the heading speak of them
+      let someFor = false;
       try {
         const now = Date.parse(d.iso());
-        const lore = (await (await stories()).listContent({ states: CANON_STATES })).filter(here);
+        const canon = await (await stories()).listContent({ states: CANON_STATES });
+        someFor = canon.some((c) => namesWho(c.scope));
+        const lore = canon.filter(here);
         // a setting for everywhere stays in lore; one written for this planet is told here
         for (const c of lore.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
-        for (const c of lore.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        // the themes in force where the character is, each with until when; one that begins within seven days as coming (#486)
+        for (const t of (await themesNow(await stories(), now, await arcFacts())).filter((t) => here(t.theme))) {
+          const told = themeTold(t, now);
+          if (told) world.push(`${told.as === "coming" ? "coming theme" : "theme"}: ${t.theme.title}${toldDates(told)}${whereLabel(t.theme)}: ${t.theme.summary}`);
+        }
         world.push(...(await arcLines(await stories(), now, 300, here)).map((l) => `arc: ${l}`));
         // an arc on the roadmap that starts within seven days: foreshadow it, its phases are not given yet (#191)
         world.push(...(await comingFor(await stories(), now, here)));
         for (const c of lore.filter((c) => c.kind === "event")) {
-          const at = appliesNow(c, now);
-          if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}${whereLabel(c)}: ${c.summary}`);
+          const force = inForce(c, now);
+          const at = toldAs(force, now);
+          if (at) world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${datesLabel(c, windowNow(force))}${whereLabel(c)}: ${c.summary}`);
         }
         // The news as a player on this planet reads it; what is news everywhere when the report names no planet.
         for (const h of await editionFor(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1])) world.push(`news: ${h.text}`);
@@ -3255,7 +3379,7 @@ export function createGm(d: GmDeps) {
       // Which zones are up: a story is not sent where nothing can be placed now.
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
-      const head = onPlanet ? `IN FORCE on ${onPlanet} (lore has the rest; what applies only elsewhere is left out)` : "IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)";
+      const head = someFor ? inForceHead(who) : onPlanet ? `IN FORCE on ${onPlanet} (lore has the rest; what applies only elsewhere is left out)` : "IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)";
       return [report, ...(world.length ? [head, ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
@@ -3390,6 +3514,9 @@ export function createGm(d: GmDeps) {
         forArc = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list)");
         const run = await (await stories()).getArcRun(forArc);
         if (!run || run.state !== "running") throw new Refusal(`arc ${forArc} is not running, so a quest cannot count for it (arc action=list)`);
+        // finishing it puts the character in the arc's ledger: an arc for some sides or levels takes no such quest for another (#496)
+        const its = await (await stories()).getContent(forArc);
+        if (its) await heldToWho(its, player, `a quest for ${player} that counts for`, "No quest was written. Leave arc out for a quest that does not count for it.", signal);
       }
       guardProtected(player, `a chronicle for ${player}`);
       // What the quest pays, and what the quests after it pay: each inside the table, all of it inside the budgets.

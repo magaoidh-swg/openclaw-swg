@@ -60,14 +60,14 @@ def wanted(text: str, fields: set[str]) -> dict[str, Any]:
     named = [planet for planet in PLANETS if planet in text.lower()]
     if "planets" in fields and named:
         values["planets"] = named
-    if "starts" in fields and "ends" in fields and "audience" not in fields:
+    if "repeat" in fields:  # a server event: an arc has its dates from its schedule
         values |= {"starts": "2027-01-08T18:00:00Z", "ends": "2027-01-10T18:00:00Z"}
     if "mobile" in fields:
         values |= {"mobile": "krayt_dragn" if "unknown creature" in text else "noble", "knows": [f"{title}."]}
     if "x" in fields:
         values |= {"planet": named[0] if named else "tatooine", "x": 3900, "z": -4600}
-    if "audience" in fields:
-        values["audience"] = "Everyone on the planet"
+    if "sides" in fields and "rebel" in text.lower():
+        values["sides"] = ["rebel"]
     return {name: value for name, value in values.items() if name in fields}
 
 
@@ -227,8 +227,9 @@ def next_step(text: str, results: list[dict[str, Any]], tools: dict[str, set[str
 
     Words in the request choose what is shown: "too long" (a title the form refuses, then the right one),
     "two steps" (the title in one call, the rest in another), "only the summary" (one field of a saved entry),
-    "unknown creature" (a creature the game does not have, for a character). On an arc's form: "wrong name".
-    On a story's form: "wrong step".
+    "unknown creature" (a creature the game does not have, for a character), "as a model writes" (a sentence
+    before each tool call and a closing summary in Markdown, as a hosted model answers: #478). On an arc's form:
+    "wrong name". On a story's form: "wrong step".
     """
     if "set_fields" not in tools:
         return "This is the scripted model of a trial: it only fills in a form."
@@ -261,7 +262,22 @@ def next_step(text: str, results: list[dict[str, Any]], tools: dict[str, set[str
     if not taken:
         # after a refusal: once more without where it applies (a server with no game has no planets to name)
         return ("set_fields", {name: value for name, value in fields.items() if name != "planets"} if sets else fields)
+    if AS_A_MODEL in text:
+        return AS_A_MODEL_SUMMARY
     return "I filled in the form from what you described. Nothing is saved yet."
+
+
+# Typed into the request: the scripted model answers as a hosted model does (#478).
+AS_A_MODEL = "as a model writes"
+# What such a model writes before a tool call: words to itself, which the box does not show as its summary.
+AS_A_MODEL_ASIDE = "Let me look that up first."
+AS_A_MODEL_SUMMARY = (
+    "I filled in the form:\n\n"
+    "1. **Title:** taken from your first words.\n"
+    "2. **Summary** and **text:** what you described.\n\n"
+    "- The planet is `tatooine`.\n"
+    "- Nothing is saved yet."
+)
 
 
 class ScriptedModel(Model):
@@ -308,6 +324,10 @@ class ScriptedModel(Model):
             yield {"messageStop": {"stopReason": "end_turn"}}
         else:
             name, arguments = step
+            if AS_A_MODEL in text:
+                yield {"contentBlockStart": {"start": {}}}
+                yield {"contentBlockDelta": {"delta": {"text": AS_A_MODEL_ASIDE}}}
+                yield {"contentBlockStop": {}}
             yield {"contentBlockStart": {"start": {"toolUse": {"toolUseId": f"trial-{self.calls}", "name": name}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": json.dumps(arguments)}}}}
             yield {"contentBlockStop": {}}

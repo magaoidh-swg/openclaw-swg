@@ -7,7 +7,7 @@
  * reached, whichever comes first, or when someone advances it. Nothing here touches the game.
  */
 import { arcPlanet, headlineFrom, newsPeople, postNews, type NewsFact, type NewsOptions } from "./news.js";
-import type { ArcRun, Content, Store } from "./store.js";
+import { CONTENT_ID, type ArcRun, type Content, type Store } from "./store.js";
 import { checkWorld, type WorldSpec } from "./world.js";
 import { check, RESOURCE_DAYS_MAX, sentence, type Condition, type Facts } from "./conditions.js";
 
@@ -52,6 +52,10 @@ export const ARC_PHASE_DAYS_MAX = 60;
 export const ARC_COUNT_MAX = 100_000;
 export const ARC_COUNTS_MAX = 60;
 export const ARC_REWARDS_MAX = 5;
+/** The most playable stories one phase names (#497). */
+export const ARC_PHASE_STORIES_MAX = 5;
+/** What a phase may count by itself: each character's first finished story of the phase (#497). */
+export const ARC_COUNT_BY = ["story"] as const;
 /** What a phase can pay those who took part: the same kinds a quest can pay. */
 /** The most a reward's count may be, and the shape of the item, experience type or buff it names. */
 export const ARC_REWARD_COUNT_MAX = 2_000_000_000;
@@ -88,6 +92,13 @@ export interface ArcPhase {
   until?: ResourceCondition;
   /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its `until`. */
   onFact?: string;
+  /**
+   * The playable stories of the lore that belong to this phase, by id (#497): finishing one while the phase runs puts
+   * the character in its ledger, by rule, once for a character and story.
+   */
+  stories?: string[];
+  /** "story": the count is moved by the service, one for each character's first finished story of the phase, and not by `arc action=count`. */
+  countBy?: (typeof ARC_COUNT_BY)[number];
 }
 
 /** One way an arc can end: an id followers name, and the words the news and the pages say. */
@@ -180,6 +191,18 @@ function checkRewards(value: unknown, n: number): ArcReward[] {
 
 export class ArcProblem extends Error {}
 
+/** A phase's stories as sent: up to ARC_PHASE_STORIES_MAX ids of the lore, each once. Whether each is an approved story is asked of the store (arc-stories.ts). */
+function checkStories(value: unknown, n: number): string[] {
+  if (!Array.isArray(value) || value.length > ARC_PHASE_STORIES_MAX) throw new ArcProblem(`phase ${n} stories: a list of up to ${ARC_PHASE_STORIES_MAX} ids of approved playable stories of the lore (lore kind=story)`);
+  const ids = value.map((v, i) => {
+    if (typeof v !== "string" || !CONTENT_ID.test(v.trim())) throw new ArcProblem(`phase ${n} story ${i + 1}: the id of a playable story of the lore, such as "the-lost-shipment-k2x9"`);
+    return v.trim();
+  });
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+  if (twice) throw new ArcProblem(`phase ${n} stories names ${twice} twice`);
+  return ids;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The phases in an arc's structured fields, checked. Throws ArcProblem naming what is wrong. */
@@ -227,6 +250,16 @@ export function checkPhases(data: unknown): ArcPhase[] {
       if (v === undefined || v === null || v === "") continue;
       if (typeof v !== "string" || !ARC_OUTCOME_ID.test(v.trim())) throw new ArcProblem(`phase ${n} ${key}: the id of one of the arc's outcomes`);
       phase[key] = v.trim();
+    }
+    if (p.stories !== undefined && p.stories !== null) {
+      const stories = checkStories(p.stories, n);
+      if (stories.length) phase.stories = stories;
+    }
+    if (p.countBy !== undefined && p.countBy !== null && p.countBy !== "") {
+      if (!(ARC_COUNT_BY as readonly unknown[]).includes(p.countBy)) throw new ArcProblem(`phase ${n} countBy: "story" (each character's first finished story of the phase counts one), or leave it out to count with arc action=count`);
+      if (phase.count === undefined) throw new ArcProblem(`phase ${n} countBy: the phase counts nothing; give count (how many) and counts (in a few words, such as "characters who finished its story")`);
+      if (!phase.stories?.length) throw new ArcProblem(`phase ${n} countBy: the phase names no stories to count by (stories)`);
+      phase.countBy = "story";
     }
     if (p.world !== undefined && p.world !== null) {
       let world: WorldSpec[];

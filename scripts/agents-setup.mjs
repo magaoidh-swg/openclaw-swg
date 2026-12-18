@@ -3,7 +3,7 @@
 // 1. The third-party skills pinned in scripts/agent-skills.json, fetched at their commit and
 //    copied into .agents/skills/ (Codex and the harnesses that read it) and .claude/skills/
 //    (Claude Code). Git ignores them: every clone fetches the pinned version.
-// 2. The shared SWG server skills (magaoidh-swg/swg-server-skills): installed with the `claude`
+// 2. The shared SWG agent skills (magaoidh-swg/swg-agent-skills): installed with the `claude`
 //    and `codex` command lines when they are on the PATH. Claude Code is also offered them by
 //    .claude/settings.json.
 //

@@ -10,58 +10,33 @@
  *
  * No I/O here.
  */
-import { ARC_OUTCOME_ID, ArcProblem, checkPhases, outcomesOf, type ArcPhase } from "./arc.js";
+import { ArcProblem, checkPhases, outcomesOf, type ArcPhase } from "./arc.js";
 import type { ArcRun, Content, Store } from "./store.js";
 import { check, dateWords, playersInRange, sentence, SPECIAL_OUTCOMES, type Condition, type Facts } from "./conditions.js";
-import { appliesNow } from "./content.js";
+import { arcIds, checkWhen, inForce, unknownRefusal, unknownWords, WhenProblem, wholeIn, type Follow, type When } from "./when.js";
 
-export const SCHEDULE_MAX_DAYS = 365;
+// The limits of the words every timed kind shares are when.ts's; they are named here as they always were.
+export { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, type Follow } from "./when.js";
 export const SCHEDULE_PLAYERS_MAX = 10_000;
 export const SCHEDULE_MINUTES_MAX = 24 * 60;
-export const SCHEDULE_AFTER_DAYS_MAX = 365;
-export const SCHEDULE_FOLLOWS_MAX = 6;
 export const SCHEDULE_NOT_WITH_MAX = 12;
-/** An arc's id, as the lore keeps it. */
-const ARC_ID = /^[a-z0-9-]{3,60}$/;
 
-/** One arc (or one of several) this arc follows: with one of these outcomes, after so many days. */
-export interface Follow {
-  arc: string[];
-  outcomes?: string[];
-  afterDays?: number;
-}
-
-/** What an arc says about when it runs. */
-export interface Schedule {
-  /** The window opens (the content's `starts`). */
-  notBefore?: string;
+/**
+ * What an arc says about when it runs: the words every timed kind shares (when.ts: its dates, `maxDays`,
+ * `follows`, `during`, `repeat`), and the ones that belong to something that starts once and can be missed.
+ */
+export interface Schedule extends Omit<When, "with" | "until"> {
   /** The window closes: not started by then, it is missed. */
   startBy?: string;
-  /** It expires then, in whatever phase (the content's `ends`). */
-  endBy?: string;
-  /** It expires this many days after it started. */
-  maxDays?: number;
   players?: { min?: number; max?: number; minutes: number };
-  follows?: Follow[];
   notWith?: string[];
-  /** It starts only while this event of the lore is in force; with `endsWithEvent` it expires when the event ends. */
-  during?: string;
+  /** With `during`: it expires when that event ends. */
   endsWithEvent?: boolean;
   /** While fewer than this many are online for so many minutes, it stands still (off unless written). */
   hold?: { playersBelow: number; minutes: number };
-  /** When it has ended, expired or been missed, next year's draft is written (issue #191, slice 7). */
-  repeat?: "yearly";
 }
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-const asNumber = (v: unknown) => (typeof v === "string" && /^[0-9]+([.][0-9]+)?$/.test(v.trim()) ? Number(v) : v);
-
-function whole(v: unknown, what: string, min: number, max: number): number | undefined {
-  const n = asNumber(v);
-  if (n === undefined || n === null || n === "") return undefined;
-  if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max) throw new ArcProblem(`${what}: a whole number from ${min} to ${max}`);
-  return n;
-}
 
 function instant(v: unknown, what: string): string | undefined {
   if (v === undefined || v === null || v === "") return undefined;
@@ -69,33 +44,32 @@ function instant(v: unknown, what: string): string | undefined {
   return new Date(Date.parse(v)).toISOString();
 }
 
-function ids(v: unknown, what: string, max: number): string[] {
-  const list = typeof v === "string" ? [v] : v;
-  if (!Array.isArray(list) || !list.length || list.length > max) throw new ArcProblem(`${what}: an arc's id, or a list of 1 to ${max}`);
-  return list.map((x) => {
-    if (typeof x !== "string" || !ARC_ID.test(x.trim())) throw new ArcProblem(`${what}: ${String(x)} is not an arc's id`);
-    return x.trim();
-  });
+/** A problem of the shared check, as an arc's: the same sentence. */
+function asArc<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (e) {
+    if (e instanceof WhenProblem) throw new ArcProblem(e.message);
+    throw e;
+  }
 }
 
 /**
- * The schedule an arc's fields hold, checked on its own: types, ranges, the dates in order (not
- * before, then start by, then end by), a phase's least days not above its days. The arcs and the
- * event it names are checked against the lore by `scheduleProblems`. Throws ArcProblem.
+ * The schedule an arc's fields hold, checked on its own. The part every timed kind shares is when.ts's
+ * (`checkWhen`: the words an arc takes, `maxDays`, `follows`, `during`, `repeat`); the rest is an arc's own,
+ * here: `startBy`, `players`, `notWith`, `hold` and `endsWithEvent`, the dates in order (not before, then
+ * start by, then end by), and a phase's least days not above its days. The arcs and the event it names are
+ * checked against the lore by `scheduleProblems`. Throws ArcProblem.
  */
 export function checkSchedule(data: unknown, starts: string | undefined, ends: string | undefined, phases: readonly ArcPhase[] = []): Schedule {
-  const raw = obj(obj(data)?.schedule);
-  if (obj(data)?.schedule !== undefined && obj(data)?.schedule !== null && !raw) throw new ArcProblem("data.schedule: an object of when the arc runs");
-  const s: Schedule = {};
-  if (starts) s.notBefore = starts;
-  if (ends) s.endBy = ends;
-  const r = raw ?? {};
+  const { with: _with, until: _until, ...shared } = asArc(() => checkWhen("arc", data, starts, ends));
+  const s: Schedule = shared;
+  const r = obj(obj(data)?.schedule) ?? {};
+  const whole = (v: unknown, what: string, min: number, max: number) => asArc(() => wholeIn(v, what, min, max));
   const startBy = instant(r.startBy, "schedule.startBy (start by)");
   if (startBy) s.startBy = startBy;
   if (s.notBefore && s.startBy && s.startBy < s.notBefore) throw new ArcProblem("schedule.startBy (start by) is before not before: the window would never open");
   if (s.endBy && s.startBy && s.endBy < s.startBy) throw new ArcProblem("ends (end by) is before start by: it could expire before it may start");
-  const maxDays = whole(r.maxDays, "schedule.maxDays (at most days)", 1, SCHEDULE_MAX_DAYS);
-  if (maxDays !== undefined) s.maxDays = maxDays;
   if (r.players !== undefined && r.players !== null) {
     const p = obj(r.players);
     if (!p) throw new ArcProblem("schedule.players: {min, max, minutes}");
@@ -105,31 +79,7 @@ export function checkSchedule(data: unknown, starts: string | undefined, ends: s
     if (min !== undefined && max !== undefined && min > max) throw new ArcProblem("schedule.players: min is above max");
     s.players = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), minutes: whole(p.minutes, "schedule.players.minutes", 0, SCHEDULE_MINUTES_MAX) ?? 10 };
   }
-  if (r.follows !== undefined && r.follows !== null) {
-    if (!Array.isArray(r.follows) || r.follows.length > SCHEDULE_FOLLOWS_MAX) throw new ArcProblem(`schedule.follows: a list of up to ${SCHEDULE_FOLLOWS_MAX} arcs it follows, each {arc, outcomes?, afterDays?}`);
-    const follows = r.follows.map((raw, i): Follow => {
-      const f = obj(raw);
-      const what = `schedule.follows ${i + 1}`;
-      if (!f) throw new ArcProblem(`${what}: {arc, outcomes?, afterDays?}`);
-      const arc = ids(f.arc, `${what} arc`, SCHEDULE_FOLLOWS_MAX);
-      let outcomes: string[] | undefined;
-      if (f.outcomes !== undefined && f.outcomes !== null && !(Array.isArray(f.outcomes) && !f.outcomes.length)) {
-        if (!Array.isArray(f.outcomes) || f.outcomes.length > 8) throw new ArcProblem(`${what} outcomes: a list of the outcomes it starts on`);
-        outcomes = f.outcomes.map((o) => {
-          if (typeof o !== "string" || !ARC_OUTCOME_ID.test(o.trim())) throw new ArcProblem(`${what} outcomes: ${String(o)} is not an outcome's id`);
-          return o.trim();
-        });
-      }
-      const afterDays = whole(f.afterDays, `${what} afterDays`, 0, SCHEDULE_AFTER_DAYS_MAX);
-      return { arc, ...(outcomes ? { outcomes } : {}), ...(afterDays ? { afterDays } : {}) };
-    });
-    if (follows.length) s.follows = follows;
-  }
-  if (r.notWith !== undefined && r.notWith !== null && !(Array.isArray(r.notWith) && !r.notWith.length)) s.notWith = ids(r.notWith, "schedule.notWith", SCHEDULE_NOT_WITH_MAX);
-  if (r.during !== undefined && r.during !== null && r.during !== "") {
-    if (typeof r.during !== "string" || !ARC_ID.test(r.during.trim())) throw new ArcProblem("schedule.during: the id of an event of the lore");
-    s.during = r.during.trim();
-  }
+  if (r.notWith !== undefined && r.notWith !== null && !(Array.isArray(r.notWith) && !r.notWith.length)) s.notWith = asArc(() => arcIds(r.notWith, "schedule.notWith", SCHEDULE_NOT_WITH_MAX));
   if (r.endsWithEvent === true) {
     if (!s.during) throw new ArcProblem("schedule.endsWithEvent: name the event (during)");
     s.endsWithEvent = true;
@@ -140,12 +90,7 @@ export function checkSchedule(data: unknown, starts: string | undefined, ends: s
     if (!h || below === undefined) throw new ArcProblem("schedule.hold: {playersBelow, minutes}");
     s.hold = { playersBelow: below, minutes: whole(h.minutes, "schedule.hold.minutes", 0, SCHEDULE_MINUTES_MAX) ?? 10 };
   }
-  if (r.repeat !== undefined && r.repeat !== null && r.repeat !== "") {
-    if (r.repeat !== "yearly") throw new ArcProblem('schedule.repeat: "yearly", or nothing');
-    s.repeat = "yearly";
-  }
-  const unknown = Object.keys(r).filter((k) => !["startBy", "maxDays", "players", "follows", "notWith", "during", "endsWithEvent", "hold", "repeat"].includes(k));
-  if (unknown.length) throw new ArcProblem(`schedule: ${unknown.join(", ")} is not something a schedule says`);
+  if (unknownWords(r).length) throw new ArcProblem(unknownRefusal(unknownWords(r)));
   phases.forEach((ph, i) => {
     if (ph.atLeastDays !== undefined && ph.days !== undefined && ph.atLeastDays > ph.days) throw new ArcProblem(`phase ${i + 1} atLeastDays: more than its ${ph.days} day(s)`);
   });
@@ -388,7 +333,7 @@ export async function wouldRun(store: Pick<Store, "listContent" | "listArcRuns">
   if (scheduleIsEmpty(s)) return undefined;
   const contents = [...(await store.listContent({ kind: "arc" })), ...(await store.listContent({ kind: "event" }))];
   const titles = new Map(contents.map((c) => [c.id, c.title]));
-  const events = contents.filter((c) => c.kind === "event" && (c.state === "approved" || c.state === "active") && appliesNow(c, now) === "running");
+  const events = contents.filter((c) => c.kind === "event" && inForce(c, now).state === "in_force");
   const runs = runFacts(await store.listArcRuns());
   return { words: scheduleWords(s, { titles }), ...(runs.has(arc.id) ? {} : { would: mayStart(s, { now, runs, eventsInForce: new Set(events.map((e) => e.id)), titles }) }) };
 }

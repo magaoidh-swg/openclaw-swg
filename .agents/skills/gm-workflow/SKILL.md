@@ -95,7 +95,8 @@ This skill is section 4 as steps.
   run it once more, then file it as an issue and fix it before the release; it is never a reason to
   loosen a scenario.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
-  job `image`).
+  job `image`). The tag is annotated, on the merge commit, with the message `Server <version>`
+  (`git tag -a v<version> -m "Server <version>" origin/main`): this repository refuses a tag without a message.
 - **A release is made by the agent, without asking,** whenever `main` holds merged changes
   that passed the test stack, and **every release is deployed** in the same pass. The owner
   files issues; agents take each one from the issue to deployed, verified and closed, and ask
@@ -111,7 +112,10 @@ This skill is section 4 as steps.
   the issue's check. A branch that is not merged: build the three images locally from the
   repository (`docker build <repo>#<branch>`, `#<branch>:apps/studio`, `#<branch>:apps/web`),
   never pushed, and delete them after. The store migrates forward only: going back to the release
-  means resetting the test stack's store to its clean state.
+  means resetting the test stack's store to its clean state. A change that migrates rows a person
+  made: make such rows on the release first (start the test stack on the release, do the thing the
+  change repairs), then move the pin, so the migration is seen on rows the release wrote and not
+  only on an empty store.
 - **Release order:** verified on the test stack on `sha-*` (or a branch's images), the release,
   the test stack moved to the release and the issue's check passed once more, then the deploy
   with health and one smoke check.

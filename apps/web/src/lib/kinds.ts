@@ -4,7 +4,8 @@
 //
 // Every sentence here is held to the service's code. Where each comes from:
 // - setting, theme: `lore` and `situation` in drivers/swg-source/gm.ts; `everyoneKnows` in packages/core/voice-world.ts.
-// - event: `appliesNow` in packages/core/content.ts (two weeks ahead); packages/core/holidays.ts; packages/core/attendance.ts.
+// - event: `inForce` and `toldAs` in packages/core/when.ts (two weeks ahead; every year); `endOver` in packages/core/when-clock.ts;
+//   packages/core/holidays.ts; packages/core/attendance.ts.
 // - cast: the world change's `cast` in drivers/swg-source/gm.ts; `answer` in drivers/swg-source/voice.ts.
 // - place: `canonPlaceLines` behind `catalog kind=place` in drivers/swg-source/gm.ts (approved places only).
 // - story: packages/core/plan.ts and drivers/swg-source/storyrun.ts.
@@ -57,7 +58,7 @@ export const KINDS: Record<ContentKind, KindWords> = {
     what: "A mood or a subject that colours every story for a while.",
     reaches: NOBODY,
     carriedBy: NONE,
-    sees: "Nothing by itself. Agents are told it with every character's situation on its planets, and a character that answers by itself knows it.",
+    sees: "Nothing by itself. While it is in force (its time has come, switched on), agents are told it with every character's situation on its planets, and a character that answers by itself knows it. Its headlines are news as it begins and ends.",
     example: {
       title: "The Spice Shortage",
       summary: "Spice is scarce on Tatooine and Rori: prices climb, and smugglers grow bold.",
@@ -66,9 +67,9 @@ export const KINDS: Record<ContentKind, KindWords> = {
   },
   event: {
     label: "server event",
-    what: "Something that happens on set dates: a festival, a race, a gathering.",
+    what: "Something that happens on set dates, once or every year: a festival, a race, a gathering.",
     reaches: "Nobody directly. Everyone when it names one of the game's holidays; those who come to its herald when it counts attendance.",
-    carriedBy: "None by itself: agents are told of it from two weeks before it starts until it ends. It can start one of the game's own holidays, and place a herald (a character spawned in the world).",
+    carriedBy: "None by itself: agents are told of it from two weeks before it starts until it ends, each year when it comes back every year. It can start one of the game's own holidays, and place a herald (a character spawned in the world).",
     sees: "Only what agents stage for it. With a holiday: the game's decorations, vendors and quests for its dates. With attendance: a herald at its place, and the event token at their next login after it ends.",
     example: {
       title: "The Boonta Eve races",
@@ -151,7 +152,7 @@ export const KINDS: Record<ContentKind, KindWords> = {
   arc: {
     label: "arc",
     what: "A shared state of the world for many players, in phases over days or weeks. Every story is written inside the phase that runs.",
-    reaches: "Everyone on its planets meets what a phase places, and reads its headlines. A quest or a scene inside it reaches only the one character an agent stages it for.",
+    reaches: "Everyone on its planets meets what a phase places, and reads its headlines. A quest or a scene inside it reaches only the one character an agent stages it for. Only its sides and levels are told of it and paid by it.",
     carriedBy: "World changes (characters, objects, creatures, weather, a push on the war) and headlines. The arc itself puts no quest into anyone's journal.",
     sees: "What the running phase placed in the world; a headline when the arc starts, when a count passes half and when a phase ends; their own part when an agent stages one; the phase's rewards if they took part.",
     example: {

@@ -51,7 +51,7 @@ describe("an arc's form tools", () => {
       expect(tool.description.length).toBeLessThan(4000);
     }
     // a phase's own fields, and with add_phase what it pays and puts into the world: never a limit of this file's own
-    const own = ["title", "text", "days", "count", "counts", "atLeastDays", "until"];
+    const own = ["title", "text", "days", "count", "counts", "atLeastDays", "until", "stories", "countBy"];
     const add = props("add_phase");
     expect(Object.keys(add)).toEqual([...own, "rewards", "world", "at"]);
     for (const name of [...own, "rewards"]) expect(add[name]).toEqual(phase[name]);
@@ -61,7 +61,7 @@ describe("an arc's form tools", () => {
     const change = props("change_phase");
     expect(Object.keys(change)).toEqual(["phase", ...own, "remove"]);
     expect(change.phase).toMatchObject({ type: "integer", minimum: 1, maximum: CONTENT_FORM.limits.phases });
-    expect((change.remove?.items as Json).enum).toEqual(["days", "count", "atLeastDays", "until"]);
+    expect((change.remove?.items as Json).enum).toEqual(["days", "count", "atLeastDays", "until", "stories", "countBy"]);
     // a world change: every field the form has a control for
     expect(props("add_world_change")).toEqual({ phase: change.phase, ...shown });
     expect(props("change_world_change").change).toMatchObject({ type: "integer", minimum: 1, maximum: CONTENT_FORM.limits.worldChanges });
@@ -168,9 +168,9 @@ describe("add_phase, change_phase, remove_phase", () => {
     expect(why(two, "change_phase", { phase: 0, title: "The relief" })).toEqual(["Give the phase by its number in the form read back: 1 is the first."]);
     expect(why(two, "change_phase", { phase: "1", title: "The relief" })).toEqual(["Give the phase by its number in the form read back: 1 is the first."]);
     expect(why(arc(), "change_phase", { phase: 1, title: "The relief" })).toEqual(["The arc has no phase yet: add one with add_phase."]);
-    expect(why(two, "change_phase", { phase: 1 })).toEqual(["Nothing to change: give at least one of title, text, days, count, counts, atLeastDays, until, or name a rule in remove."]);
+    expect(why(two, "change_phase", { phase: 1 })).toEqual(["Nothing to change: give at least one of title, text, days, count, counts, atLeastDays, until, stories, countBy, or name a rule in remove."]);
     expect(why(two, "change_phase", { phase: 1, days: 2, remove: ["days"] })).toEqual(["days: given and named in remove. Do one of the two."]);
-    expect(why(two, "change_phase", { phase: 1, remove: ["title"] })).toEqual(["remove: a list of days, count, atLeastDays, until."]);
+    expect(why(two, "change_phase", { phase: 1, remove: ["title"] })).toEqual(["remove: a list of days, count, atLeastDays, until, stories, countBy."]);
     expect(why(two, "change_phase", { phase: 1, rewards: [] })[0]).toMatch(/^rewards: not something change_phase takes/);
   });
 

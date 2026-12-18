@@ -40,8 +40,8 @@ REST server is used for the agent chat alone, its inbox and its reply endpoint (
   pcall" is not a guard.
 - How Core3's Lua behaves (one Lua state for each thread, load order of `custom_scripts`, object
   ids in Lua, containers that are not loaded) is in the shared skill
-  [`core3-lua`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-lua/SKILL.md)
-  of magaoidh-swg/swg-server-skills.
+  [`core3-lua`](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/core3/skills/core3-lua/SKILL.md)
+  of magaoidh-swg/swg-agent-skills.
   Read it before writing Lua for the driver's tests or examples.
 - The systems the storytelling side builds on (Chronicles, collections, regional war scores) are
   not in Core3. A feature of the `swg-source` driver is not ported by adding a tool.

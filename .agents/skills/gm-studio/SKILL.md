@@ -136,7 +136,9 @@ source for how Strands is used, and this skill does not repeat it.
 
 Every form of the Lore, for a new entry and a saved one, and the News page's headline form have a
 box, **Describe what you want**: the Writer fills in the form, the person reads it, edits it and
-saves it (issue #433). **Suggest** beside a field asks for one value in the same conversation: the
+saves it (issue #433). The box types into the Writer's panel (#481): an ask from a form is a turn of
+the person's one conversation, and so is what is typed in the panel while the form is open.
+**Suggest** beside a field asks for one value in the same conversation: the
 page posts the job `suggest` and the one tool `suggest_field`, and a turn whose only form tool is
 that one (`suggests` in `forms.py`) gets rules and closing words of its own: it sets nothing, the
 person presses Use. The Writer does that with form tools (`set_fields`, on an arc's form the
@@ -146,12 +148,14 @@ them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the name
 `test_the_form_tools_of_a_request` holds it to that list: a new form tool is added to both, and
 nothing that saves, approves, starts or publishes ever is.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
-Studio's side, headless Edge on the page's).
+Studio's side, a headless browser on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
-  `type: "frontend"` with an `execute`), and the box adds `form: {kind, entry, fields}` and the `job`
-  the form is for (`story`, `arc`, else `chat`). `kind` is a kind of lore entry, or `news` for a
+  `type: "frontend"` with an `execute`), and the Writer's provider
+  (`apps/web/src/components/writer-provider.tsx`; the body is `turnOf` in
+  `apps/web/src/lib/writer-panel.ts`) adds `form: {kind, entry, fields}` and the `job`
+  the form is for (`story`, `arc`, else `chat`) while a form is open. `kind` is a kind of lore entry, or `news` for a
   headline; `entry` is the id of a saved entry, and is held to the shape of an id because it is
   written into the prompt. `offered()` refuses (422) a name not in `FORM_TOOLS`, and tools with no
   form.
@@ -174,6 +178,10 @@ Studio's side, headless Edge on the page's).
     (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`, 40: an arc is written row by row, a call
     each). A turn that runs out of steps is not posted again and waits until `STUDIO_FORM_WAIT_S`
     ends it.
+  - **A model may call two form tools in one step, and the page runs them one after another**
+    (`inOrder` in `apps/web/src/lib/in-order.ts`, used by the provider): each answers with the form
+    read back, and started together the one that ends first answers without what the other set,
+    which the Writer then reports to the person as a fault of the form.
 - **A turn with many form tool calls** (an arc: `test_an_arc_is_filled_in_row_by_row_in_one_turn`)
   is still one turn: each call ends a request, the page's answer begins the next, and a refused
   call is told to the model as a failed tool call so that it makes it again. The Writer is told
@@ -182,15 +190,37 @@ Studio's side, headless Edge on the page's).
   `ANSWER_MAX` in `forms.py`: an arc's phases with their rows are one field, so the cuts are above
   what an arc's details (8000 characters) read back as. The page cuts a long text itself.
 - **Thinking on a form's turn** is forwarded as on any chat turn (`Thought` → `append_reasoning`)
-  and never stored; the box draws it folded. To see it without a model, the scripted model of
+  and never stored; the panel's thread draws it folded. To see it without a model, the scripted model of
   `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
   `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
   `agent.py` reads.
+- **One answer is one message of many parts** in the page: the words before a tool call, the calls, the
+  words after. The panel's thread draws all of it. The box draws none of it: it only asks whether
+  the answer ended in words (`lastWords` in `apps/web/src/lib/writer-said.ts`: the text after the
+  newest tool call) to offer **Read what the Writer said** where the panel is closed.
 - **What the second request carries.** The conversation again, ending in
   `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
   with a result for every tool call of the message, the game master's included: only the ids of this
   turn's form tool calls are taken (`FormTurn.calls`). A tool that threw arrives as
   `output.type` `error-text` or `error-json`, and the Writer reads it as a failed call.
+- **An ask from a form is a turn of the person's conversation** (#481): the chat route stores it as
+  any message, so the conversation is listed and kept. Releases 0.52 to 0.54 gave each box a
+  conversation of its own and stored its asks with the part `FORM_PART` (`db.py`); nothing writes
+  that part now. Those conversations are still in stores: `ONLY_FORM_ASKS` is the one rule for
+  "every ask in it has the mark", `list_conversations` leaves such a conversation out and
+  `forget_form_asks` removes it `FORM_ASK_KEPT` (a day) after its last ask, called when an ask that
+  comes with a form is stored. A conversation with one message without the mark is a person's.
+  Do not mark a conversation as "the panel's" either: the issue's later steps want one conversation
+  for each person, and a stored shape for a browser's panel is one that step would have to undo.
+  Which conversation a panel talks in is the browser's (`localStorage`, `gm.writer-panel`).
+- **A form of something else does not change what the conversation keeps as its choice.** The page sends a
+  story's or an arc's form's turn with that job and its model; the chat route stores a turn's `choice` with the
+  conversation only when the turn has no form or the form's job is the one the conversation holds (`chat` when
+  it holds none). Otherwise a person who filled in an arc's form would find the composer at **An arc** on
+  every page after a reload. The page does the same while it is open (`formChoice` in
+  `apps/web/src/lib/writer-panel.ts`).
+- **A turn with a form is given the conversation's history** like any turn (`STUDIO_HISTORY_LIMIT`,
+  40 messages): a long conversation makes each ask on a form, and each Suggest, cost more.
 - **One turn, however many requests**: stored once and its model use recorded once, by the turn's
   own task as it ends, without the time the page took. A page that never answers ends it after
   `STUDIO_FORM_WAIT_S` (120 seconds), and it is still stored; an answer that comes later gets 409
@@ -230,13 +260,27 @@ No test calls a real model, and none needs a key.
   collected by pytest: everything else is real (the database, the service's tools over MCP, the
   stream). It sets every field the form's tool offers, read from the tool's own schema, so a new
   field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
-  long", "two steps", "only the summary"; on an arc's form "wrong name", on a story's "wrong step").
+  long", "two steps", "only the summary", "as a model writes" for a sentence before each tool call and a
+  closing summary in Markdown; on an arc's form "wrong name", on a story's "wrong step").
   On a story's form it writes a story of two quests with `set_story` (`story`), each step with the
   fields of its kind only. Asked for a suggestion it suggests one value for the field the tool names
   (`suggest_step`); the page writes that request itself, so the trial is steered by the form: "refuse
   first" typed into a field makes the first suggestion one the form refuses. Start it beside the service to try a form's turn in a browser; its head says how. The
   service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
   `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
+- **The Studio page's chat with that trial** (the model choice of a conversation, #483): a message typed on the
+  Studio page comes with no form, and the scripted model answers it with one fixed sentence, which is enough for
+  a conversation with messages and for reading back what it keeps (`GET /studio/conversations/<id>`, `choice`).
+  To have a second provider to change to with no key anywhere, give "Another OpenAI-compatible server" an address
+  as the Settings page would, by a row in the trial's own database
+  (`insert into studio.provider (id, base_url, key, updated) values ('compatible', 'http://other.invalid/v1', null, now())`):
+  an open deployment refuses to save an address from the page. Its list of models fails at once, so the page
+  offers a box to type a model's id in, and it takes four efforts. **Thinking cannot be kept without a key**:
+  only Anthropic has the switch, and `picked` refuses a provider with no key. Answer `**/studio/settings` in the
+  browser with Anthropic's `has_key` set and its list of models made up, and read the body the page posts to
+  `/studio/chat`; the Studio then refuses the turn in its own sentence. It checks thinking off against the
+  model's effort before it looks for the key (`thinking_off`: off only at effort high or below). That a choice
+  with thinking is kept is held by `test_app.py`.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn
   against a running service and model. Use it when you change how Strands is called, and say in
   the pull request which model answered.

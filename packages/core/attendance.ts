@@ -36,6 +36,17 @@ export const HERALD_ID = /^wh-[a-z0-9]{8}$/;
 
 export class AttendanceProblem extends Error {}
 
+/**
+ * The key an event's run, its attendance rows, its herald's world change and its payouts are kept under. An event
+ * with one window: its own id, as always. An event that comes back every year (#495) has a run for each window, so
+ * the key is its id and the year its window began in (`the-fete@2027`): last year's count stays as it was, and an
+ * account is paid once a year. `@` is in no entry's id, so the two never meet.
+ */
+export const runKey = (event: string, yearly: boolean, windowFrom: number | undefined): string => (yearly && windowFrom !== undefined ? `${event}@${new Date(windowFrom).getUTCFullYear()}` : event);
+/** The event a run's key belongs to, and the year of its window when the event comes back every year. */
+export const eventOfRun = (key: string): string => key.split("@")[0] ?? key;
+export const yearOfRun = (key: string): number | undefined => (/@([0-9]{4})$/.exec(key) ? Number(/@([0-9]{4})$/.exec(key)?.[1]) : undefined);
+
 /** What an event pays every attendee: one of the game's tokens, the same for all. */
 export interface EventReward {
   kind: TokenKind;

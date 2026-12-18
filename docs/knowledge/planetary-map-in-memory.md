@@ -1,7 +1,7 @@
 # The planetary map lives in memory
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [The planetary map lives in memory](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/planetary-map-in-memory.md). Read it there. This note
+kept in the shared skill: [The planetary map lives in memory](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/planetary-map-in-memory.md). Read it there. This note
 keeps what is specific to this product.
 
 **Seen with this product.** Four zones of a live game were read in 11 seconds, 18 places a call

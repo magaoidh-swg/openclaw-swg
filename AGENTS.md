@@ -113,7 +113,9 @@ around it.
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
 been tried), [docs/design/game-master.md](docs/design/game-master.md) (layers, state, flows, what
-happens across a restart), [docs/stack.md](docs/stack.md) (running it),
+happens across a restart), [docs/design/domain.md](docs/design/domain.md) (every entity of the
+world's content, its fields and relations, and the loop: read it before a change to a kind of
+lore, a field of one, or what agents are told), [docs/stack.md](docs/stack.md) (running it),
 [docs/proposals/design-review.md](docs/proposals/design-review.md) (what is weak, and the issues
 that fix it). History is only in `docs/history/`; every other file describes the present.
 
@@ -142,10 +144,10 @@ clone, and again to update:
   Agents documentation server for `apps/studio` (needs `uv`). A harness asks you to approve them,
   and reads them only in a folder you trust.
 - **The shared SWG server skills**, the plugins `swg-source` and `core3` of
-  [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): what is
+  [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): what is
   true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
   you trust the folder; the setup installs them for this clone with the `claude` and `codex`
-  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-server-skills`.
+  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-agent-skills`.
 - **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
   and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
   git ignores them. To update one, change its commit there.
@@ -279,8 +281,13 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   ([design](docs/design/game-master.md#zones-that-come-and-go)).
 - A check that rebuilds what an agent sent refuses a field it does not know, with where it belongs;
   it never drops one. A story's level put one object too deep vanished, and its reward check with it
-  (`PLAN_FIELDS` in `packages/core/plan.ts`). A tool that saves something answers with what was
-  saved, read back, so an agent reports the store and not its intention.
+  (`PLAN_FIELDS` in `packages/core/plan.ts`). A lore entry's `data` holds its kind's fields and no other
+  (`KIND_DATA_FIELDS` in `packages/core/kind-fields.ts`, #494): a new field of a kind is added there, or a save
+  refuses it. A tool that saves something answers with what was saved, read back, so an agent reports the store
+  and not its intention.
+- A check that becomes stricter leaves what the store already holds as it is: such an entry is still read,
+  is refused only at its next save, in a sentence that names what to change, and the page it opens on shows
+  that with a control that fixes it (#494). No migration rewrites what a person wrote.
 - A read an agent is told to make before it writes something dated covers the dates it writes for,
   not a fixed horizon from today, and the service checks the saved draft against the same rows: an
   author asked in December for May read 90 days and drafted over an arc armed in May (#318,
@@ -295,7 +302,7 @@ of your session: what is not in the repository is lost.
 
 | What you learned | Where it goes |
 |---|---|
-| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index. A fact true of any server, not only with this product, also goes to [swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills) by its own pull request, and the note here keeps what it means for us |
+| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index. A fact true of any server, not only with this product, also goes to [swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills) by its own pull request, and the note here keeps what it means for us |
 | A way of working: a command, a place a change must touch, a check that would have caught the mistake | The skill it belongs to in `.agents/skills/`. A new skill when none fits, with its pointer in `.claude/skills/` and its row in section 3 |
 | A decision, or a rule a mistake taught | The section of this file it belongs to: a principle in section 2, one line under "Rules that have cost us before", a row of section 7 |
 | A game system found or newly used | The table in section 7, and [docs/proposals/game-systems.md](docs/proposals/game-systems.md) |

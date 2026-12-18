@@ -6,7 +6,8 @@
  * and the universe-wide event that brings its decorations and vendors, which a script starts and
  * stops at run time. The service starts and stops the second, and only for a holiday whose key is
  * on: an event of the lore names the holiday (`data.holiday`), and while an approved event that
- * names it is in force the holiday runs; when none is, it is stopped. A holiday no event names is
+ * names it is in force the holiday runs; when none is, it is stopped. An event that comes back every
+ * year (`data.schedule.repeat`, when.ts) starts and stops it each year. A holiday no event names is
  * left to the game.
  *
  * Pure: no I/O. The bridge verb `holiday` (bridge 4, specified on issue #154) answers the facts.
@@ -75,10 +76,15 @@ export function cannotStart(h: Holiday, facts: HolidayFacts): string | undefined
   return facts.keys[h] ? undefined : `this game was not started with [GameServer] ${h}=true, so ${HOLIDAYS[h]} cannot run here: its quests and gifts need the key, and the game's own controller stops the holiday at its next start. Set the key in the game's configuration and restart the game, or name no holiday`;
 }
 
-/** The events of the lore that put a holiday on, and whether each is in force now (`appliesNow` of content.ts says "running"). Only approved or active events count. */
+/**
+ * The events of the lore that name a holiday, and whether each is in force now (`inForce` of when.ts says so).
+ * Approved and active events count, and so does one the clock has ended: it is over and never in force, and it
+ * still names its holiday, so that the holiday is stopped when its event ends and when it is found running
+ * after. A draft or an archived event names nothing: to leave a holiday to the game again, archive its event.
+ */
 export function holidayEvents(contents: readonly Content[], inForce: (c: Content) => boolean): Array<{ id: string; title: string; holiday: Holiday; inForce: boolean; starts?: string; ends?: string }> {
   return contents
-    .filter((c) => c.kind === "event" && (c.state === "approved" || c.state === "active"))
+    .filter((c) => c.kind === "event" && (c.state === "approved" || c.state === "active" || c.state === "ended"))
     .flatMap((c) => {
       const h = holidayOf(c);
       return h ? [{ id: c.id, title: c.title, holiday: h, inForce: inForce(c), ...(c.starts ? { starts: c.starts } : {}), ...(c.ends ? { ends: c.ends } : {}) }] : [];

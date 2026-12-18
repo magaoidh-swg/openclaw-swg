@@ -20,7 +20,8 @@
  * server it knows only from its own blocks, and to say so in character otherwise. Whether a model keeps to that is
  * tried from the Settings page (the Studio's exam, apps/studio/src/studio/exam.py).
  */
-import { phasesOf } from "../../packages/core/arc.js";
+import { phasesOf, type ResourceFacts } from "../../packages/core/arc.js";
+import { inForceOf, themesNow } from "../../packages/core/themes.js";
 import type { WriteNews } from "../../packages/core/news.js";
 import { CANON_STATES, type Store } from "../../packages/core/store.js";
 import { everyoneKnows, happenedHere, PAST_KEY, pastOf, type Ended } from "../../packages/core/voice-world.js";
@@ -124,6 +125,8 @@ export interface VoiceDeps {
   news?: (planet: string | undefined) => Promise<string>;
   /** What the resource report says of a planet's ground and market, as lines, with the types a player named in `asked`. Unset: the character is told nothing of it. */
   resources?: (planet: string, asked: string) => Promise<string[]>;
+  /** The resource report's newest reading, for a theme that is out of force when a fact of the game is true (#486). Unset: such a theme is not in force. */
+  resourceFacts?: () => Promise<ResourceFacts | undefined>;
   /** Have the character say the line to whoever spoke. Not ok, with why in a person's words, when the game would not say it. */
   say: (actor: string, text: string, player: string) => Promise<{ ok: true } | { ok: false; why: string }>;
 }
@@ -282,14 +285,16 @@ export function createVoice(d: VoiceDeps): Voice {
 
   /**
    * What a character on a planet knows like anyone there: what everyone in the galaxy knows (the approved setting and
-   * themes that apply there), the news (the edition a NewsNet terminal there shows) and what happened here (arcs that
+   * themes in force that apply there), the news (the edition a NewsNet terminal there shows) and what happened here (arcs that
    * ended). Read for each line, so an approval or a headline counts from the next one. Never throws: what cannot be
    * read is left out.
    */
   async function common(planet: string | undefined): Promise<{ everyone: string; past: string; news: string }> {
     const store = await d.store();
     const everyone = await (async () => {
-      const lore = [...(await store.listContent({ kind: "setting", states: CANON_STATES })), ...(await store.listContent({ kind: "theme", states: CANON_STATES }))];
+      // the settings, and the themes in force now (themes.ts): one that is off, out of its time or waiting is not known
+      const themes = inForceOf(await themesNow(store, d.now(), d.resourceFacts ? await d.resourceFacts().catch(() => undefined) : undefined));
+      const lore = [...(await store.listContent({ kind: "setting", states: CANON_STATES })), ...themes];
       return everyoneKnows(lore, planet);
     })().catch(() => "");
     const past = await (async () => {

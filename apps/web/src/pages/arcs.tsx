@@ -89,6 +89,26 @@ const endsBy = (p: ArcView["phases"][number]) => {
   return `ends ${by.length ? by.join(", or ") : "when it is advanced"}`;
 };
 
+/**
+ * The playable stories a phase names (#497): whoever finishes one while it runs is in its ledger. A story the lore
+ * no longer holds as approved is said: runs of it in play still count, and no new one starts.
+ */
+function PhaseStories({ stories, countBy }: { stories: NonNullable<ArcView["stories"]>; countBy?: "story" }) {
+  const gone = stories.filter((n) => n.gone);
+  return (
+    <div className="mt-1 text-sm">
+      <p className="text-muted-foreground">
+        Its stories{countBy === "story" ? " (each player's first finished story counts one)" : ""}: {stories.map((n) => (n.title ? `"${n.title}"` : n.story)).join(", ")}. Whoever finishes one while it runs is in its ledger.
+      </p>
+      {gone.map((n) => (
+        <p key={n.story} role="alert" className="text-destructive">
+          {n.title ? `"${n.title}" (${n.story})` : n.story} is {n.gone}: runs of it in play still count, and no new one can be started. Choose another story for this phase in the lore.
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** Who is in the ledger for one phase, with what each counted, most first. */
 function tookPart(a: ArcView, phase: number): Array<{ player: string; amount: number; notes: string[] }> {
   const by = new Map<string, { player: string; amount: number; notes: string[] }>();
@@ -172,7 +192,8 @@ export function ArcPage() {
             }
           >
             <p className="text-sm">{a.arc.summary}</p>
-            <p className="text-sm text-muted-foreground">For: {a.audience ?? "everyone on the server"}</p>
+            {/* who it is for as the service holds it (#496); a line kept from before is told as written */}
+            <p className="text-sm text-muted-foreground">For: {a.who ? `${a.who}${a.audience ? `. As written before: ${a.audience}` : ""}` : (a.audience ?? "everyone on the server")}</p>
             {a.run ? <p className="text-sm font-medium">{endedWords(a.run, a.outcomes) ?? a.standing}</p> : null}
             {a.outcomes.length ? (
               <p className="text-sm text-muted-foreground">
@@ -222,6 +243,7 @@ export function ArcPage() {
                       </div>
                       <p className="mt-1 text-sm whitespace-pre-wrap">{p.text}</p>
                       {p.rewards?.length ? <p className="mt-1 text-sm text-muted-foreground">Pays everyone who took part: {p.rewards.map(rewardText).join(", ")}</p> : null}
+                      {p.stories?.length ? <PhaseStories stories={(a.stories ?? []).filter((n) => n.phase === i)} countBy={p.countBy} /> : null}
                       {p.world?.length ? (
                         <div className="mt-2 text-sm">
                           <p className="text-muted-foreground">While it runs, the world holds:</p>

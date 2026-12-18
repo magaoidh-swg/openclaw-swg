@@ -41,7 +41,11 @@ function readData(data: string): Record<string, unknown> {
   }
 }
 
-/** The other details, one a line: not the creature, the bearing, or the list of what it knows. */
+/**
+ * The other details, one a line ("owes: a smuggler"): not the creature, the bearing, or what it knows.
+ * An entry saved before a field its kind does not have was refused (#494) is still read, so a character
+ * still knows those details. A save takes no new one.
+ */
 function detailLines(data: Record<string, unknown>): string {
   return Object.entries(data)
     .filter(([key, held]) => key !== "mobile" && key !== "mood" && (typeof held === "string" || typeof held === "number" || typeof held === "boolean"))

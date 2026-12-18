@@ -25,6 +25,7 @@ export const CONTENT_FORM = {
     "count": 100000,
     "counts": 60,
     "rewards": 5,
+    "phaseStories": 5,
     "rewardCount": 2000000000,
     "untilDays": 21,
     "outcomesMin": 2,
@@ -52,6 +53,8 @@ export const CONTENT_FORM = {
   },
   "more": {
     "planets": 12,
+    "levelMin": 1,
+    "levelMax": 90,
     "respawnMin": 30,
     "respawnMax": 3600,
     "attendanceMinutes": 240,
@@ -68,6 +71,9 @@ export const CONTENT_FORM = {
       "xp",
       "buff"
     ],
+    "countBy": [
+      "story"
+    ],
     "worldKinds": [
       "npc",
       "object",
@@ -78,6 +84,11 @@ export const CONTENT_FORM = {
     "sides": [
       "imperial",
       "rebel"
+    ],
+    "whoSides": [
+      "rebel",
+      "imperial",
+      "neutral"
     ],
     "weathers": [
       "clear",
@@ -117,6 +128,98 @@ export const CONTENT_FORM = {
     "attendanceWord": "^[A-Za-z][A-Za-z'-]{1,29}$",
     "newsPlanet": "^[a-z][a-z0-9_]{1,31}$"
   },
+  "kindFields": {
+    "setting": {
+      "fields": []
+    },
+    "theme": {
+      "fields": [
+        "schedule",
+        "headlines"
+      ],
+      "only": {
+        "schedule": [
+          "repeat",
+          "during",
+          "with",
+          "follows",
+          "maxDays",
+          "until"
+        ]
+      }
+    },
+    "event": {
+      "fields": [
+        "holiday",
+        "attendance",
+        "schedule"
+      ],
+      "only": {
+        "schedule": [
+          "repeat"
+        ]
+      }
+    },
+    "cast": {
+      "fields": [
+        "mobile",
+        "mood",
+        "knows"
+      ]
+    },
+    "place": {
+      "fields": [
+        "planet",
+        "x",
+        "z"
+      ],
+      "required": [
+        "planet",
+        "x",
+        "z"
+      ],
+      "service": {
+        "seen": "When and from which world change a person kept the point as a good spot, and what stood there: {at, from, what} (spots.ts)."
+      }
+    },
+    "story_template": {
+      "fields": []
+    },
+    "scene_template": {
+      "fields": []
+    },
+    "chronicle_template": {
+      "fields": []
+    },
+    "arc": {
+      "fields": [
+        "phases",
+        "outcomes",
+        "audience",
+        "schedule",
+        "pattern"
+      ],
+      "required": [
+        "phases"
+      ],
+      "only": {
+        "schedule": [
+          "repeat",
+          "during",
+          "follows",
+          "maxDays",
+          "endsWithEvent",
+          "startBy",
+          "players",
+          "notWith",
+          "hold"
+        ]
+      },
+      "service": {
+        "from": "The pattern a drafted arc was filled from, with the resource type and its planet: {pattern, type, planet} (pattern.ts)."
+      }
+    }
+  },
   "schema": {
     "common": {
       "title": {
@@ -141,11 +244,11 @@ export const CONTENT_FORM = {
     "placing": {
       "starts": {
         "type": "string",
-        "description": "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z."
+        "description": "Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
       },
       "ends": {
         "type": "string",
-        "description": "Events and arcs: when it ends."
+        "description": "Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then."
       },
       "planets": {
         "type": "array",
@@ -156,6 +259,38 @@ export const CONTENT_FORM = {
           "description": "A planet, as the game names it: tatooine."
         },
         "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+      },
+      "sides": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "type": "string",
+          "enum": [
+            "rebel",
+            "imperial",
+            "neutral"
+          ]
+        },
+        "description": "A theme, a server event or an arc: the sides it is for, such as [\"rebel\"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+      },
+      "levels": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "min": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "The lowest level it is for. Left out: 1."
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "The highest level it is for. Left out: 90."
+          }
+        },
+        "description": "A theme, a server event or an arc: the levels it is for, such as {\"min\": 20, \"max\": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
       }
     },
     "arc": {
@@ -449,6 +584,24 @@ export const CONTENT_FORM = {
                 }
               }
             },
+            "stories": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "description": "The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story.",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{3,60}$",
+                "description": "The id of an approved playable story (lore kind=story)."
+              }
+            },
+            "countBy": {
+              "type": "string",
+              "enum": [
+                "story"
+              ],
+              "description": "story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories."
+            },
             "onTime": {
               "type": "string",
               "pattern": "^[a-z0-9-]{1,40}$",
@@ -498,11 +651,11 @@ export const CONTENT_FORM = {
         "type": "string",
         "minLength": 1,
         "maxLength": 200,
-        "description": "An arc: who it is for, one line of up to 200 characters."
+        "description": "An arc: a line of who it is for, up to 200 characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels."
       },
       "schedule": {
         "type": "object",
-        "description": "An arc: when it runs. A person still starts it. Not with pattern.",
+        "description": "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
         "additionalProperties": false,
         "properties": {
           "startBy": {
@@ -514,7 +667,7 @@ export const CONTENT_FORM = {
             "type": "integer",
             "minimum": 1,
             "maximum": 365,
-            "description": "It ends after that many days at the latest."
+            "description": "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."
           },
           "players": {
             "type": "object",
@@ -544,7 +697,7 @@ export const CONTENT_FORM = {
           "follows": {
             "type": "array",
             "maxItems": 6,
-            "description": "It follows other arcs.",
+            "description": "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
             "items": {
               "type": "object",
               "required": [
@@ -593,7 +746,7 @@ export const CONTENT_FORM = {
           "during": {
             "type": "string",
             "pattern": "^[a-z0-9-]{3,60}$",
-            "description": "The id of an event of the lore it runs during."
+            "description": "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."
           },
           "endsWithEvent": {
             "type": "boolean",
@@ -625,7 +778,8 @@ export const CONTENT_FORM = {
             "type": "string",
             "enum": [
               "yearly"
-            ]
+            ],
+            "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
           }
         }
       },
@@ -811,6 +965,129 @@ export const CONTENT_FORM = {
                 "description": "How many each attendee gets; 1 for a badge."
               }
             }
+          }
+        }
+      }
+    },
+    "theme": {
+      "schedule": {
+        "type": "object",
+        "description": "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
+        "additionalProperties": false,
+        "properties": {
+          "maxDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."
+          },
+          "follows": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
+            "items": {
+              "type": "object",
+              "required": [
+                "arc"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "arc": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{3,60}$",
+                    "description": "The id of an entry of the lore."
+                  }
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{1,40}$",
+                    "description": "An outcome's id."
+                  }
+                },
+                "afterDays": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 365,
+                  "description": "Days more."
+                }
+              }
+            }
+          },
+          "during": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{3,60}$",
+            "description": "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."
+          },
+          "with": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{3,60}$",
+            "description": "A theme: the id of an arc of the lore; the theme is in force while that arc runs."
+          },
+          "until": {
+            "type": "object",
+            "description": "A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer.",
+            "required": [
+              "kind",
+              "type"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "resource"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_]{1,60}$",
+                "description": "The resource type's name as the resource report gives it, such as Oxaxis."
+              },
+              "planet": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,31}$",
+                "description": "Gone from this planet; left out, from every planet."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21,
+                "description": "Days left or fewer; left out, gone."
+              }
+            }
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "yearly"
+            ],
+            "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
+          }
+        }
+      },
+      "headlines": {
+        "type": "object",
+        "description": "A theme: what the news says when it comes into force and when it goes out of it. Both optional; without one, nothing is said.",
+        "additionalProperties": false,
+        "properties": {
+          "begins": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The headline when the theme comes into force: one line of up to 200 characters."
+          },
+          "ends": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The headline when it goes out of force: one line of up to 200 characters."
           }
         }
       }

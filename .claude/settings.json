@@ -1,11 +1,11 @@
 {
   "extraKnownMarketplaces": {
-    "swg-server-skills": {
-      "source": { "source": "github", "repo": "magaoidh-swg/swg-server-skills" }
+    "swg-agent-skills": {
+      "source": { "source": "github", "repo": "magaoidh-swg/swg-agent-skills" }
     }
   },
   "enabledPlugins": {
-    "swg-source@swg-server-skills": true,
-    "core3@swg-server-skills": true
+    "swg-source@swg-agent-skills": true,
+    "core3@swg-agent-skills": true
   }
 }
