@@ -55,6 +55,13 @@ in is kept by the browser only: another browser starts with none and opens one f
 
 - **Ask the Writer** is in the Glossary, and **Describe what you want** and **Suggest** say where the answer is.
 
+## Server 0.55.0
+
+**The lore keeps to its fields and its time.** A save refuses a field a lore entry's kind does not have, and the
+Lore page shows an older entry's such fields with a button to take each out (#494); a server event can come back
+every year, and one whose time is over is ended by the clock (#495); and the Model use page names the effort each
+model's runs were made at (#505). Read the two notes of #494 and #495 below before you update a running server.
+
 ### Model use says at which effort a model's calls were made (#505)
 
 - The **Model use** page's table by model has a row for each model and effort that was used, with the effort beside
