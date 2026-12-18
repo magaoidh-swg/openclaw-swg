@@ -158,8 +158,8 @@ the same stack): the bridge (status, inspect, the console, read-only queries, th
 eval, a world change placed and removed) gave the same answers at the same speed; two tells, the service stopped and
 started between them, were each taken once and answered by one turn, and the inbox's read position survived; the
 minute's clock and the readings of the resource report ran on time over the 40 minutes watched, with no error in the log;
-`docker stop` ended the service in under a second with exit code 0. Idle memory of the service about the same as on
-Node (about 90 MB resident). What was measured: the deploy note of this release.
+`docker stop` ended the service in under a second with exit code 0. The service's memory stayed in the range Node's
+does (87 to 111 MB resident over the 40 minutes, with no rise). What was measured: #444.
 
 ### The Writer fills in the form you have open: the first part (#433)
 
