@@ -24,6 +24,18 @@ The page for the choice the service has held since the entry below. No store mig
   agent)".
 - A tool's line in that list is the first sentence of its description, without "Read-only." (`aboutLine`).
 
+### A war region is shown by the game's own name (#459)
+
+- The arc form's region of a push on the war score is picked by the name the game gives it ("Tatooine
+  Bestine"), with its id (`gcw_region_tatooine_9`) as the second line. The id is still what is saved and sent
+  to the game. A line about such a world change, on the World page and an arc's page, reads "Tatooine Bestine
+  (gcw_region_tatooine_9)".
+- The names are the game's own: its string file `gcw_regions`, which the server ships and its scripts read
+  (`serverdata/string/en/gcw_regions.stf`), read in the cluster container beside the war score table.
+  `GET /api/war-regions` gives each region its `label`. A game whose string file cannot be read lists its
+  regions by id, as before.
+- Nothing changes in the game: no bridge verb, no script. No store migration.
+
 ### An agent's tools can be switched off one by one: the service's side (#427)
 
 Under the Custom profile of the ruleset, a person can take single tools away from an agent and give them back.
@@ -70,6 +82,8 @@ one can be taken back without losing what was typed elsewhere. No store migratio
   over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
   nothing is cut on this server and under which profile, with a link to the Rules page.
 - The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- An event's attendance token no longer says its worth "counts against the budgets" while the caps are off; the
+  select still shows what each token is worth.
 - With the caps held, nothing changes. No store migration, no tool, nothing in the game.
 
 ### `news action=read` names each headline's source as the News page does (#447)

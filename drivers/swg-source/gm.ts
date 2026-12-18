@@ -2441,7 +2441,7 @@ export function createGm(d: GmDeps) {
           "PHASES",
           ...phases.map(
             (ph, i) =>
-              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map(worldText).join("; ")}` : ""}`,
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map((w) => worldText(w)).join("; ")}` : ""}`,
           ),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {

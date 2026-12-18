@@ -1180,7 +1180,7 @@ export const api = {
   /** The classes the game makes resource types of, by the name players see; `problem` when there is no list. */
   resourceClasses: () => request<{ classes: Array<{ name: string; label: string; planets: string[] }>; problem?: string }>("/api/resources/classes"),
   /** The game's war score categories, each with its planet; `problem` when there is no list. */
-  warRegions: () => request<{ regions: Array<{ name: string; planet?: string; region: boolean }>; problem?: string }>("/api/war-regions"),
+  warRegions: () => request<{ regions: Array<{ name: string; planet?: string; region: boolean; label?: string }>; problem?: string }>("/api/war-regions"),
   /** The first-run setup finished or skipped (true), or offered again (false) (#329). */
   setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
