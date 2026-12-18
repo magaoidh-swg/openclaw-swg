@@ -7,13 +7,13 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PlanCalls, Verified } from "@/components/plan";
+import { DataTable, type Column } from "@/components/data-table";
 import { CallsTable, Code, Empty, Loading, Page, PlayerLink, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type ClosedAs, type Ticket, type TicketDetail, type TicketEntry, type TicketList } from "@/lib/api";
 import { ago, when } from "@/lib/format";
@@ -29,92 +29,82 @@ export const TicketState = ({ ticket }: { ticket: Pick<Ticket, "state" | "closed
 
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-function TicketsTable({ tickets }: { tickets: Ticket[] }) {
-  return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>No.</TableHead>
-            <TableHead>Player</TableHead>
-            <TableHead className="w-1/2">What they say is wrong</TableHead>
-            <TableHead>State</TableHead>
-            <TableHead>Opened</TableHead>
-            <TableHead>Last change</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {tickets.map((t) => (
-            <TableRow key={t.id} className="align-top">
-              <TableCell className="tabular-nums">
-                <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${t.id}`}>
-                  Ticket {t.id}
-                </Link>
-              </TableCell>
-              <TableCell>
-                <PlayerLink player={t.player} />
-              </TableCell>
-              <TableCell className="whitespace-normal">{clip(t.words, 160)}</TableCell>
-              <TableCell>
-                <TicketState ticket={t} />
-                {t.state === "done" ? <span className="ml-2 text-xs text-muted-foreground">{t.asked ? "asked, no answer yet" : "not asked yet"}</span> : null}
-              </TableCell>
-              <TableCell className="text-muted-foreground whitespace-nowrap" title={t.opened}>
-                {when(t.opened)}
-              </TableCell>
-              <TableCell className="text-muted-foreground whitespace-nowrap" title={t.updated}>
-                {ago(t.updated)}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
+const TICKET_COLUMNS: Column<Ticket>[] = [
+  {
+    id: "no",
+    head: "No.",
+    sort: (t) => t.id,
+    first: "desc",
+    className: "tabular-nums",
+    cell: (t) => (
+      <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${t.id}`}>
+        Ticket {t.id}
+      </Link>
+    ),
+  },
+  { id: "player", head: "Player", sort: (t) => t.player, cell: (t) => <PlayerLink player={t.player} /> },
+  { id: "words", head: "What they say is wrong", headClassName: "w-1/2", className: "whitespace-normal", cell: (t) => clip(t.words, 160) },
+  {
+    id: "state",
+    head: "State",
+    cell: (t) => (
+      <>
+        <TicketState ticket={t} />
+        {t.state === "done" ? <span className="ml-2 text-xs text-muted-foreground">{t.asked ? "asked, no answer yet" : "not asked yet"}</span> : null}
+      </>
+    ),
+  },
+  { id: "opened", head: "Opened", sort: (t) => t.opened, first: "desc", className: "text-muted-foreground whitespace-nowrap", cell: (t) => <span title={t.opened}>{when(t.opened)}</span> },
+  { id: "changed", head: "Last change", sort: (t) => t.updated, first: "desc", className: "text-muted-foreground whitespace-nowrap", cell: (t) => <span title={t.updated}>{ago(t.updated)}</span> },
+];
 
 export function TicketsPage() {
   const [params, setParams] = useSearchParams();
   const which = params.get("show") === "closed" || params.get("show") === "all" ? (params.get("show") as "closed" | "all") : "open";
   const list = useLoad(() => api.tickets(which), [which]);
   return (
-    <Page
-      title="Tickets"
-      hint="Players' problems. The support agent opens a ticket with the player's own words, records what it found by reading the game, and writes the fix as a plan. Nothing is changed until you approve the plan; then the agent makes exactly those calls, asks the player whether it is fixed, and closes the ticket with a summary."
-      actions={
-        <Select value={which} onValueChange={(v) => setParams(v === "open" ? {} : { show: v })}>
-          <SelectTrigger className="w-32" aria-label="Which tickets">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="closed">Closed</SelectItem>
-            <SelectItem value="all">All</SelectItem>
-          </SelectContent>
-        </Select>
-      }
-    >
+    <Page title="Tickets" hint="Players' problems. Nothing is changed until you approve a ticket's plan.">
       <Loading of={list}>
-        {(l: TicketList) =>
-          l.tickets.length ? (
-            <>
-              {byState(l.tickets).map((group) => (
-                <Section key={group.state} title={`${group.label} (${group.tickets.length})`}>
-                  <p className="text-sm text-muted-foreground">{group.about}</p>
-                  <TicketsTable tickets={group.tickets} />
-                </Section>
-              ))}
-            </>
-          ) : (
-            <Empty>
-              {which === "open"
+        {(l: TicketList) => (
+          <DataTable
+            // what waits for a person first: the order the states are worked in
+            rows={byState(l.tickets).flatMap((group) => group.tickets)}
+            rowKey={(t) => t.id}
+            columns={TICKET_COLUMNS}
+            filters={[{ id: "state", label: "State", value: (t) => stateLabel(t) }]}
+            text={(t) => `${t.id} ${t.player} ${t.words}`}
+            find="Player or their words, e.g. lost"
+            empty={
+              which === "open"
                 ? "No open tickets. When a player tells the support agent that something is wrong, the agent opens one and it shows here."
                 : which === "closed"
                   ? "No closed tickets yet."
-                  : "No tickets yet. When a player tells the support agent that something is wrong, the agent opens one and it shows here."}
-            </Empty>
-          )
-        }
+                  : "No tickets yet. When a player tells the support agent that something is wrong, the agent opens one and it shows here."
+            }
+            before={
+              <Select
+                value={which}
+                onValueChange={(v) => {
+                  const next = new URLSearchParams(params);
+                  if (v === "open") next.delete("show");
+                  else next.set("show", v);
+                  next.delete("page");
+                  next.delete("state");
+                  setParams(next);
+                }}
+              >
+                <SelectTrigger className="w-32" aria-label="Which tickets">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="open">Open</SelectItem>
+                  <SelectItem value="closed">Closed</SelectItem>
+                  <SelectItem value="all">Open and closed</SelectItem>
+                </SelectContent>
+              </Select>
+            }
+          />
+        )}
       </Loading>
     </Page>
   );

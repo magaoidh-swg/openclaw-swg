@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DataTable, type Column } from "@/components/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, studio, type AgentList, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
@@ -252,7 +253,15 @@ export function StoriesPage() {
       title="Stories in play"
       hint="One character's story as it is being played: the game master's plan for them, and what has happened so far. A playable story from the lore shows here once it is started for a character; so does a story an agent begins for a player."
       actions={
-        <Select value={status} onValueChange={(v) => setParams({ status: v })}>
+        <Select
+          value={status}
+          onValueChange={(v) => {
+            const next = new URLSearchParams(params);
+            next.set("status", v);
+            next.delete("page");
+            setParams(next);
+          }}
+        >
           <SelectTrigger className="w-32">
             <SelectValue />
           </SelectTrigger>
@@ -265,7 +274,7 @@ export function StoriesPage() {
         </Select>
       }
     >
-      <Loading of={stories}>{(s) => <StoriesTable stories={s} />}</Loading>
+      <Loading of={stories}>{(s) => <StoriesTable list stories={s} />}</Loading>
     </Page>
   );
 }
@@ -397,6 +406,14 @@ export function StoryPage() {
   );
 }
 
+const CHARACTER_COLUMNS: Column<Character>[] = [
+  { id: "character", head: "Character", sort: (c) => c.player, cell: (c) => <PlayerLink player={c.player} /> },
+  { id: "stories", head: "Stories", sort: (c) => c.stories, first: "desc", className: "tabular-nums", cell: (c) => `${c.stories}${c.openStories ? ` (${c.openStories} open)` : ""}` },
+  { id: "calls", head: "Tool calls", sort: (c) => c.calls, first: "desc", className: "tabular-nums", cell: (c) => c.calls },
+  { id: "events", head: "Game events", sort: (c) => c.events, first: "desc", className: "tabular-nums", cell: (c) => c.events },
+  { id: "seen", head: "Last seen", sort: (c) => c.lastSeen, first: "desc", className: "text-muted-foreground", cell: (c) => <span title={c.lastSeen}>{ago(c.lastSeen)}</span> },
+];
+
 export function CharactersPage() {
   const there = useHas();
   const characters = useLoad(() => api.get<Character[]>("characters"), []);
@@ -404,40 +421,15 @@ export function CharactersPage() {
     <Page title="Characters" hint="Characters the game master has dealt with: named in a story, a tool call or a game event.">
       <Loading of={characters}>
         {(rows) =>
-          rows.length ? (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Character</TableHead>
-                    <TableHead>Stories</TableHead>
-                    <TableHead>Tool calls</TableHead>
-                    <TableHead>Game events</TableHead>
-                    <TableHead>Last seen</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((c) => (
-                    <TableRow key={c.player}>
-                      <TableCell>
-                        <PlayerLink player={c.player} />
-                      </TableCell>
-                      <TableCell>
-                        {c.stories}
-                        {c.openStories ? ` (${c.openStories} open)` : ""}
-                      </TableCell>
-                      <TableCell>{c.calls}</TableCell>
-                      <TableCell>{c.events}</TableCell>
-                      <TableCell className="text-muted-foreground" title={c.lastSeen}>
-                        {ago(c.lastSeen)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <Empty>No characters yet.</Empty>
+          (
+            <DataTable
+              rows={rows}
+              rowKey={(c) => c.player}
+              columns={CHARACTER_COLUMNS}
+              text={(c) => c.player}
+              find="Character, e.g. kira"
+              empty="No characters yet."
+            />
           )
         }
       </Loading>
@@ -531,88 +523,125 @@ export function CharacterPage() {
   );
 }
 
-function Filter({ name, placeholder, params, setParams }: { name: string; placeholder: string; params: URLSearchParams; setParams: (p: URLSearchParams) => void }) {
+/** The parameters of the address the service is asked with: the page's own, never the table's. */
+const asked = (params: URLSearchParams, names: readonly string[], limit: number): string => {
+  const query = new URLSearchParams();
+  for (const name of names) {
+    const value = params.get(name);
+    if (value) query.set(name, value);
+  }
+  query.set("limit", String(limit));
+  return query.toString();
+};
+
+/** A filter the service applies, so it reaches further back than the rows read: typed, and asked for on Enter or on leaving the field. */
+function Filter({ name, label, placeholder, params, setParams }: { name: string; label: string; placeholder: string; params: URLSearchParams; setParams: (p: URLSearchParams) => void }) {
   const [value, setValue] = useState(params.get(name) ?? "");
   const apply = () => {
+    if (value.trim() === (params.get(name) ?? "")) return;
     const next = new URLSearchParams(params);
     if (value.trim()) next.set(name, value.trim());
     else next.delete(name);
+    next.delete("page");
     setParams(next);
   };
-  return <Input className="w-44" placeholder={placeholder} value={value} onChange={(e) => setValue(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />;
+  return <Input className="w-40" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => setValue(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />;
 }
+
+/** The most rows the service gives of each record: the list says so when it is reached. */
+const CALLS_READ = 500;
+const EVENTS_READ = 1000;
 
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
-  const query = new URLSearchParams(params);
-  query.set("limit", "200");
-  const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [params.toString()]);
+  const query = asked(params, ["agent", "tool", "role", "player", "story", "errors"], CALLS_READ);
+  const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [query]);
   const agents = useLoad(() => api.agents().catch(() => ({ actions: false, agents: [], fixed: [] }) as AgentList), []);
   const agent = params.get("agent") ?? "";
   return (
-    <Page title="Agent activity" hint="Every tool call, newest first: an agent's, a program's with a key, or a person's in this application (shown as a person here). Who made it, what was asked and what came back. Filter by agent, or to the calls that failed or were refused.">
-      <div className="flex flex-wrap items-center gap-2">
-        {agents.data?.agents.length || agent ? (
-          <Select
-            value={agent || "all"}
-            onValueChange={(v) => {
-              const next = new URLSearchParams(params);
-              if (v === "all") next.delete("agent");
-              else next.set("agent", v);
-              setParams(next);
-            }}
-          >
-            <SelectTrigger className="w-56" aria-label="Agent">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Every agent</SelectItem>
-              {(agents.data?.agents ?? []).map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.name}
-                  {a.revoked ? " (withdrawn)" : ""}
-                </SelectItem>
-              ))}
-              {agent && !agents.data?.agents.some((a) => a.id === agent) ? <SelectItem value={agent}>{agent}</SelectItem> : null}
-            </SelectContent>
-          </Select>
-        ) : null}
-        <Filter name="tool" placeholder="tool, e.g. actor" params={params} setParams={setParams} />
-        <Filter name="role" placeholder="role" params={params} setParams={setParams} />
-        <Filter name="player" placeholder="character" params={params} setParams={setParams} />
-        <Filter name="story" placeholder="story id" params={params} setParams={setParams} />
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={params.get("errors") === "1"}
-            onChange={(e) => {
-              const next = new URLSearchParams(params);
-              if (e.target.checked) next.set("errors", "1");
-              else next.delete("errors");
-              setParams(next);
-            }}
+    <Page title="Activity">
+      <Loading of={calls}>
+        {(c) => (
+          <CallsTable
+            list
+            calls={c}
+            empty="No calls match."
+            note={c.length >= CALLS_READ ? `The newest ${CALLS_READ}` : undefined}
+            before={
+              <>
+                {agents.data?.agents.length || agent ? (
+                  <Select
+                    value={agent || "all"}
+                    onValueChange={(v) => {
+                      const next = new URLSearchParams(params);
+                      if (v === "all") next.delete("agent");
+                      else next.set("agent", v);
+                      next.delete("page");
+                      setParams(next);
+                    }}
+                  >
+                    <SelectTrigger className="w-56" aria-label="Agent">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Agent: all</SelectItem>
+                      {(agents.data?.agents ?? []).map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.name}
+                          {a.revoked ? " (withdrawn)" : ""}
+                        </SelectItem>
+                      ))}
+                      {agent && !agents.data?.agents.some((a) => a.id === agent) ? <SelectItem value={agent}>{agent}</SelectItem> : null}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+                <Filter name="player" label="Character" placeholder="Character, e.g. kira" params={params} setParams={setParams} />
+                <Filter name="story" label="Story" placeholder="Story id" params={params} setParams={setParams} />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={params.get("errors") === "1"}
+                    onChange={(e) => {
+                      const next = new URLSearchParams(params);
+                      if (e.target.checked) next.set("errors", "1");
+                      else next.delete("errors");
+                      next.delete("page");
+                      setParams(next);
+                    }}
+                  />
+                  Failed only
+                </label>
+              </>
+            }
           />
-          failed only
-        </label>
-      </div>
-      <Loading of={calls}>{(c) => <CallsTable calls={c} empty="No calls match." />}</Loading>
+        )}
+      </Loading>
     </Page>
   );
 }
 
 export function EventsPage() {
   const [params, setParams] = useSearchParams();
-  const query = new URLSearchParams(params);
-  query.set("limit", "300");
-  const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [params.toString()]);
+  const query = asked(params, ["type", "player", "scene"], EVENTS_READ);
+  const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [query]);
   return (
-    <Page title="Game log" hint="What the game server reported: logins, finished quests, results of calls, what a scene's characters heard and said. Not the server events you plan: those are written in the lore.">
-      <div className="flex flex-wrap items-center gap-2">
-        <Filter name="type" placeholder="type: login, scene, result" params={params} setParams={setParams} />
-        <Filter name="player" placeholder="character" params={params} setParams={setParams} />
-        <Filter name="scene" placeholder="scene id" params={params} setParams={setParams} />
-      </div>
-      <Loading of={events}>{(e) => <EventsTable events={e} empty="No events match." />}</Loading>
+    <Page title="Game log" hint="What the game server reported. The server events you plan are written in the lore.">
+      <Loading of={events}>
+        {(e) => (
+          <EventsTable
+            list
+            events={e}
+            empty="No events match."
+            note={e.length >= EVENTS_READ ? `The newest ${EVENTS_READ}` : undefined}
+            before={
+              <>
+                <Filter name="player" label="Character" placeholder="Character, e.g. kira" params={params} setParams={setParams} />
+                <Filter name="scene" label="Scene" placeholder="Scene id" params={params} setParams={setParams} />
+              </>
+            }
+          />
+        )}
+      </Loading>
     </Page>
   );
 }

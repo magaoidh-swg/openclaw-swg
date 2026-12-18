@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
+import { DataList } from "@/components/data-table";
+import { Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
 import { outsidePlanets, planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
@@ -49,6 +50,7 @@ export function LorePage() {
     const next = new URLSearchParams(params);
     if (value === "all") next.delete(key);
     else next.set(key, value);
+    next.delete("page");
     setParams(next);
   };
   return (
@@ -97,38 +99,49 @@ export function LorePage() {
         {(rows) => (
           <>
             {state === "all" && where === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
-            {rows.length ? (
-            CONTENT_KINDS.filter((k) => rows.some((c) => c.kind === k)).map((kind) => (
-              <Section key={kind} title={`${kindLabel(kind)}: ${KINDS[kind].what}`}>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {rows
-                    .filter((c) => c.kind === kind)
-                    .map((c) => (
-                      <Link key={c.id} to={`/lore/${c.id}`} className="group">
-                        <Card className="h-full transition-colors group-hover:border-primary">
-                          <CardHeader>
-                            <CardTitle className="flex items-center justify-between gap-2 text-base">
-                              <span>{c.title}</span>
-                              <StateBadge state={c.state} />
-                            </CardTitle>
-                            <CardDescription>{c.summary}</CardDescription>
-                          </CardHeader>
-                          <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
-                            <Badge variant="outline">written by {authorWord(c.author)}</Badge>
-                            {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
-                            {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
-                            <span>updated {ago(c.updated)}</span>
-                          </CardContent>
-                        </Card>
-                      </Link>
-                    ))}
-                </div>
-              </Section>
-            ))
-          ) : (
-            <Empty>Nothing written yet. Write the first piece here, or ask the Writer in the Studio.</Empty>
-            )}
+            <DataList
+              // by kind, in the order the kinds are explained: a page of the list is whole sections, or the part of one that fits
+              rows={[...rows].sort((x, y) => CONTENT_KINDS.indexOf(x.kind) - CONTENT_KINDS.indexOf(y.kind))}
+              rowKey={(c) => c.id}
+              filters={[
+                { id: "kind", label: "Kind", value: (c) => c.kind, word: (k) => kindLabel(k as ContentKind) },
+                { id: "by", label: "Written by", value: (c) => authorWord(c.author) },
+              ]}
+              text={(c) => `${c.title} ${c.summary} ${c.id}`}
+              find="Title or summary, e.g. cantina"
+              empty="Nothing written yet. Write the first piece here, or ask the Writer in the Studio."
+            >
+              {(shown) =>
+                CONTENT_KINDS.filter((k) => shown.some((c) => c.kind === k)).map((kind) => (
+                  <Section key={kind} title={`${kindLabel(kind)}: ${KINDS[kind].what}`}>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {shown
+                        .filter((c) => c.kind === kind)
+                        .map((c) => (
+                          <Link key={c.id} to={`/lore/${c.id}`} className="group">
+                            <Card className="h-full transition-colors group-hover:border-primary">
+                              <CardHeader>
+                                <CardTitle className="flex items-center justify-between gap-2 text-base">
+                                  <span>{c.title}</span>
+                                  <StateBadge state={c.state} />
+                                </CardTitle>
+                                <CardDescription>{c.summary}</CardDescription>
+                              </CardHeader>
+                              <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
+                                <Badge variant="outline">written by {authorWord(c.author)}</Badge>
+                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
+                                {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
+                                <span>updated {ago(c.updated)}</span>
+                              </CardContent>
+                            </Card>
+                          </Link>
+                        ))}
+                    </div>
+                  </Section>
+                ))
+              }
+            </DataList>
           </>
         )}
       </Loading>

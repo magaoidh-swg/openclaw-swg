@@ -6,13 +6,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Page, PlayerLink } from "@/components/rows";
+import { DataTable, type Column } from "@/components/data-table";
+import { Loading, Page, PlayerLink } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -354,6 +354,49 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
 
 const ANY = "any";
 
+const TELL_COLUMNS: Column<Tell>[] = [
+  { id: "when", head: "When", sort: (t) => t.ts, first: "desc", className: "text-muted-foreground", cell: (t) => <span title={t.ts}>{when(t.ts)}</span> },
+  {
+    id: "from",
+    head: "From",
+    sort: (t) => t.from,
+    cell: (t) => (
+      <>
+        <PlayerLink player={t.from} />
+        {t.where ? <div className="text-xs text-muted-foreground">{t.where}</div> : null}
+      </>
+    ),
+  },
+  { id: "to", head: "To", sort: (t) => t.name ?? t.to, cell: (t) => t.name ?? t.to },
+  { id: "text", head: "What they wrote", headClassName: "w-1/3", className: "whitespace-normal break-words", cell: (t) => t.text || <span className="text-muted-foreground">(nothing)</span> },
+  {
+    id: "decision",
+    head: "Decision",
+    headClassName: "w-1/3",
+    className: "whitespace-normal",
+    cell: (t) => (
+      <>
+        <Badge variant={t.decision === "routed" ? "default" : "outline"}>{decisionText(t)}</Badge>
+        <div className="pt-1 text-sm text-muted-foreground">
+          {answeredHere(t) ? (
+            <Link className="underline underline-offset-4" to={`/turns?player=${encodeURIComponent(t.from)}`}>
+              Its answer, on the Turns page
+            </Link>
+          ) : t.decision === "routed" ? (
+            "Recorded only, before every name was answered here: nothing here answered it."
+          ) : (
+            `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`
+          )}
+          {t.answered && !answeredHere(t) ? ` The sender was told why at ${when(t.answered)}.` : ""}
+        </div>
+      </>
+    ),
+  },
+];
+
+/** The most tells the service gives: the list says so when it is reached. */
+const TELLS_READ = 1000;
+
 export function TellsPage() {
   const [params, setParams] = useSearchParams();
   const name = params.get("name") ?? "";
@@ -361,94 +404,60 @@ export function TellsPage() {
   const query = new URLSearchParams();
   if (name) query.set("name", name);
   if (decision) query.set("decision", decision);
-  query.set("limit", "300");
-  const tells = useLoad(() => api.get<Tell[]>(`tells?${query}`), [params.toString()]);
+  query.set("limit", String(TELLS_READ));
+  const asked = query.toString();
+  const tells = useLoad(() => api.get<Tell[]>(`tells?${asked}`), [asked]);
   const names = useLoad(() => api.names().catch(() => undefined), []);
   const pick = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value && value !== ANY) next.set(key, value);
     else next.delete(key);
+    next.delete("page");
     setParams(next);
   };
   return (
-    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it went to, and whether it was answered or refused and why. An answered tell's answer is on the Turns page.">
+    <Page title="Tells" hint="Every tell a player sent to one of this server's names.">
       {names.data && names.data.intake === "off" ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
-          <SelectTrigger className="w-52" aria-label="Name">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Every name</SelectItem>
-            {(names.data?.names ?? []).map((n) => (
-              <SelectItem key={n.name} value={n.name}>
-                {n.name}
-              </SelectItem>
-            ))}
-            {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
-          </SelectContent>
-        </Select>
-        <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
-          <SelectTrigger className="w-52" aria-label="Decision">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Routed and refused</SelectItem>
-            <SelectItem value="routed">Routed to a name</SelectItem>
-            <SelectItem value="refused">Refused</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
       <Loading of={tells}>
-        {(rows) =>
-          rows.length ? (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>When</TableHead>
-                    <TableHead>From</TableHead>
-                    <TableHead>To</TableHead>
-                    <TableHead className="w-1/3">What they wrote</TableHead>
-                    <TableHead className="w-1/3">Decision</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((t) => (
-                    <TableRow key={t.n} className="align-top">
-                      <TableCell className="text-muted-foreground" title={t.ts}>
-                        {when(t.ts)}
-                      </TableCell>
-                      <TableCell>
-                        <PlayerLink player={t.from} />
-                        {t.where ? <div className="text-xs text-muted-foreground">{t.where}</div> : null}
-                      </TableCell>
-                      <TableCell>{t.name ?? t.to}</TableCell>
-                      <TableCell className="whitespace-normal break-words">{t.text || <span className="text-muted-foreground">(nothing)</span>}</TableCell>
-                      <TableCell className="whitespace-normal">
-                        <Badge variant={t.decision === "routed" ? "default" : "outline"}>{decisionText(t)}</Badge>
-                        <div className="pt-1 text-sm text-muted-foreground">
-                          {answeredHere(t) ? (
-                            <Link className="underline underline-offset-4" to={`/turns?player=${encodeURIComponent(t.from)}`}>
-                              Its answer, on the Turns page
-                            </Link>
-                          ) : t.decision === "routed" ? (
-                            "Recorded only, before every name was answered here: nothing here answered it."
-                          ) : (
-                            `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`
-                          )}
-                          {t.answered && !answeredHere(t) ? ` The sender was told why at ${when(t.answered)}.` : ""}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          ) : (
-            <Empty>{name || decision ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}</Empty>
-          )
-        }
+        {(rows) => (
+          <DataTable
+            rows={rows}
+            rowKey={(t) => t.n}
+            columns={TELL_COLUMNS}
+            text={(t) => `${t.from} ${t.name ?? t.to} ${t.text} ${t.where ?? ""}`}
+            find="Character or words, e.g. stuck"
+            empty={name || decision ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}
+            note={rows.length >= TELLS_READ ? `The newest ${TELLS_READ}` : undefined}
+            before={
+              <>
+                <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
+                  <SelectTrigger className="w-52" aria-label="Name">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>Name: all</SelectItem>
+                    {(names.data?.names ?? []).map((n) => (
+                      <SelectItem key={n.name} value={n.name}>
+                        {n.name}
+                      </SelectItem>
+                    ))}
+                    {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
+                  </SelectContent>
+                </Select>
+                <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
+                  <SelectTrigger className="w-52" aria-label="Decision">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>Decision: all</SelectItem>
+                    <SelectItem value="routed">Routed to a name</SelectItem>
+                    <SelectItem value="refused">Refused</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            }
+          />
+        )}
       </Loading>
     </Page>
   );

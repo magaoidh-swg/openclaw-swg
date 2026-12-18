@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **One table for every list (#429).** The web application's lists share one table
+  (`apps/web/src/components/data-table.tsx`, its rules in `apps/web/src/lib/table.ts`): a text filter, a
+  select for each column with few values, headers that sort (with `aria-sort`), pages of 25, 50 or 100 rows
+  with first, previous, next and last, "26–50 of 312", and an empty state. The view is in the address, so a
+  link opens the same filter, order and page. Resources is one table of every live type on every planet,
+  filtered by planet, class, rare or leaving and text, and sorted by days left, harvesters or the lowest
+  asking price. Characters and the notes about them, Stories, Activity, Tells, Turns, Changes, Game log,
+  Given, Tickets, the News page's headlines and the Lore list use it too; the tables inside a character's, a
+  story's, a ticket's or a turn's record show the controls once they are longer than a page. The service
+  still gives each list its newest rows only (500 calls, 1,000 events or tells, 500 turns or changes), and
+  the list says so when that is reached. A link to one turn (`/turns#turn-12`) opens the page it is on.
+
 ## Server 0.48.0
 
 A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A

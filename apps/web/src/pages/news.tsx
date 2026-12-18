@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { DataTable, type Column } from "@/components/data-table";
 import { Empty, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { loginKept, loginNow, loginWords, type LoginView } from "@/lib/login";
 import { modelWords, terminalWords, waitingOf, writtenBy } from "@/lib/news";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import type { TableFilter } from "@/lib/table";
 import { NEWS_PLANETS, planetLabel } from "@/lib/words";
 
 const TEXT_MAX = 200;
@@ -74,10 +76,30 @@ function Source({ h }: { h: Headline }) {
 }
 
 function HeadlineState({ h }: { h: Headline }) {
-  if (h.state === "removed") return <Badge variant="outline">removed</Badge>;
-  if (h.state === "waiting") return <Badge variant="secondary">waits for you</Badge>;
-  return h.live ? <Badge>news</Badge> : <Badge variant="secondary">no longer news</Badge>;
+  const word = headlineState(h);
+  return <Badge variant={h.state === "removed" ? "outline" : word === "news" ? "default" : "secondary"}>{word}</Badge>;
 }
+
+/** What a headline's badge says. */
+const headlineState = (h: Headline) => (h.state === "removed" ? "removed" : h.state === "waiting" ? "waits for you" : h.live ? "news" : "no longer news");
+
+/** The headers of the list of every headline; its rows are `HeadlineRow`, which keeps what is being edited. */
+const HEADLINE_COLUMNS: Column<Headline>[] = [
+  { id: "state", head: "State", cell: () => null },
+  { id: "headline", head: "Headline, and where it came from", sort: (h) => h.text, cell: () => null },
+  { id: "where", head: "Where", sort: (h) => planetLabel(h.planet), cell: () => null },
+  { id: "written", head: "Written", sort: (h) => h.created, first: "desc", cell: () => null },
+  { id: "until", head: "News until", sort: (h) => h.expires, first: "desc", cell: () => null },
+  { id: "actions", head: "", cell: () => null },
+];
+
+const HEADLINE_FILTERS: TableFilter<Headline>[] = [
+  { id: "state", label: "State", value: headlineState },
+  { id: "where", label: "Where", value: (h) => h.planet || EVERYWHERE, word: (p) => planetLabel(p === EVERYWHERE ? "" : p) },
+  { id: "from", label: "From", value: (h) => SOURCE_WORDS[h.sourceKind] },
+];
+
+const SOURCE_WORDS: Record<Headline["sourceKind"], string> = { arc: "an arc", story: "a story", operator: "a person here", agent: "an agent", resources: "the resource report" };
 
 /** One headline's row: read, or being edited. */
 function HeadlineRow({ h, onChanged }: { h: Headline; onChanged: () => void }) {
@@ -444,31 +466,16 @@ export function NewsPage() {
                 <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
                 Show removed headlines too
               </label>
-              {data.headlines.length ? (
-                <Card>
-                  <CardContent>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>State</TableHead>
-                          <TableHead>Headline, and where it came from</TableHead>
-                          <TableHead>Where</TableHead>
-                          <TableHead>Written</TableHead>
-                          <TableHead>News until</TableHead>
-                          <TableHead />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.headlines.map((h) => (
-                          <HeadlineRow key={h.id} h={h} onChanged={news.reload} />
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
-              ) : (
-                <Empty>No headlines yet. One is written when an arc starts or a phase ends, and when a character finishes a playable story.</Empty>
-              )}
+              <DataTable
+                rows={data.headlines}
+                rowKey={(h) => h.id}
+                columns={HEADLINE_COLUMNS}
+                row={(h) => <HeadlineRow h={h} onChanged={news.reload} />}
+                filters={HEADLINE_FILTERS}
+                text={(h) => `${h.text} ${h.sourceTitle ?? ""} ${planetLabel(h.planet)}`}
+                find="Words of a headline, e.g. festival"
+                empty="No headlines yet. One is written when an arc starts or a phase ends, and when a character finishes a playable story."
+              />
             </Section>
             <Section title="How it reaches players">
               <Card>
