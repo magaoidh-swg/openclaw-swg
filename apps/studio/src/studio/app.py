@@ -1369,7 +1369,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.55.0",
+        version="0.56.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",

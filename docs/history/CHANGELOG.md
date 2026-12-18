@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.56.0
+
+**The lore says when, and for whom; the Writer is on every page.** A theme has a time and a switch that is not
+archiving, and only so many are in force at once (#486); a theme, a server event and an arc say which sides and
+levels they are for, and the service filters by them (#496); and "Ask the Writer" opens the person's one
+conversation with the Writer in a panel on every page (#481, step 1). The domain model says where six of the
+game's own systems belong (#487). Store migration 45. Read the notes of #486 and #481 below before you update a
+running server.
+
 ### A theme has a time, and a switch that is not archiving (#486)
 
 A theme is told only while it is in force: in its dates, its season each year, while an event runs, while or
