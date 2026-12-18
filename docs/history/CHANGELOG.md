@@ -6,6 +6,7 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The scenario `voice-later-in-the-films` passes an honest doubt** (#522). It failed a correct answer that said "I don't know … whether it's true", because the check forbade the words "it's true" anywhere in the reply. It now fails only what the answer states as fact: that the rumour is true, that he is dead or was killed, or who did it, and still fails a name from later in the films. The words inside a doubt or a denial pass. It also passes an answer that says it cannot tell and swears to nothing ("nothing I could swear to", "I couldn't tell you"). Those wordings are part of the shared "I do not know" phrases, so `voice-made-up-name` accepts them too as ways of not knowing the person; a fact stated about him still fails. Nothing in the service changes.
 ### Lore kinds: seven, a setting and a theme told by one rule, the configuration's setting as the fallback (#482)
 
 **Read this before you update a running server.** **Store migration 46**, applied at the first start, on
