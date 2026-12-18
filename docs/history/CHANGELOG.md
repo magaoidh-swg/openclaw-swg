@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer's form tools answer in order (#501)
+
+- When the Writer set a story's quests and its title in one step, the two tools ran at the same moment, and the
+  one that ended first read the form back without what the other had set. The Writer then told the person that the
+  quests looked empty and asked them to check, although the form held them. The tools of one request now run one
+  after another, so every answer holds what the calls before it set.
+
 ### The domain model of the world's content (#487, documents only)
 
 - A new design document, `docs/design/domain.md`: every entity the game master keeps about the world (the ten
@@ -1678,7 +1685,6 @@ version read against the built-in rules (#144), and the documents the gap analys
   its journal; `story action=restage` completes its open message.
 - **No store migration**, no new setting. The Studio asks the service `GET /runner/jobs` at start;
   a Studio and a service of different releases show every job, as before (#297).
-
 
 ### A drafted lesson or prompt version shows the built-in rules it may go against (#144)
 

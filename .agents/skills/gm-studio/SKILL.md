@@ -146,7 +146,7 @@ them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the name
 `test_the_form_tools_of_a_request` holds it to that list: a new form tool is added to both, and
 nothing that saves, approves, starts or publishes ever is.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
-Studio's side, headless Edge on the page's).
+Studio's side, a headless browser on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
@@ -174,6 +174,10 @@ Studio's side, headless Edge on the page's).
     (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`, 40: an arc is written row by row, a call
     each). A turn that runs out of steps is not posted again and waits until `STUDIO_FORM_WAIT_S`
     ends it.
+  - **A model may call two form tools in one step, and the page runs them one after another**
+    (`inOrder` in `apps/web/src/lib/in-order.ts`, used by the box): each answers with the form
+    read back, and started together the one that ends first answers without what the other set,
+    which the Writer then reports to the person as a fault of the form.
 - **A turn with many form tool calls** (an arc: `test_an_arc_is_filled_in_row_by_row_in_one_turn`)
   is still one turn: each call ends a request, the page's answer begins the next, and a refused
   call is told to the model as a failed tool call so that it makes it again. The Writer is told
