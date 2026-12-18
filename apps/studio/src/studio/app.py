@@ -39,9 +39,10 @@ from studio.agent import (
 )
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import RUNNER_KEY_SHARED, Settings, runner_key_shared, runner_secret
-from studio.db import Conversation, Database, Message
+from studio.db import FORM_PART, Conversation, Database, Message
 from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
 from studio.forms import (
+    FORM_ASK_KEPT,
     Ended,
     Failed,
     FormState,
@@ -1250,7 +1251,14 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             )
             for message in earlier
         ]
-        await db.add_message(conversation.id, "user", prompt, [])
+        # an ask from a form's box is marked as one: a conversation of such asks only is not listed (#480)
+        from_form: list[JsonValue] = (
+            [FORM_PART | {"kind": body.form.kind}] if page_tools and body.form is not None else []
+        )
+        await db.add_message(conversation.id, "user", prompt, from_form)
+        if from_form:
+            # the forms' own housekeeping: nobody sees these conversations, so nobody would ever delete one
+            await db.forget_form_asks(datetime.now(UTC) - FORM_ASK_KEPT)
         if not earlier:
             await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])
 

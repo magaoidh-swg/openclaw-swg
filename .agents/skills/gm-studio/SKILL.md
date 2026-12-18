@@ -196,6 +196,14 @@ Studio's side, headless Edge on the page's).
   with a result for every tool call of the message, the game master's included: only the ids of this
   turn's form tool calls are taken (`FormTurn.calls`). A tool that threw arrives as
   `output.type` `error-text` or `error-json`, and the Writer reads it as a failed call.
+- **A box's asks are a conversation nobody lists** (#480). The chat route stores the message of a turn
+  that comes with a form with the part `FORM_PART` (`db.py`); `ONLY_FORM_ASKS` is the one rule for
+  "every ask in it came from a form": `list_conversations` leaves such a conversation out and
+  `forget_form_asks` removes it `FORM_ASK_KEPT` (a day) after its last ask, called when the next ask
+  from a form is stored. There is no column for it: a turn says where it came from, a conversation
+  does not, so a conversation that also holds a message typed on the Studio page is a person's. The
+  page gives up a box's conversation after half that time (`apps/web/src/lib/form-ask.ts`, held to
+  `FORM_ASK_KEPT` by `packages/web/form-ask.test.ts`).
 - **One turn, however many requests**: stored once and its model use recorded once, by the turn's
   own task as it ends, without the time the page took. A page that never answers ends it after
   `STUDIO_FORM_WAIT_S` (120 seconds), and it is still stored; an answer that comes later gets 409

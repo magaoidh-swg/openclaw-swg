@@ -479,7 +479,9 @@ call (`set_story`: every quest with its steps), which a refusal makes the model 
 so the model for **Writing a story** must hold a long, nested call together. **Suggest** beside a
 field is a turn of the same chat with the model of **Suggesting a value for one field**, whatever kind
 of entry the form holds. Where the model streams its
-thinking, the box shows it folded, as the Studio page does.
+thinking, the box shows it folded, as the Studio page does. The asks from a form are not among the
+Studio page's conversations: the Studio keeps a box's asks for a day after the last one and then
+removes them, and every one stays counted on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the
