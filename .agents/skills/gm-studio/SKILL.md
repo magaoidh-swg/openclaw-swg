@@ -132,8 +132,11 @@ source for how Strands is used, and this skill does not repeat it.
 
 Every form of the Lore, for a new entry and a saved one, and the News page's headline form have a
 box, **Describe what you want**: the Writer fills in the form, the person reads it, edits it and
-saves it (issue #433). The Writer does that with a form tool,
-`set_fields`, which is not the game master's: assistant-ui runs it in the page, on the form's state.
+saves it (issue #433). The Writer does that with form tools (`set_fields`, and on an arc's form
+the eight of `apps/web/src/lib/arc-tools.ts`), which are not the game master's: assistant-ui runs
+them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the names one by one, and
+`test_the_form_tools_of_a_request` holds it to that list: a new form tool is added to both, and
+nothing that saves, approves, starts or publishes ever is.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
 Studio's side, headless Edge on the page's).
 
@@ -160,7 +163,21 @@ Studio's side, headless Edge on the page's).
   - **One of the game master's tool calls is streamed only with its result** on a form's turn
     (`FormTurn.held`): a call left open in the message would hold the page back for ever.
   - `maxSteps` of the page's runtime is 2 unless set: each form tool call is a step
-    (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`).
+    (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`, 40: an arc is written row by row, a call
+    each). A turn that runs out of steps is not posted again and waits until `STUDIO_FORM_WAIT_S`
+    ends it.
+- **A turn with many form tool calls** (an arc: `test_an_arc_is_filled_in_row_by_row_in_one_turn`)
+  is still one turn: each call ends a request, the page's answer begins the next, and a refused
+  call is told to the model as a failed tool call so that it makes it again. The Writer is told
+  that a row is named by its number in the form read back and that the numbers move
+  (`form_rules`). The form's fields and a form tool's answer are cut at `FIELD_SHOWN_MAX` and
+  `ANSWER_MAX` in `forms.py`: an arc's phases with their rows are one field, so the cuts are above
+  what an arc's details (8000 characters) read back as. The page cuts a long text itself.
+- **Thinking on a form's turn** is forwarded as on any chat turn (`Thought` → `append_reasoning`)
+  and never stored; the box draws it folded. To see it without a model, the scripted model of
+  `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
+  `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
+  `agent.py` reads.
 - **What the second request carries.** The conversation again, ending in
   `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
   with a result for every tool call of the message, the game master's included: only the ids of this

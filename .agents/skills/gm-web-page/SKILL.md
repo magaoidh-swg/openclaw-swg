@@ -236,6 +236,33 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   - **It asks the check with stand-ins** (`standIn`) for an empty title, summary or text:
     `checkContent` throws on the first thing wrong, an empty title is the first, and the check
     would never reach what the tool set.
+- **A tool for rows of a form** (an arc's: `apps/web/src/lib/arc-tools.ts`, the pattern for the
+  next one). What was learned writing them:
+  - Cut the arguments from `CONTENT_FORM.schema` (`…arc.phases.items.properties`), never a limit or
+    a list of choices of your own; a row is named by its number in the form read back, from 1, and
+    the number's range is the schema's own limit. Leave out a field the form has no control for (a
+    world change's `onMap`): the Writer must not set what the person cannot see.
+  - Build with the functions of `form-changes.ts` and `schedule.ts`, then run the form's rules
+    (`arcProblems`) and keep only the problems of the rows the call set: every problem of a row
+    that is the call's whole (a phase added, the rewards set), and for a row it changed only the
+    problems that were not there before the call. The entry's own three fields are `set_fields`'.
+  - A tool chooses nothing for the Writer. The form's own select starts a push on the war score
+    with a side and shows a weather that is not in the data yet; a tool that did the same would
+    put a value nobody chose into the form. Leave it empty and let the rule ask for it.
+  - A function that drops what does not fit (`outcomesChanged` drops an outcome the arc does not
+    have) must not do it in silence for a tool: compare what was asked with what came out, and
+    refuse with the reason.
+  - The tool says what it did in its own words (`Built.line`: "Added phase 2: The siege."); the
+    page writes that line under the box and gives it to the Writer with the form read back
+    (`didAnswer`).
+- **Rows in the form's state** (`form-state.ts`): a phase's own fields, its rewards and each of its
+  world changes are a part each (`data.phases.1`, `data.phases.1.rewards`, `data.phases.1.world.0`),
+  so one row is marked and one row is taken back. Rows are named by their number, and that has two
+  consequences that are code, not hope (`movedRows`): taking back a step that added or removed a row
+  takes back the later steps on that row and the ones after it; and once a person added or removed
+  a row, the Writer's earlier steps on the rows from there on are `stale` and lose Undo. A row that
+  only moved keeps the mark it had. A new kind of row needs its parts in `partsOf` and `restored`
+  and its list in `movedRows`, with a test for each of the three.
 - **A rule the form enforces by not letting a person type further** (a `maxLength`, a list's row
   count) does not hold for a value a tool sets. Write it into the rules file as well
   (`CAST_KNOWS` in `lore-form.ts`), and read the same constant in the field.
@@ -255,7 +282,7 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   details (a phase changed, a reward's kind, a world change's kind, the outcomes): a button of the form
   and a form tool call the same function, so write a new change there and not in a component.
   `form-state.ts` is the entry with the steps the Writer made, each keeping the parts it changed
-  (`title`, `where`, `data.phases`) for an undo, the marks, the form as a save is sent it (`entryOf`)
+  (`title`, `where`, `data.audience`, one row of an arc) for an undo, the marks, the form as a save is sent it (`entryOf`)
   and the form read back for the Writer (`readBack`).
 - **A test in `packages/web/` cannot import `zustand`**, nor anything else of `apps/web/package.json`:
   the root's checks install the root's packages only, so the import fails in CI's `check` job while it

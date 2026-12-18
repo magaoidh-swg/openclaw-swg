@@ -3325,8 +3325,9 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 The other way round from the chat: the person has the form open and stays in it (issue #433). On
 every form of the Lore, for a new entry and for a saved one, and on the News page's form for a
 headline, a box, **Describe what you want**, sends a turn to the Studio with the form as it is now
-and the form's tools, which the page runs itself. So far there is one, `set_fields`. The box is
-there only on a server that has the Studio, and only while it answers.
+and the form's tools, which the page runs itself: `set_fields` on every form, and on an arc's form
+eight more for its rows (the table below). The box is there only on a server that has the Studio,
+and only while it answers.
 
 ```mermaid
 sequenceDiagram
@@ -3357,16 +3358,27 @@ sequenceDiagram
 | What a form tool does | Always the same four things. It builds the form that would result, in a function with no React. It runs the form's own rules on what it set, the ones a typed value goes through. It asks the check that saves nothing about the form that would result. Refused: the form is not touched and the answer lists what is wrong. Taken: the form is set and the answer is the form read back |
 | What a call is refused for | What the call made wrong. A form that is not finished is refused by the check before the call as well (a new arc has no phases yet), so the page asks the check about the form as it is too, and refuses the call only for a problem that was not there before; the rest is reported to the Writer as what the form still lacks. An empty title, summary or text is given a stand-in for the question, because the check stops at the first thing wrong with an entry's shape and an empty title is the first. One gap is left: a shape problem that was there before hides a later one the call made, until the first is fixed. The save checks the entry as it is, in full |
 | What `set_fields` sets | By the kind of entry the form holds: the title, the summary and the text of every kind; where it applies, for the kinds that take it; the dates of an event and of an arc; a place's planet and point; what a character appears as, its bearing and what it knows; an event's holiday and its attendance; who an arc is for. On the News page: the headline, where it is news and for how many days. Its arguments are cut from the one description below, and this server's planets reach the model as the list to choose from |
-| What the person sees of a call | One line in words under the box, never the arguments: "Set the title and the summary.", "Refused: the game has no creature …". A field the Writer set carries the mark **Set by the Writer** until the person changes it, takes the call back or saves |
+| What an arc's tools set | A row each, named by its number in the form read back (1 is the first). `add_phase`, `change_phase`, `remove_phase`: a phase's title, its text and when it ends; `add_phase` takes what the phase pays and puts into the world as well, when the Writer has it whole. `add_world_change`, `change_world_change`, `remove_world_change`: one thing a phase puts into the world. `set_rewards`: what a phase pays, the whole list. `set_arc_plan`: how the arc can end and which outcome its last phase gives, when it runs, and the resource market it starts from; each one given replaces the whole of it. They build the arc with the functions a person's click goes through, so a phase changed by either has the same shape, and only the last phase gives an outcome. Their arguments are cut from the same description; this server's planets and war regions reach the model as the lists to choose from. A world change's place on the planetary map has no control in the form, so no tool sets it |
+| What the person sees of a call | One line in words under the box, never the arguments: "Set the title and the summary.", "Added phase 2: The siege.", "Set what phase 2 pays: 1 reward.", "Refused: the game has no creature …". A field the Writer set carries the mark **Set by the Writer** until the person changes it, takes the call back or saves; in an arc a phase, its rewards, each world change, the outcomes and the schedule are marked by themselves |
+| What the person sees of its thinking | Where the model streams any: one folded line, **Reasoning**, above the lines of the request, closed until it is clicked, as the Studio page's chat shows it. It is shown as it happens and stored nowhere |
 | Where the form is held | In a store outside React (`apps/web/src/lib/form-store.ts`), so a form tool changes it from outside any component. Every change is a function with no React and no store: what a control does to the entry's details (`form-changes.ts`), and what the Writer's change keeps (`form-state.ts`) |
-| What the person can take back | Each change the Writer made is a step that keeps the parts of the entry it changed as they were: a field of the form, or one of the entry's details by its name. **Undo** on a line takes that step back and leaves what was typed elsewhere; a later step that set the same part goes with it. **Undo all** takes back the whole request. A save forgets the steps and the marks |
+| What the person can take back | Each change the Writer made is a step that keeps the parts of the entry it changed as they were: a field of the form, one of the entry's details by its name, or in an arc one row (a phase's own fields, its rewards, one world change). **Undo** on a line takes that step back and leaves what was typed elsewhere; a later step that set the same part goes with it. **Undo all** takes back the whole request. A save forgets the steps and the marks |
+| Rows are named by their number | So a row that comes or goes moves the ones after it. Taking back a step that added or removed a row takes back the later steps on that row and the ones after it in its list. Once a person added or removed a row, the Writer's earlier steps on that row and the ones after it keep their lines and lose **Undo**, with the reason beside them: what they kept names other rows now |
 | One description of a form's fields | `packages/core/content-form.ts`, from the constants the checks use: an entry's own fields, when it runs and where it applies, an arc's and the other kinds' details, and a headline of the news. The form's rules, the Writer's `draft` tool and `set_fields` read it, and a test tries each bound against the save's check |
 | The check that saves nothing | `POST /api/content/check` runs what the save runs before it writes, and answers its refusal and the game names it could not confirm. With no game, or no catalog to ask, every name is "not confirmed" with the reason. `POST /api/news/check` is the same for a headline: the News page's save runs one function and then stores, the check runs it and stops |
 | What the Writer is told of the form | The kind of entry, the id of a saved one, and the fields as they are now. For a saved entry: change only what was asked for. For a headline: nothing is published by you |
 | What a restart loses | A Studio restarted while a turn waits for the page loses that turn: the page says so in a sentence. The form is in the browser and is untouched |
 
-A story's quests and an arc's phases, world changes, rewards and plan are not set by `set_fields`:
-they are the form tools of the later steps of issue #433, as is a suggestion for one field.
+A story's quests are not set by any of these: `set_story` is the form tool of the next step of
+issue #433, and a suggestion for one field the one after.
+
+The test that an arc can be written this way is in `drivers/swg-source/story.test.ts` ("the Writer
+fills in an arc's form"): against the made-up game, a script of calls as a model makes them, run as
+the page runs them with the service's real check, builds an arc from one paragraph. A creature, a
+point and an item the game does not have are refused with the game's own reason and set again from
+it, nothing is stored until the save route is called, and the saved arc is what the form held. The
+Studio's half of the loop (the calls reach the page one after another in one turn) is
+`apps/studio/tests/test_forms.py`.
 
 ### Where a lore entry applies
 

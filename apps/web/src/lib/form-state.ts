@@ -6,10 +6,16 @@
 //   Undo on a step          → undone   → what that step set is as it was before; what else was typed stays
 //   the entry is saved      → saved    → the steps and the marks are forgotten
 //
-// A step keeps only the parts of the entry it changed (a part is one field of the form, or one of the entry's
-// details by its name: `title`, `where`, `data.phases`). Taking a step back puts those parts back and leaves the
-// rest, so what a person typed elsewhere meanwhile is kept. A later step that set the same part is taken back with
-// it: its value was built on the one that goes.
+// A step keeps only the parts of the entry it changed (a part is one field of the form, one of the entry's
+// details by its name, or one row of an arc's phases: `title`, `where`, `data.audience`, `data.phases.1.world.0`).
+// Taking a step back puts those parts back and leaves the rest, so what a person typed elsewhere meanwhile is kept.
+// A later step that set the same part is taken back with it: its value was built on the one that goes.
+//
+// Rows are named by their number, so a row that comes or goes moves the ones after it in its list (the phases, or
+// one phase's world changes):
+//   - taking back a step that added or removed a row takes back every later step on that row or one after it;
+//   - once a person added or removed a row, the Writer's earlier steps on that row or one after it can no longer
+//     be taken back: the rows they name are other rows now. The lines stay, without Undo.
 //
 // No React, no store and nothing that reads or writes: the store is form-store.ts. Tested in
 // packages/web/form-state.test.ts.
@@ -49,27 +55,110 @@ export function entryOf(draft: LoreDraft, id?: string) {
 /** The fields of the form that are a part each. The entry's details are a part for each name they hold. */
 const FIELDS = ["title", "summary", "text", "starts", "ends", "where"] as const;
 
+/**
+ * An arc's phases are cut finer than one part, because a person reads them as rows: a phase's own fields
+ * (`data.phases.0`), its rewards (`data.phases.0.rewards`) and each of its world changes (`data.phases.0.world.1`).
+ * So one row is marked, and one row is taken back.
+ */
+const ROW = /^data\.phases\.(\d+)(?:\.(rewards)|\.world\.(\d+))?$/;
+
+/**
+ * The rows a change from these parts to those moved, as a test of a part; undefined when no row came or went.
+ * A phase that comes or goes moves every phase from the first one the change touched, with their rows; a world
+ * change that comes or goes moves the world changes of its phase from the first one touched.
+ */
+function movedRows(from: Kept, to: Kept): ((part: string) => boolean) | undefined {
+  let phase = Number.POSITIVE_INFINITY;
+  let phaseMoved = false;
+  const worlds = new Map<number, { from: number; moved: boolean }>();
+  for (const part of Object.keys(from)) {
+    const row = ROW.exec(part);
+    // a phase's rewards are one part, whole: no row of them has a number
+    if (!row || row[2]) continue;
+    const gone = from[part] === null || to[part] === null;
+    const i = Number(row[1]);
+    if (row[3] === undefined) {
+      phase = Math.min(phase, i);
+      phaseMoved ||= gone;
+    } else {
+      const world = worlds.get(i) ?? { from: Number.POSITIVE_INFINITY, moved: false };
+      worlds.set(i, { from: Math.min(world.from, Number(row[3])), moved: world.moved || gone });
+    }
+  }
+  const first = phaseMoved ? phase : Number.POSITIVE_INFINITY;
+  if (!phaseMoved && ![...worlds.values()].some((world) => world.moved)) return undefined;
+  return (part) => {
+    const row = ROW.exec(part);
+    if (!row) return false;
+    const i = Number(row[1]);
+    if (i >= first) return true;
+    const world = worlds.get(i);
+    return world?.moved === true && row[3] !== undefined && Number(row[3]) >= world.from;
+  };
+}
+
+const isRows = (value: unknown): value is Array<Record<string, unknown>> => Array.isArray(value) && value.every((one) => isRecord(one) && (one.world === undefined || Array.isArray(one.world)));
+
 /** Each part of the entry, as JSON text: two entries hold the same in a part when the texts are equal. */
 export function partsOf(draft: LoreDraft): Record<string, string> {
   const parts: Record<string, string> = {};
   for (const field of FIELDS) parts[field] = JSON.stringify(draft[field]);
-  for (const [key, value] of Object.entries(detailsOf(draft.data))) parts[`data.${key}`] = JSON.stringify(value);
+  for (const [key, value] of Object.entries(detailsOf(draft.data))) {
+    if (key !== "phases" || !isRows(value)) {
+      parts[`data.${key}`] = JSON.stringify(value);
+      continue;
+    }
+    value.forEach((phase, i) => {
+      const { rewards, world, ...own } = phase;
+      parts[`data.phases.${i}`] = JSON.stringify(own);
+      if (rewards !== undefined) parts[`data.phases.${i}.rewards`] = JSON.stringify(rewards);
+      (Array.isArray(world) ? world : []).forEach((change, n) => (parts[`data.phases.${i}.world.${n}`] = JSON.stringify(change)));
+    });
+  }
   return parts;
 }
 
 /** What a step keeps: each part it changed, as it was before. `null`: the entry's details did not hold it. */
 export type Kept = Record<string, string | null>;
 
+/** A phase while its parts are put back: `own` undefined when the phase goes. */
+interface Row {
+  own: Record<string, unknown> | undefined;
+  rewards: unknown;
+  world: unknown[];
+}
+const GONE = Symbol("gone");
+
 /** The entry with these parts as they are kept; every other part as it is. */
 export function restored(draft: LoreDraft, kept: Kept): LoreDraft {
   const next: Record<string, unknown> = { ...draft };
   let details: Details | undefined;
+  let rows: Row[] | undefined;
   for (const [part, value] of Object.entries(kept)) {
-    if (part.startsWith("data.")) {
+    const row = ROW.exec(part);
+    if (row) {
+      details ??= { ...detailsOf(draft.data) };
+      rows ??= (isRows(details.phases) ? details.phases : []).map(({ rewards, world, ...own }) => ({ own, rewards, world: Array.isArray(world) ? [...(world as unknown[])] : [] }));
+      const at = Number(row[1]);
+      const phase = (rows[at] ??= { own: undefined, rewards: undefined, world: [] });
+      const held = value === null ? undefined : (JSON.parse(value) as unknown);
+      if (row[2]) phase.rewards = held;
+      else if (row[3] !== undefined) phase.world[Number(row[3])] = value === null ? GONE : held;
+      else phase.own = value === null ? undefined : (held as Record<string, unknown>);
+    } else if (part.startsWith("data.")) {
       details ??= { ...detailsOf(draft.data) };
       if (value === null) delete details[part.slice(5)];
       else details[part.slice(5)] = JSON.parse(value) as unknown;
     } else if (value !== null) next[part] = JSON.parse(value) as unknown;
+  }
+  if (details && rows) {
+    const phases = rows.flatMap((row) => {
+      if (!row?.own) return [];
+      const world = row.world.filter((change) => change !== GONE && change !== undefined);
+      return [{ ...row.own, ...(row.rewards !== undefined ? { rewards: row.rewards } : {}), ...(world.length ? { world } : {}) }];
+    });
+    if (phases.length) details.phases = phases;
+    else delete details.phases;
   }
   if (details) next.data = Object.keys(details).length ? dataOf(details) : "";
   return next as unknown as LoreDraft;
@@ -90,6 +179,8 @@ export interface Step {
   set: Kept;
   refused: boolean;
   undone: boolean;
+  /** A person has since added or removed a row before one it changed: it can no longer be taken back. */
+  stale?: true;
 }
 
 export interface FormState<D = LoreDraft> {
@@ -106,6 +197,8 @@ export interface FormState<D = LoreDraft> {
 export interface Shape<D> {
   partsOf: (draft: D) => Record<string, string>;
   restored: (draft: D, kept: Kept) => D;
+  /** For an entry with rows named by their number: the rows a change from parts to parts moved, as a test of a part; undefined when it moved none. */
+  moved?: (from: Kept, to: Kept) => ((part: string) => boolean) | undefined;
 }
 
 /** A form whose entry is a flat record of fields: each field is a part. */
@@ -120,7 +213,7 @@ export function flatShape<D extends object>(): Shape<D> {
 export const asked = <D>(state: FormState<D>): FormState<D> => ({ ...state, turn: state.turn + 1 });
 
 /** Can this step be taken back? */
-export const canUndo = (step: Step): boolean => !step.refused && !step.undone;
+export const canUndo = (step: Step): boolean => !step.refused && !step.undone && !step.stale;
 
 /** Is there anything of this request to take back? */
 export const canUndoTurn = <D>(state: FormState<D>, turn: number = state.turn): boolean => state.steps.some((step) => step.turn === turn && canUndo(step));
@@ -153,7 +246,9 @@ export function formOf<D>(shape: Shape<D>) {
     for (const part of parts) {
       const last = [...steps].reverse().find((step) => canUndo(step) && part in step.set);
       const left = last?.set[part];
-      if (typeof left === "string" && left === is[part]) marks[part] = left;
+      // a row the step only moved (another went or came before it) is marked as it was where it stood, not as one the step set
+      const onlyMoved = last !== undefined && shape.moved?.(last.kept, last.set)?.(part) === true && Object.values(last.kept).includes(left ?? null);
+      if (typeof left === "string" && left === is[part] && (!onlyMoved || Object.values(state.marks).includes(left))) marks[part] = left;
       else delete marks[part];
     }
     return marks;
@@ -165,16 +260,25 @@ export function formOf<D>(shape: Shape<D>) {
     if (from < 0) return state;
     const kept: Kept = {};
     const taken = new Set<number>();
+    // taking back a step that added or removed a row moves the rows after it: later steps on those rows go with it
+    const moves: Array<(part: string) => boolean> = [];
     for (const step of state.steps.slice(from)) {
       if (!canUndo(step)) continue;
-      if (step.id !== id && !Object.keys(step.kept).some((part) => part in kept)) continue;
+      const parts = Object.keys(step.kept);
+      if (step.id !== id && !parts.some((part) => part in kept || moves.some((moved) => moved(part)))) continue;
       taken.add(step.id);
+      const moved = shape.moved?.(step.set, step.kept);
+      if (moved) moves.push(moved);
       // the oldest of the steps taken back says what the part held before all of them
       for (const [part, value] of Object.entries(step.kept)) if (!(part in kept)) kept[part] = value;
     }
     const draft = shape.restored(state.draft, kept);
     const steps = state.steps.map((step) => (taken.has(step.id) ? { ...step, undone: true } : step));
-    return { ...state, draft, steps, marks: marksAfter(state, draft, steps, Object.keys(kept)) };
+    const marks = marksAfter(state, draft, steps, Object.keys(kept));
+    // a row that moved up when the one before it went is no longer the row that was marked
+    const is = shape.partsOf(draft);
+    for (const part of Object.keys(marks)) if (is[part] !== marks[part]) delete marks[part];
+    return { ...state, draft, steps, marks };
   }
 
   return {
@@ -183,11 +287,15 @@ export function formOf<D>(shape: Shape<D>) {
     /** A person changed fields of the form: what they changed is no longer marked as the Writer's. */
     typed(state: FormState<D>, patch: Partial<D>): FormState<D> {
       const draft = { ...state.draft, ...patch };
-      const touched = Object.keys(changed(state.draft, draft).kept);
-      if (!touched.some((part) => part in state.marks)) return { ...state, draft };
+      const { kept, set } = changed(state.draft, draft);
+      const touched = Object.keys(kept);
+      // rows moved under the Writer's earlier steps: what those kept names other rows now
+      const moved = shape.moved?.(kept, set);
+      const steps = moved ? state.steps.map((step) => (canUndo(step) && Object.keys(step.kept).some(moved) ? { ...step, stale: true as const } : step)) : state.steps;
+      if (!touched.some((part) => part in state.marks)) return { ...state, draft, steps };
       const marks = { ...state.marks };
       for (const part of touched) delete marks[part];
-      return { ...state, draft, marks };
+      return { ...state, draft, steps, marks };
     },
 
     /** The Writer set values: the form is `next`, and what it replaced is kept. A call that changed nothing is still a step. */
@@ -224,7 +332,7 @@ export function formOf<D>(shape: Shape<D>) {
 export type Form<D> = ReturnType<typeof formOf<D>>;
 
 /** The lore entry's form. */
-export const loreForm = formOf<LoreDraft>({ partsOf, restored });
+export const loreForm = formOf<LoreDraft>({ partsOf, restored, moved: movedRows });
 export const { started, typed, written, refusedStep, undone, undoneTurn, saved } = loreForm;
 
 // ---------------------------------------------------------------- the form read back

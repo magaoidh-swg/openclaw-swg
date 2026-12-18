@@ -1,6 +1,7 @@
 // "When it runs": an arc's schedule on the Lore page, in dates, numbers and pickers. The service
 // checks it when it is saved and again when it is approved; nothing here is JSON a person types.
 import { useMemo, useState } from "react";
+import { WriterMark } from "@/components/writer-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,14 +71,20 @@ export function WhenItRuns({
   return (
     <div className="flex flex-col gap-3 rounded-lg border p-3 text-sm">
       <div>
-        <Label>When it runs</Label>
+        <span className="flex items-baseline gap-2">
+          <Label>When it runs</Label>
+          <WriterMark part="data.schedule" />
+        </span>
         <p className="text-xs text-muted-foreground">
 Optional. Once the arc is on the roadmap, it starts by itself when all of this is true. Times are your browser&apos;s.
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="not-before">Not before</Label>
+          <span className="flex items-baseline gap-2">
+            <Label htmlFor="not-before">Not before</Label>
+            <WriterMark part="starts" />
+          </span>
           <Input id="not-before" type="datetime-local" value={starts} onChange={(e) => onStarts(e.target.value)} />
         </div>
         <div className="flex flex-col gap-1.5">
@@ -86,7 +93,10 @@ Optional. Once the arc is on the roadmap, it starts by itself when all of this i
           <Why>{why("data.schedule.startBy")}</Why>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="end-by">End by (it expires then)</Label>
+          <span className="flex items-baseline gap-2">
+            <Label htmlFor="end-by">End by (it expires then)</Label>
+            <WriterMark part="ends" />
+          </span>
           <Input id="end-by" type="datetime-local" aria-invalid={why("ends") !== undefined} value={ends} onChange={(e) => onEnds(e.target.value)} />
           <Why>{why("ends")}</Why>
         </div>
