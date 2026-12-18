@@ -5,10 +5,12 @@ import { AS_BEFORE } from "../../packages/core/ruleset.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
-import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
+import { offeredNow, runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
 import { policyNow, roleContext, saveMode } from "../../packages/core/modes.ts";
 import { insideModes } from "../../packages/core/roles.ts";
+import { groupOf, mustStay, switchedOffRefusal } from "../../packages/core/agent-tools.ts";
+import { narrowed } from "../../packages/core/agent-tools-now.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
@@ -63,6 +65,29 @@ describe("the Core3 modes", () => {
     expect(STAFF.forStaff).toBe(true);
     // the developer asks a person by default: before approvals these calls needed the owner's yes as an argument
     expect(DEVELOPER.policy).toBe("risky");
+  });
+
+  it("a tool switched off for the Sandbox (#427) is held by the same code as on SWG Source: off its list, refused in a turn, and every tool has a heading", async () => {
+    const { staff, store, inTurn, game } = await boot();
+    expect(narrowed(BOOK).map((r) => r.name)).toEqual(["staff"]);
+    for (const tool of STAFF.tools as readonly string[]) expect(groupOf(BOOK, tool), tool).not.toBe("other");
+    expect(Object.fromEntries(["inspect", "grant", "player", "spawn"].map((t) => [t, groupOf(BOOK, t)]))).toEqual({ inspect: "reads", grant: "gifts", player: "characters", spawn: "world" });
+    expect(mustStay(STAFF)).toEqual({});
+    const mine = (...gone: string[]) => (STAFF.tools as readonly string[]).filter((t) => !gone.includes(t)).sort();
+    expect((await offeredNow(staff)).tools.map((t) => t.name).sort()).toEqual(mine());
+    await (await store()).setSetting("agent.tools.off.staff", JSON.stringify(["grant", "console"]), "operator", "2026-12-11T00:00:00.000Z");
+    const told = await offeredNow(staff);
+    expect(told.tools.map((t) => t.name).sort()).toEqual(mine("grant"));
+    expect(told.instructions).not.toMatch(/Your tools are [^.]*\bgrant\b/);
+    const refused = await inTurn("Ann", "grant", { player: "Ann", kind: "credits", count: 100 });
+    expect(refused.text).toBe(`error: ${switchedOffRefusal("grant")}`);
+    expect(game.online.get("Ann")?.cash).toBe(500);
+    expect(await (await store()).approvals({})).toEqual([]);
+    // what is on is as it was
+    expect((await inTurn("Ann", "inspect", { player: "Ann" })).isError).toBe(false);
+    // switched back on, it gives again
+    await (await store()).setSetting("agent.tools.off.staff", undefined, "operator", "2026-12-11T00:01:00.000Z");
+    expect((await inTurn("Ann", "grant", { player: "Ann", kind: "credits", count: 100 })).text).not.toMatch(/switched off/);
   });
 
   it("reads are known, and anything else is a change", () => {

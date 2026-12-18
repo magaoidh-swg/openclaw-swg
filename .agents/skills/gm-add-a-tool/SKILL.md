@@ -36,6 +36,7 @@ what is stored by tool name (migration 40 moved the lessons of `canon` to `lore`
 | 2 | `drivers/swg-source/tool-docs.ts`, `TOOL_DOCS` | `when` (the use case, 20 characters or more) and at least one example whose arguments fit the schema. `docProblems` in `packages/core/tool-docs.ts` checks it |
 | 3 | `docs/tools/swg-source.md` | Generated. `UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts`, and commit it |
 | 4 | `drivers/swg-source/roles.ts` | Add the tool to each role that holds it (`tools`). The developer holds all. A value of an argument only some roles may use goes in `only`; what a role may never do with it goes in the driver's `BOOK.more` (the rules every driver's modes share are `refusal` in `packages/core/roles.ts`), never in the role's prompt. The support role needs nothing more to be held to its ticket: `refusal` refuses every change of its that is not a call of a ticket's approved plan (`packages/core/ticket.ts`), and a plan is checked against `refusal` when it is written. A tool as good as a shell goes in `OPERATOR_BLOCKED` |
+| 4a | The same file, `TOOL_GROUP` | What the tool is, for the heading it stands under in an agent's list of tools on the Rules page (issue #427; the headings are `TOOL_GROUPS` in `packages/core/agent-tools.ts`). Not needed for a tool that gives (`BOOK.gives`) or that only reads (step 5): `groupOf` knows those. `roles.test.ts` fails on a tool of an agent that reads as "Other". A person can switch the tool off for an agent under the Custom profile: nothing to write for that, `roleView` in `packages/core/roles.ts` holds it for every tool. A tool an agent cannot work without goes into `mustStay` in `packages/core/agent-tools.ts`, with the reason the page shows |
 | 5 | `drivers/swg-source/changes.ts` | A tool is a **change** until it is listed as a read: `READ_TOOLS` for a tool that only reads, `READ_ACTIONS` for its reading actions. Until then it is parked under the policy "all", QA may use it on test characters only, and support may make it only as a call of a ticket's plan |
 | 6 | The same file, `PLAYER_ARGS` | Name the character it acts on `player`, `to` or `target`. A role's target rule reads those three; `roles.test.ts` fails on an argument that looks like one and is not |
 | 7 | `drivers/swg-source/names.ts`, `TOOL_NAMES`, and `NAMES_CHECKED` in `tools.ts` | A tool that names game data (a creature, an item, a quest, a template) gets a function that lists the names it uses, and a line saying which. They are then looked up in the game's tables before the tool runs. Do not look a name up inside the tool, and do not leave it to the game's refusal. A kind of name the game has no table for is said so in the design document ("A name is checked before anything is sent"). `names.test.ts` holds the two lists together |
@@ -87,8 +88,8 @@ The Tools page of the web application draws a tool's form from its schema
 ## 6. Core3
 
 `drivers/core3/tools.ts` (or `drivers/core3/staff.ts` for a typed tool a turn may hold) and
-`drivers/core3/tool-docs.ts` follow steps 1 to 3; then `drivers/core3/roles.ts` (`STAFF.tools`, and
-`changesSomething` for a tool that only reads), `needsApproval` or `needsPerson` for a risky
+`drivers/core3/tool-docs.ts` follow steps 1 to 3; then `drivers/core3/roles.ts` (`STAFF.tools`,
+`changesSomething` for a tool that only reads, and `TOOL_GROUP` as in step 4a), `needsApproval` or `needsPerson` for a risky
 action, and the gift keeper (`packages/core/gifts.ts`) for anything given. Core3 has no lore,
 stories, tickets or arcs. Two drivers give a tool the same name only when it behaves the same
 ([architecture](../../../docs/design/architecture.md)).

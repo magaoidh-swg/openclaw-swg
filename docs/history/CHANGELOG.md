@@ -18,6 +18,35 @@ a release gives that heading its version and starts an empty one.
   regions by id, as before.
 - Nothing changes in the game: no bridge verb, no script. No store migration.
 
+### An agent's tools can be switched off one by one: the service's side (#427)
+
+Under the Custom profile of the ruleset, a person can take single tools away from an agent and give them back.
+This change is the service's side and the data API; the Rules page's section follows. Nothing changes for a
+server until a person switches a tool off: no store migration, no game change, no new setting in a file.
+
+- **What is kept is what is taken away**: one row of the `setting` table for each agent
+  (`agent.tools.off.<mode>`), a list of tool names. A tool outside an agent's role is refused when saved and
+  ignored when read, so nothing here can give an agent more than its role. A tool a later version adds to a
+  role is on.
+- **A tool that is off is not offered and is refused when called.** It is in neither the tools an MCP client
+  lists nor a turn's "Your tools are …", from the agent's next request, with no restart. A call to it answers
+  "the tool grant is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for
+  approval": also for a client with an old list, for a call parked before the change and approved after it, and
+  for a support ticket's plan (refused when written; a plan written before stops at that call).
+- **Only under Custom.** Official, Relaxed and Developer give every agent its role's whole list. The rows are
+  kept while another profile is chosen, and hold again under Custom.
+- **Switching a tool back on asks for the web application's password again**; an open web application refuses it
+  and says what to set. Choosing another profile while a tool is off gives it back, so it asks too. Switching
+  off asks nothing. Each change is a line in the activity log (tool `agent_tools`).
+- **What cannot be switched off**: Support's `ticket` and `tell`. The Developer key holds every tool and is not
+  offered the choice; a Game Master name set to start words only follows the Game Master's choice.
+- **If the store cannot be read**, every call of an agent whose tools are chosen is refused until it can.
+- `GET /api/agent-tools` and `POST /api/agent-tools/<mode>` (`{ "off": ["grant"] }`, `{ "on": ["grant"] }`);
+  each mode of `GET /api/modes` has `toolsOff`. Each tool comes with the heading it stands under (Reads,
+  Messages to players, Gifts, …), said by the service.
+- A new tool of a driver gets its heading in the driver's `TOOL_GROUP` (`roles.ts`); the role tests fail on one
+  without.
+
 ### The lore form's state is held in one place (#433, step 4)
 
 Nothing a person sees changes. The lore form's fields were the state of one component, and an arc's

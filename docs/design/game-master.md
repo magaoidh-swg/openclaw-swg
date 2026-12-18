@@ -183,17 +183,62 @@ How it is held:
   it. A switch whose part is not built yet is saved and shown, and the page says it is not held by
   this version yet: the Sandbox and the admin level until #324, rehearsals until #334.
 
+### Custom also chooses each agent's tools
+
+A role gives an agent its tools (`tools` in the driver's `roles.ts`). Under the Custom profile a person can take
+single tools away from an agent, and give them back (issue #427): Support without `logs`, a Game Master that
+places nothing in the world. Only whole tools, only per agent, and only under Custom: Official, Relaxed and
+Developer give every agent its role's whole list. The rules are `packages/core/agent-tools.ts`, the store's side
+`packages/core/agent-tools-now.ts`; both drivers get it through `roleView` in `packages/core/roles.ts`.
+
+- **Kept** as one row of the store's `setting` table for each agent, `agent.tools.off.<mode>`: a JSON list of the
+  tool names that are **switched off**, with who saved it and when. What is stored is what is taken away, never
+  what is given, so no row can give an agent a tool outside its role: such a name is refused when it is saved
+  (`planTools`) and ignored when it is read (`toolsOff`), and a tool a later version adds to a role is on until a
+  person switches it off. No store migration: the table is the ruleset's.
+- **Read on every request and every call** (`toolsOffNow`), so a change holds from the agent's next call with no
+  restart, and it survives one. Under any profile but Custom the rows are kept and not read: choosing Custom again
+  brings the choice back, and the Rules page says how many tools that would take away.
+- **Held twice, by the service.** A tool that is off is not offered: it is in neither the list a client is given
+  nor "Your tools are …" (`offered` of the role's view, read by `serveHttp` for each request and by the turn desk
+  for each turn). And a call to it is refused in the view's `limits`, before the approval policy, with a sentence:
+  "the tool grant is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for
+  approval". That one place covers a client with an old list, a call parked before the change and approved after
+  it (`mode-approvals.ts` runs it through the role's view), and a support ticket's plan: refused when it is
+  written, and stopped at that call when it was written before (`callProblem` and `act` in
+  `drivers/swg-source/tickets.ts`). The role's own prompt and the guides may still name the tool; the agent is
+  told that what is not in its list does not exist for it.
+- **When the rows cannot be read** (the store does not answer), every call of an agent whose tools are chosen is
+  refused, and its list is told whole: nothing runs on a guess of what a person took away.
+- **Whose tools are chosen** (`narrowed`): the agents a page lists whose role names its tools. Not the Developer
+  key, which holds every tool (the ruleset's `code` switch is what holds it). The words-only part of the Game
+  Master (the narrator role, #326) follows the Game Master's row.
+- **What cannot be switched off** is decided in code (`mustStay`) and shown on the page with its reason: the
+  `ticket` tool of an agent that changes the game only through a ticket, and an agent's own words to a player (its
+  `free` tools: Support's `tell`).
+- **Changed by a person only**, on the Rules page, through `POST /api/agent-tools/<mode>` with the tools to switch
+  on and off. Switching off asks nothing. Switching back on loosens the server: the password is asked again, and
+  an open deployment refuses it with what to set instead. Choosing another profile while a tool is off gives it
+  back, so it asks too; "Use the configuration" is never asked, as for the switches. Each change is a line in the
+  activity log (tool `agent_tools`, client `web`): "Support: switched off grant. It has 19 of 20 tools".
+- **What each tool is** (the headings of an agent's list: Reads, Messages to players, Gifts, Changes to a
+  character, World changes, Stories and quests, Tickets and notes, Writing, Code and commands) is said by the
+  service (`groupOf`): a gift by the driver's `gives`, a read by its `changes`, the rest by the driver's
+  `TOOL_GROUP`; a tool an agent may only read with (QA's `story`, the news for all but the Game Master) is a
+  read in that agent's list. A page draws the headings it is sent and names none of its own.
+
 ### Who can reach the web application: password, private, open
 
-Eight controls of the web application could open the server to whoever reaches the page (`packages/web/again.ts`):
-a Developer or Tester key, a mode that acts with nobody asked, a prompt version made live, a looser ruleset, a
+Nine controls of the web application could open the server to whoever reaches the page (`packages/web/again.ts`):
+a Developer or Tester key, a mode that acts with nobody asked, a prompt version made live, a looser ruleset, a tool
+switched back on for an agent (#427), a
 test character the ruleset holds, a grant by hand the ruleset held, the audit report, a provider's key or address.
 What happens to each depends on how the web application is reached, which the person who runs the service sets
 in its environment and nothing else can change (#386):
 
 ```mermaid
 flowchart TD
-    ask["A request for one of the eight"] --> pw{"SWG_MCP_WEB_PASSWORD set?"}
+    ask["A request for one of the nine"] --> pw{"SWG_MCP_WEB_PASSWORD set?"}
     pw -- yes --> given{"The password in the request?"}
     given -- "yes, the right one" --> go["It goes on"]
     given -- "no, or a wrong one" --> again["403, again: the page asks for it"]

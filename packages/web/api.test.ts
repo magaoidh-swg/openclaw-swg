@@ -1268,7 +1268,7 @@ describe("approvals in the data API", () => {
 
 describe("modes", () => {
   const MODE: WebMode = {
-    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
+    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], toolsOff: [], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
     policy: "all", policyFrom: "built in", policyBuiltIn: "all", policies: ["risky", "all"], free: [], token: true, agents: 0, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
   };
 

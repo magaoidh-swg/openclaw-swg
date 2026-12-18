@@ -51,6 +51,24 @@ export interface McpOptions {
    * call of that support ticket's approved plan, which only the service can say (`runTool`'s `by`).
    */
   limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number; role?: string; person?: string }) => Promise<string | undefined> | string | undefined;
+  /**
+   * What of this view a client is told now, when that can change between two requests: the tools it lists and the
+   * instructions, without the tools a person switched off for this agent (#427, `roleView` in roles.ts). Undefined,
+   * or answering undefined: `tools` and `instructions` as they are. `tools` still holds every tool of the view, so a
+   * call to one that is not offered reaches `limits` and is refused with its sentence.
+   */
+  offered?: () => Promise<Offered | undefined>;
+}
+
+/** What a client is told of a view: the tools it lists, and its instructions. */
+export interface Offered {
+  tools: readonly ToolDefinition[];
+  instructions: string;
+}
+
+/** What a view offers now: `offered` when it says something, else the view's own tools and instructions. */
+export async function offeredNow(o: McpOptions): Promise<Offered> {
+  return (await o.offered?.()) ?? { tools: o.tools, instructions: o.instructions };
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
@@ -129,7 +147,11 @@ export const TOKEN_MIN = 24;
 export const MCP_PATH = "/mcp";
 export const HEALTH_PATH = "/healthz";
 
-export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker: string; turn: number }): Server {
+/**
+ * `told`: what this request's client is told, when the view offers less than it holds (`offeredNow`, read by the
+ * caller before the server is made): its tool list and instructions. A call is still run through the whole view.
+ */
+export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker: string; turn: number }, told?: Offered): Server {
   const names = new Set<string>();
   for (const t of o.tools) {
     if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
@@ -139,10 +161,10 @@ export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker:
   const prompts = o.prompts ?? [];
   const server = new Server(
     { name: o.name, version: o.version },
-    { capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}), ...(prompts.length ? { prompts: {} } : {}) }, instructions: o.instructions },
+    { capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}), ...(prompts.length ? { prompts: {} } : {}) }, instructions: told?.instructions ?? o.instructions },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: o.tools.map((t) => ({
+    tools: (told?.tools ?? o.tools).map((t) => ({
       name: t.name,
       ...(t.label ? { title: t.label } : {}),
       description: t.description,
@@ -380,7 +402,8 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
     if ("refused" in view) return plain(res, 403, `${view.refused}\n`);
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
-    const server = createMcpServer(view.options, view.agent, view.turn);
+    // What the agent is offered is read for this request: a tool a person switched off is not listed (#427).
+    const server = createMcpServer(view.options, view.agent, view.turn, await offeredNow(view.options));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();
