@@ -6,6 +6,22 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+A turn keeps what it was given for itself, and the Turns page shows it (#436, #410): the turn's own part of the
+prompt as the service built it when the runner claimed the turn (who asked, the turn's limits, where the player
+stood, a rehearsal they have running, Support's open tickets, the notes about the player). It is on the turn's card
+under "What this turn was given", collapsed, and loaded only when opened. A person can now see whether an answer
+about a ticket came from the record or from the model, and a verifier can see the open-tickets block.
+
+**Read this before you update a running server.**
+
+- **Store migration 44 runs at the first start** (43 is held by #426): it adds a column `given` to `turn`. Nothing
+  is written into existing rows; a turn claimed before it says that nothing was kept. What is kept is cut at 8,000
+  characters with a line that says how much was left out, and it is deleted with the turn (its name's days, at most
+  30). It holds no key: the turn's token is never in the prompt. The fixed part (the service's rules and the name's
+  prompt) is named by its version as before, not copied.
+- Update the service and the web image together: an older web image does not show the block; an older service
+  answers no `given`, and the new page then says nothing was kept.
+
 ## Server 0.48.0
 
 A ticket closed stays closed, and Support is given the player's open tickets with every turn (#410). A
