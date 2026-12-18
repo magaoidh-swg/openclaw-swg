@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A war region is shown by the game's own name (#459)
+
+- The arc form's region of a push on the war score is picked by the name the game gives it ("Tatooine
+  Bestine"), with its id (`gcw_region_tatooine_9`) as the second line. The id is still what is saved and sent
+  to the game. A line about such a world change, on the World page and an arc's page, reads "Tatooine Bestine
+  (gcw_region_tatooine_9)".
+- The names are the game's own: its string file `gcw_regions`, which the server ships and its scripts read
+  (`serverdata/string/en/gcw_regions.stf`), read in the cluster container beside the war score table.
+  `GET /api/war-regions` gives each region its `label`. A game whose string file cannot be read lists its
+  regions by id, as before.
+- Nothing changes in the game: no bridge verb, no script. No store migration.
+
 ### The arc form asks the switch "Reward caps and budgets" (#456)
 
 - On a server whose rules turn the reward caps and budgets off (the Developer profile, or a Custom one with

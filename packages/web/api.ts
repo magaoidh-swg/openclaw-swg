@@ -100,10 +100,10 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
   }
 }
 
-/** A world change with one line a person can read. */
-function worldRow(c: WorldChange): WorldChange & { text: string } {
+/** A world change with one line a person can read. `regionName`: the game's name for a war region, when the server could read it. */
+function worldRow(c: WorldChange, regionName?: (region: string) => string | undefined): WorldChange & { text: string } {
   try {
-    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec))) };
+    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec)), regionName) };
   } catch {
     return { ...c, text: c.kind };
   }
@@ -450,7 +450,7 @@ export interface WebOptions {
    * The game's war score categories (its table datatables/gcw/gcw_score_category.tab): what a push on the war score
    * may name. Unset: this server has no game to read them from.
    */
-  warRegions?: () => Promise<Array<{ name: string; planet?: string; region: boolean }>>;
+  warRegions?: () => Promise<Array<{ name: string; planet?: string; region: boolean; label?: string }>>;
   /** Which zones of the game are up now (packages/core/zones.ts). Unset: this server has no game to ask. */
   zones?: (fresh: boolean) => Promise<ZoneView>;
   /** Called after the operator switched a zone off or on, so that what it changes is done now. */
@@ -590,6 +590,16 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** The mode a name's turns run as (#326): its mode, or its words-only role. Its tools and its built-in prompt are that mode's. */
   const runsAs = (n: Pick<TellName, "mode" | "starts">) => o.names?.modes.find((m) => m.name === turnMode(n, o.names?.words ?? {}));
+
+  /**
+   * How a list of world changes is worded: a push on the war score names its region as the game does (#459). The game's
+   * names are asked for only when a change of the list is such a push; without them the region's id stands.
+   */
+  const namedRows = async (changes: readonly WorldChange[]): Promise<(c: WorldChange) => WorldChange & { text: string }> => {
+    if (!o.warRegions || !changes.some((c) => c.kind === "gcw")) return (c) => worldRow(c);
+    const names = new Map((await o.warRegions().catch(() => [])).flatMap((r) => (r.label ? [[r.name, r.label] as const] : [])));
+    return (c) => worldRow(c, (region) => names.get(region));
+  };
 
   /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
   const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
@@ -1706,13 +1716,14 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { kind, ...found });
     }
     if (path === "/api/war-regions") {
-      // The game's war score categories, each with its planet: what the arc form's war score region is picked from.
+      // The game's war score categories, each with its planet and the game's own name for it: what the arc form's war score region is picked from.
       const regions = o.warRegions ? await o.warRegions().catch(() => []) : [];
       return json(res, 200, { regions, ...(regions.length ? {} : { problem: o.warRegions ? "the game's war score table could not be read" : "this server has no game whose war regions it can read" }) });
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
-      const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
+      const changes = await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {});
+      const rows = changes.map(await namedRows(changes));
       return json(res, 200, await Promise.all(rows.map(async (row) => withMap(store, await withSaid(store, row)))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
@@ -1852,7 +1863,10 @@ export function createWeb(o: WebOptions): WebHandler {
           return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
         given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
-        world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),
+        world: await (async () => {
+          const changes = await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] });
+          return changes.map(await namedRows(changes));
+        })(),
       });
     }
 

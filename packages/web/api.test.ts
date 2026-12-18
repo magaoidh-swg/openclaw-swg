@@ -380,7 +380,10 @@ describe("the operator's actions", () => {
     };
     const get = async (base: string, path: string) => (await fetch(`${base}${path}`)).json();
     const classes = [{ name: "iron_kammris", label: "Kammris Iron", planets: ["naboo", "tatooine"] }];
-    const regions = [{ name: "gcw_region_tatooine_9", planet: "tatooine", region: true }];
+    const regions = [
+      { name: "gcw_region_tatooine_9", planet: "tatooine", region: true, label: "Tatooine Bestine" },
+      { name: "gcw_region_tatooine_12", planet: "tatooine", region: true },
+    ];
     const base = await serve({ resources: { on: async () => true, view: async () => ({}), classes: async () => classes }, warRegions: async () => regions });
     expect(await get(base, "/api/resources/classes")).toEqual({ classes });
     expect(await get(base, "/api/war-regions")).toEqual({ regions });
@@ -391,6 +394,16 @@ describe("the operator's actions", () => {
     const none = await serve({});
     expect(await get(none, "/api/resources/classes")).toEqual({ classes: [], problem: "this server has no game whose resource classes it can read" });
     expect(await get(none, "/api/war-regions")).toEqual({ regions: [], problem: "this server has no game whose war regions it can read" });
+    // a push on the war score in the list of world changes names its region as the game does, where the server knows the name
+    for (const [n, region] of ["gcw_region_tatooine_9", "gcw_region_tatooine_12"].entries()) {
+      await store.addWorldChange({ id: `w-bbbb000${n}`, key: `w-bbbb000${n}`, kind: "gcw", spec: JSON.stringify({ kind: "gcw", side: "rebel", points: 5000, region }) }, `2026-12-16T12:4${n}:00.000Z`);
+    }
+    const texts = async (from: string) => ((await get(from, "/api/world")) as Array<{ text: string }>).map((c) => c.text);
+    expect(await texts(base)).toEqual(["5000 war points for the Rebellion in Tatooine Bestine (gcw_region_tatooine_9)", "5000 war points for the Rebellion in gcw_region_tatooine_12"]);
+    // names that cannot be read, or a server with no game: the id, as it is saved
+    const byId = ["5000 war points for the Rebellion in gcw_region_tatooine_9", "5000 war points for the Rebellion in gcw_region_tatooine_12"];
+    expect(await texts(unread)).toEqual(byId);
+    expect(await texts(none)).toEqual(byId);
   });
 
   it("serves the game's names by kind for a form's select, checks every query value, and says plainly when the game is not answering", async () => {

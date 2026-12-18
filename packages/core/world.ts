@@ -173,13 +173,20 @@ export interface WarRegion {
   planet?: string;
   /** A region of a planet's ground that a side holds (GcwRegionDefender), not a total such as tatooine_pvp. */
   region: boolean;
+  /** The name the game gives it, from its own string file (string/en/gcw_regions.stf): "Tatooine Bestine". None when that file could not be read or has no such name. */
+  label?: string;
 }
+
+/** A name of the game's is shown as one line of ordinary length: nothing else is taken from a file as a label. */
+const REGION_LABEL = /^[^\u0000-\u001f\u007f]{1,80}$/;
 
 /**
  * The war score categories, from the game's table as text (Windows line endings): each row's name, its planet and
- * whether it is a region of a planet. Nothing when it is not that table.
+ * whether it is a region of a planet. Nothing when it is not that table. `names`: the strings of the game's file
+ * gcw_regions, by category, which is where the game itself takes a region's name from (its scripts print
+ * `string_id("gcw_regions", <category>)`); a category the file does not name has no label.
  */
-export function parseWarRegions(tab: string): WarRegion[] {
+export function parseWarRegions(tab: string, names?: ReadonlyMap<string, string>): WarRegion[] {
   const rows = tab
     .split("\n")
     .map((l) => l.replace(/\r$/, ""))
@@ -198,7 +205,8 @@ export function parseWarRegions(tab: string): WarRegion[] {
     // a group may carry a weight of its own after a colon: tatooine:250000
     const group = groups.map((i) => (r[i] ?? "").split(":")[0] ?? "").find((g) => g && g !== "galaxy");
     const planet = (planetAt >= 0 ? r[planetAt] : "") || group;
-    out.push({ name: id, ...(planet && PLANET.test(planet) ? { planet } : {}), region: defender >= 0 && r[defender] === "1" });
+    const label = names?.get(id)?.trim();
+    out.push({ name: id, ...(planet && PLANET.test(planet) ? { planet } : {}), region: defender >= 0 && r[defender] === "1", ...(label && REGION_LABEL.test(label) ? { label } : {}) });
   }
   return out;
 }
@@ -407,6 +415,9 @@ export interface MapLook {
 }
 export const MAP_LOOK_KEY = (change: string) => `world.map.${change}`;
 
+/** A war region for a sentence: the game's name with the id after it, or the id alone when the game's name is not known. */
+export const regionWords = (region: string, label: string | undefined): string => (label ? `${label} (${region})` : region);
+
 /** The words a change's result has while the game has not yet shown its place on the map. */
 const NOT_THERE = /sent to the map as ("[^"]*") \(([^)]*)\), not there yet: looked at again in a minute/;
 
@@ -415,11 +426,15 @@ export function mapSeen(result: string): string {
   return result.replace(NOT_THERE, "on the map as $1 ($2)");
 }
 
-export function worldText(spec: WorldSpec): string {
+/**
+ * A change in one line. `regionName`: the game's name for a war region (WarRegion.label), for a line a person reads;
+ * the id stays beside it, since the id is what the change holds.
+ */
+export function worldText(spec: WorldSpec, regionName?: (region: string) => string | undefined): string {
   const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
   if (spec.kind === "weather") return `${spec.weather} weather on ${spec.planet}`;
   if (spec.kind === "lair") return `lair ${spec.lair} at level ${spec.level} on ${spec.planet} at ${spec.x} ${spec.z}${spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : ""}`;
-  if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ?? `the war region ${where}`}`;
+  if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ? regionWords(spec.region, regionName?.(spec.region)) : `the war region ${where}`}`;
   const onMap = spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : "";
   if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}${onMap}`;
   const notes = [
