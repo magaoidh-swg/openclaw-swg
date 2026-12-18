@@ -2,6 +2,12 @@
 // about a list (its text filter, its select filters, its sort, its page), which rows that leaves,
 // in which order, and which of them are on the page. No imports, so it is tested as it is
 // (packages/web/table.test.ts). The component is apps/web/src/components/data-table.tsx.
+//
+// A list works in one of two ways. Read whole, the browser filters, sorts and pages its rows
+// (`viewOf`). A record that grows with the game's traffic is paged by the service (issue #455): the
+// address holds the same state, `askOf` turns it into what the route is asked, and the route's
+// answer is one page with its counts (`servedView`). Such a list offers only the sorts and selects
+// its route takes (apps/web/src/lib/served.ts), so a filter always looks at the whole record.
 
 /** The page sizes a person can choose. The first is the default. */
 export const PAGE_SIZES = [25, 50, 100] as const;
@@ -14,7 +20,8 @@ export type SortValue = number | string | null | undefined;
 /** A way to sort the list: a column's header, or an entry of a list's "Sort" select. */
 export interface TableSort<T> {
   id: string;
-  value: (row: T) => SortValue;
+  /** What a row sorts by. A list the service pages has none: the service sorts. */
+  value?: (row: T) => SortValue;
   /** The direction of the first click: numbers that matter when large start `desc`. Default `asc`. */
   first?: SortDirection;
 }
@@ -25,8 +32,8 @@ export interface TableFilter<T> {
   id: string;
   /** What the select is called: "Planet". */
   label: string;
-  /** The row's value, or its values when it has several; none leaves the row out of every choice. */
-  value: (row: T) => string | readonly string[] | undefined;
+  /** The row's value, or its values when it has several; none leaves the row out of every choice. A list the service pages has none: its choices come from the service. */
+  value?: (row: T) => string | readonly string[] | undefined;
   /** A value as a person reads it. Default: the value. */
   word?: (value: string) => string;
 }
@@ -34,8 +41,8 @@ export interface TableFilter<T> {
 export interface TableSpec<T> {
   sorts?: readonly TableSort<T>[];
   filters?: readonly TableFilter<T>[];
-  /** What the text filter looks in. Without it there is no text filter. */
-  text?: (row: T) => string;
+  /** What the text filter looks in; `true` for a list the service pages, which looks itself. Without it there is no text filter. */
+  text?: ((row: T) => string) | true;
   /** Rows a page. Default 25. */
   size?: number;
   /** The order when nobody chose one. Without it: the order the rows came in. */
@@ -118,7 +125,7 @@ export function ariaSort(state: TableState, id: string): "ascending" | "descendi
 export const narrowed = (state: TableState): boolean => state.q.trim() !== "" || Object.keys(state.filters).length > 0;
 
 const valuesOf = <T>(f: TableFilter<T>, row: T): readonly string[] => {
-  const v = f.value(row);
+  const v = f.value?.(row);
   return v === undefined ? [] : typeof v === "string" ? [v] : v;
 };
 
@@ -133,18 +140,20 @@ const compare = (a: SortValue, b: SortValue, dir: SortDirection): number => {
 /** The rows the filters leave, in the chosen order. Rows that sort alike keep the order they came in. */
 export function arrange<T>(rows: readonly T[], spec: TableSpec<T>, state: TableState): T[] {
   const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const chosen = (spec.filters ?? []).filter((f) => state.filters[f.id] !== undefined);
+  const chosen = (spec.filters ?? []).filter((f) => f.value && state.filters[f.id] !== undefined);
+  const look = typeof spec.text === "function" ? spec.text : undefined;
   const left = rows.filter((row) => {
     if (!chosen.every((f) => valuesOf(f, row).includes(state.filters[f.id] as string))) return false;
-    if (!words.length || !spec.text) return true;
-    const text = spec.text(row).toLowerCase();
+    if (!words.length || !look) return true;
+    const text = look(row).toLowerCase();
     return words.every((w) => text.includes(w));
   });
   const sort = state.sort && (spec.sorts ?? []).find((s) => s.id === state.sort?.by);
-  if (!sort || !state.sort) return left;
+  const value = sort?.value;
+  if (!value || !state.sort) return left;
   const dir = state.sort.dir;
   return left
-    .map((row, i) => ({ row, i, v: sort.value(row) }))
+    .map((row, i) => ({ row, i, v: value(row) }))
     .sort((a, b) => compare(a.v, b.v, dir) || a.i - b.i)
     .map((x) => x.row);
 }
@@ -203,4 +212,49 @@ const n = (x: number) => x.toLocaleString("en-US");
 export function rangeWords(view: Pick<TableView<unknown>, "from" | "to" | "matched" | "total">): string {
   const range = view.matched ? `${n(view.from)}–${n(view.to)} of ${n(view.matched)}` : "0 of 0";
   return view.matched < view.total ? `${range} (${n(view.total)} in all)` : range;
+}
+
+/** One page as the service answers it (`Paged` in packages/core/store.ts): where its rows start, how many rows the filters leave, how many there are without them. */
+export interface Served {
+  offset: number;
+  matched: number;
+  total: number;
+}
+
+/** A choice of a select as the service counts it over the whole record; `word` when the service knows one (an agent's name). */
+export interface ServedChoice {
+  value: string;
+  count: number;
+  word?: string;
+}
+
+/**
+ * What the service is asked for a state: `offset` and `limit` for the page, `q` for the text, `sort` as the address
+ * writes it ("-took"), and each select by its id. The route checks every one of them.
+ */
+export function askOf<T>(state: TableState, spec: TableSpec<T>): Record<string, string> {
+  const ask: Record<string, string> = { offset: String((Math.max(1, state.page) - 1) * state.size), limit: String(state.size) };
+  if (spec.text && state.q.trim()) ask.q = state.q.trim();
+  if (state.sort && (spec.sorts ?? []).some((s) => s.id === state.sort?.by)) ask.sort = `${state.sort.dir === "desc" ? "-" : ""}${state.sort.by}`;
+  for (const f of spec.filters ?? []) {
+    const value = state.filters[f.id];
+    if (value) ask[f.id] = value;
+  }
+  return ask;
+}
+
+/** What the table shows of a page the service gave. The page is the one the rows are from: asked past the end, the service gives the last. */
+export function servedView<T>(rows: readonly T[], served: Served, size: number): TableView<T> {
+  const pages = Math.max(1, Math.ceil(served.matched / size));
+  const page = Math.min(pages, Math.floor(served.offset / size) + 1);
+  return { rows: [...rows], total: served.total, matched: served.matched, page, pages, from: rows.length ? served.offset + 1 : 0, to: served.offset + rows.length };
+}
+
+/** A select's choices from the service's count. As `optionsOf`: by word, and a value chosen that the record has not stays a choice, with 0. */
+export function servedOptions<T>(choices: readonly ServedChoice[] | undefined, filter: Pick<TableFilter<T>, "word">, chosen?: string): FilterOption[] {
+  const all = [...(choices ?? [])];
+  if (chosen && !all.some((c) => c.value === chosen)) all.push({ value: chosen, count: 0 });
+  return all
+    .map((c) => ({ value: c.value, word: c.word ?? filter.word?.(c.value) ?? c.value, count: c.count }))
+    .sort((a, b) => a.word.localeCompare(b.word, "en", { numeric: true, sensitivity: "base" }));
 }

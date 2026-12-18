@@ -1,21 +1,22 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
 import { BUILDER_TONE, bridgeWords, builderWords } from "@/lib/login";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { countLine } from "@/lib/modes";
 import type { ModeList } from "@/lib/api";
 import { Link, useParams, useSearchParams } from "react-router";
-import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
+import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Only, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable, type Column } from "@/components/data-table";
+import { serveOf } from "@/lib/serve";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, studio, type AgentList, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
+import { api, studio, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { activityAddress, scopeOf, SERVED } from "@/lib/served";
 import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { useWaitingApprovals } from "./approvals";
@@ -244,10 +245,13 @@ export function NowPage() {
   );
 }
 
+/** The most stories the service gives: the list says so when it is reached. */
+const STORIES_READ = 500;
+
 export function StoriesPage() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "open";
-  const stories = useLoad(() => api.get<Story[]>(status === "archived" ? "stories?archived=only" : `stories?status=${status}`), [status]);
+  const stories = useLoad(() => api.get<Story[]>(`${status === "archived" ? "stories?archived=only" : `stories?status=${status}`}&limit=${STORIES_READ}`), [status]);
   return (
     <Page
       title="Stories in play"
@@ -274,7 +278,7 @@ export function StoriesPage() {
         </Select>
       }
     >
-      <Loading of={stories}>{(s) => <StoriesTable list stories={s} />}</Loading>
+      <Loading of={stories}>{(s) => <StoriesTable list stories={s} note={s.length >= STORIES_READ ? `The ${STORIES_READ} with the latest activity` : undefined} />}</Loading>
     </Page>
   );
 }
@@ -523,125 +527,27 @@ export function CharacterPage() {
   );
 }
 
-/** The parameters of the address the service is asked with: the page's own, never the table's. */
-const asked = (params: URLSearchParams, names: readonly string[], limit: number): string => {
-  const query = new URLSearchParams();
-  for (const name of names) {
-    const value = params.get(name);
-    if (value) query.set(name, value);
-  }
-  query.set("limit", String(limit));
-  return query.toString();
-};
-
-/** A filter the service applies, so it reaches further back than the rows read: typed, and asked for on Enter or on leaving the field. */
-function Filter({ name, label, placeholder, params, setParams }: { name: string; label: string; placeholder: string; params: URLSearchParams; setParams: (p: URLSearchParams) => void }) {
-  const [value, setValue] = useState(params.get(name) ?? "");
-  const apply = () => {
-    if (value.trim() === (params.get(name) ?? "")) return;
-    const next = new URLSearchParams(params);
-    if (value.trim()) next.set(name, value.trim());
-    else next.delete(name);
-    next.delete("page");
-    setParams(next);
-  };
-  return <Input className="w-40" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => setValue(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />;
-}
-
-/** The most rows the service gives of each record: the list says so when it is reached. */
-const CALLS_READ = 500;
-const EVENTS_READ = 1000;
-
 export function ActivityPage() {
   const [params, setParams] = useSearchParams();
-  const query = asked(params, ["agent", "tool", "role", "player", "story", "errors"], CALLS_READ);
-  const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [query]);
-  const agents = useLoad(() => api.agents().catch(() => ({ actions: false, agents: [], fixed: [] }) as AgentList), []);
-  const agent = params.get("agent") ?? "";
+  // an address from before the service paged this list is opened as it is asked for now
+  const moved = activityAddress(params);
+  useEffect(() => {
+    if (moved) setParams(moved, { replace: true });
+  });
+  const scope = scopeOf(params, ["player", "story"]);
   return (
     <Page title="Activity">
-      <Loading of={calls}>
-        {(c) => (
-          <CallsTable
-            list
-            calls={c}
-            empty="No calls match."
-            note={c.length >= CALLS_READ ? `The newest ${CALLS_READ}` : undefined}
-            before={
-              <>
-                {agents.data?.agents.length || agent ? (
-                  <Select
-                    value={agent || "all"}
-                    onValueChange={(v) => {
-                      const next = new URLSearchParams(params);
-                      if (v === "all") next.delete("agent");
-                      else next.set("agent", v);
-                      next.delete("page");
-                      setParams(next);
-                    }}
-                  >
-                    <SelectTrigger className="w-56" aria-label="Agent">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Agent: all</SelectItem>
-                      {(agents.data?.agents ?? []).map((a) => (
-                        <SelectItem key={a.id} value={a.id}>
-                          {a.name}
-                          {a.revoked ? " (withdrawn)" : ""}
-                        </SelectItem>
-                      ))}
-                      {agent && !agents.data?.agents.some((a) => a.id === agent) ? <SelectItem value={agent}>{agent}</SelectItem> : null}
-                    </SelectContent>
-                  </Select>
-                ) : null}
-                <Filter name="player" label="Character" placeholder="Character, e.g. kira" params={params} setParams={setParams} />
-                <Filter name="story" label="Story" placeholder="Story id" params={params} setParams={setParams} />
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={params.get("errors") === "1"}
-                    onChange={(e) => {
-                      const next = new URLSearchParams(params);
-                      if (e.target.checked) next.set("errors", "1");
-                      else next.delete("errors");
-                      next.delete("page");
-                      setParams(next);
-                    }}
-                  />
-                  Failed only
-                </label>
-              </>
-            }
-          />
-        )}
-      </Loading>
+      {moved ? null : <CallsTable serve={serveOf(SERVED.calls, scope)} empty={scope ? "No calls match." : "No tool calls yet."} before={<Only names={{ player: "character", story: "story" }} />} />}
     </Page>
   );
 }
 
 export function EventsPage() {
-  const [params, setParams] = useSearchParams();
-  const query = asked(params, ["type", "player", "scene"], EVENTS_READ);
-  const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [query]);
+  const [params] = useSearchParams();
+  const scope = scopeOf(params, ["player", "scene"]);
   return (
     <Page title="Game log" hint="What the game server reported. The server events you plan are written in the lore.">
-      <Loading of={events}>
-        {(e) => (
-          <EventsTable
-            list
-            events={e}
-            empty="No events match."
-            note={e.length >= EVENTS_READ ? `The newest ${EVENTS_READ}` : undefined}
-            before={
-              <>
-                <Filter name="player" label="Character" placeholder="Character, e.g. kira" params={params} setParams={setParams} />
-                <Filter name="scene" label="Scene" placeholder="Scene id" params={params} setParams={setParams} />
-              </>
-            }
-          />
-        )}
-      </Loading>
+      <EventsTable serve={serveOf(SERVED.events, scope)} empty={scope ? "No events match." : "No game events yet."} before={<Only names={{ player: "character", scene: "scene" }} />} />
     </Page>
   );
 }

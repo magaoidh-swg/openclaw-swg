@@ -75,7 +75,7 @@ function KeyCard({ agent, kind, list, rules, tests, mode, modesActions, onModes,
           </p>
         ) : null}
         <p className="text-muted-foreground">
-          Last used: <span title={agent.lastUsed}>{agent.lastUsed ? ago(agent.lastUsed) : "never"}</span>. <Link to={`/activity?agent=${agent.id}`}>What it did</Link>
+          Last used: <span title={agent.lastUsed}>{agent.lastUsed ? ago(agent.lastUsed) : "never"}</span>. <Link to={`/activity?who=${agent.id}`}>What it did</Link>
           {agent.waiting ? (
             <>
               {" · "}
@@ -160,7 +160,7 @@ function ByHandRow({ agent, list, title, onChanged }: { agent: Agent; list: Agen
   return (
     <TableRow className="align-top">
       <TableCell className="whitespace-normal">
-        <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?agent=${agent.id}`} title="What this agent did">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?who=${agent.id}`} title="What this agent did">
           {agent.name}
         </Link>
       </TableCell>

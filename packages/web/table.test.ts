@@ -1,7 +1,8 @@
 // The rules of the one table every list uses (apps/web/src/lib/table.ts): what the address says
 // about a list, which rows that leaves, in which order, and which are on the page.
 import { describe, expect, it } from "vitest";
-import { ariaSort, arrange, change, narrowed, nextSort, optionsOf, PAGE_SIZES, pageOf, rangeWords, readState, viewOf, writeState, type TableSpec } from "../../apps/web/src/lib/table.ts";
+import { ariaSort, arrange, askOf, change, narrowed, nextSort, optionsOf, PAGE_SIZES, pageOf, rangeWords, readState, servedOptions, servedView, viewOf, writeState, type TableSpec } from "../../apps/web/src/lib/table.ts";
+import { activityAddress, scopeOf, SERVED } from "../../apps/web/src/lib/served.ts";
 import { harvesterOrder, marksOf, priceOrder } from "../../apps/web/src/lib/resources.ts";
 
 interface Row {
@@ -212,6 +213,70 @@ describe("the page", () => {
     expect(pageOf(many, SPEC, read("size=100"), (r) => r.name === "r101")).toBe(2);
     // r60 is on naboo: the filter leaves it out
     expect(pageOf(many, SPEC, read("planet=tatooine"), (r) => r.name === "r60")).toBeUndefined();
+  });
+});
+
+describe("a list the service pages (#455)", () => {
+  // as the table makes it for Activity: the sorts and selects of its route, a text the service looks for
+  const CALLS: TableSpec<{ n: number }> = { text: true, sorts: SERVED.calls.sorts.map((id) => ({ id })), filters: SERVED.calls.filters.map((id) => ({ id, label: id })) };
+  const state = (address: string) => readState(new URLSearchParams(address), CALLS);
+
+  it("asks the service for what the address says: the page as offset and limit, the text, the sort, each select", () => {
+    expect(askOf(state(""), CALLS)).toEqual({ offset: "0", limit: "25" });
+    expect(askOf(state("page=3&size=50"), CALLS)).toEqual({ offset: "100", limit: "50" });
+    expect(askOf(state("q=%20grant%20kira%20&sort=-took&who=a-12345678&result=failed&page=2"), CALLS)).toEqual({ offset: "25", limit: "25", q: "grant kira", sort: "-took", who: "a-12345678", result: "failed" });
+    expect(askOf(state("sort=tool"), CALLS)).toMatchObject({ sort: "tool" });
+  });
+
+  it("asks for nothing the list does not offer: another page's parameter, a sort the route cannot do", () => {
+    expect(askOf(state("player=kira&kind=scene&sort=-result&size=7"), CALLS)).toEqual({ offset: "0", limit: "25" });
+    // a list with no text filter sends none
+    expect(askOf(readState(new URLSearchParams("q=x"), { sorts: [{ id: "when" }] }), { sorts: [{ id: "when" }] })).toEqual({ offset: "0", limit: "25" });
+  });
+
+  it("keeps the same address as a list read whole, so a link opens the same view either way", () => {
+    const next = change(state("q=grant&page=4"), { filters: { tool: "grant" } });
+    expect(writeState(new URLSearchParams("player=kira&q=grant&page=4"), next, CALLS).toString()).toBe("player=kira&q=grant&tool=grant");
+    expect(nextSort(CALLS, state(""), "took").sort).toEqual({ by: "took", dir: "asc" });
+  });
+
+  it("shows the page the service gave, where it stands, and both counts", () => {
+    const rows = Array.from({ length: 25 }, (_, n) => ({ n }));
+    expect(servedView(rows, { offset: 50, matched: 312, total: 1200 }, 25)).toMatchObject({ page: 3, pages: 13, from: 51, to: 75, matched: 312, total: 1200 });
+    expect(rangeWords(servedView(rows, { offset: 50, matched: 312, total: 1200 }, 25))).toBe("51–75 of 312 (1,200 in all)");
+    // asked past the end, the service gave the last page: that is the page shown
+    expect(servedView(rows.slice(0, 10), { offset: 300, matched: 310, total: 310 }, 100)).toMatchObject({ page: 4, pages: 4, from: 301, to: 310 });
+    expect(servedView([], { offset: 0, matched: 0, total: 40 }, 25)).toMatchObject({ page: 1, pages: 1, from: 0, to: 0, matched: 0, total: 40 });
+    expect(servedView([], { offset: 0, matched: 0, total: 0 }, 25)).toMatchObject({ rows: [], total: 0 });
+  });
+
+  it("draws a select from the service's count: by word, the service's word first, and a value chosen that the record has not stays", () => {
+    const who = { word: (v: string) => (v === "operator" ? "a person here" : v) };
+    const choices = [
+      { value: "operator", count: 9 },
+      { value: "a-12345678", count: 4, word: "Support" },
+    ];
+    expect(servedOptions(choices, who)).toEqual([
+      { value: "operator", word: "a person here", count: 9 },
+      { value: "a-12345678", word: "Support", count: 4 },
+    ]);
+    expect(servedOptions(choices, who, "narrator").map((o) => [o.value, o.count])).toContainEqual(["narrator", 0]);
+    expect(servedOptions(undefined, who)).toEqual([]);
+  });
+
+  it("filters and sorts nothing in the browser for such a list: its rows are the service's page", () => {
+    const rows = [{ n: 2 }, { n: 1 }];
+    expect(arrange(rows, CALLS, state("q=zzz&tool=grant&sort=took"))).toEqual(rows);
+    expect(optionsOf(rows, { id: "tool", label: "Tool" })).toEqual([]);
+  });
+
+  it("asks within the page's own parameters, and opens an address from before as it is asked for now", () => {
+    expect(scopeOf(new URLSearchParams("player=kira&page=3&q=x&story="), ["player", "story"])).toBe("player=kira");
+    expect(scopeOf(new URLSearchParams("q=x"), ["player"])).toBe("");
+    expect(activityAddress(new URLSearchParams("player=kira&q=x"))).toBeUndefined();
+    expect(activityAddress(new URLSearchParams("agent=a-12345678&errors=1&player=kira"))?.toString()).toBe("player=kira&who=a-12345678&result=failed");
+    // what the address already says wins
+    expect(activityAddress(new URLSearchParams("agent=a-12345678&who=operator"))?.toString()).toBe("who=operator");
   });
 });
 
