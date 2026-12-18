@@ -18,6 +18,7 @@ import { studio } from "@/lib/api";
 import { askIn, type FormAsk } from "@/lib/form-ask";
 import { canUndo, type Step } from "@/lib/form-state";
 import { FORM_STEPS, problemWords, type FormTool } from "@/lib/form-tools";
+import { inOrder } from "@/lib/in-order";
 import { useHas } from "@/lib/server";
 import { lastWords } from "@/lib/writer-said";
 
@@ -101,6 +102,7 @@ function Box(props: DescribeBoxProps) {
   const conversation = useRef<FormAsk | undefined>(undefined);
   // The request being answered has a job and tools of its own (a suggestion), until the next ask.
   const own = useRef<OwnTurn | undefined>(undefined);
+  const line = useRef(inOrder());
   const body = useMemo(
     () => ({
       get job() {
@@ -137,7 +139,8 @@ function Box(props: DescribeBoxProps) {
                 description: tool.description,
                 parameters: tool.parameters,
                 // a refusal is thrown: the Writer reads it as the tool's error, and sets the value again
-                execute: (args: unknown) => now.current.run(tool.name, args),
+                // one after another, so that each answer reads the form back with what the calls before it set (#501)
+                execute: (args: unknown) => line.current(() => now.current.run(tool.name, args)),
               },
             ]),
           ),

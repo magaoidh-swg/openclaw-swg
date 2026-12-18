@@ -174,6 +174,10 @@ Studio's side, headless Edge on the page's).
     (`FORM_STEPS` in `apps/web/src/lib/form-tools.ts`, 40: an arc is written row by row, a call
     each). A turn that runs out of steps is not posted again and waits until `STUDIO_FORM_WAIT_S`
     ends it.
+  - **A model may call two form tools in one step, and the page runs them one after another**
+    (`inOrder` in `apps/web/src/lib/in-order.ts`, used by the box): each answers with the form
+    read back, and started together the one that ends first answers without what the other set,
+    which the Writer then reports to the person as a fault of the form.
 - **A turn with many form tool calls** (an arc: `test_an_arc_is_filled_in_row_by_row_in_one_turn`)
   is still one turn: each call ends a request, the page's answer begins the next, and a refused
   call is told to the model as a failed tool call so that it makes it again. The Writer is told

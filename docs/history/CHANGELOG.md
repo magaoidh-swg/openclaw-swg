@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer's form tools answer in order (#501)
+
+- When the Writer set a story's quests and its title in one step, the two tools ran at the same moment, and the
+  one that ended first read the form back without what the other had set. The Writer then told the person that the
+  quests looked empty and asked them to check, although the form held them. The tools of one request now run one
+  after another, so every answer holds what the calls before it set.
+
 ## Server 0.53.0
 
 **Small repairs to the Writer on the forms.** What the Writer says under "Describe what you want" reads as
