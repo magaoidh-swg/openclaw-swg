@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.54.0
+
+**The Studio's choice moves into the composer, and the world's content gets its model on paper.** On the Studio page
+what you are making and the model sit in the composer's bottom row (#483); the Writer's form tools of one request
+answer in order (#501); a treasure map is given through `grant` and its bare template is refused (#400); and
+`docs/design/domain.md` describes every kind of lore and what it drives in the game (#487).
+
 ### Treasure maps, the game's own hunt, through `grant`
 
 - **Treasure maps, the game's own hunt** (#400). `grant kind=static_item name=item_treasure_map_<tier>` gives the
