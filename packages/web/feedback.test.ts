@@ -1,6 +1,6 @@
 // The Feedback page's rules (apps/web/src/lib/feedback.ts).
 import { describe, expect, it } from "vitest";
-import { subjectLink, subjectWords, VERDICT_WORDS } from "../../apps/web/src/lib/feedback.ts";
+import { aboutWords, subjectLink, subjectWords, VERDICT_WORDS } from "../../apps/web/src/lib/feedback.ts";
 import { FEEDBACK_KINDS, VERDICTS } from "../core/feedback.ts";
 
 describe("the Feedback page", () => {
@@ -16,5 +16,8 @@ describe("the Feedback page", () => {
     // every kind and every verdict the service takes has its words here
     for (const k of FEEDBACK_KINDS) expect(subjectLink(k, "1")).toBeDefined();
     for (const v of VERDICTS) expect(VERDICT_WORDS[v]).toBeDefined();
+    // the list's select "About" has words for each kind, never the kind's own name
+    expect(aboutWords("approval")).toBe("a call an agent made");
+    for (const k of FEEDBACK_KINDS) expect(aboutWords(k)).not.toBe(k);
   });
 });

@@ -55,6 +55,12 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   phrase in `packages/core/ruleset.ts` (`allows` or `refuses`, naming the thing and not the verdict, so two
   lists read line against line), `webRuleset` sends them as `lines`, and `Mark` in
   `apps/web/src/pages/rules.tsx` draws the green tick or red cross with the word for a screen reader.
+  An agent's limits are the same (#468): each limit of a role is written with `never(…)` (a refusal: what
+  the agent may never do) or `within(…)` (a bound: what it does, and how far) in the driver's `roles.ts`,
+  `GET /api/modes` sends its `kind`, and `limitMarks` in `apps/web/src/lib/team.ts` turns it into the cross
+  or the tick. **A page never reads a verdict out of a sentence's words**: a sentence that holds both ("is
+  moved or healed; never killed") is two limits, and each driver's test fails on a limit that does not say
+  which it is (`limitProblems` in `packages/core/roles.ts`).
 
 ## The places a new page touches
 
@@ -123,8 +129,9 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   whole `<TableRow>`; the columns then only give the headers and what sorts.
 - **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
   keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
-- **A list that can outgrow its limit is paged by the service** (#455): Activity, the Game log, Turns, Tells
-  and each gift on Given. The table is given `serve` in place of `rows` (`serveOf(SERVED.calls, scope)`,
+- **A list that can outgrow its limit is paged by the service** (#455): Activity, the Game log, Turns, Tells,
+  each gift on Given, and Human approvals' "Decided" and "Ran without asking" (#465). The table is given
+  `serve` in place of `rows` (`serveOf(SERVED.calls, scope)`,
   `apps/web/src/lib/serve.ts`) and asks the route itself: `offset`, `limit`, `q`, `sort` and each select,
   answered with `rows`, `offset`, `matched` and `total`. The address is the same (`q`, the filters, `sort`,
   `page`, `size`). `text` is `true` (the service looks), a column's `sort` and a filter's `value` are not
@@ -141,9 +148,23 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
     whose record is short by its nature (Changes: the journal keeps 500 lines). There, ask for the most the
     route gives and pass `note` ("The newest 500") when that many came back. Never a sentence that says
     what the pager already shows.
+  - **After an action of the page's own** that changes a served list (a decision on Human approvals), count
+    `again` on the `serve` object up: the list and its choices are asked again. Two served lists on one page
+    each take a `prefix` and their own `scope` (`state=decided`, `state=unasked`).
   - Typing waits 250 ms before it asks; a step of the pager asks at once. `useLoad` keeps the page shown
     while the next one loads. A request the service refuses is said in the table ("Could not load: …"),
     never drawn over the rows of an earlier answer.
+- **Never cut a list to show it** (`rows.slice(0, 10)`, `slice(-30)`): give the table every row, a `sort`
+  for the order that mattered and, for a short first page, `size`. Given's "Largest receivers" showed ten and
+  World's "Taken out again" thirty of the oldest 500, and neither said so (#465).
+- **Rows with no key of their own** (the lines of a report) get their place as the key before they reach the
+  table: `rows.map((row, i) => ({ ...row, i }))` and `rowKey={(r) => r.i}`. A key made in `rowKey` from the
+  page's index would change with the sort.
+- **Several lists on one page** each take a `prefix` (Model use: `job.`, `agent.`, `model.`, `day.`,
+  `prices.`), also when the page's data is not in the address (the Audit report, asked for with the password
+  every time): the filter of one must not filter another.
+- **A select's value is a word, never an id**: a filter's `value` returns what a person reads ("a call an
+  agent made", "placed by hand"), or the filter gets `word`. A kind's name from the store is not a choice.
 - The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
   `packages/web/table.test.ts`. To try a list with many rows and no game, put made-up rows into a SQLite file
   of your own with the store's own methods before the service starts (a few lines of Bun that `openStore({ file })`

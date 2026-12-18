@@ -15,7 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Headline, type News } from "@/lib/api";
 import { loginKept, loginNow, loginWords, type LoginView } from "@/lib/login";
@@ -473,27 +473,17 @@ export function NewsPage() {
             {waitingOf(data.headlines).length ? (
               <Section title="Waiting for you">
                 <p className="text-sm text-muted-foreground">Headlines a model wrote. None reaches players until you publish it; publishing one takes the place of the rule-made headline it was written from. Edit it first if a word is wrong, or remove it.</p>
-                <Card>
-                  <CardContent>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>State</TableHead>
-                          <TableHead>Headline, and where it came from</TableHead>
-                          <TableHead>Where</TableHead>
-                          <TableHead>Written</TableHead>
-                          <TableHead>News until</TableHead>
-                          <TableHead />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {waitingOf(data.headlines).map((h) => (
-                          <HeadlineRow key={h.id} h={h} onChanged={news.reload} />
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
+                <DataTable
+                  rows={waitingOf(data.headlines)}
+                  rowKey={(h) => h.id}
+                  columns={HEADLINE_COLUMNS}
+                  row={(h) => <HeadlineRow h={h} onChanged={news.reload} />}
+                  filters={HEADLINE_FILTERS.filter((f) => f.id !== "state")}
+                  text={(h) => `${h.text} ${h.sourceTitle ?? ""} ${planetLabel(h.planet)}`}
+                  find="Words of a headline, e.g. festival"
+                  empty="Nothing waits for you."
+                  prefix="waiting."
+                />
               </Section>
             ) : null}
             {data.login ? (

@@ -1013,6 +1013,8 @@ describe("arcs in the web API", () => {
     expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0003")).toMatchObject({ map: { on: true, at: "2026-12-16T12:50:00.000Z" } });
     expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0001").map).toBeUndefined();
     await store.updateWorldChange("w-aaaa0003", { state: "removed" }, "2026-12-16T12:51:00.000Z");
+    // what was taken out again, the last taken out first: the World page's list
+    expect((await get("world?removed=1")).map((c: { id: string }) => c.id)).toEqual(["w-aaaa0003", "w-aaaa0002"]);
     expect((await get(`arcs/${made.id}`)).world).toMatchObject([{ id: "w-aaaa0001" }]);
     // told again: a new draft with the same words
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1268,7 +1270,7 @@ describe("approvals in the data API", () => {
 
 describe("modes", () => {
   const MODE: WebMode = {
-    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], toolsOff: [], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
+    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], toolsOff: [], everyTool: false, only: [], limits: [{ kind: "refusal", text: "No credits." }], acts: "anyone", actsText: "Any player.",
     policy: "all", policyFrom: "built in", policyBuiltIn: "all", policies: ["risky", "all"], free: [], token: true, agents: 0, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
   };
 
@@ -1303,7 +1305,7 @@ describe("modes", () => {
     const { base, post, saved } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const listed: any = await (await fetch(`${base}/api/modes`)).json();
-    expect(listed).toMatchObject({ actions: true, modes: [{ name: "support", policy: "all", policyFrom: "built in", limits: ["No credits."], token: true, tools: ["read", "fix"] }] });
+    expect(listed).toMatchObject({ actions: true, modes: [{ name: "support", policy: "all", policyFrom: "built in", limits: [{ kind: "refusal", text: "No credits." }], token: true, tools: ["read", "fix"] }] });
     const done = await post("support", { policy: "risky", other: "ignored" });
     expect(done.status).toBe(200);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

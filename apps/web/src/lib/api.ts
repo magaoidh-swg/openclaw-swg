@@ -1080,7 +1080,8 @@ export interface Mode {
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
   only: Array<{ tool: string; arg: string; values: string[] }>;
-  limits: string[];
+  /** Its limits, each saying whether it is a refusal or a bound (#468). A service from before it sends the sentences alone. */
+  limits: Array<{ kind: "refusal" | "bound"; text: string } | string>;
   /** anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;
@@ -1219,7 +1220,7 @@ export const api = {
   schedule: () => request<ScheduleView>("/api/schedule"),
   saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
   /** Feedback, newest first: open unless a state (or all) is asked; one subject's when it is named. */
-  feedback: (f: { state?: string; kind?: string; subject?: string } = {}) =>
+  feedback: (f: { state?: string; kind?: string; subject?: string; limit?: string } = {}) =>
     request<Feedback[]>(`/api/feedback?${new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string")).toString()}`),
   /** Keep a person's feedback; `paused` names the mode a "should have asked" paused. */
   sendFeedback: (f: { kind: FeedbackKind; subject: string; verdict: FeedbackVerdict; text: string; asked?: string; answered?: string }) => post<{ feedback: Feedback; paused?: string }>("/api/feedback", f),

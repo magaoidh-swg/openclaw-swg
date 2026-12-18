@@ -3,7 +3,7 @@
 // which limit is a refusal, the Model use page's lines by agent, and where the old Team, Modes and
 // Names addresses open.
 import { describe, expect, it } from "vitest";
-import { AGENTS_PAGE, agentElsewhere, byAgent, byAgentAndModel, isRefusal, lastAnswered, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, tabOf, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
+import { AGENTS_PAGE, agentElsewhere, byAgent, byAgentAndModel, lastAnswered, limitMarks, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, tabOf, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
 import { movedTo } from "../../apps/web/src/lib/nav.ts";
 import { MODES as CORE3_MODES } from "../../drivers/core3/roles.ts";
 import { MODES as SWG_SOURCE_MODES } from "../../drivers/swg-source/roles.ts";
@@ -165,28 +165,26 @@ describe("the Agents page", () => {
     expect(tabOf("#support", [], names)).toBeUndefined();
   });
 
-  it("marks a limit with a cross only when it opens with what the agent never does (#425)", () => {
-    expect(isRefusal("Never credits, skills, experience, buffs or a character builder terminal.")).toBe(true);
-    expect(isRefusal("No grant, no change to a character's skills.")).toBe(true);
-    expect(isRefusal("It does not start a story for a character.")).toBe(true);
-    expect(isRefusal("It cannot approve anything.")).toBe(true);
-    // what it does, and how far: no cross beside something the agent does
-    expect(isRefusal("A player is moved, healed, revived or unfrozen; never killed.")).toBe(false);
-    expect(isRefusal("It reads the game's data, not the server's configuration.")).toBe(false);
-    expect(isRefusal("Notes about a player are kept.")).toBe(false);
-    // every agent's limits as the drivers write them: each agent that refuses something outright has a cross, and none is all crosses
+  it("marks a limit with a cross or a tick as the service says, and guesses nothing from its words (#425, #468)", () => {
+    expect(limitMarks([{ kind: "refusal", text: "Never credits." }, { kind: "bound", text: "A player is moved, healed or revived." }])).toEqual([
+      { text: "Never credits.", key: "Never credits.", mark: "no" },
+      { text: "A player is moved, healed or revived.", key: "A player is moved, healed or revived.", mark: "yes" },
+    ]);
+    // the words decide nothing: a bound that holds a "never" is a tick, a refusal with none is a cross
+    expect(limitMarks([{ kind: "bound", text: "It reads the game's data, never more." }, { kind: "refusal", text: "It starts a story for nobody." }]).map((l) => l.mark)).toEqual(["yes", "no"]);
+    // a service from before it sends the sentences alone: listed, without a mark
+    expect(limitMarks(["Never credits."])).toEqual([{ text: "Never credits.", key: "Never credits." }]);
+    // every agent's limits as the drivers write them and the service sends them: each has a mark, each agent a cross and a tick, and no line twice
     for (const modes of [SWG_SOURCE_MODES, CORE3_MODES]) {
       for (const role of ["support", "gamemaster", "staff", "author"]) {
-        const limits = modes.find((m) => m.name === role)?.limits;
-        if (!limits) continue;
-        expect(limits.some((l) => !isRefusal(l)), role).toBe(true);
+        const mode = modes.find((m) => m.name === role);
+        if (!mode) continue;
+        const marks = limitMarks(mode.limits.map((l) => ({ kind: l.kind, text: l.text })));
+        expect(marks.every((l) => l.mark === "yes" || l.mark === "no"), role).toBe(true);
+        expect(new Set(marks.map((l) => l.mark)).size, role).toBe(2);
+        expect(new Set(marks.map((l) => l.key)).size, role).toBe(marks.length);
       }
     }
-    const of = (role: string) => (SWG_SOURCE_MODES.find((m) => m.name === role)?.limits ?? []).filter(isRefusal).length;
-    expect(of("support")).toBeGreaterThan(0);
-    expect(of("gamemaster")).toBeGreaterThan(0);
-    expect(of("staff")).toBeGreaterThan(0);
-    expect(of("author")).toBeGreaterThan(0);
   });
 
   it("names every role id in the words of the pages, never the id (#330)", () => {

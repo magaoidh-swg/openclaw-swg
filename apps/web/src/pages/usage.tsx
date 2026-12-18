@@ -4,11 +4,11 @@
 // price list this application carries; a model that is not in the list is shown as unknown.
 import { useState } from "react";
 import { Link } from "react-router";
-import { Empty, Expand, Loading, Page, Section } from "@/components/rows";
+import { DataTable, type Column } from "@/components/data-table";
+import { Expand, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, studio, type ModelUse, type UseLine } from "@/lib/api";
 import { byAgent, byAgentAndModel, teamTitle, type AgentModelLine } from "@/lib/team";
 import { costWords, dollars, tokenCount } from "@/lib/agents";
@@ -18,58 +18,53 @@ import { unpricedText } from "@/lib/usage";
 
 const PROVIDER: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", compatible: "OpenAI-compatible server", ollama: "Ollama" };
 
-function Lines({ what, rows, empty }: { what: string; rows: Array<UseLine | AgentModelLine>; empty: string }) {
-  // the rows of "By agent answered in game" carry their model (#363): a column of its own
+type Line = UseLine | AgentModelLine;
+
+const nameOf = (r: Line): string => ("agent" in r ? r.agent : r.label);
+const RIGHT = "text-right tabular-nums";
+/** A count of tokens, with the exact number under the pointer. */
+const tokens = (n: number) => <span title={String(n)}>{tokenCount(n)}</span>;
+
+/** One of the page's sums: a row for each job, agent, model or day. `prefix` keeps its filter and order apart from the others' in the address. */
+function Lines({ what, rows, empty, prefix, find, first = "asc" }: { what: string; rows: Line[]; empty: string; prefix: string; find: string; first?: "asc" | "desc" }) {
+  // the rows of "By agent answered in game" carry their model (#363): a column and a select of its own
   const withModel = rows.some((r) => "model" in r);
-  const used = rows.filter((r) => r.calls > 0);
-  if (!used.length) return <Empty>{empty}</Empty>;
+  const columns: Column<Line>[] = [
+    { id: "name", head: what, sort: nameOf, first, className: "whitespace-normal", cell: nameOf },
+    ...(withModel ? [{ id: "model", head: "Model", sort: (r: Line) => ("model" in r ? r.model : ""), className: "whitespace-nowrap", cell: (r: Line) => ("model" in r ? r.model : "") }] : []),
+    { id: "runs", head: "Runs", sort: (r) => r.calls, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => <span title={`${r.requests} request(s) to the model`}>{r.calls}</span> },
+    { id: "failed", head: "Failed", sort: (r) => r.failures, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => (r.failures ? <Badge variant="destructive">{r.failures}</Badge> : "0") },
+    { id: "in", head: "Tokens in", sort: (r) => r.input, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => tokens(r.input) },
+    { id: "out", head: "Tokens out", sort: (r) => r.output, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => tokens(r.output) },
+    { id: "read", head: "Read from cache", sort: (r) => r.cache_read, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => tokens(r.cache_read) },
+    { id: "written", head: "Written to cache", sort: (r) => r.cache_write, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => tokens(r.cache_write) },
+    { id: "time", head: "Time", sort: (r) => r.seconds, first: "desc", className: RIGHT, headClassName: "text-right", cell: (r) => (r.seconds >= 90 ? `${Math.round(r.seconds / 60)} min` : `${Math.round(r.seconds)} s`) },
+    { id: "cost", head: "Estimated cost", sort: (r) => r.cost, first: "desc", className: "whitespace-normal", cell: (r) => costWords(r) },
+  ];
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{what}</TableHead>
-            {withModel ? <TableHead>Model</TableHead> : null}
-            <TableHead className="text-right">Runs</TableHead>
-            <TableHead className="text-right">Failed</TableHead>
-            <TableHead className="text-right">Tokens in</TableHead>
-            <TableHead className="text-right">Tokens out</TableHead>
-            <TableHead className="text-right">Read from cache</TableHead>
-            <TableHead className="text-right">Written to cache</TableHead>
-            <TableHead className="text-right">Time</TableHead>
-            <TableHead>Estimated cost</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {used.map((r) => (
-            <TableRow key={r.key}>
-              <TableCell className="whitespace-normal">{"agent" in r ? r.agent : r.label}</TableCell>
-              {withModel ? <TableCell className="whitespace-nowrap">{"model" in r ? r.model : ""}</TableCell> : null}
-              <TableCell className="text-right tabular-nums" title={`${r.requests} request(s) to the model`}>
-                {r.calls}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{r.failures ? <Badge variant="destructive">{r.failures}</Badge> : "0"}</TableCell>
-              <TableCell className="text-right tabular-nums" title={String(r.input)}>
-                {tokenCount(r.input)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums" title={String(r.output)}>
-                {tokenCount(r.output)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums" title={String(r.cache_read)}>
-                {tokenCount(r.cache_read)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums" title={String(r.cache_write)}>
-                {tokenCount(r.cache_write)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{r.seconds >= 90 ? `${Math.round(r.seconds / 60)} min` : `${Math.round(r.seconds)} s`}</TableCell>
-              <TableCell className="whitespace-normal">{costWords(r)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable
+      rows={rows.filter((r) => r.calls > 0)}
+      rowKey={(r) => r.key}
+      columns={columns}
+      {...(withModel ? { filters: [{ id: "on", label: "Model", value: (r: Line) => ("model" in r ? r.model : undefined) }] } : {})}
+      text={(r) => `${nameOf(r)} ${"model" in r ? r.model : ""}`}
+      find={find}
+      empty={empty}
+      prefix={prefix}
+    />
   );
 }
+
+type Price = ModelUse["prices"][number];
+
+const PRICE_COLUMNS: Column<Price>[] = [
+  { id: "model", head: "Model", sort: (p) => p.family, className: "font-mono text-xs", cell: (p) => p.family },
+  { id: "in", head: "In, per million tokens", sort: (p) => p.input, first: "desc", className: RIGHT, headClassName: "text-right", cell: (p) => dollars(p.input) },
+  { id: "out", head: "Out", sort: (p) => p.output, first: "desc", className: RIGHT, headClassName: "text-right", cell: (p) => dollars(p.output) },
+  { id: "read", head: "Read from cache", sort: (p) => p.cache_read, first: "desc", className: RIGHT, headClassName: "text-right", cell: (p) => dollars(p.cache_read) },
+  { id: "written", head: "Written to cache", sort: (p) => p.cache_write, first: "desc", className: RIGHT, headClassName: "text-right", cell: (p) => dollars(p.cache_write) },
+  { id: "note", head: "", className: "text-xs whitespace-normal text-muted-foreground", cell: (p) => p.note },
+];
 
 export function ModelUsePage() {
   const [days, setDays] = useState("7");
@@ -140,7 +135,7 @@ export function ModelUsePage() {
               </Card>
             ) : null}
             <Section title="By job">
-              <Lines what="Job" rows={u.by_job} empty="No model was called in these days." />
+              <Lines what="Job" rows={u.by_job} empty="No model was called in these days." prefix="job." find="Job, e.g. story" />
             </Section>
             {u.by_name ? (
               <Section title="By agent answered in game">
@@ -151,14 +146,16 @@ export function ModelUsePage() {
                   what="Agent"
                   rows={u.by_name_model ? byAgentAndModel(u.by_name_model, names.data?.names ?? [], (role) => teamTitle(role)) : byAgent(u.by_name, names.data?.names ?? [], (role) => teamTitle(role))}
                   empty="No player was answered in these days."
+                  prefix="agent."
+                  find="Agent or model, e.g. Support"
                 />
               </Section>
             ) : null}
             <Section title="By model">
-              <Lines what="Model" rows={u.by_model} empty="No model was called in these days." />
+              <Lines what="Model" rows={u.by_model} empty="No model was called in these days." prefix="model." find="Model, e.g. sonnet" />
             </Section>
             <Section title="By day (UTC)">
-              <Lines what="Day" rows={[...u.by_day].reverse()} empty="No model was called in these days." />
+              <Lines what="Day" rows={[...u.by_day].reverse()} empty="No model was called in these days." prefix="day." find="Day, e.g. 2026-12-18" first="desc" />
             </Section>
             <Section title="How the cost is estimated">
               <Card>
@@ -171,32 +168,16 @@ export function ModelUsePage() {
                 </CardHeader>
                 <CardContent>
                   <Expand summary={`The price list: ${u.prices.length} models`}>
-                    <div className="rounded-lg border">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Model</TableHead>
-                            <TableHead className="text-right">In, per million tokens</TableHead>
-                            <TableHead className="text-right">Out</TableHead>
-                            <TableHead className="text-right">Read from cache</TableHead>
-                            <TableHead className="text-right">Written to cache</TableHead>
-                            <TableHead />
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {u.prices.map((p) => (
-                            <TableRow key={`${p.provider}/${p.family}`}>
-                              <TableCell className="font-mono text-xs">{p.family}</TableCell>
-                              <TableCell className="text-right tabular-nums">{dollars(p.input)}</TableCell>
-                              <TableCell className="text-right tabular-nums">{dollars(p.output)}</TableCell>
-                              <TableCell className="text-right tabular-nums">{dollars(p.cache_read)}</TableCell>
-                              <TableCell className="text-right tabular-nums">{dollars(p.cache_write)}</TableCell>
-                              <TableCell className="text-xs whitespace-normal text-muted-foreground">{p.note}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
+                    <DataTable
+                      rows={u.prices}
+                      rowKey={(p) => `${p.provider}/${p.family}`}
+                      columns={PRICE_COLUMNS}
+                      filters={[{ id: "provider", label: "Provider", value: (p) => PROVIDER[p.provider] ?? p.provider }]}
+                      text={(p) => `${p.family} ${p.note}`}
+                      find="Model, e.g. sonnet"
+                      empty="The price list is empty."
+                      prefix="prices."
+                    />
                     <p className="text-xs text-muted-foreground">
                       Where the list has no cache price for a model, reading from the cache is counted at a tenth of the input price and writing to it at a quarter more than the input price, which is the provider&apos;s general rule.
                     </p>

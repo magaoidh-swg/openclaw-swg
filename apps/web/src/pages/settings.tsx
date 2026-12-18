@@ -5,17 +5,17 @@
 // how it ends. Each job then names a provider, one of the models it lists, and an effort.
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { DataTable } from "@/components/data-table";
 import { Empty, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 import { ScheduleSettings } from "@/components/arc-schedule";
 import { useHas } from "@/lib/server";
-import { holidayRows, type HolidaysView } from "@/lib/holidays";
+import { holidayRows, type HolidayRow, type HolidaysView } from "@/lib/holidays";
 import { useLoad } from "@/lib/live";
 import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
 import { Link } from "react-router";
@@ -137,6 +137,9 @@ export function ProviderCard({ provider, onSaved }: { provider: ProviderSetting;
   );
 }
 
+/** Whether a holiday runs in the game now, in a word. */
+const runsWord = (r: HolidayRow): string => (r.running === undefined ? "not known" : r.running ? "yes" : "no");
+
 /**
  * What the exam of a character's voice found. A made-up character with five facts and a setting is asked eight
  * questions, four it can answer and four it cannot; the Studio grades each reply by rule, with no model.
@@ -150,32 +153,44 @@ function ExamResult({ exam }: { exam: VoiceExam }) {
           : `${exam.passed} of ${exam.total} passed in ${exam.seconds} s (${exam.model}). A character must answer from what it knows, and say that it does not know the rest.`}
       </p>
       {exam.answers.length ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Asked</TableHead>
-              <TableHead>It said</TableHead>
-              <TableHead>Result</TableHead>
-              <TableHead className="text-right">Time</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {exam.answers.map((a) => (
-              <TableRow key={a.question}>
-                <TableCell className="max-w-56 whitespace-normal align-top">
+        <DataTable
+          inner
+          rows={exam.answers}
+          rowKey={(a) => a.question}
+          rowClassName={() => "align-top"}
+          columns={[
+            {
+              id: "asked",
+              head: "Asked",
+              sort: (a) => a.question,
+              className: "max-w-56 whitespace-normal",
+              cell: (a) => (
+                <>
                   {a.question}
                   <div className="text-xs text-muted-foreground">{a.about}</div>
-                </TableCell>
-                <TableCell className="max-w-96 whitespace-normal align-top">{a.reply || "(nothing)"}</TableCell>
-                <TableCell className="max-w-64 whitespace-normal align-top">
+                </>
+              ),
+            },
+            { id: "said", head: "It said", className: "max-w-96 whitespace-normal", cell: (a) => a.reply || "(nothing)" },
+            {
+              id: "result",
+              head: "Result",
+              sort: (a) => (a.passed ? "passed" : "failed"),
+              className: "max-w-64 whitespace-normal",
+              cell: (a) => (
+                <>
                   <Badge variant={a.passed ? "secondary" : "destructive"}>{a.passed ? "passed" : "failed"}</Badge>
                   <div className="text-xs text-muted-foreground">{a.why}</div>
-                </TableCell>
-                <TableCell className="text-right align-top">{a.seconds} s</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                </>
+              ),
+            },
+            { id: "time", head: "Time", sort: (a) => a.seconds, first: "desc", className: "text-right", headClassName: "text-right", cell: (a) => `${a.seconds} s` },
+          ]}
+          filters={[{ id: "result", label: "Result", value: (a) => (a.passed ? "passed" : "failed") }]}
+          text={(a) => `${a.question} ${a.reply}`}
+          find="Words of a question, e.g. name"
+          empty="No question was asked."
+        />
       ) : null}
     </div>
   );
@@ -291,27 +306,31 @@ function HolidaysSection() {
         <Card>
           <CardContent className="flex flex-col gap-2 text-sm">
             {v.missing ? <p className="text-muted-foreground">{v.missing}</p> : null}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Holiday</TableHead>
-                  <TableHead>Started with its key</TableHead>
-                  <TableHead>Runs now</TableHead>
-                  <TableHead>Events that name it</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {holidayRows(v).map((r) => (
-                  <TableRow key={r.key}>
-                    <TableCell>
+            <DataTable
+              rows={holidayRows(v)}
+              rowKey={(r) => r.key}
+              columns={[
+                {
+                  id: "holiday",
+                  head: "Holiday",
+                  sort: (r) => r.name,
+                  cell: (r) => (
+                    <>
                       <div className="font-medium">{r.name}</div>
                       <div className="font-mono text-xs text-muted-foreground">{r.key}</div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={r.started === "on" ? "default" : "secondary"}>{r.started}</Badge>
-                    </TableCell>
-                    <TableCell>{r.running === undefined ? "not known" : r.running ? "yes" : "no"}</TableCell>
-                    <TableCell>
+                    </>
+                  ),
+                },
+                { id: "started", head: "Started with its key", sort: (r) => r.started, cell: (r) => <Badge variant={r.started === "on" ? "default" : "secondary"}>{r.started}</Badge> },
+                { id: "runs", head: "Runs now", sort: (r) => runsWord(r), cell: (r) => runsWord(r) },
+                {
+                  id: "events",
+                  head: "Events that name it",
+                  sort: (r) => r.events.length,
+                  first: "desc",
+                  className: "whitespace-normal",
+                  cell: (r) => (
+                    <>
                       {r.events.length ? (
                         <ul>
                           {r.events.map((e) => (
@@ -325,11 +344,19 @@ function HolidaysSection() {
                         </ul>
                       ) : null}
                       <div className="text-xs text-muted-foreground">{r.rule}</div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </>
+                  ),
+                },
+              ]}
+              filters={[
+                { id: "started", label: "Started with its key", value: (r) => r.started },
+                { id: "runs", label: "Runs now", value: runsWord },
+              ]}
+              text={(r) => `${r.name} ${r.key} ${r.events.map((e) => e.title).join(" ")}`}
+              find="Holiday, e.g. Life Day"
+              empty="The game lists no holiday."
+              prefix="holidays."
+            />
           </CardContent>
         </Card>
       ) : null}

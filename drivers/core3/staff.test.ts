@@ -8,14 +8,14 @@ import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { offeredNow, runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
 import { policyNow, roleContext, saveMode } from "../../packages/core/modes.ts";
-import { insideModes } from "../../packages/core/roles.ts";
+import { insideModes, limitProblems, limitsText } from "../../packages/core/roles.ts";
 import { groupOf, mustStay, switchedOffRefusal } from "../../packages/core/agent-tools.ts";
 import { narrowed } from "../../packages/core/agent-tools-now.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
 import { UNASKED } from "./held.ts";
-import { BOOK, changesSomething, DEVELOPER, roleOptions, STAFF } from "./roles.ts";
+import { BOOK, changesSomething, DEVELOPER, MODES, roleOptions, STAFF } from "./roles.ts";
 import { manualClock, type SwgSettings } from "./server.ts";
 import { ring, staffEvent } from "./staff.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
@@ -65,6 +65,15 @@ describe("the Core3 modes", () => {
     expect(STAFF.forStaff).toBe(true);
     // the developer asks a person by default: before approvals these calls needed the owner's yes as an argument
     expect(DEVELOPER.policy).toBe("risky");
+  });
+
+  it("says of every limit of every role whether it is a refusal or a bound (#468)", () => {
+    expect(limitProblems(MODES)).toEqual([]);
+    const kinds = Object.fromEntries(STAFF.limits.map((l) => [l.text, l.kind]));
+    expect(kinds["A player is never killed, frozen or stripped of anything."]).toBe("refusal");
+    expect(kinds["It reads the server's scripts and documents, not its configuration."]).toBe("bound");
+    // an agent is told every one, in the role's order
+    expect(limitsText(STAFF).startsWith("It changes only the character of the member of the team who asked in game. A call for any other character")).toBe(true);
   });
 
   it("a tool switched off for the Sandbox (#427) is held by the same code as on SWG Source: off its list, refused in a turn, and every tool has a heading", async () => {

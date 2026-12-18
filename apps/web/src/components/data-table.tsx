@@ -150,8 +150,8 @@ function useServed<T>(p: Shared<T>, serve: Serve<T>, spec: TableSpec<T>): Shown<
     const answer = await serve.page(new URLSearchParams(asked));
     if (new URLSearchParams(asked).has("at")) setLocate(undefined);
     return { asked, answer };
-  }, [serve.scope, asked]);
-  const choices = useLoad(async () => (serve.choices ? await serve.choices() : undefined), [serve.scope, serve.choices !== undefined]);
+  }, [serve.scope, serve.again, asked]);
+  const choices = useLoad(async () => (serve.choices ? await serve.choices() : undefined), [serve.scope, serve.again, serve.choices !== undefined]);
   useEffect(() => {
     if (page.data && new URLSearchParams(page.data.asked).has("at")) open(Math.floor(page.data.answer.offset / state.size) + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -460,7 +460,7 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | Part of a role | What it is | Where it is enforced |
 |---|---|---|
 | Its **tools** | The tools the agent is told about. Any other tool does not exist for it | The view of the server its token opens (`roleOptions`) |
-| Its **limits** | What it may never do with a tool it holds: support never gives credits; QA never runs destructive code | `refusal`, asked by `runTool` before anything else. A call it refuses is not parked, and a call a person approved is asked again when it runs |
+| Its **limits** | What it may never do with a tool it holds: support never gives credits; QA never runs destructive code | `refusal`, asked by `runTool` before anything else. A call it refuses is not parked, and a call a person approved is asked again when it runs. In words, each limit of a role says which it is (#468): `never(…)`, a refusal, or `within(…)`, a bound it works inside (what it does, who for, what waits for a person). The agent is told all of them in the role's order; the Agents page draws a cross beside the first kind and a tick beside the second, from the kind and never from the words |
 | Its **approval policy** | What of its calls waits for a person: nothing, the risky ones, or every change | `runTool`, from the policy as it stands in the store at that moment |
 | **Who it may act on** | Anyone, the test characters only, nobody, or the one who asked (`asker`: the player a turn's token names) | The same `refusal`: one rule for every tool, read from the arguments that name a character (`player`, `to`, `target`) |
 

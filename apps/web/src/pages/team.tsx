@@ -28,7 +28,7 @@ import { toolLabel } from "@/lib/modes";
 import { agentToolsLink, toolsCount } from "@/lib/agent-tools";
 import { waitingNamesText } from "@/lib/names";
 import type { RulesView } from "@/lib/rules";
-import { agentElsewhere, isRefusal, lastAnswered, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentModel } from "@/lib/team";
+import { agentElsewhere, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentModel } from "@/lib/team";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
 import { LessonList } from "@/pages/memory";
@@ -555,7 +555,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
           {keysToShow(agent, mode, shared.agents.fixed) ? <Keys agent={agent} mode={mode} shared={shared} /> : null}
         </Group>
         <Group title="Limits">
-          {mode ? <Marks items={mode.limits.map((text) => ({ text, key: text, ...(isRefusal(text) ? { mark: "no" as const } : {}) }))} /> : null}
+          {mode ? <Marks items={limitMarks(mode.limits)} /> : null}
           {ruled.length ? (
             <Part
               title="This server's ruleset"

@@ -28,6 +28,55 @@ a release gives that heading its version and starts an empty one.
   characters of one field of the form: an arc's phases are one field.
 - No store migration, no new tool of the game master's, nothing in the game.
 
+### Every list is the shared table: Feedback, Model use, Audit, World, Roadmap and Human approvals (#465)
+
+- **Human approvals**: "Decided" and "Ran without asking" are paged by the service. Before, each showed its
+  newest 100 and said nothing; now each reaches its first row, with a text filter, the selects How it ended,
+  Asked by and Tool, and sorting by number or by when. `/api/approvals` takes `offset`, `limit`, `q`, `sort`
+  and those selects as the lists of #455 do, and answers as before without `offset`. No store migration.
+- **Feedback** is filtered by words, verdict, what it is about and the agent, sorted newest or oldest first,
+  and paged. Open, used, dismissed or all is one select beside them.
+- **Model use**: By job, By agent answered in game, By model, By day and the price list each sort by any
+  column and filter by words; the agents' table by model, the price list by provider.
+- **Audit**: what was given by whom, each gift, the calls that changed the game, the test list's changes, the
+  team by account, their bazaar listings, the lines of the game's own logs and what the report cannot see
+  are tables with filters, sorting and pages. A call names its tool as the Tools page does.
+- **World**: the zones (by state and by whether they are used), what is in the world now, and what was taken
+  out again (by state, by what it is and by the arc it belongs to). "Taken out again" showed 30 of the
+  oldest 500 changes; it now reads the newest 500 that were taken out (`/api/world?removed=1`) and says so
+  when that many came back.
+- **Roadmap**: every arc of the year is filtered by words, state and planet, and sorted by start or title.
+- **Also on the shared table**: Given's "Largest receivers" (every receiver, where it showed ten) and "By
+  agent", the News page's "Waiting for you", the arcs on a character's page, "Agents made by hand" on Connect
+  a coding agent, and on Settings the holidays and the result of a voice exam.
+- **Left as they are**: the Glossary's table of the ten kinds of lore entry (a fixed reference in groups),
+  and the arc form's reward table.
+
+### The Writer's thinking is shown in the Studio chat on a Claude model (#470)
+
+- The Studio chat showed no thinking above the Writer's answer on any current Claude model: those models return
+  their thinking with empty text unless the request asks for a summary, and the Studio did not ask. It asks now
+  (`thinking.display: "summarized"`), so the thinking arrives as it happens and the chat shows it folded shut:
+  one line to open.
+- Nothing changes in how much a model thinks, what a turn costs, or what is stored: the thinking is shown and
+  not kept with the turn, as before. A model left at the default that thinks only when told (an older Claude
+  model) is sent nothing, as before. "Off" is unchanged.
+- No store migration, no setting, no change to the pages.
+
+### The Agents page: limits as ticks and crosses the service names (#468)
+
+No store migration, no game change. What the service refuses is as before.
+
+- **An agent's Limits are a list of red crosses and green ticks.** A cross stands beside what the agent may
+  never do, a tick beside what it does and how far. Before, the page guessed a refusal from a sentence's
+  first word and drew a dash beside every other line.
+- **Each limit of a role now says which it is**, in the role itself (`never(…)`, `within(…)` in
+  `packages/core/roles.ts` and each driver's `roles.ts`); `GET /api/modes` sends each limit as
+  `{ kind, text }` in place of a sentence. A limit that held both ("is moved, healed or revived; never
+  killed") is two lines. An agent is told the same limits in the same order, in these sentences.
+- **A name's row lists the limits of its turns** in a few short lines (one answer, one player, the name in a
+  day, the game's events, a conversation) in place of one long sentence, and not while its form is open.
+
 ### The Writer fills in every lore form and the News page's headline (#433, step 5)
 
 - **Describe what you want** is now on every form of the Lore, for a new entry and for a saved one, and
@@ -160,6 +209,28 @@ one can be taken back without losing what was typed elsewhere. No store migratio
   "made by rule from the resource report, about <type>", and every source uses the News page's words: "made by rule
   from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
   rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
+
+## Server 0.51.0
+
+**The service image now runs on Bun** (#444): `oven/bun:1.4.5-alpine`, started with `bun /app/<driver>-mcp.mjs`. Nothing
+to set: the compose file, the port, `/state`, the settings, the keys and the health check are as they were, and a
+command of your own that says `node /app/…` still works (the image's `node` is Bun). The web and Studio images are
+built as before. **No store migration** (the store stays at 44, the Studio at 6), no game change: any GM bridge from 8
+works as with 0.50.0. Also in it: a name of the game's picked from a list in every lore, story and arc form (#432,
+`GET /api/catalog`), the Writer filling in the new lore entry form (#433, steps 1 to 3; `POST /api/content/check`,
+`STUDIO_FORM_WAIT_S`), and a character's line the game would not say kept with why (#446).
+
+**Update the three images together** (the web pages call `/api/catalog` and `/api/content/check`, which only this
+service answers). **To go back**, pin the 0.50.0 images again and recreate the three game master containers: with no
+migration in this release, 0.50.0 reads the store as 0.51.0 leaves it.
+
+**Seen on a test stack against a running game** (the `sha-` image of this release's commit, beside the 0.50.0 image on
+the same stack): the bridge (status, inspect, the console, read-only queries, the resource report and its refresh, an
+eval, a world change placed and removed) gave the same answers at the same speed; two tells, the service stopped and
+started between them, were each taken once and answered by one turn, and the inbox's read position survived; the
+minute's clock and the readings of the resource report ran on time over the 40 minutes watched, with no error in the log;
+`docker stop` ended the service in under a second with exit code 0. The service's memory stayed in the range Node's
+does (87 to 111 MB resident over the 40 minutes, with no rise). What was measured: #444.
 
 ### The Writer fills in the form you have open: the first part (#433)
 

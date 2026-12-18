@@ -12,7 +12,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DataTable, type Column } from "@/components/data-table";
 import { serveOf } from "@/lib/serve";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, studio, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -443,43 +442,38 @@ export function CharactersPage() {
   );
 }
 
+interface ArcPart {
+  arc: string;
+  phase: number;
+  amount: number;
+}
+
 /** The arcs a character took part in: one line per arc and phase, with what they counted and whether they were paid. */
 function ArcsOf({ ledger, payouts }: { ledger: Participation[]; payouts: Payout[] }) {
-  const rows = new Map<string, { arc: string; phase: number; amount: number }>();
+  const rows = new Map<string, ArcPart>();
   for (const l of ledger) {
     const key = `${l.arc} ${l.phase}`;
     const row = rows.get(key) ?? { arc: l.arc, phase: l.phase, amount: 0 };
     row.amount += l.amount;
     rows.set(key, row);
   }
-  if (!rows.size) return <Empty>This character has not taken part in an arc.</Empty>;
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Arc</TableHead>
-          <TableHead>Phase</TableHead>
-          <TableHead>What</TableHead>
-          <TableHead>Payout</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {[...rows.values()].map((r) => {
-          const pay = payouts.find((x) => x.arc === r.arc && x.phase === r.phase);
-          return (
-            <TableRow key={`${r.arc} ${r.phase}`}>
-              <TableCell>
-                <Link to={`/arcs/${r.arc}`}>{r.arc}</Link>
-              </TableCell>
-              <TableCell className="tabular-nums">{r.phase + 1}</TableCell>
-              <TableCell>{r.amount ? `counted ${r.amount}` : "took part"}</TableCell>
-              <TableCell>{pay ? (pay.paid ? `${when(pay.paid)}: ${pay.result ?? ""}` : "at their next login") : <span className="text-muted-foreground">none</span>}</TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
+  const pay = (r: ArcPart) => payouts.find((x) => x.arc === r.arc && x.phase === r.phase);
+  const columns: Column<ArcPart>[] = [
+    { id: "arc", head: "Arc", sort: (r) => r.arc, cell: (r) => <Link to={`/arcs/${r.arc}`}>{r.arc}</Link> },
+    { id: "phase", head: "Phase", sort: (r) => r.phase, className: "tabular-nums", cell: (r) => r.phase + 1 },
+    { id: "what", head: "What", sort: (r) => r.amount, first: "desc", cell: (r) => (r.amount ? `counted ${r.amount}` : "took part") },
+    {
+      id: "payout",
+      head: "Payout",
+      sort: (r) => pay(r)?.paid,
+      first: "desc",
+      cell: (r) => {
+        const p = pay(r);
+        return p ? p.paid ? `${when(p.paid)}: ${p.result ?? ""}` : "at their next login" : <span className="text-muted-foreground">none</span>;
+      },
+    },
+  ];
+  return <DataTable inner rows={[...rows.values()]} rowKey={(r) => `${r.arc} ${r.phase}`} columns={columns} text={(r) => r.arc} find="Arc, e.g. harvest" empty="This character has not taken part in an arc." />;
 }
 
 export function CharacterPage() {

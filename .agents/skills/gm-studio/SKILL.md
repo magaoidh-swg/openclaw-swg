@@ -93,6 +93,12 @@ source for how Strands is used, and this skill does not repeat it.
   Anthropic has one, sent as `thinking: {type: adaptive | disabled}`. Strands streams the thinking
   as `reasoningText` events; the runner yields them as `Thought` and the chat shows them through
   `controller.append_reasoning`. They are never stored.
+- **A Claude model returns its thinking with empty text unless asked for a summary**: `thinking.display` is
+  `"omitted"` by default on every current one, so a chat that forwards the thinking shows nothing, and the
+  scripted model cannot show it (#470). `build_model` sends `THINKING_SHOWN` (`adaptive`, `display: "summarized"`)
+  whenever the model thinks: for "on", and for "default" on a family in `THINKS_BY_DEFAULT`. A new Claude model
+  that thinks by itself is added there, or its thinking stays hidden. The display never changes how much a
+  model thinks or what it costs.
 - **Settings are rows, not files.** Providers and keys are entered on the Settings page
   (`settings_routes` in `app.py`); a key is encrypted at rest (`Vault`) and only its last four
   characters are ever shown (`hint`). The `STUDIO_MODEL_*` variables are the fallback
