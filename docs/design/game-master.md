@@ -930,8 +930,10 @@ over only when it ended, or when it was archived after it ran or was missed. Nex
 archived before it ran is a person's "no" for that year: it gets no copy of its own, and the arc it
 came from records once in its log that the year's copy was declined (`arc.yearly.declined.<id>`).
 
-**Write a season** in the Studio sends the arc job one message built from a theme, the first and
-the last month and how many arcs (two to six; `apps/web/src/lib/season.ts`): read the roadmap,
+**Write a season** in the Studio (a starter under a new conversation's greeting, and "A season"
+where the composer asks what you are making) opens a short form and sends the arc job one message
+built from a theme, the first and the last month and how many arcs (two to six;
+`apps/web/src/lib/season.ts`): read the roadmap,
 save each arc as its own complete draft, the first with its dates in the season, each later one
 following the one before, and approve and arm nothing. The drafts are on the Roadmap page as
 drafts, where they would run; a person approves them and arms the first with its chain.
