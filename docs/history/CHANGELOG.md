@@ -6,15 +6,31 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
-- **The arc form** (#431). "Start this arc from the resource market" replaces "A pattern for a resource's
-  life": the classes are picked from the game's own list by the name players see, slots go in at the cursor
-  by a button, and the title and summary are shown filled in with a live resource type. A phase's rewards
-  show what each level is paid, every 10 levels and at the level the reward table stops cutting, with what
-  the arc's budget allows. Every part of a world change is a control: a war score's side, points and a
-  region from the game's own list for the planet. Every arc field says what is wrong while you type, and
-  the save button stays off with a list of what is missing. New: `GET /api/resources/classes` and
-  `GET /api/war-regions`, both read from tables the game ships. The form's rules are one file held to
-  the service's check by a test (`apps/web/src/lib/arc-form.ts`). No store migration, no game change.
+A turn keeps what it was given for itself, and the Turns page shows it (#436, #410): the turn's own part of the
+prompt as the service built it when the runner claimed the turn (who asked, the turn's limits, where the player
+stood, a rehearsal they have running, Support's open tickets, the notes about the player). It is on the turn's card
+under "What this turn was given", collapsed, and loaded only when opened. A person can now see whether an answer
+about a ticket came from the record or from the model, and a verifier can see the open-tickets block.
+
+**Read this before you update a running server.**
+
+- **Store migration 44 runs at the first start** (43 is held by #426): it adds a column `given` to `turn`. Nothing
+  is written into existing rows; a turn claimed before it says that nothing was kept. What is kept is cut at 8,000
+  characters with a line that says how much was left out, and it is deleted with the turn (its name's days, at most
+  30). It holds no key: the turn's token is never in the prompt. The fixed part (the service's rules and the name's
+  prompt) is named by its version as before, not copied.
+- Update the service and the web image together: an older web image does not show the block; an older service
+  answers no `given`, and the new page then says nothing was kept.
+
+**The arc form** (#431). "Start this arc from the resource market" replaces "A pattern for a resource's
+life": the classes are picked from the game's own list by the name players see, slots go in at the cursor
+by a button, and the title and summary are shown filled in with a live resource type. A phase's rewards
+show what each level is paid, every 10 levels and at the level the reward table stops cutting, with what
+the arc's budget allows. Every part of a world change is a control: a war score's side, points and a
+region from the game's own list for the planet. Every arc field says what is wrong while you type, and
+the save button stays off with a list of what is missing. New: `GET /api/resources/classes` and
+`GET /api/war-regions`, both read from tables the game ships. The form's rules are one file held to
+the service's check by a test (`apps/web/src/lib/arc-form.ts`). No store migration, no game change.
 
 ## Server 0.48.0
 

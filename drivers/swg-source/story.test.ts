@@ -3856,7 +3856,7 @@ describe("approvals: a risky action waits for a person", () => {
     });
 
     it("a Support turn is given the player's open tickets from the store, and a turn of another mode is not (#410)", async () => {
-      const { tell, claim, connect, end } = await inside({ admins: ["kira"] });
+      const { tell, claim, connect, end, store } = await inside({ admins: ["kira"] });
       await tell("kira", "My datapad for the Legacy quest is gone.");
       const first = (await claim()) as ClaimedTurn;
       // nothing when the player has no ticket
@@ -3874,12 +3874,16 @@ describe("approvals: a risky action waits for a person", () => {
       );
       expect(second.parts.turn).not.toContain("- 2 ");
       expect(second.parts.fixed).not.toContain("open tickets");
+      // and kept with the turn as it was given, for the Turns page (#436)
+      expect(await store.turnGiven(second.n)).toBe(second.parts.turn);
       await end(second.n, { state: "done", reply: "Ticket 1 is open." });
       // the GM (the staff mode) works no tickets: its turn is not given them
       await tell("kira", "hello", "GM");
       const gm = (await claim()) as ClaimedTurn;
       expect(gm).toMatchObject({ name: "GM", mode: "staff" });
       expect(gm.system).not.toContain("open tickets");
+      expect(await store.turnGiven(gm.n)).toBe(gm.parts.turn);
+      expect(await store.turnGiven(gm.n)).not.toContain("open tickets");
       await end(gm.n, { state: "done", reply: "Hello." });
     });
 

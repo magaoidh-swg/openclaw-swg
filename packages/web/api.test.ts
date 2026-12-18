@@ -1591,6 +1591,11 @@ describe("names and tells in the data API", () => {
     const one = (await get(`turns/${b.turn.n}`)) as { turn: { reply: string }; calls: Array<{ tool: string }> };
     expect(one.turn.reply).toBe("There you go.");
     expect(one.calls.map((c) => c.tool)).toEqual(["inspect"]);
+    // what the turn was given for itself (#436): on the one turn only, absent for a turn that has none kept
+    expect(one).not.toHaveProperty("given");
+    await store.keepTurnGiven(b.turn.n, "THIS TURN (written by the service for this turn)\ntobin's open tickets: - 1 raised");
+    expect(((await get(`turns/${b.turn.n}`)) as { given?: string }).given).toBe("THIS TURN (written by the service for this turn)\ntobin's open tickets: - 1 raised");
+    expect(JSON.stringify(await get("turns"))).not.toContain("open tickets");
     expect((await post("turns/999/stop")).status).toBe(404);
     expect((await post(`turns/${a.turn.n}/stop`)).status).toBe(200);
     expect(stopped).toEqual([a.turn.n]);

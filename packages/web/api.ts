@@ -1383,8 +1383,10 @@ export function createWeb(o: WebOptions): WebHandler {
     if (oneTurn) {
       const t = o.turns ? await store.getTurn(Number(oneTurn[1])) : undefined;
       if (!t) return json(res, 404, { error: "no such turn" });
-      // The calls are the service's own record of the turn, not what the runner said it did.
-      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }) });
+      // The calls are the service's own record of the turn, not what the runner said it did. What it was given for
+      // itself (#436) is read here only, one turn at a time: it can be thousands of characters.
+      const given = await store.turnGiven(t.n);
+      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }), ...(given !== undefined ? { given } : {}) });
     }
 
     if (path === "/api/names") {
