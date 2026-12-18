@@ -71,7 +71,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "Team",
     about: "Who works on this server, and what the server allows at all.",
     items: [
-      { to: "/team", needs: "agents", label: "Team", about: "This server's agents, one card each: what each is for, its names in game and who may use them, what it may do alone and what waits for you, its limits, its model, its prompts and lessons, and its switch." },
+      { to: "/agents", needs: "agents", label: "Agents", about: "This server's agents, a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons." },
       { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows at all, for everyone: Official, Relaxed or Custom, each switch with what it does and what a person sees when it refuses, and the test list." },
     ],
   },
@@ -135,17 +135,25 @@ export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => b
   return item.about;
 }
 
-/** Where an old address opens now (#329): a page that became a part of another. Undefined for every other address. */
+/** The address of the Agents page (`AGENTS_PAGE` in team.ts; this file imports nothing of the application's but types). */
+const AGENTS = "/agents";
+
+/**
+ * Where an old address opens now (#329, #425): a page that became a part of another, or that has another address.
+ * Undefined for every other address.
+ */
 export function movedTo(path: string, hash: string): string | undefined {
   const anchor = decodeURIComponent(hash.replace(/^#/, ""));
   if (path === "/records") return "/activity";
-  if (path === "/memory") return "/team";
+  // the Agents page was at /team: the same agent, the same name
+  if (path === "/team") return `${AGENTS}${hash && hash !== "#" ? (hash.startsWith("#") ? hash : `#${hash}`) : ""}`;
+  if (path === "/memory") return AGENTS;
   if (path === "/prompts") {
     // a name's prompt card was #name-<name>; a Studio job's was #<job>
-    if (anchor.startsWith("name-")) return `/team#${anchor}`;
+    if (anchor.startsWith("name-")) return `${AGENTS}#${anchor}`;
     if (anchor === "review") return "/feedback";
-    if (["chat", "story", "arc"].includes(anchor)) return "/team#author";
-    return "/team";
+    if (["chat", "story", "arc"].includes(anchor)) return `${AGENTS}#author`;
+    return AGENTS;
   }
   return undefined;
 }

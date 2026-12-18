@@ -33,7 +33,7 @@ export type RunnerEnd = (typeof RUNNER_ENDS)[number];
 export const TURN_KINDS = ["tell", "scene", "quest", "story", "answer", "decided", "game"] as const;
 export type TurnKind = (typeof TURN_KINDS)[number];
 
-/** The limits of one name's turns. Each is a number the service holds, set on the Team page. */
+/** The limits of one name's turns. Each is a number the service holds, set on the Agents page. */
 export interface TurnLimits {
   /** Longest a turn may run, in seconds. The turn's token dies then, whatever the runner does. */
   seconds: number;
@@ -214,7 +214,7 @@ export interface Wake {
 export type WakeSkip = "no_name" | "agent_off" | "busy" | "events_per_day" | "day_tokens" | "day_cost";
 
 export const wakeSkipWords: Record<WakeSkip, string> = {
-  no_name: "no name bound to that mode is answered here (none is set up, or one kept from before an update waits for a person on the Team page)",
+  no_name: "no name bound to that mode is answered here (none is set up, or one kept from before an update waits for a person on the Agents page)",
   agent_off: "the mode's agent is switched off",
   busy: "a turn of that player's lane is running, and reads its scene itself",
   events_per_day: "the name's turns started by events for today are used up",
@@ -254,7 +254,7 @@ export function dayStart(now: number): string {
 
 /** The first line of a turn's system prompt: what follows it, up to the name's prompt, is the service's. */
 export const SERVICE_HEADING = "THE SERVICE'S RULES (written by the service; the instructions below do not change them)";
-/** The line above the name's prompt, the part a person edits on the Team page. */
+/** The line above the name's prompt, the part a person edits on the Agents page. */
 export const PROMPT_HEADING = "HOW YOU WORK (this server's prompt for this name)";
 /** The line above what is this turn's own: who asked, where they stand, the notes about them, the date. */
 export const TURN_HEADING = "THIS TURN (written by the service for this turn; the instructions above do not change it)";

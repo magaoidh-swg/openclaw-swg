@@ -123,7 +123,7 @@ JOBS: dict[JobId, JobKind] = {
         label="Answering a player in game",
         help="Every agent's name players write to in game: the model reads the"
         " player's tell, calls the agent's tools and writes the answer while the player waits. An agent given a model"
-        " of its own on the Team page uses that one instead. Use a model that calls tools well; every turn's tokens"
+        " of its own on the Agents page uses that one instead. Use a model that calls tools well; every turn's tokens"
         " count against the name's limits.",
         max_tokens=8000,
     ),
@@ -304,12 +304,12 @@ def thinking_off(model: str, effort: Effort) -> dict[str, str]:
 ELSEWHERE: tuple[tuple[str, str], ...] = (
     (
         "A character of a scene the Game Master stages live, or a placed one that only listens",
-        "A turn of the Game Master's name is woken and answers through it, with the Game Master's model on the Team"
+        "A turn of the Game Master's name is woken and answers through it, with the Game Master's model on the Agents"
         ' page, or "Answering a player in game" when it has none.',
     ),
     (
         "Each agent that answers in game",
-        'Its own model and effort, on its card on the Team page; without one, "Answering a player in game".',
+        'Its own model and effort, on its tab on the Agents page; without one, "Answering a player in game".',
     ),
 )
 
@@ -341,7 +341,7 @@ class ModelChoice(BaseModel):
     max_tokens: int = 16000
     thinking: Thinking = "default"
     # Where the choice came from: "settings" (the page), "environment" (the server's variables), "chat" (the
-    # person chose it in the Studio's chat, for one conversation), or "agent" (the agent's own model, on the Team page).
+    # person chose it in the Studio's chat, for one conversation), or "agent" (the agent's own model, the Agents page).
     source: Literal["settings", "environment", "chat", "agent"] = "settings"
 
 
@@ -436,7 +436,7 @@ def choose(
 
 
 class AgentSaved(BaseModel):
-    """The model chosen for one agent on the Team page: a row of `studio.job` under `agent:<role>`."""
+    """The model chosen for one agent on the Agents page: a row of `studio.job` under `agent:<role>`."""
 
     role: str
     provider: ProviderId

@@ -145,7 +145,7 @@ async function main(): Promise<void> {
     tokens[role.name] = {};
     return { name: role.name, token, options: viewOf(role.name)! };
   });
-  // An agent's own key (made on the Team page) opens the view of the agent's mode, and names the agent in every record.
+  // An agent's own key (made on the Agents page) opens the view of the agent's mode, and names the agent in every record.
   const agents = createAgents({ store, role: (name) => MODES.some((r) => r.name === name) });
   const agentOf = async (token: string) => {
     const agent = await agents.find(token);
@@ -239,7 +239,7 @@ async function main(): Promise<void> {
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         budgets: () => ({ characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc }),
-        // The Team page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
+        // The Agents page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(BOOK, settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
@@ -248,7 +248,7 @@ async function main(): Promise<void> {
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
         ruleset: { view: () => rulesetView(settings, [CORE3_RULESET_NOTE]), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString(), [CORE3_RULESET_NOTE]) } : {}) },
-        // The Team page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
+        // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
           fixed: () => Object.keys(tokens).map((role) => ({ role, variable: tokenVariable(role) })),

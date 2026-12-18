@@ -32,13 +32,13 @@ export function costWords(line: { cost: number | null; priced: Priced; calls: nu
   return `about ${dollars(line.cost)}`;
 }
 
-/** What the Team page needs to know of an agent. */
+/** What the Agents page needs to know of an agent. */
 export interface AgentLike {
   name: string;
   role: string;
   /** The mode of an agent the product defines; absent for one made by hand. */
   defined?: string;
-  /** It has a connection key made on the Team page. */
+  /** It has a connection key made in this web application. */
   keyed: boolean;
   off?: string;
   revoked?: string;
@@ -49,6 +49,14 @@ export interface AgentLike {
 export function agentState(a: AgentLike): "on" | "off" | "withdrawn" {
   if (a.revoked) return "withdrawn";
   return a.off ? "off" : "on";
+}
+
+/**
+ * What switching an agent off does that its switch cannot show (#425): the line a person confirms. `variable`: the key
+ * of the server's configuration that opens it, which is refused too.
+ */
+export function offMeans(a: Pick<AgentLike, "defined">, variable?: string): string {
+  return `Every request of it is refused until a person switches it on again${variable ? `, with the key ${variable} too` : ""}.${a.defined === "author" ? " The Studio chat cannot read the game or save drafts while it is off." : ""}`;
 }
 
 /** How an agent connects, in a sentence: a key made here, its mode's key in the server's configuration, both, or nothing yet. */
@@ -90,7 +98,7 @@ export type KeyKind = (typeof KEY_KINDS)[number];
 /** The kind of key an agent is, for the two agents that connect from outside; undefined for every other agent. */
 export const keyKindOf = (a: Pick<AgentLike, "defined" | "runs">): KeyKind | undefined => (a.runs === "outside" ? KEY_KINDS.find((k) => k.mode === a.defined) : undefined);
 
-/** The agents a coding agent connects as, in the order of KEY_KINDS; and the rest, for the Team page. */
+/** The agents a coding agent connects as, in the order of KEY_KINDS; and the rest, for the Agents page. */
 export function splitAgents<T extends AgentLike>(agents: readonly T[]): { coding: T[]; others: T[] } {
   const coding = KEY_KINDS.flatMap((k) => agents.filter((a) => a.defined === k.mode && a.runs === "outside"));
   return { coding, others: agents.filter((a) => !coding.includes(a)) };

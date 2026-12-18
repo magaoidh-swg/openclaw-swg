@@ -65,7 +65,7 @@ flowchart TB
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
-| Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Team page (game master, support, staff, author; a Game Master name set to words only runs as the narrator's role), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
+| Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Agents page (game master, support, staff, author; a Game Master name set to words only runs as the narrator's role), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
 | Guides | Skills served by this server, in the instructions and the guide tool | How to read a situation, plan, write a chronicle, run a scene | Built |
 | Game master service | TypeScript on Node, one instance per game server with one driver: the MCP endpoint, that driver's tools (named for what they do, with no prefix for the kind of server) and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
 | Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`story`), every tool call (`activity`), every event the game reported, the lore (`lore`, `draft`) | Built |
@@ -367,7 +367,7 @@ tokens, the log and the approvals. The decision, each switch and where it is hel
 of a running server are in [rulesets-and-agents.md](../proposals/rulesets-and-agents.md).
 
 **Which message reaches which mode.** The mode is the token an agent's calls carry. A player's
-message reaches the mode of the name it was sent to, decided by the service from the Team page and
+message reaches the mode of the name it was sent to, decided by the service from the Agents page and
 what the game says about the sender ([a tell's way in](#a-tells-way-in)):
 
 ```mermaid
@@ -410,8 +410,8 @@ flowchart LR
 | What stops a player's tell from reaching an agent with `eval`, `sql`, `grant` or `restart`? | Two things, each enough alone to refuse: no name can be bound to a mode that holds them (`checkName`: only a mode the runner can answer, and a mode with every tool never for everyone), and a turn's token opens only its name's mode, for the player who asked. The developer's and QA's keys are given to programs the owner runs, which no tell reaches |
 | Can a person's approval get a call past a role's limits? | No. An approved call is run through the asker's role, and the limits are asked again. Support's grant of credits fails when run, as it does when asked |
 | How does support give back a quest item without becoming a shop? | `grant` in that role takes one `static_item` or `template` that a ground quest's task puts into the inventory or asks the player to hand in, as the game's own task tables say (`datatables/questtask/quest`; a reward or an object found in the world is not one: `drivers/swg-source/quest-items.ts`, [the note](../knowledge/a-quest-item-is-what-a-task-gives.md)), one at a time, and only as a call of a ticket's plan, which waits for a person who sees what the agent read and why it proposes this. Which items a quest gives the agent reads with `catalog kind=quest_item`, by the quest's name or its journal title. Whether this player lost it is for the agent to show by reading, and for the person to judge |
-| Where are the policy of a mode and the test characters kept? | In the store's `setting` table once a person saves them (a policy on the agent's card of the Team page, or on Connect a coding agent for the Tester and Developer keys; the test list on the Rules page); until then the settings file's value stands, and after it the mode's own. They are read from the store for every call |
-| What survives a restart of the game master service? | What was saved on the Team page: it is in the database. What comes from the environment and the settings file is read again at start. A call that waits for approval still waits, and runs under the policy and limits that hold when it is approved |
+| Where are the policy of a mode and the test characters kept? | In the store's `setting` table once a person saves them (a policy on the agent's tab of the Agents page, or on Connect a coding agent for the Tester and Developer keys; the test list on the Rules page); until then the settings file's value stands, and after it the mode's own. They are read from the store for every call |
+| What survives a restart of the game master service? | What was saved on the Agents page: it is in the database. What comes from the environment and the settings file is read again at start. A call that waits for approval still waits, and runs under the policy and limits that hold when it is approved |
 | What survives a restart of the game? | All of it: none of this is in the game |
 | What if the store cannot be read when a call arrives? | The strictest policy stands for that call (every change waits), and no character counts as a test character |
 | What changed for a server set up before the modes? | Old token variables, settings and parked calls still work for one release under the new roles ([names from before](../mcp-server.md#modes)). The main token no longer waits for approval by default |
@@ -432,7 +432,7 @@ adds one. Every agent runs **here**: the runner's turns, the Writer and the revi
 the Studio service ([where the agents run](../proposals/agents-inside.md)). QA and the Developer
 are the two that are programs a person runs, a test runner or a coding agent, which connect to
 `/mcp` with a key. The runner runs a mode's turn as that mode's agent, and only while it is on. A
-key a person made on the Team page for an agent that runs here (before it did) still opens it
+key a person made on the Agents page for an agent that runs here (before it did) still opens it
 until a person takes it away there.
 
 **The keys of the configuration belong to their mode's agent.** `SWG_MCP_TOKEN` is the Developer's,
@@ -442,7 +442,7 @@ key; they have a switch too and are withdrawn rather than disconnected.
 
 | Layer | What it does for agents |
 |---|---|
-| Web application, the Team page | Each defined agent that runs here as a card: what it is for, how it connects, its last use. A person switches it off or on, or takes away a key made before. Agents made by hand are on Connect a coding agent, with a switch and Withdraw |
+| Web application, the Agents page | Each defined agent that runs here as a tab: what it is for, its last use, how a program could still connect as it. A person switches it off or on with the switch in its header, or takes away a key made before. Agents made by hand are on Connect a coding agent, with a switch and Withdraw |
 | Web application, Connect a coding agent | The two agents a program outside connects as, shown as keys (#332): the **Tester key** (`qa`) and the **Developer key** (`developer`), each with what it may do, what the ruleset makes of it, its last use, and the loop of an automated test. A person makes a key (shown once, with the configuration for a harness; the Developer key only after a warning), makes a new one, takes it away, or switches it off. Making either asks for the password again, and an open deployment is refused one (#277) |
 | Data API (`packages/web/api.ts`) | `GET /api/agents`; `POST /api/agents/<id>/on`, `/off`, `/connect`, `/disconnect`, `/withdraw`. All but the first are the operator's actions (`SWG_MCP_WEB_ACTIONS`). `connect` for the developer or QA asks for the web password again, and with none is refused (#277). The answer to `connect` is the only answer that ever holds a key. Nothing adds an agent |
 | Agents (`packages/core/agents.ts`) | Makes the defined agents, makes a key (`swgm_` and 32 random bytes) and keeps its hash, finds the agent a key belongs to and the defined agent of a mode, remembers them in memory and forgets them on every change |
@@ -530,7 +530,7 @@ stateDiagram-v2
 | The activity log: every tool call, its arguments and result | The store | Yes | Yes | Yes |
 | An approval: a risky call that waits for a person, with its arguments, and how it ended | The store | Yes | Yes: it still waits | Yes, until it expires (24 hours by default) |
 | A support ticket: the player's words, its timeline (what was verified with the reads, the plan, the calls made, the player's answer, the summary), how many of the plan's calls have run | The store (tables `ticket`, `ticket_entry`) | Yes | Yes: the agent carries on at the same call | Yes: it waits for their answer until someone closes it |
-| A mode's approval policy and the test characters, once saved on the Team page, Connect a coding agent or the Rules page | The store (table `setting`) | Yes | Yes | Yes |
+| A mode's approval policy and the test characters, once saved on the Agents page, Connect a coding agent or the Rules page | The store (table `setting`) | Yes | Yes | Yes |
 | The ruleset and Custom's switches, with who saved them and when (a running server's upgrade wrote them as `upgrade`, migration 35) | The store (table `setting`, `ruleset` and `ruleset.<switch>`) | Yes | Yes | Yes |
 | The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn. The agent of the qa mode is named Tester, the Developer's Developer (migration 39 renamed the first from QA) | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
 | What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
@@ -1612,7 +1612,7 @@ flowchart TB
         desk["Turn desk (packages/core/desk.ts)<br/>a turn in the player's lane"]
     end
     store[("Store<br/>tell: once, by its key<br/>name: the names<br/>kv: the reader's place")]
-    pages["Tells page, Team page, Turns page"]
+    pages["Tells page, Agents page, Turns page"]
     player --> chat
     chat -- "inbox file" --> read
     read --> route
@@ -1643,12 +1643,12 @@ here.
 name answered here, and every save sets it. A row without it is one kept from a version in which a
 name could be left to an agent host, its tells recorded only (issue #229). It waits for a person: its tells
 are refused (`waiting`) and nothing is said to the sender, the game's events start nothing for it,
-no turn of it is queued, and the Team page and the Now page say that a person must choose its
+no turn of it is queued, and the Agents page and the Now page say that a person must choose its
 mode and save it. Nothing starts answering by itself after an update.
 
 The game's chat server writes tells for one name today
 (`agentChatName`); the service's setting `chatNames` lists the names the game writes tells for,
-and the Team page warns about a name that is not on it. A list in the game's chat server, a
+and the Agents page warns about a name that is not on it. A list in the game's chat server, a
 reserved name for each, and the admin level in `inspect` are issue #200.
 
 Three names the decision document proposes ([agents-inside.md](../proposals/agents-inside.md#62-how-a-tell-to-a-name-reaches-the-right-mode)), each answered here:
@@ -1703,7 +1703,7 @@ whose bridge does not report it refuses every sender of such a name, with that r
 | Reason | When |
 |---|---|
 | `self` | The sender is one of the names: nothing a name sends may start anything |
-| `no_name` | The tell was sent to a name that is not on the Team page |
+| `no_name` | The tell was sent to a name that is not on the Agents page |
 | `off` | The name is switched off |
 | `waiting` | A name kept from before every name was answered here: nothing answers it until a person saves it |
 | `empty` | The tell has no text |
@@ -1729,7 +1729,7 @@ says it before the form is sent.
 | What if the store cannot be written? | The reader goes back to where the round began and reads the lines again next time. It says so once in the service's log |
 | Does a tell wake an agent? | A routed tell becomes a turn of this application's runner ([a turn of the runner](#a-turn-of-the-runner)). A tell to a name that waits for a person wakes nothing |
 | Two tells with the same words in the same second? | From one sender to one name they are one tell: the chat server's time has whole seconds |
-| Where can a person see it? | The Tells page (every tell, by name and by decision), the Team page, and the count of the last day on Now |
+| Where can a person see it? | The Tells page (every tell, by name and by decision), the Agents page, and the count of the last day on Now |
 
 ### A Game Master name that starts words only
 
@@ -1756,9 +1756,9 @@ flowchart TD
 | What does a words-only turn hold? | The narrator role's view (`drivers/swg-source/roles.ts`, unchanged): its tools and its `only` (`story` for reading and notes). A tool outside it does not exist for the turn; a call outside its `only` is refused by `refusal`. The turn's row and its calls carry the role id `narrator`, which says which tools it held |
 | Whose agent is it? | The Game Master's: the turn's `agent` is the Game Master's agent, it is refused while that agent is off, and switching that agent off stops its queued and running turns (`desk.ts`, `agentModeOf`) |
 | Do the game's events wake it? | No. An event of the game master's wakes a name whose turns run as the game master; a words-only name runs as the narrator, as a narrator name did before. A person's decision on a call its turn parked wakes it in its own lane, as before |
-| Its prompt and its lessons? | The built-in prompt is the narrator's (the Team page shows it for the name); its versions and lessons are the name's (`name:<name>`), as before |
+| Its prompt and its lessons? | The built-in prompt is the narrator's (the Agents page shows it for the name); its versions and lessons are the name's (`name:<name>`), as before |
 | A key of the configuration? | `SWG_MCP_TOKEN_NARRATOR` still opens the narrator's words and nothing else. The narrator is not a former name (`was`) of the Game Master: that would open quests and the world to a key that opened words |
-| On the pages? | Nowhere: not on the Team page (its row is kept, `hidden`), not in a name's choice of agent. A Game Master name has "What a tell may start" on the Team page, and its row says "Words only" |
+| On the pages? | Nowhere: not on the Agents page (its row is kept, `hidden`), not in a name's choice of agent. A Game Master name has "What a tell may start" on the Agents page, and its row says "Words only" |
 | A running server's narrator name? | Migration 36 binds it to the Game Master with `words`: the same tools as before, its greeting, limits, prompt versions, lessons, notes and kept conversations (keyed by the name and the role `narrator`) as they were |
 | What survives a restart? | Everything: `starts` is a column of the name, read for each tell |
 
@@ -1828,7 +1828,7 @@ stateDiagram-v2
     done --> undelivered: the reply could not be sent
 ```
 
-**The limits**, for each name, on the Team page (defaults in `TURN_LIMITS_DEFAULT`):
+**The limits**, for each name, on the Agents page (defaults in `TURN_LIMITS_DEFAULT`):
 
 | Limit | Default | Held by | When it is reached |
 |---|---|---|---|
@@ -1841,7 +1841,7 @@ stateDiagram-v2
 
 **Who it runs as.** A turn runs as its mode's own agent (`DEFINED_AGENTS`): the activity log, the
 approvals and the budgets name it, and every call is in the log with the turn's number. While the
-agent is switched off on the Team page, no tell to its names is queued (the player hears the
+agent is switched off on the Agents page, no tell to its names is queued (the player hears the
 name is not available) and none is claimed; switching it off also stops its running and waiting
 turns.
 
@@ -1955,7 +1955,7 @@ own agent, in the lane of the player it concerns:
 | A player with an open story is back (the event the service asks the game to write at login, at most once in half an hour) | `story` | The same | The same |
 | A player answered, or closed, a window a turn opened (`ask`, or a ticket's "is it fixed?") | `answer` | The turn that opened it: its name, mode and lane | Sent to the player when that turn's was |
 | A person approved or refused a call or a ticket's plan that a turn asked for (`approval.turn`) | `decided` | The turn that asked | The same: Support tells the player the outcome without being asked again |
-| **Core3**: the game's own line in the agent inbox: a death, a badge, a help ticket, a login with something open (`drivers/core3/events.ts`, issue #264) | `game` | The first name answered here that ticked that kind on the Team page (`name.events`, migration 34) and takes a tell from the character, by its access and the admin level of the game's online file | A note on the Turns page |
+| **Core3**: the game's own line in the agent inbox: a death, a badge, a help ticket, a login with something open (`drivers/core3/events.ts`, issue #264) | `game` | The first name answered here that ticked that kind on the Agents page (`name.events`, migration 34) and takes a tell from the character, by its access and the admin level of the game's online file | A note on the Turns page |
 
 ```mermaid
 sequenceDiagram
@@ -2010,11 +2010,11 @@ phase, a large reward, a protected character, a headline). Nothing about the eve
 
 **Only while its agent is on, and never twice.** No name bound to the mode, or only one that waits
 for a person: nothing starts.
-The mode's agent switched off on the Team page: nothing starts, and what waited or ran is stopped.
+The mode's agent switched off on the Agents page: nothing starts, and what waited or ran is stopped.
 A name switched off for players' tells still takes the game's events while its agent is on, which is
 how a game master runs with no name for requests (decision document, section 6.6).
 
-**The limits of a name**, on the Team page, beside those of a tell's turn:
+**The limits of a name**, on the Agents page, beside those of a tell's turn:
 
 | Limit | Default | Held by | When it is reached |
 |---|---|---|---|
@@ -2056,7 +2056,7 @@ keeps, section 4.2), and where the service holds it:
 
 | The rule | Where |
 |---|---|
-| `allowFrom`: who may tell the agent | Held: a name's access, everyone, the server's team or a list of characters (`route.ts`, the Team page) |
+| `allowFrom`: who may tell the agent | Held: a name's access, everyone, the server's team or a list of characters (`route.ts`, the Agents page) |
 | `access` `admins`: the game's admins only | Held: access `staff`, asked of the game through `inspect` (`route.ts`, `tells.ts`) |
 | `access` `godmode` | Dropped, replaced: a name for the team takes a lowest admin level, which the game's admin table records; god mode is a session switch a staff member turns on and off, not who they are |
 | What cannot be confirmed is refused | Held: an unanswered `inspect` refuses (`route.ts`) |
@@ -2192,7 +2192,7 @@ Who is behind a call, and what a risky action does for each:
 | Can it run twice? | No. Approving is one statement that only changes a waiting row. Of two clicks, one wins and the other is told it is already decided |
 | What does the activity log show? | The agent's call with "waiting for approval 17", and later the run under the asker's role, its result beginning "[approval 17: approved by operator]". The operator's own risky call begins "[made by operator, a person: no approval was waited for]" |
 | What if the agent asks again? | The same call (same role, tool and arguments) while one waits is the same approval. A role can have 50 waiting; more are refused until some are decided |
-| What does a role's policy change? | The policy chosen for the mode (on the agent's card of the Team page, or on Connect a coding agent for the Tester and Developer keys), else `approvalPolicy` in the settings, else the mode's own (developer and QA `none`, support `all`, the others `risky`). Only the developer and QA may ask nobody: a `none` saved or set for any other mode is read as `autonomous` when the mode has a list of what it may do alone, else as `risky`, and the Team page says so. `autonomous` parks every held reason and every risky one that is not on the mode's list ([A mode that acts alone](#a-mode-that-acts-alone)). `risky` parks what the table above lists. `all` parks every call that changes something in the game or reaches a player, before the tool sees it; an agent's own notes and drafts are not parked. The support mode is the exception: its changes are not parked one by one but refused outside a ticket, and the ticket's plan waits as one approval ([A support ticket](#a-support-ticket)). `none` parks nothing: for a developer alone on their own server |
+| What does a role's policy change? | The policy chosen for the mode (on the agent's tab of the Agents page, or on Connect a coding agent for the Tester and Developer keys), else `approvalPolicy` in the settings, else the mode's own (developer and QA `none`, support `all`, the others `risky`). Only the developer and QA may ask nobody: a `none` saved or set for any other mode is read as `autonomous` when the mode has a list of what it may do alone, else as `risky`, and the Agents page says so. `autonomous` parks every held reason and every risky one that is not on the mode's list ([A mode that acts alone](#a-mode-that-acts-alone)). `risky` parks what the table above lists. `all` parks every call that changes something in the game or reaches a player, before the tool sees it; an agent's own notes and drafts are not parked. The support mode is the exception: its changes are not parked one by one but refused outside a ticket, and the ticket's plan waits as one approval ([A support ticket](#a-support-ticket)). `none` parks nothing: for a developer alone on their own server |
 | Is a refused call undone? | There is nothing to undo: it never ran |
 | Who may approve? | Whoever is signed in to the web application. Named people come with a token for each agent (issue #141) |
 
@@ -2202,7 +2202,7 @@ every page, and nothing is sent anywhere).
 #### A mode that acts alone
 
 A person can let a mode do some risky things with nobody asked, by choosing the policy
-`autonomous` ("acts alone inside its list") for it on the Team page. What the mode may do alone is
+`autonomous` ("acts alone inside its list") for it on the Agents page. What the mode may do alone is
 the role's own definition in code (`autonomy` in `drivers/swg-source/roles.ts`): a page chooses
 whether to use it, never what it says. A mode without a list is not offered `autonomous`.
 
@@ -2235,10 +2235,10 @@ flowchart TD
 ```mermaid
 stateDiagram-v2
     [*] --> Asking: the mode's policy is all or risky
-    Asking --> Autonomous: a person chooses autonomous on the Team page, after reading its list
+    Asking --> Autonomous: a person chooses autonomous on the Agents page, after reading its list
     Autonomous --> Asking: a person chooses risky or all
-    Autonomous --> Paused: Pause on the Team page, or Stop everything
-    Paused --> Autonomous: a person clicks Resume (Team page or Now page)
+    Autonomous --> Paused: Pause on the Agents page, or Stop everything
+    Paused --> Autonomous: a person clicks Resume (Agents page or Now page)
     Paused --> Asking: a person chooses risky or all
     Autonomous --> Autonomous: a count is reached, so calls wait until the next UTC day
 ```
@@ -2256,8 +2256,8 @@ stateDiagram-v2
   the game refused is not counted.
 - **Pause** is a setting row (`autonomy.paused.<mode>`) with who, when and why. While paused, the
   mode asks as under `risky`. "Stop everything" (the `stop` tool) pauses every mode that has a
-  list. Only a person resumes: Resume on the Team page, or on the Now page's warning.
-- **What the person sees.** The Team page shows each list in words, the counts with today's use,
+  list. Only a person resumes: Resume on the Agents page, or on the Now page's warning.
+- **What the person sees.** The Agents page shows each list in words, the counts with today's use,
   who paused it and why, and asks once, naming the list, before `autonomous` is chosen. The Now
   page has a line for each mode that acts alone and a warning for each that is paused.
 
@@ -2274,7 +2274,7 @@ stateDiagram-v2
 Support's changes are not decided call by call: a ticket's plan is one approval. Under
 `autonomous` the service decides the whole plan when it is written (`aloneDecision` in
 `drivers/swg-source/tickets.ts`, the rules in `packages/core/support-alone.ts`). It is off until a
-person chooses `autonomous` for support on the Team page: a saved `none` is read as `risky`
+person chooses `autonomous` for support on the Agents page: a saved `none` is read as `risky`
 (`chosenOnly` on the role's list).
 
 ```mermaid
@@ -2303,7 +2303,7 @@ flowchart TD
   "the support mode's autonomy", with the turn it was written in. The Approvals page lists it under
   ran without asking, and the ticket's timeline says it was approved by the mode's autonomy.
 - **The counts** are read from those rows since the start of the UTC day: the ticket's player for
-  the 3 a player, the turn's name for the 30 a name. The Team page shows the mode's plans of the
+  the 3 a player, the turn's name for the 30 a name. The Agents page shows the mode's plans of the
   day against 30. The 30-day rule reads the `gift` table: a quest item given to that character by
   anyone in the last 30 days makes the plan wait.
 - **Its calls** run through `ticket action=act` with no person behind them: under the mode's policy
@@ -2428,7 +2428,7 @@ How a plan's approval differs from an approval of one call:
 | How does a read get attached to a verification? | The ticket remembers the newest entry of the activity log at its last change. `verify` takes the calls after it that the same role and client made, that change nothing, and that name the ticket's player or nobody (a log search). A read for another character is left out. With two tickets worked at once, a read that names nobody can be kept with both |
 | Can the agent change a call after the approval? | No. `act` takes no call: it makes the next one of the plan, and refuses when the ticket's plan is not what the approval holds. Something else needs a new plan and a new approval |
 | Can a person's approval get credits into a plan? | No. A plan with a call the role may not make is refused when it is written, so there is nothing to approve. A call of an approved plan is asked of the role's limits again when it runs |
-| What does the support mode's approval policy still do? | It says whether the plan waits: with `all` (built in) or `risky` it does; with `none`, a choice a person makes on the Team page, the plan is kept as approved and its timeline says that nobody was asked. Whatever the policy, the role changes the game only as a call of a ticket's plan |
+| What does the support mode's approval policy still do? | It says whether the plan waits: with `all` (built in) or `risky` it does; with `none`, a choice a person makes on the Agents page, the plan is kept as approved and its timeline says that nobody was asked. Whatever the policy, the role changes the game only as a call of a ticket's plan |
 | May another mode use tickets? | The developer mode holds `ticket` too. Its plan waits or not by its own policy, and `act` makes a plan's calls with the limits of the role that calls it: support cannot run a developer's plan past its own limits |
 | What does a person do on a ticket? | Approve or refuse its plan (the same action as on the Approvals page), add a note, close it. A plan a person writes themselves (the Tools page) is approved as written and kept with the approvals |
 | How does the player take part? | `ask` puts "is it fixed?" to them. When the game's bridge can open a window (bridge 1) it is a window with yes and no, and their click is recorded on the ticket as their answer by the service itself. Otherwise, and for a player who is offline, it is a tell, and the answer is their next tell to the agent, which records it with their words ("A question in a window" above). A ticket opened by the game's own `/report` is below |
@@ -3071,7 +3071,7 @@ rotation that copies and truncates works). The facts, with file and line, are in
 A new installation is led from an empty store to an agent that answers a tell (#329). The service
 decides when it is offered (`setupOffered` in `packages/core/setup.ts`), the page says what each step
 finds (`apps/web/src/lib/setup.ts`), and every step is done with the controls of the page it belongs
-to (Rules, Settings, the Team page's name form), through the same routes and guards.
+to (Rules, Settings, the Agents page's name form), through the same routes and guards.
 
 ```mermaid
 stateDiagram-v2
@@ -3317,7 +3317,7 @@ sentence (up to 1,000 characters).
   row's own columns). A Studio reply's question and answer are given by the page, which read them
   from the Studio. So the feedback outlives its subject.
 - **Should have asked** pauses that mode's autonomy (`autonomy.paused.<mode>`), with the feedback as
-  the reason; the Now page and the Team page show it beside Resume.
+  the reason; the Now page and the Agents page show it beside Resume.
 - **No agent writes, edits or reads feedback** in this slice: no tool does. A person dismisses one
   (a later review leaves it out), reopens it, or deletes it, on the Feedback page.
 
@@ -3413,7 +3413,7 @@ flowchart LR
   R[The Studio's runner, one turn] -- "Agent(session_manager=SnapshotSessionManager)" --> M[Strands]
   M -- "Storage: read, write, list, delete" --> H["/runner/sessions/blob (the Studio's key)"]
   H --> S[(session_blob)]
-  P[A person: a character's page, the Team page] -- "read, forget" --> S
+  P[A person: a character's page, the Agents page] -- "read, forget" --> S
   W[The sweep, every minute] -- "unused for the name's days" --> S
 ```
 
@@ -3421,14 +3421,14 @@ flowchart LR
   The service takes only keys under `session/<a session id it makes>/`, in plain path segments,
   and at most 2 MB a snapshot (`packages/core/sessions.ts`); a larger one is refused with 413 and
   is not kept. The agent id is the mode, so a name moved to another mode starts a new agent.
-- **The window** is set for each name on the Team page, beside its limits: turns kept word for word
+- **The window** is set for each name on the Agents page, beside its limits: turns kept word for word
   (6), summarise when a conversation has more turns than (12), hours away after which the earlier
   turns are summarised and the player greeted again (2; 0: never), days a conversation nobody uses
   is kept (30, the most). The runner applies the first three; the service the last.
 - **Read** on a character's page, under "Conversations with the names answered here": what was
   said, each tool call and its result cut short, and the summaries. Never the system prompt, never
   the model's thinking. **Forgotten** there one at a time or all of a character's, and on the
-  Team page all of a name's. Notes about the player are kept apart and are not forgotten with them.
+  Agents page all of a name's. Notes about the player are kept apart and are not forgotten with them.
 - **The runner** (`apps/studio/src/studio/sessions.py`) builds each turn's `Agent` with
   `session_manager=SnapshotSessionManager(<session id>, storage=ServiceStorage(…), save_latest_on="invocation")`,
   `context_manager=ContextManager(strategies=[SessionWindow, Offload.truncate("tool_results")], archive=False)` and
@@ -3459,7 +3459,7 @@ flowchart LR
 | Question | Answer |
 |---|---|
 | What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation). The Studio keeps nothing between turns |
-| A name's prompt or model changes? | The next turn has the new prompt over the same conversation. Another model reads it as it is; "Forget its conversations" on the Team page starts every one afresh |
+| A name's prompt or model changes? | The next turn has the new prompt over the same conversation. Another model reads it as it is; "Forget its conversations" on the Agents page starts every one afresh |
 | What is kept, and how large? | The snapshot: messages (the player's words, the answers, each call and its result), the summary, the agent's state, and the system prompt of the last turn because Strands keeps it. At most 2 MB, refused above |
 | How long? | Until nobody used it for the name's days (at most 30), or a person forgets it |
 | Who can read it? | Whoever can read the web application; the Studio, with its key, for the runner |
@@ -3502,14 +3502,14 @@ sequenceDiagram
   ends, after 20 minutes, or after 80 tool calls. The Studio claims a run with its key, as it claims
   a turn.
 - **A draft** is a row of `proposal` (migration 31) that rests on open feedback rows of its run and
-  says why. Its limits are code (`packages/core/proposals.ts`): a lesson as on the Team page (one
+  says why. Its limits are code (`packages/core/proposals.ts`): a lesson as on the Agents page (one
   line, 200 characters, no character's name); a prompt version of at most 8,000 characters, written
   from the live version and **stale** once another is live; an issue's title and body with every
   character name the store knows and the server's name (said by the Studio) replaced by
   `<character>` and `<server name>`, when it is saved and again when it is shown. At most ten
   drafts in a run.
 - **Approving** a lesson makes it active (the room of its scope is checked); a prompt version
-  becomes a new version, which a person makes live on the Team page after reading the
+  becomes a new version, which a person makes live on the Agents page after reading the
   difference; an issue draft is approved and nothing is sent: the page opens GitHub's new-issue page
   in the person's browser with the text filled in, and the person files it there and may paste its
   address back. The service keeps no GitHub token. The feedback an approved draft rests on becomes
@@ -3588,7 +3588,7 @@ sequenceDiagram
   anything or change the game. A version that says otherwise changes nothing the job may do: its
   tools are the author role's, held by the service (principle 1).
 - **Which version ran** is recorded with each run, never its text: `studio.model_call.prompt` is
-  `v2`, `built-in`, or `built-in (the live one could not be read: …)`. The Team page lists each
+  `v2`, `built-in`, or `built-in (the live one could not be read: …)`. The Agents page lists each
   job's latest runs with it.
 - **The built-in one changed.** A version keeps the hash of the built-in text it was written from.
   When a release changes that text, the page says so beside the live version and shows the
@@ -3639,7 +3639,7 @@ flowchart TB
 
 - **Recorded when it starts.** The turn's row keeps which version it ran with (`v2`, `built-in`, or
   why the live one could not be read) and the lessons' numbers (`turn.prompt`, `turn.lessons`,
-  migration 27); each lesson is counted as given. The Turns page shows both, the Team page lists
+  migration 27); each lesson is counted as given. The Turns page shows both, the Agents page lists
   a name's latest turns with them, and the turn's model-use row says the same
   (`studio.model_call.prompt`).
 - **What a version cannot change.** The service's rules come before it and no version replaces them; every
@@ -3656,14 +3656,14 @@ flowchart TB
 | What survives a restart? | Everything: the versions, the live pointer, the lessons, and what each turn ran with are rows |
 | A version is made live, or a lesson retired, while a turn runs? | The turn keeps what it was given; the next turn of the name reads the new ones |
 | The store cannot be read when a turn is claimed? | The turn gets its mode's prompt and no lessons, and its row says why |
-| A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Team page lists its lessons as given to nobody |
+| A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Agents page lists its lessons as given to nobody |
 | A name is renamed? | A name's prompt and lessons follow its spelling in lower case: a new name starts from its mode's prompt |
 
 ### A version's scenarios, before it goes live
 
 A version of a name's prompt can be tried with the scenarios of the name's mode
 ([docs/scenarios.md](../scenarios.md)) before a person makes it live (issue #144, slice 9). On the
-Team page each version says how its scenarios stand; **Run its scenarios** first says what the
+Agents page each version says how its scenarios stand; **Run its scenarios** first says what the
 run costs (how many, the cap of 25 cents each, what the last run here cost) and starts only on a
 second click. **Make live** first says what is not known or failed (not run, still running, cut
 short, or which failed) and goes ahead on a second click: nothing is blocked, and nothing goes live
@@ -3671,7 +3671,7 @@ unread. The run's code is `drivers/swg-source/scenarios/prompt-runs.ts`.
 
 ```mermaid
 sequenceDiagram
-    participant P as A person (Team page)
+    participant P as A person (Agents page)
     participant S as Game master service
     participant B as A sandbox (the service again, its own process and store, over the made-up game)
     participant R as Studio (POST /studio/scenarios/turns)
@@ -3733,7 +3733,7 @@ flowchart TD
 | What happens when the author token changes? | The stored keys can no longer be read. The page shows them as not set, and they are entered again |
 | Can a person sign in with a subscription? | No: an API key is needed. Anthropic does not allow an application of one's own to sign in with a Claude account, and xAI bills its API apart from its subscriptions ([signing in with a subscription](../proposals/subscription-sign-in.md)) |
 | Which model does a job use when nothing is set? | The server's variables. With no model named there, each job's recommended model of the provider (`RECOMMENDED` in `apps/studio/src/studio/models.py`): Claude Haiku 5.5 at low effort where players wait, Claude Sonnet 5.5 at low effort for the Studio's writing. The default provider is Anthropic; a local provider has no recommended model and needs one named |
-| How is a model that is too small seen? | `TOO_SMALL` in the same file names the models this product has seen fail a job (qwen3 14b and smaller for every job with tools, gpt-oss 20b for an arc). The Settings page marks the job, and the Team page says so when the model answering players is one of them. It is a warning: nothing is refused |
+| How is a model that is too small seen? | `TOO_SMALL` in the same file names the models this product has seen fail a job (qwen3 14b and smaller for every job with tools, gpt-oss 20b for an arc). The Settings page marks the job, and the Agents page says so when the model answering players is one of them. It is a warning: nothing is refused |
 | What is effort? | Anthropic: `output_config.effort`. OpenAI, xAI and compatible servers: `reasoning_effort`. Ollama has none. "The provider's default" sends nothing |
 | What is thinking? | Anthropic only: on sends `thinking: {type: adaptive}` (the model decides how long, guided by the effort), the model's default sends nothing (every current Claude model then thinks adaptively), and a thinking budget (`budget_tokens`) is never sent: these models refuse it. Off is sent as the model takes it (`thinking_off` in `models.py`): `{type: disabled}` on Claude Haiku 5.5 at effort high or below, `{type: between_tools}` on Claude Sonnet 5.5 at effort high or below, and refused with a sentence on a model that always thinks (Claude Opus 5.5, Fable, Mythos). The others have no switch: their effort decides. What the model thinks is streamed to the chat as it happens and is not stored |
 | What survives a restart? | Every conversation's choice, with the conversation. A chat that is open in a browser keeps its choice too, because it sends it with each turn |
@@ -3745,7 +3745,7 @@ person is told what was refused and that nothing more was saved.
 
 Support looking up a ticket and the Game Master improvising a character's lines need different
 models (#328). Each agent answered in game (Support, the Game Master, the Sandbox) may have a model
-and effort of its own, chosen on its card of the Team page; without one its turns use the job
+and effort of its own, chosen on its tab of the Agents page; without one its turns use the job
 "Answering a player in game", as every turn did before.
 
 ```mermaid
@@ -4065,7 +4065,7 @@ stateDiagram-v2
 | Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
 | Web application | Builds; its API is tested; the pages have not had a person's review |
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
-| A token for each agent; the Team page and Connect a coding agent | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against the service and the Studio with no game: an agent added, its token used and withdrawn, an approval of a withdrawn agent refused. Not yet used by an agent on a live server |
+| A token for each agent; the Agents page and Connect a coding agent | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against the service and the Studio with no game: an agent added, its token used and withdrawn, an approval of a withdrawn agent refused. Not yet used by an agent on a live server |
 | The agents defined by the product, with a switch; the configuration's keys named by their agent | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against a stack built from the branch with no game: the six agents listed, a program connected as Support with a key shown once, Support switched off (its key and `SWG_MCP_TOKEN_SUPPORT` refused with 403 and the sentence), on again, a call with `SWG_MCP_TOKEN_SUPPORT` recorded under Support. Not yet tried on a live server |
 | What the models cost; the Model use page; the two warnings on the Now page | Automated tests with a scripted Strands model; the pages looked at in a browser with made-up rows. No real provider's usage has been recorded yet |
 | Tells taken in by the service; names and routing; the Names and Tells pages | Automated tests of the rules, of the intake against a made-up inbox (a restart, a new file, a store that is away) and of the store on SQLite and PostgreSQL; the pages driven in a browser against the service with no game and made-up tells. Not yet run against a game: no tell of a real character has been taken in |
@@ -4083,7 +4083,7 @@ stateDiagram-v2
 | What a character knows of its world (#335): what everyone knows, the news for a scene's character, what happened here, the cache | Automated tests of the rules, of a placed character and a scene's character against the made-up game and a real store, of the Studio's prompt and cache points, of the News page's numbers through the data API. One line measured on Claude Haiku 5.5 (the cache read on the second). Not yet in game |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 | Support tickets: the rules, a plan as one approval, the support role's changes only through a plan, the Tickets pages | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API and the pages' rules, and of the whole path against the made-up game through the support role's view (a lost quest item from the report to the closed record, a plan with credits refused, an unplanned call refused, a refused and an expired plan, a restart between every step). The pages driven in a browser against the service with no game: see the changelog. Not yet tried in the game with an agent and a player |
-| Modes: each role's tools, limits, target rule and policy; old role names; the Team page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the routing of names, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Team page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game |
+| Modes: each role's tools, limits, target rule and policy; old role names; the Agents page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the routing of names, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Agents page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game |
 
 Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
 

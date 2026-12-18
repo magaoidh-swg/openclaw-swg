@@ -1,13 +1,17 @@
-// The Team page's rules (apps/web/src/lib/team.ts, #328): which agents it shows, each agent's names and
-// model, the ruleset's part of each, when each last answered, the Model use page's lines by agent, and
-// where the old Modes, Agents and Names addresses open.
+// The Agents page's rules (apps/web/src/lib/team.ts, #328, #425): which agents it shows, which tab an
+// address opens, each agent's names and model, the ruleset's part of each, when each last answered,
+// which limit is a refusal, the Model use page's lines by agent, and where the old Team, Modes and
+// Names addresses open.
 import { describe, expect, it } from "vitest";
-import { byAgent, byAgentAndModel, lastAnswered, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
+import { AGENTS_PAGE, agentElsewhere, byAgent, byAgentAndModel, isRefusal, lastAnswered, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, tabOf, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
+import { movedTo } from "../../apps/web/src/lib/nav.ts";
+import { MODES as CORE3_MODES } from "../../drivers/core3/roles.ts";
+import { MODES as SWG_SOURCE_MODES } from "../../drivers/swg-source/roles.ts";
 import { SWITCHES } from "../core/ruleset.ts";
 
 const agent = (defined: string | undefined, runs: "here" | "outside" | undefined, more: { revoked?: string } = {}) => ({ id: `a-${defined ?? "hand"}`, name: defined ?? "Holocron", ...(defined ? { defined } : {}), ...(runs ? { runs } : {}), ...more });
 
-describe("the Team page", () => {
+describe("the Agents page", () => {
   it("shows the agents that run here, Support first, and never the keys, the hidden ones or one made by hand", () => {
     // as /api/agents lists them: the defined ones in the product's order, then one made by hand
     const all = [agent("gamemaster", "here"), agent("support", "here"), agent("staff", "here"), agent("author", "here"), agent("qa", "outside"), agent("developer", "outside"), agent(undefined, undefined)];
@@ -111,16 +115,74 @@ describe("the Team page", () => {
   });
 
   it("opens each old address at its new place", () => {
-    expect(teamAddress("modes", "")).toBe("/team");
-    expect(teamAddress("modes", "#support")).toBe("/team#support");
-    expect(teamAddress("agents", "#gamemaster")).toBe("/team#gamemaster");
+    expect(AGENTS_PAGE).toBe("/agents");
+    expect(teamAddress("modes", "")).toBe("/agents");
+    expect(teamAddress("modes", "#support")).toBe("/agents#support");
     // the Tester's and the Developer's settings are on Connect a coding agent, the reviewer's beside Review feedback
     expect(teamAddress("modes", "#qa")).toBe("/connect#qa");
-    expect(teamAddress("agents", "developer")).toBe("/connect#developer");
+    expect(teamAddress("modes", "developer")).toBe("/connect#developer");
     expect(teamAddress("modes", "#reviewer")).toBe("/feedback");
+    // /agents#qa was a card of the page with every agent on it: the page itself sends it on, and keeps its own
+    expect(agentElsewhere("#qa")).toBe("/connect#qa");
+    expect(agentElsewhere("#developer")).toBe("/connect#developer");
+    expect(agentElsewhere("#reviewer")).toBe("/feedback");
+    for (const own of ["", "#", "#support", "#gamemaster", "#staff", "#author", "#name-holocron", "#%"]) expect(agentElsewhere(own), own).toBeUndefined();
     // a name of the Names page lands on its row
-    expect(teamAddress("names", "#holocron")).toBe(`/team#${nameAnchor("Holocron")}`);
-    expect(teamAddress("names", "")).toBe("/team");
+    expect(teamAddress("names", "#holocron")).toBe(`/agents#${nameAnchor("Holocron")}`);
+    expect(teamAddress("names", "")).toBe("/agents");
+    // the page's address before (#425): the same agent, the same name
+    expect(movedTo("/team", "")).toBe("/agents");
+    expect(movedTo("/team", "#support")).toBe("/agents#support");
+    expect(movedTo("/team", "#name-holocron")).toBe("/agents#name-holocron");
+  });
+
+  it("opens the tab an address names: an agent, or the agent of a name; else the first (#425)", () => {
+    const roles = ["support", "gamemaster", "staff", "author"];
+    const names = [
+      { name: "Holocron", mode: "gamemaster" },
+      { name: "O'Brien", mode: "support" },
+      { name: "Old", mode: "narrator" },
+    ];
+    expect(tabOf("", roles, names)).toBe("support");
+    expect(tabOf("#gamemaster", roles, names)).toBe("gamemaster");
+    expect(tabOf("author", roles, names)).toBe("author");
+    // a name's row and its prompt open the tab of the agent the name is bound to, whatever the case
+    expect(tabOf("#name-holocron", roles, names)).toBe("gamemaster");
+    expect(tabOf("#name-Holocron", roles, names)).toBe("gamemaster");
+    expect(tabOf("#prompt-holocron", roles, names)).toBe("gamemaster");
+    expect(tabOf(`#${encodeURIComponent(nameAnchor("O'Brien"))}`, roles, names)).toBe("support");
+    // nothing here by that name, a name of an agent with no tab, a hash that cannot be decoded: the first tab
+    expect(tabOf("#nobody", roles, names)).toBe("support");
+    expect(tabOf("#name-gone", roles, names)).toBe("support");
+    expect(tabOf("#name-old", roles, names)).toBe("support");
+    expect(tabOf("#%", roles, names)).toBe("support");
+    // a Core3 server has the Sandbox alone; a server with no agent has no tab
+    expect(tabOf("#support", ["staff"], [])).toBe("staff");
+    expect(tabOf("#support", [], names)).toBeUndefined();
+  });
+
+  it("marks a limit with a cross only when it opens with what the agent never does (#425)", () => {
+    expect(isRefusal("Never credits, skills, experience, buffs or a character builder terminal.")).toBe(true);
+    expect(isRefusal("No grant, no change to a character's skills.")).toBe(true);
+    expect(isRefusal("It does not start a story for a character.")).toBe(true);
+    expect(isRefusal("It cannot approve anything.")).toBe(true);
+    // what it does, and how far: no cross beside something the agent does
+    expect(isRefusal("A player is moved, healed, revived or unfrozen; never killed.")).toBe(false);
+    expect(isRefusal("It reads the game's data, not the server's configuration.")).toBe(false);
+    expect(isRefusal("Notes about a player are kept.")).toBe(false);
+    // every agent's limits as the drivers write them: each agent that refuses something outright has a cross, and none is all crosses
+    for (const modes of [SWG_SOURCE_MODES, CORE3_MODES]) {
+      for (const role of ["support", "gamemaster", "staff", "author"]) {
+        const limits = modes.find((m) => m.name === role)?.limits;
+        if (!limits) continue;
+        expect(limits.some((l) => !isRefusal(l)), role).toBe(true);
+      }
+    }
+    const of = (role: string) => (SWG_SOURCE_MODES.find((m) => m.name === role)?.limits ?? []).filter(isRefusal).length;
+    expect(of("support")).toBeGreaterThan(0);
+    expect(of("gamemaster")).toBeGreaterThan(0);
+    expect(of("staff")).toBeGreaterThan(0);
+    expect(of("author")).toBeGreaterThan(0);
   });
 
   it("names every role id in the words of the pages, never the id (#330)", () => {

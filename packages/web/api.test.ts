@@ -1504,7 +1504,7 @@ describe("names and tells in the data API", () => {
     expect(f.feedback.context).toContain("Ran with prompt v1; lessons 1, 2, 3");
     expect(f.feedback.context).toContain("THE TOOLS IT CALLED\n1. inspect player: kira: kira: online");
     expect(f.feedback.context).toContain("ITS ANSWER\nI have asked a person.");
-    // the Team page lists the turn's run with what it ran with
+    // the Agents page lists the turn's run with what it ran with
     expect((await got(await fetch(`${base}/api/prompts`))).names[0].runs).toEqual([{ at: "2026-12-16T12:00:01.000Z", prompt: "v1; lessons 1, 2, 3", ok: true, turn: turn.n }]);
   });
 

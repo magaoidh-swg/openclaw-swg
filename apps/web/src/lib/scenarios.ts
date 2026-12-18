@@ -1,4 +1,4 @@
-// The scenarios of a name's prompt version on the Team page (issue #144, slice 9): what a run will cost before it
+// The scenarios of a name's prompt version on the Agents page (issue #144, slice 9): what a run will cost before it
 // starts, how a run stands, and what "Make live" says first. No React: tested in packages/web/scenarios.test.ts.
 
 export interface PromptRunResult {

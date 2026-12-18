@@ -1,12 +1,15 @@
-// The parts of an agent's settings that more than one page shows (#328): what of its calls waits for
-// a person (its approval policy), what it may do alone and the pause, and the test list. The Team
-// page shows them on each agent's card, Connect a coding agent on the Tester and Developer keys, the
-// Feedback page beside Review feedback, and the Rules page the test list. Each is kept in the store
-// and holds from the agent's next call on.
+// The parts of an agent's settings that more than one page shows (#328, #425): a section with its
+// heading, a list marked with ticks and crosses, what of its calls waits for a person (its approval
+// policy), what it does alone and the pause, and the test list. The Agents page shows them in each
+// agent's tab, Connect a coding agent on the Tester and Developer keys, the Feedback page beside
+// Review feedback, and the Rules page the test list. Each is kept in the store and holds from the
+// agent's next call on.
 import { useEffect, useState, type ReactNode } from "react";
+import { Check, Minus, X } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Expand, PlayerLink } from "@/components/rows";
+import { PlayerLink } from "@/components/rows";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,13 +20,36 @@ import { when } from "@/lib/format";
 import { autonomyConfirm, countLine, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords } from "@/lib/modes";
 import { useAgain } from "@/components/password-again";
 
-/** A part of a card: a small heading and what is under it. */
-export const Part = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className="flex flex-col gap-1.5">
-    <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+/** A part of an agent's settings: a small heading and what is under it. `aside`: a link or a count beside the heading. */
+export const Part = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
+  <div className="flex flex-col gap-2">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h4>
+      {aside ? <span className="text-xs text-muted-foreground">{aside}</span> : null}
+    </div>
     {children}
   </div>
 );
+
+/**
+ * A list of what is allowed and what is refused (#425): a green tick, a red cross, or no mark for a line that is
+ * neither. The mark is read out as a word, never by its colour alone.
+ */
+export function Marks({ items }: { items: ReadonlyArray<{ text: ReactNode; mark?: "yes" | "no"; key?: string }> }) {
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm">
+      {items.map((item, i) => (
+        <li key={item.key ?? i} className="flex gap-2">
+          {item.mark === "yes" ? <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden /> : item.mark === "no" ? <X className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden /> : <Minus className="mt-0.5 size-4 shrink-0 text-muted-foreground/60" aria-hidden />}
+          <span>
+            {item.mark ? <span className="sr-only">{item.mark === "yes" ? "Allowed: " : "Refused: "}</span> : null}
+            {item.text}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * What of the agent's calls waits for a person, and the choice of another. `title`: the agent's name, for what is said.
@@ -41,15 +67,18 @@ export function Policy({ mode, title, actions, onSaved, note }: { mode: Mode; ti
     setBusy(true);
     try {
       onSaved(await again((password) => api.saveMode(mode.name, { policy, ...(password ? { password } : {}) })));
-      toast.success(policy === null ? `${named}: what was chosen here is taken away. The policy shown now holds from its next call on.` : `${named}: ${policyWords(policy).label.toLowerCase()}, from its next call on.`);
+      toast.success(policy === null ? `${named}: back to the default, from its next call on.` : `${named}: ${policyWords(policy).label.toLowerCase()}, from its next call on.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };
   const words = policyWords(mode.policy);
+  // where the policy comes from is said only when it is not the agent's own default
+  const source = mode.policyFrom === "saved" || mode.policyFrom === "file" ? policySource(mode, when) : "";
+  const builtIn = mode.policy !== mode.policyBuiltIn ? `Default: ${policyWords(mode.policyBuiltIn).label.toLowerCase()}.` : "";
   return (
-    <Part title="What waits for your approval">
+    <Part title="Approval policy">
       {actions ? (
         <div className="flex flex-wrap items-center gap-2">
           <Label htmlFor={`policy-${mode.name}`} className="sr-only">
@@ -68,7 +97,7 @@ export function Policy({ mode, title, actions, onSaved, note }: { mode: Mode; ti
             </SelectContent>
           </Select>
           {mode.policyFrom === "saved" ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(null)} title="Take away what was chosen here: the settings file's policy, or the agent's own, stands again">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(null)}>
               Back to the default
             </Button>
           ) : null}
@@ -76,36 +105,32 @@ export function Policy({ mode, title, actions, onSaved, note }: { mode: Mode; ti
       ) : (
         <p className="text-sm font-medium">{words.label}</p>
       )}
-      {confirming && mode.autonomy ? (
-        <div className="flex flex-col gap-2 rounded-md border border-amber-500/50 p-3" role="alertdialog" aria-label={`Let ${named} act alone`}>
-          <p className="text-sm whitespace-pre-line">{autonomyConfirm(named, mode.autonomy.rules ? [...mode.autonomy.may, mode.autonomy.rules] : mode.autonomy.may, mode.autonomy.counts)}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => void save("autonomous")}>
+      <AlertDialog open={confirming && Boolean(mode.autonomy)} onOpenChange={(open) => (open ? undefined : setConfirming(false))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Let {named} act alone?</AlertDialogTitle>
+            <AlertDialogDescription className="whitespace-pre-line">{mode.autonomy ? autonomyConfirm(named, mode.autonomy.rules ? [...mode.autonomy.may, mode.autonomy.rules] : mode.autonomy.may, mode.autonomy.counts) : ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={() => void save("autonomous")}>
               Let it act alone
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
-              Keep it as it is
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      <p className="text-sm">{note ?? words.means}</p>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <p className="text-sm text-muted-foreground">{note ?? words.means}</p>
       {mode.policySaid ? (
         <p className="text-sm text-amber-600 dark:text-amber-400">
-          &quot;{policyWords(mode.policySaid).label}&quot; was chosen for this agent, which only the Developer and Tester keys are offered: it is held to &quot;{words.label.toLowerCase()}&quot; instead, so large rewards, protected characters and what reaches everyone still wait for you.
+          &quot;{policyWords(mode.policySaid).label}&quot; is offered to the Developer and Tester keys only: this agent is held to &quot;{words.label.toLowerCase()}&quot;.
         </p>
       ) : null}
       {mode.throughTickets ? (
-        <p className="text-sm">
-          It changes the game only through a ticket: it writes the fix as a plan, and what waits for you is the plan as a whole, on the Approvals page and on the ticket&apos;s page. A change it tries to make any other way is refused.
-          {mode.policy === "none" ? " With this policy a plan does not wait: it is kept as approved, and the ticket says that nobody was asked." : ""}
+        <p className="text-sm text-muted-foreground">
+          It changes the game only through a ticket&apos;s plan, which waits as a whole.{mode.policy === "none" ? " With this policy a plan does not wait: the ticket says that nobody was asked." : ""}
         </p>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        {policySource(mode, when)}
-        {mode.policy !== mode.policyBuiltIn ? ` Its default is "${policyWords(mode.policyBuiltIn).label.toLowerCase()}".` : ""}
-        {mode.free.length ? " Its own messages to a player never wait." : ""}
-      </p>
+      {source || builtIn ? <p className="text-xs text-muted-foreground">{[source, builtIn].filter(Boolean).join(" ")}</p> : null}
       {mode.name === "developer" && mode.policy === "none" ? (
         <p className="text-xs text-muted-foreground">
           Safe only while no player&apos;s message can reach an agent that holds this key. If players can still write to it, choose &quot;Risky actions wait&quot; until a second agent answers them.
@@ -115,13 +140,16 @@ export function Policy({ mode, title, actions, onSaved, note }: { mode: Mode; ti
   );
 }
 
-/** What an agent may do alone, its counts today, and the switch that pauses it. */
+/**
+ * What an agent does alone, its counts today, and the pause. Shown only while the agent acts alone or is paused: what it
+ * would do alone is in front of the person when they choose that policy, in the confirm.
+ */
 export function Autonomy({ mode, title, actions, onSaved }: { mode: Mode; title?: string; actions: boolean; onSaved: (list: ModeList) => void }) {
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const named = title ?? mode.title;
   const auto = mode.autonomy;
-  if (!auto) return null;
+  if (!auto || (mode.policy !== "autonomous" && !auto.paused)) return null;
   const pause = async (paused: boolean) => {
     setBusy(true);
     try {
@@ -133,40 +161,20 @@ export function Autonomy({ mode, title, actions, onSaved }: { mode: Mode; title?
     }
     setBusy(false);
   };
-  const inUse = mode.policy === "autonomous";
-  const list = (
-    <>
-      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
-        {auto.may.map((m) => (
-          <li key={m}>{m}</li>
-        ))}
-      </ul>
-      {auto.rules ? <p className="text-sm">{auto.rules}</p> : null}
+  return (
+    <Part title="Acts alone" aside={<Link to="/approvals">Ran without asking</Link>}>
+      <Marks items={auto.may.map((text) => ({ text, mark: "yes" as const, key: text }))} />
+      {auto.rules ? <p className="text-sm text-muted-foreground">{auto.rules}</p> : null}
       {auto.counts.map((c) => (
         <p key={c.words} className="text-sm">
           {countLine(c)}
           {c.used >= c.perDay ? ": the rest of today waits for you." : "."}
         </p>
       ))}
-    </>
-  );
-  return (
-    <Part title="What it may do alone">
-      {inUse ? (
-        list
-      ) : (
-        <>
-          <p className="text-sm">Nothing now: it acts alone only when what waits for your approval is &quot;{POLICY_WORDS.autonomous.label.toLowerCase()}&quot;.</p>
-          <Expand summary="What it would do alone">{list}</Expand>
-        </>
-      )}
-      <p className="text-xs text-muted-foreground">
-        The list comes with the agent and is not changed here. What it did alone is on the <Link to="/approvals">Approvals page</Link>, under Ran without asking.
-      </p>
       {auto.paused ? (
         <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
           Paused by {auto.paused.by}, {when(auto.paused.at)}
-          {auto.paused.why ? `: ${auto.paused.why}` : ""}. Until it is resumed, it asks as under &quot;risky actions wait&quot;.
+          {auto.paused.why ? `: ${auto.paused.why}` : ""}. Until it is resumed, it asks as under &quot;{POLICY_WORDS.risky.label.toLowerCase()}&quot;.
         </p>
       ) : null}
       {actions ? (
@@ -178,7 +186,8 @@ export function Autonomy({ mode, title, actions, onSaved }: { mode: Mode; title?
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <Input className="w-full md:w-72" aria-label={`Why ${named} is paused`} placeholder="Why (shown beside Resume)" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} />
+            <Label htmlFor={`pause-${mode.name}`}>Reason</Label>
+            <Input id={`pause-${mode.name}`} className="w-full md:w-72" placeholder="It moved a player into a wall" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} />
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void pause(true)}>
               Pause
             </Button>

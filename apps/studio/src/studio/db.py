@@ -79,7 +79,7 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
     (
         6,
         (
-            # The prompt a run of an editable job used: "v3" (a version of the Team page) or "built-in" (issue #144).
+            # The prompt a run of an editable job used: "v3" (a version of the Agents page) or "built-in" (issue #144).
             "alter table studio.model_call add column prompt text",
         ),
     ),

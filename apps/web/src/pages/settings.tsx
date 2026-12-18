@@ -370,7 +370,7 @@ export function SettingsPage() {
           <Section title="A model for each job">
             <p className="text-sm text-muted-foreground">
               A job is one kind of work a model does here.
-              {settings.jobs.some((j) => j.job === "chat") ? " For the Studio's jobs this is what a new conversation starts with; a conversation can choose another model." : ""} An agent given a model of its own on the Team page uses that one instead.
+              {settings.jobs.some((j) => j.job === "chat") ? " For the Studio's jobs this is what a new conversation starts with; a conversation can choose another model." : ""} An agent given a model of its own on the Agents page uses that one instead.
             </p>
             {settings.jobs_note ? <p className="text-sm text-muted-foreground">{settings.jobs_note}</p> : null}
             <div className="flex flex-col gap-3">

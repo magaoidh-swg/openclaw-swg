@@ -54,10 +54,18 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
-- **A link to a card on another page** (`/team#support`) lands on it only if the page scrolls there
+- **A link to a card on another page** (`/connect#qa`, a name's row `/agents#name-holocron`) lands on it only if the page scrolls there
   itself: the card is drawn after the data arrives, and the browser scrolls to a hash only when the
   element is already there. A page with such cards calls `useScrollToHash(Boolean(loaded.data))`
   (`apps/web/src/hooks/use-scroll-to-hash.ts`) and gives each card the `id` and `scroll-mt-4`.
+- **A page of tabs keeps the open tab in the address's hash** (the Agents page, #425): the tab is a rule
+  without React (`tabOf` in `apps/web/src/lib/team.ts`: the hash names a tab, or something inside one), the
+  `Tabs` are controlled by it, and choosing a tab navigates to its hash with `replace`. A tab's panel has no
+  `id` of the hash's name: scrolling to it would push the tab list off the page. Only the open tab is drawn, so
+  `useScrollToHash` waits for what the rule needs (the names) before it looks for a row inside one.
+- **A page that moves keeps its address**: `/team` is a route to `Moved`, and `movedTo` carries the hash. The
+  new address may have been an older page's (`/agents`): what its anchors meant then is sent on by the page
+  itself (`agentElsewhere`), tested with the rest of the addresses in `packages/web/team.test.ts`.
 - **A card that opens a page and holds links of its own** (the Tools page) is not one `<Link>`:
   a link inside a link is not valid HTML. The title is the link and covers the card
   (`after:absolute after:inset-0`), and the inner links sit above it (`relative z-10`).

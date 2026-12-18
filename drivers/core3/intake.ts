@@ -6,7 +6,7 @@
  * the admin level the game reports for the sender, and handed to the turn desk.
  *
  * The game's own events (from `Server`, admin level 0) are not requests: each one a name chose
- * (the Team page) starts at most one quiet turn of that name, by the rules of events.ts (issue #264).
+ * (the Agents page) starts at most one quiet turn of that name, by the rules of events.ts (issue #264).
  * A mail comes as one message, its text "mail from <name>: <subject>" and the body.
  */
 import type { TurnDesk } from "../../packages/core/desk.js";

@@ -151,7 +151,7 @@ function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?
 }
 
 function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: Map<string, string | undefined>; unasked?: boolean }) {
-  if (!rows.length) return <Empty>{unasked ? "Nothing has run without asking. When an agent may act alone (Team page), what it did shows here." : "Nothing has been decided yet."}</Empty>;
+  if (!rows.length) return <Empty>{unasked ? "Nothing has run without asking. When an agent may act alone (Agents page), what it did shows here." : "Nothing has been decided yet."}</Empty>;
   return (
     <div className="rounded-lg border">
       <Table>
@@ -278,7 +278,7 @@ export function ApprovalsPage() {
       </Section>
       <Section title="Ran without asking">
         <p className="text-sm text-muted-foreground">
-          What an agent did alone because what waits for your approval is &quot;acts alone inside its list&quot; on its card on the <Link to="/team">Team page</Link>: each call would have waited for you under &quot;risky actions wait&quot;. Pause it there to make it ask again.
+          What an agent did alone because what waits for your approval is &quot;acts alone inside its list&quot; on its tab of the <Link to="/agents">Agents page</Link>: each call would have waited for you under &quot;risky actions wait&quot;. Pause it there to make it ask again.
         </p>
         <Loading of={unasked}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} unasked />}</Loading>
       </Section>
