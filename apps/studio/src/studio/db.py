@@ -83,6 +83,33 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             "alter table studio.model_call add column prompt text",
         ),
     ),
+    (
+        7,
+        (
+            # No change of shape: a person's message that came from a form's box carries the part {"type": "form"}
+            # (FORM_PART, #480). The ones stored before that are told by what only a form's turn can hold, a call
+            # of a form tool in their conversation (the names of studio.forms.FORM_TOOLS as they were then; a
+            # migration is not changed when that list is). A box had a conversation of its own, never a person's.
+            'update studio.message u set parts = \'[{"type": "form"}]\'::jsonb'
+            " where u.role = 'user' and u.parts = '[]'::jsonb and exists ("
+            " select 1 from studio.message m,"
+            " jsonb_array_elements(case when jsonb_typeof(m.parts) = 'array' then m.parts else '[]'::jsonb end) part"
+            " where m.conversation = u.conversation and part->>'type' = 'tool-call' and part->>'name' in ("
+            "'set_fields', 'add_phase', 'change_phase', 'remove_phase', 'add_world_change', 'change_world_change',"
+            " 'remove_world_change', 'set_rewards', 'set_arc_plan', 'set_story', 'suggest_field'))",
+        ),
+    ),
+)
+
+# What a person's message carries in its parts when it was asked from a form's box (Fill in the form, Suggest).
+FORM_PART: dict[str, JsonValue] = {"type": "form"}
+# A conversation in which every ask came from a form: a box's working memory, not one a person opened on the Studio
+# page. It is not listed there and is forgotten a day after its last ask (#480). A conversation with one message a
+# person typed on the Studio page is theirs, whatever else is in it. Nothing is stored for this but FORM_PART.
+ONLY_FORM_ASKS: LiteralString = (
+    "(exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user')"
+    " and not exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user'"
+    ' and not m.parts @> \'[{"type": "form"}]\'::jsonb))'
 )
 
 # How many of a job's newest runs are read to see whether it keeps failing.
@@ -288,15 +315,24 @@ class Database:
         return conversation
 
     async def list_conversations(self, limit: int = 100) -> list[Conversation]:
+        """The conversations of the Studio page, newest first: never one in which every ask came from a form (#480)."""
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "select id, title, created, updated, choice from studio.conversation"
-                    " order by updated desc limit %s",
+                    "select id, title, created, updated, choice from studio.conversation c"
+                    " where not " + ONLY_FORM_ASKS + " order by updated desc limit %s",
                     (limit,),
                 )
             ).fetchall()
         return [Conversation.model_validate(row) for row in rows]
+
+    async def forget_form_asks(self, before: datetime) -> int:
+        """Remove the conversations of forms nobody has asked in since ``before``. What their runs used stays."""
+        async with self._pool.connection() as conn:
+            done = await conn.execute(
+                "delete from studio.conversation c where c.updated < %s and " + ONLY_FORM_ASKS, (before,)
+            )
+            return done.rowcount
 
     async def get_conversation(self, conversation_id: str) -> Conversation | None:
         async with self._pool.connection() as conn:

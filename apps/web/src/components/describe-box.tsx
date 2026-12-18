@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { studio } from "@/lib/api";
+import { askIn, type FormAsk } from "@/lib/form-ask";
 import { canUndo, type Step } from "@/lib/form-state";
 import { FORM_STEPS, problemWords, type FormTool } from "@/lib/form-tools";
 import { useHas } from "@/lib/server";
@@ -93,8 +94,9 @@ function Box(props: DescribeBoxProps) {
   // Read when a request is sent, so that typing in the form does not start the thread again.
   const now = useRef(props);
   now.current = props;
-  // The Studio's conversation this box talks in: made with the first ask.
-  const conversation = useRef("");
+  // The Studio's conversation this box talks in: made with the first ask, and not listed on the Studio page
+  // because every ask in it comes with a form; a new one when the last ask is long ago (lib/form-ask.ts).
+  const conversation = useRef<FormAsk | undefined>(undefined);
   // The request being answered has a job and tools of its own (a suggestion), until the next ask.
   const own = useRef<OwnTurn | undefined>(undefined);
   const body = useMemo(
@@ -103,7 +105,7 @@ function Box(props: DescribeBoxProps) {
         return own.current?.job ?? now.current.job;
       },
       get conversation() {
-        return conversation.current;
+        return conversation.current?.id ?? "";
       },
       get form() {
         return now.current.form();
@@ -146,7 +148,8 @@ function Box(props: DescribeBoxProps) {
       setProblem("");
       own.current = turn;
       now.current.onAsk();
-      if (!conversation.current) conversation.current = (await studio.create(now.current.title)).id;
+      const at = Date.now();
+      conversation.current = { id: askIn(conversation.current, at) ?? (await studio.create(now.current.title)).id, at };
       runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
     },
     [runtime],
