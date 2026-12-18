@@ -8,7 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { api } from "@/lib/api";
 import { has, missingText, navFor, needOf } from "@/lib/features";
 import { LiveProvider, useLive } from "@/lib/live";
-import { ServerProvider, useServer, useTester } from "@/lib/server";
+import { ServerProvider, useAccess, useServer, useTester } from "@/lib/server";
 import { Page } from "@/components/rows";
 import { AgainProvider } from "@/components/password-again";
 import { cn } from "@/lib/utils";
@@ -103,6 +103,7 @@ function RecordsLayout() {
   const server = useServer();
   const { pathname } = useLocation();
   const tabs = RECORDS.filter((t) => has(server, t.needs));
+  const access = useAccess();
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <nav aria-label="Records" className="flex flex-wrap gap-1 border-b px-4 pt-4 md:px-6">
@@ -111,7 +112,7 @@ function RecordsLayout() {
           <NavLink
             key={t.to}
             to={t.to}
-            title={t.about}
+            title={aboutFor(t, (needs) => has(server, needs), undefined, access)}
             className={({ isActive }) => cn("-mb-px rounded-t-md border border-transparent px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground", (isActive || pathname.startsWith(`${t.to}/`)) && "border-border border-b-background bg-background font-medium text-foreground")}
           >
             {t.label}

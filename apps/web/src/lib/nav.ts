@@ -1,6 +1,10 @@
 // The pages of the application and what each needs of the server. Only a relative, type-only
 // import, so the rule that hides a page is tested as it is (packages/web/features.test.ts).
 import type { Feature } from "./features";
+import type { WebAccess } from "./access";
+
+/** What the audit report holds, in the menu's words. */
+const AUDIT_HOLDS = "what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record";
 
 /** One page of the navigation. `tabs`: the pages it holds as tabs (Records), each with its own address. */
 export interface NavItem {
@@ -24,7 +28,7 @@ export const RECORDS: NavItem[] = [
   { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve." },
   { to: "/usage", needs: "usage", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost." },
   { to: "/events", needs: "events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
-  { to: "/audit", needs: "audit", label: "Audit", about: "For the owner alone, behind the password every time: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record." },
+  { to: "/audit", needs: "audit", label: "Audit", about: `For the owner alone: ${AUDIT_HOLDS}.` },
 ];
 
 /**
@@ -109,7 +113,18 @@ const listed = (words: readonly string[]) => (words.length > 1 ? `${words.slice(
  * whether a Tester key can be made here (the qa mode, with its test list); undefined while that is not known, and then
  * nothing is left out. Derived from what the instance has, never from its driver's name.
  */
-export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => boolean, tester: boolean | undefined): string {
+/**
+ * The Audit tab's line for how this web application is reached (#417): behind a password it is asked for every time,
+ * declared private it is shown, open it is never shown here. Before the service has said, the line says none of them.
+ */
+export function auditAbout(access: WebAccess): string {
+  if (access === "password") return `For the owner alone, behind the password every time: ${AUDIT_HOLDS}.`;
+  if (access === "private") return `For the owner alone, shown here because this web application is declared private: ${AUDIT_HOLDS}.`;
+  return `For the owner alone, and never shown here: this web application has no password, so the owner reads it with the Developer key (the tool audit). It holds ${AUDIT_HOLDS}.`;
+}
+
+export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => boolean, tester: boolean | undefined, access?: WebAccess): string {
+  if (item.to === "/audit" && access) return auditAbout(access);
   if (item.to === "/records") {
     const tabs = (item.tabs ?? []).filter((t) => there(t.needs)).map((t) => TAB_WORDS[t.to] ?? t.label.toLowerCase());
     return tabs.length ? `Who did what, for looking back, a tab each: ${listed(tabs)}.` : item.about;

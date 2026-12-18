@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { has, type Feature, type ServerHas } from "@/lib/features";
+import { accessOf, type WebAccess } from "@/lib/access";
 
 /** What the service said this server has. Undefined until it has answered. */
 const ServerContext = createContext<ServerHas | undefined>(undefined);
@@ -48,4 +49,21 @@ export function useTester(): boolean | undefined {
     };
   }, []);
   return tester;
+}
+
+/** How this web application is reached (#386, #417): password, private or open. Undefined until the service has answered. */
+export function useAccess(): WebAccess | undefined {
+  const [access, setAccess] = useState<WebAccess>();
+  useEffect(() => {
+    let current = true;
+    // asked once: it is set in the service's environment and does not change while it runs
+    api.me().then(
+      (m) => current && setAccess(accessOf(m)),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return access;
 }
