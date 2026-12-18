@@ -263,16 +263,20 @@ class Database:
         return [(row["at"], str(row["prompt"] or "not recorded"), bool(row["ok"])) for row in rows]
 
     async def usage_sums(self, since: datetime) -> list[Sum]:
-        """The model calls since a time, added up by day (UTC), job, model and in-game name (a turn's, else none)."""
+        """The model calls since a time, by day (UTC), job, model, effort and in-game name (a turn's, else none).
+
+        A call kept without an effort ran at the provider's own, and is counted as "default".
+        """
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "select (at at time zone 'UTC')::date as day, job, provider, model, name, count(*) as calls,"
+                    "select (at at time zone 'UTC')::date as day, job, provider, model, name,"
+                    " coalesce(nullif(effort, ''), 'default') as effort, count(*) as calls,"
                     " count(*) filter (where not ok) as failures, sum(requests) as requests,"
                     " sum(input_tokens) as input, sum(output_tokens) as output,"
                     " coalesce(sum(cache_read_tokens), 0) as cache_read,"
                     " coalesce(sum(cache_write_tokens), 0) as cache_write, sum(seconds) as seconds"
-                    " from studio.model_call where at >= %s group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5",
+                    " from studio.model_call where at >= %s group by 1, 2, 3, 4, 5, 6 order by 1, 2, 3, 4, 5, 6",
                     (since,),
                 )
             ).fetchall()

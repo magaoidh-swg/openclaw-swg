@@ -14,7 +14,7 @@ import { byAgent, byAgentAndModel, teamTitle, type AgentModelLine } from "@/lib/
 import { costWords, dollars, tokenCount } from "@/lib/agents";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { unpricedText } from "@/lib/usage";
+import { byModelAndEffort, unpricedText } from "@/lib/usage";
 
 const PROVIDER: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", compatible: "OpenAI-compatible server", ollama: "Ollama" };
 
@@ -152,7 +152,8 @@ export function ModelUsePage() {
               </Section>
             ) : null}
             <Section title="By model">
-              <Lines what="Model" rows={u.by_model} empty="No model was called in these days." prefix="model." find="Model, e.g. sonnet" />
+              <p className="text-sm text-muted-foreground">A row for each model and the effort its runs were made at: more effort costs more. &quot;Default&quot; is the provider&apos;s own effort.</p>
+              <Lines what="Model and effort" rows={byModelAndEffort(u.by_model)} empty="No model was called in these days." prefix="model." find="Model or effort, e.g. sonnet" />
             </Section>
             <Section title="By day (UTC)">
               <Lines what="Day" rows={[...u.by_day].reverse()} empty="No model was called in these days." prefix="day." find="Day, e.g. 2026-12-18" first="desc" />
