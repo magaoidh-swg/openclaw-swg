@@ -32,7 +32,7 @@ describe("a mode's autonomy", () => {
     expect(decide({ ...base, rows: [row("done"), row("done"), row("done")] })).toEqual({ ok: false, why: "the gamemaster mode has used 3 of its 3 world changes placed by hand for today; more wait for a person until the next UTC day" });
     expect(decide({ ...base, rows: [], pause: { by: "operator", at: "2026-12-16T12:00:00.000Z", why: "a bad night" } })).toEqual({
       ok: false,
-      why: "the gamemaster mode's autonomy is paused (by operator, 2026-12-16T12:00:00.000Z: a bad night); a person resumes it on the Team page",
+      why: "the gamemaster mode's autonomy is paused (by operator, 2026-12-16T12:00:00.000Z: a bad night); a person resumes it on the Agents page",
     });
     expect(decide({ ...base, rows: [], args: { action: "remove" } })).toEqual({ ok: false, why: "this is not on the list of what the gamemaster mode may do alone" });
     expect(decide({ mode: "support", rows: [], tool: "world", args: place })).toEqual({ ok: false, why: "the support mode has no list of what it may do alone" });

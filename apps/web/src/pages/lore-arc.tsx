@@ -1073,29 +1073,17 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
 
 // ---------------------------------------------------------------- what keeps the save button off
 
-/** Everything the service would refuse in this arc, for the list beside the save button; none for another kind. */
-export function useArcMissing(draft: { kind: string; title: string; summary: string; text: string; data: string; starts?: string; ends?: string }): string[] {
+/**
+ * What an arc's own fields (phases, rewards, world changes, outcomes, the pattern, when it runs) still need before
+ * the service would take it, a line each, for the lore form's one list by its save button. Title, summary and text
+ * are the lore form's own fields and are said there (lib/lore-form.ts).
+ */
+export function useArcNeeded(draft: { kind: string; title: string; summary: string; text: string; data: string; starts?: string; ends?: string }): string[] {
   const lists = useArcLists();
   return useMemo(
-    () => (draft.kind === "arc" ? missingList(arcProblems({ ...draft, data: asShown(draft.data), lists: { classes: lists.classes.map((c) => c.name), regions: lists.regions.map((r) => r.name) } })) : []),
+    () => (draft.kind === "arc" ? missingList(arcProblems({ ...draft, data: asShown(draft.data), lists: { classes: lists.classes.map((c) => c.name), regions: lists.regions.map((r) => r.name) } }).filter((p) => !OWN_FIELDS.has(p.path))) : []),
     [draft.kind, draft.title, draft.summary, draft.text, draft.data, draft.starts, draft.ends, lists.classes, lists.regions],
   );
 }
 
-/** Why the arc cannot be saved yet, as a list. */
-export function ArcMissing({ list }: { list: readonly string[] }) {
-  if (!list.length) return null;
-  return (
-    <div className="flex flex-col gap-1 text-xs" aria-live="polite">
-      <span className="text-muted-foreground">Before it can be saved:</span>
-      <ul className="flex flex-col gap-0.5">
-        {list.map((line) => (
-          <li key={line} className="flex items-start gap-1.5">
-            <XIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-            <span>{line}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
+const OWN_FIELDS: ReadonlySet<string> = new Set(["title", "summary", "text"]);

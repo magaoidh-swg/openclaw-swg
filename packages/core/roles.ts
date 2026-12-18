@@ -46,7 +46,7 @@ export interface Role {
   only?: Readonly<Record<string, { arg: string; values: readonly string[]; absent?: string }>>;
   /** Its limits in words, for people. Each one is code in the driver's `refusal`, or in `only`. */
   limits: readonly string[];
-  /** What waits for a person, until the owner sets another on the Team page or in the settings file. */
+  /** What waits for a person, until the owner sets another on the Agents page or in the settings file. */
   policy: ApprovalPolicy;
   /**
    * This mode may be set to ask nobody (`none`): the developer and QA only. For any other mode a

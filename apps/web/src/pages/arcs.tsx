@@ -40,7 +40,7 @@ export function ArcsPage() {
   return (
     <Page
       title="Arcs"
-      hint="Stories for many players at once, in phases, over days or weeks: for everyone on the server, or for those an arc names (a faction, a planet, a guild). Here you write one, start it, follow it and steer it; while it runs, every agent in game is told its current phase. A story for one character is a playable story, written on the Lore page."
+      hint="An arc is what is true of the world for many players, in phases. It puts no quest in a journal: each phase places things for everyone, and agents write each character's part inside it."
       actions={
         <Button asChild>
           <Link to="/lore/new?kind=arc">Write an arc</Link>

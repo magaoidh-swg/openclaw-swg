@@ -52,7 +52,7 @@ export const DEVELOPER: Role = {
   reads: "all",
   limits: [
     "None of its own. It holds every tool, including the ones that run code in the game, read and write the database and stop the server.",
-    "What waits for a person by default: a dangerous or destructive eval, a change to a protected character, a database write, an override, stopping or restarting the server, a gift over the cap or a budget. The owner may set this mode to ask nobody on the Team page.",
+    "What waits for a person by default: a dangerous or destructive eval, a change to a protected character, a database write, an override, stopping or restarting the server, a gift over the cap or a budget. The owner may set this mode to ask nobody on the Agents page.",
   ],
   // Not `none` by default: before approvals these calls needed the owner's yes as an argument, and they wait for a person now.
   policy: "risky",

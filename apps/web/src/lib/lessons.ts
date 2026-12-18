@@ -1,4 +1,4 @@
-// The Team page's rules, without React: the scopes a lesson can have, their limits, and a line on
+// The Agents page's rules, without React: the scopes a lesson can have, their limits, and a line on
 // how full each is. No imports, so it is tested as it is (packages/web/lessons.test.ts), and held to
 // the service's own numbers there.
 

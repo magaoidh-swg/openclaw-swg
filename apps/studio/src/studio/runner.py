@@ -81,7 +81,7 @@ def unpriced_limit(limits: Limits, choice: ModelChoice) -> str | None:
     # short enough for the service's 300 characters of why, with a model id of 60
     return (
         f"its cents limit ({which}) cannot be applied: {choice.provider} {choice.model} has no price in this"
-        " application's list, so the turn was not started. Choose a priced model on the agent's card on the Team page,"
+        " application's list, so the turn was not started. Choose a priced model on the agent's tab on the Agents page,"
         " or set this name's cents to 0"
     )
 
