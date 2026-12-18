@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
+
 ## Server 0.57.0
 
 **An arc and its stories are tied; the lore has seven kinds.** An arc's phase names its playable stories and may

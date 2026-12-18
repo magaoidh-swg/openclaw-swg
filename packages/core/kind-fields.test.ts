@@ -65,7 +65,11 @@ describe("a field in data that the kind does not have (#494)", () => {
     for (const kind of RETIRED_KINDS) {
       expect(kind in KIND_DATA_FIELDS, kind).toBe(false);
       expect(strayFields(kind, { faction: "hutt" }), kind).toEqual([]);
-      for (const data of [undefined, {}, { faction: "hutt" }]) expect(refusal(() => save(kind, data)), kind).toBe(`a ${kind.replace(/_/g, " ")} is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it. Write a playable story (kind story), or copy an approved one, instead`);
+      for (const data of [undefined, {}, { faction: "hutt" }]) {
+        const said = refusal(() => save(kind, data));
+        expect(said, kind).toBe(`a ${kind.replace(/_/g, " ")} is a retired kind: write a playable story (kind story), or copy an approved one, instead`);
+        expect(said, kind).not.toMatch(/\. /);
+      }
     }
   });
 

@@ -118,15 +118,23 @@ export function castIds(plan: Plan): string[] {
 }
 
 /**
+ * The name a step list shows for a cast entry (#529). An archived entry keeps its title, with a short
+ * note beside it. Any other state is the title alone.
+ */
+export function castListName(entry: Pick<CastEntry, "title" | "state">): string {
+  return entry.state === "archived" ? `${entry.title} (archived)` : entry.title;
+}
+
+/**
  * The title of each cast entry a plan's scenes name, for a step list (#524).
  * An id with no title here is no longer in the lore: the outline shows the id and says so.
- * A cast entry of any state that is still stored keeps its title.
+ * A cast entry of any state that is still stored keeps its title, and an archived one carries the note (#529).
  */
-export async function castTitles(plan: Plan, get: (id: string) => Promise<Pick<CastEntry, "kind" | "title"> | undefined>): Promise<Map<string, string>> {
+export async function castTitles(plan: Plan, get: (id: string) => Promise<Pick<CastEntry, "kind" | "title" | "state"> | undefined>): Promise<Map<string, string>> {
   const titles = new Map<string, string>();
   for (const id of castIds(plan)) {
     const entry = await get(id);
-    if (entry?.kind === "cast" && entry.title) titles.set(id, entry.title);
+    if (entry?.kind === "cast" && entry.title) titles.set(id, castListName(entry));
   }
   return titles;
 }

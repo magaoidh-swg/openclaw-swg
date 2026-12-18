@@ -3002,6 +3002,8 @@ function build(db: Db, kind: string, where: string): Store {
     async setContentState(id, state, by, now) {
       const old = await this.getContent(id);
       if (!old) throw new Error(`no content ${id}`);
+      // the state it already has: nothing is written, and no history line (#529)
+      if (old.state === state) return;
       await db.run("update content set state = ?, updated = ? where id = ?", [state, now, id]);
       await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${old.state} -> ${state}`, old.title, ""]);
     },

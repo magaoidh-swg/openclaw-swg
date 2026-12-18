@@ -36,9 +36,12 @@ export const CONTENT_KIND_HELP: Readonly<Record<LiveKind, string>> = {
   arc: "a story for the whole server in phases over days or weeks; data.phases lists them",
 };
 
-/** Why an entry of a retired kind is not saved, copied or moved out of archived (#482): one sentence, the same everywhere. */
+/**
+ * Why an entry of a retired kind is not saved, copied or moved out of archived (#482, #529): one sentence,
+ * the same everywhere. It names the kind and what to write instead.
+ */
 export const retiredRefusal = (kind: string): string =>
-  `a ${kind.replace(/_/g, " ")} is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it. Write a playable story (kind story), or copy an approved one, instead`;
+  `a ${kind.replace(/_/g, " ")} is a retired kind: write a playable story (kind story), or copy an approved one, instead`;
 
 /**
  * Whether the configuration's one line `setting` is told (#482, D1): only while the lore holds no approved setting for
