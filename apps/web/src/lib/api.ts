@@ -1,4 +1,5 @@
 import type { Reach } from "./access";
+import type { Runs, Waits } from "./approvals";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { RulesView } from "@/lib/rules";
 import type { LoginView } from "./login";
@@ -1085,6 +1086,10 @@ export interface ApprovalList {
   actions: boolean;
   /** Newest first. */
   approvals: Approval[];
+  /** What waits for a person on this server, as the service declares it beside its reasons, what is held first (#428). */
+  waits: Waits[];
+  /** Examples of what runs with nobody asked; `reads`: the service counts it as a read. */
+  runs: Runs[];
 }
 
 /** One mode (a role): what it is for, what it may do, and what of its calls waits for a person. */

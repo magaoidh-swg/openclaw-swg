@@ -175,7 +175,7 @@ Then open `http://<host>:8080/`:
 | Tools, then `inspect` | With your test character online, give its first name. An answer with level, profession and place has gone through the bridge and back. "Is the GM bridge deployed?" means step 1 is not done |
 | Settings | "Try it" beside Studio chat: the model answers one sentence |
 | Studio | Ask for a short theme for your server. The agent looks at the lore and saves a draft; the Lore page shows it for you to approve |
-| What the words mean | Every term the pages use |
+| Glossary | Every term the pages use |
 
 ### 6. Connect an agent of your own (optional)
 

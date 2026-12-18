@@ -28,6 +28,7 @@ import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
+import { UNASKED } from "./held.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
@@ -2591,6 +2592,23 @@ describe("approvals: a risky action waits for a person", () => {
     };
     return { ...game, options, approvals, tickets, whenDecided, store, agent, operator, id, sent, log, context };
   }
+
+  it('what the Approvals page lists as running without asking runs: each example of held.ts, under "risky actions wait" (#428)', async () => {
+    const { agent } = await service();
+    const whom: Record<string, Record<string, unknown>> = {
+      inspect: { player: "kira" },
+      lore: {},
+      tell: { to: "kira", text: "The event starts in five minutes." },
+      player: { player: "kira", planet: "tatooine", x: 3900, z: -4600, name: "The old well" },
+      grant: { player: "kira", count: 100 },
+    };
+    for (const u of UNASKED) {
+      expect(whom[u.tool], u.tool).toBeDefined();
+      const r = await agent(u.tool, { ...whom[u.tool], ...u.args });
+      expect(r.text, u.what).not.toMatch(/waiting for approval/);
+      expect(r.isError, `${u.what}: ${r.text}`).toBe(false);
+    }
+  });
 
   it("a large grant is parked: the agent gets a number and nothing reaches the game", async () => {
     const { agent, id, calls, store, log } = await service();

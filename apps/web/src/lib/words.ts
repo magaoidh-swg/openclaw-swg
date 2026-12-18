@@ -82,8 +82,8 @@ export const kindWhere = (kind: ContentKind): string =>
   kind === "place" ? "Its own planet, in its details." : kind === "story" ? "The planets of its steps." : kind === "event" ? "Everywhere, or the planets you pick. Everywhere when it names one of the game's holidays." : "Everywhere, or the planets you pick.";
 
 /**
- * The feature a word belongs to: a server without it (its driver has no tools for it) does not list the word on "What the
- * words mean" (#330). A word not here is on every server.
+ * The feature a word belongs to: a server without it (its driver has no tools for it) does not list the word in the
+ * Glossary (#330). A word not here is on every server.
  */
 export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Grant by hand": "approvals",
@@ -124,6 +124,10 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "The schedule is held": "arcs",
   "Missed (an arc)": "arcs",
   "Outcome (of an arc)": "arcs",
+  "Protected character": "approvals",
+  "Cap (of a grant)": "approvals",
+  "Stop everything (the stop switch)": "arcs",
+  Broadcast: "news",
   "Acts alone inside its list": "approvals",
   "Ran without asking": "approvals",
   "Pause (an agent acting alone)": "approvals",
@@ -481,6 +485,23 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Held",
         means:
           "A reason to wait that no policy but the Tester and Developer keys' \"nothing waits\" lets through: what touches the economy (a reward above the table, a budget, the cap), a protected character, or everyone (an arc's start, a broadcast, a headline, the login message, a change to the world outside a running phase, the stop switch, a restart). Example: the game master at \"acts alone inside its list\" writes a quest paying 50,000 credits to a level 10 character: it waits for you.",
+      },
+      {
+        word: "Protected character",
+        means:
+          "A character no agent changes by itself, such as the owner's own. Any change to one waits for a person, whatever the agent's approval policy; reading one does not wait. The list is in this server's settings file. Example: an agent asked to heal a protected character waits on the Approvals page.",
+      },
+      {
+        word: "Cap (of a grant)",
+        means: "The most credits, and the most objects, one grant gives before it waits for a person. Both are in this server's settings file, and the Approvals page shows them. Example: with a cap of 10,000 credits, a grant of 50,000 waits.",
+      },
+      {
+        word: "Stop everything (the stop switch)",
+        means: "Suspends every running arc, ends every live scene and holds the schedule, at once. An agent's call of it waits for a person. Example: a scene goes wrong in the middle of an event, and you stop everything from the Home page.",
+      },
+      {
+        word: "Broadcast",
+        means: "A line every player around one character, on a planet or in the whole galaxy reads at once. To a planet or the galaxy it waits for a person; around one character it runs. Example: \"The cantina in Mos Eisley is open\" to everyone on Tatooine waits on the Approvals page.",
       },
       {
         word: "Acts alone inside its list",
