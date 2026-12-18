@@ -36,7 +36,7 @@ import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/sc
 import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
-import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
+import { byModel, checkDays, checkHeadline, checkNewsDraft, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
 import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
@@ -795,9 +795,20 @@ export function createWeb(o: WebOptions): WebHandler {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
       const at = new Date(now()).toISOString();
       try {
+        // Would this headline be published? The save's own check, and nothing is written (#433): a form asks before a
+        // value the Writer set reaches a field.
+        if (path === "/api/news/check") {
+          try {
+            return json(res, 200, { ok: true, saved: false, problems: [], headline: checkNewsDraft(body) });
+          } catch (e) {
+            if (e instanceof NewsProblem) return json(res, 200, { ok: false, saved: false, problems: [e.message] });
+            throw e;
+          }
+        }
         if (path === "/api/news") {
           const id = newsId();
-          await store.addNews({ id, text: checkHeadline(body.text), planet: checkPlanet(body.planet), sourceKind: "operator", sourceId: "", expires: expiresFrom(at, checkDays(body.days)) }, at);
+          const headline = checkNewsDraft(body);
+          await store.addNews({ id, text: headline.text, planet: headline.planet, sourceKind: "operator", sourceId: "", expires: expiresFrom(at, headline.days) }, at);
           o.newsChanged?.();
           return json(res, 200, await store.getNews(id));
         }

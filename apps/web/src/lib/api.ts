@@ -1236,6 +1236,8 @@ export const api = {
   runPromptScenarios: (slot: string, version: number) => post<PromptScenarios>(`/api/prompts/${slot.replace(":", "/")}/scenarios`, { version }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
+  /** Would this headline be published? The save's own check; nothing is written (#433). */
+  checkNews: (headline: { text: string; planet: string; days: number }) => post<{ ok: boolean; saved: false; problems: string[] }>("/api/news/check", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
   keepSpot: (change: string, title?: string) => post<unknown>(`/api/world/${change}/spot`, title ? { title } : {}),
