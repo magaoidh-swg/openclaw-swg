@@ -56,6 +56,15 @@ The Tools page of the web application draws a tool's form from its schema
   character"`. The form then shows the field for those actions only, and sends nothing a person
   cannot see. A description that opens any other way belongs to every action.
 - Say what a field is for and give one example value. The description is all an agent has.
+- **A field that takes one of the game's names says which catalog kind**, in brackets:
+  `"hunt: the creature to defeat (catalog kind=creature)."`. The agent reads where to look the name
+  up, and the form draws a select that searches that kind, with no code for the field. When the kind
+  depends on the group's `kind`, write one part for each value:
+  `"static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp)."`.
+  `packages/web/catalog.test.ts` reads every tool's schema and fails when a description names a kind
+  the route does not answer. A new kind of name goes into `LOOKUP_KINDS` (`packages/core/catalog.ts`),
+  `drivers/swg-source/lookup.ts`, `CATALOG_KINDS` (`apps/web/src/lib/catalog.ts`) and the `catalog`
+  tool's `kind`.
 - An approval shows a call's arguments as lines to read (`apps/web/src/lib/readable.ts`): name
   arguments in plain words.
 

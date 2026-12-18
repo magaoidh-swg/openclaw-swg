@@ -7,6 +7,8 @@ import { Link } from "react-router";
 import { CheckIcon, ChevronsUpDownIcon, XIcon } from "lucide-react";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect } from "@/components/planet-picker";
+import { CatalogSelect } from "@/components/catalog-select";
+import type { CatalogKind } from "@/lib/catalog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -415,10 +417,11 @@ export function PatternEditor({ data, onChange, title = "", summary = "" }: { da
 // ---------------------------------------------------------------- a phase's rewards
 
 const REWARD_WORDS: Record<ArcReward["kind"], string> = { credits: "Credits", xp: "Experience", static_item: "Item", buff: "Buff" };
-const REWARD_NAMES: Record<Exclude<ArcReward["kind"], "credits">, { label: string; placeholder: string }> = {
-  xp: { label: "experience type", placeholder: "quest_combat" },
-  static_item: { label: "item", placeholder: "item_stimpack_a_02_01" },
-  buff: { label: "buff", placeholder: "event_buff_01" },
+/** What a reward of each kind names, and the list of the game's it is picked from. */
+const REWARD_NAMES: Record<Exclude<ArcReward["kind"], "credits">, { label: string; catalog: CatalogKind }> = {
+  xp: { label: "experience type", catalog: "xp" },
+  static_item: { label: "item", catalog: "item" },
+  buff: { label: "buff", catalog: "buff" },
 };
 const TOKENS: Readonly<Record<string, number>> = Object.fromEntries(EVENT_TOKEN_OPTIONS.filter((t) => t.kind === "static_item").map((t) => [t.name, t.worth]));
 
@@ -502,7 +505,7 @@ function RewardsEditor({ at, phase, rewards, table, onChange }: { at: string; ph
               </SelectContent>
             </Select>
             {r.kind === "credits" ? null : (
-              <Field path={`${path}.name`}>{(invalid) => <Input aria-label={label(REWARD_NAMES[r.kind as "xp"].label)} aria-invalid={invalid} className="w-64 font-mono" placeholder={REWARD_NAMES[r.kind as "xp"].placeholder} maxLength={200} value={r.name ?? ""} onChange={(e) => set(n, { name: e.target.value.trim() || undefined })} />}</Field>
+              <Field path={`${path}.name`}>{(invalid) => <CatalogSelect kind={REWARD_NAMES[r.kind as "xp"].catalog} label={label(REWARD_NAMES[r.kind as "xp"].label)} invalid={invalid} className="w-56" value={r.name} onChange={(name) => set(n, { name })} />}</Field>
             )}
             {r.kind === "buff" ? null : <Num path={`${path}.count`} label={label("amount")} className="w-32" min={1} max={ARC_LIMITS.rewardCount} placeholder={r.kind === "static_item" ? "1" : r.kind === "xp" ? "2000" : "500"} value={r.count} onChange={(count) => set(n, { count })} />}
             <Button type="button" variant="ghost" size="sm" onClick={() => onChange(rewards.filter((_, x) => x !== n))}>
@@ -637,8 +640,13 @@ function WarScoreFields({ at, label, w, set }: { at: string; label: (what: strin
 
 function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string; label: (what: string) => string; w: WorldSpec; pattern: boolean; set: (patch: Partial<WorldSpec>) => void; replace: (next: WorldSpec) => void; remove: () => void }) {
   const { cast } = useArcLists();
-  const text = (key: "name" | "mobile" | "template" | "lair", placeholder: string, className: string, mono = true) => (
-    <Field path={`${at}.${key}`}>{(invalid) => <Input aria-label={label(key)} aria-invalid={invalid} className={cn(className, mono && "font-mono")} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => set({ [key]: e.target.value })} />}</Field>
+  /** The name shown over what is placed: words, not one of the game's names. */
+  const shown = (placeholder: string) => (
+    <Field path={`${at}.name`}>{(invalid) => <Input aria-label={label("name")} aria-invalid={invalid} className="w-44" placeholder={placeholder} value={w.name ?? ""} onChange={(e) => set({ name: e.target.value })} />}</Field>
+  );
+  /** One of the game's names, picked from its own list. */
+  const picked = (key: "mobile" | "template" | "lair", kind: CatalogKind, className: string) => (
+    <Field path={`${at}.${key}`}>{(invalid) => <CatalogSelect kind={kind} label={label(key)} invalid={invalid} className={className} value={w[key]} onChange={(v) => set({ [key]: v })} />}</Field>
   );
   const range = (key: "x" | "z" | "count" | "radius" | "yaw" | "level", placeholder: string, min: number, max: number) => <Num path={`${at}.${key}`} label={label(key)} min={min} max={max} placeholder={placeholder} value={w[key]} onChange={(v) => set({ [key]: v })} />;
   const tick = (key: "attackable" | "wander" | "listens" | "answers", words: string) => (
@@ -692,14 +700,14 @@ function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string;
           </>
         ) : w.kind === "lair" ? (
           <>
-            {text("lair", "bantha_herd", "w-52")}
+            {picked("lair", "lair", "w-72")}
             <Words>at level</Words>
             {range("level", "12", 1, ARC_LIMITS.level)}
           </>
         ) : w.kind === "object" ? (
           <>
-            {text("template", "object/static/structure/general/camp_tent_s01.iff", "w-96")}
-            {text("name", "A miner's tent", "w-44", false)}
+            {picked("template", "prop", "w-96")}
+            {shown("A miner's tent")}
             <Words>facing</Words>
             {range("yaw", "90", ARC_LIMITS.yawMin, ARC_LIMITS.yawMax)}
           </>
@@ -736,9 +744,9 @@ function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string;
                 )}
               </Field>
             ) : (
-              text("mobile", "tusken_raider", "w-52")
+              picked("mobile", "creature", "w-64")
             )}
-            {text("name", "A sand raider", "w-44", false)}
+            {shown("A sand raider")}
           </>
         )}
         <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={remove}>

@@ -396,6 +396,8 @@ async function main(): Promise<void> {
         },
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
         resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }), classes: async () => (await game?.resources.classes()) ?? [] },
+        // The forms' selects of the game's names (#432): searched in the game's own tables, and one name checked with nothing saved.
+        ...(game ? { catalog: { search: async (kind, text, limit) => (await game?.gm.lookup.search(kind, text, limit)) ?? { rows: [], more: false }, one: async (kind, id) => (await game?.gm.lookup.one(kind, id)) ?? { state: "unchecked" as const, why: "this server has no game to ask" } } } : {}),
         // The arc form's war regions: the rows of the game's own war score table.
         ...(game ? { warRegions: async () => (await game?.warRegions()) ?? [] } : {}),
         // Which zones are up; a game that is not configured answers that nothing is known.

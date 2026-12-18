@@ -9,7 +9,7 @@ describe("the sentence for a name the game does not have", () => {
   it("says where to look when nothing is close, and uses the word the caller has for the thing", () => {
     expect(unknownSentence({ kind: "item", name: "item_made_up" }, { word: "made", close: [] })).toBe('the game has no item named "item_made_up". Nothing in the game has "made" in its name: look with catalog kind=item.');
     expect(unknownSentence({ kind: "relic", name: "relic_comm_nobody", what: "comm relic" }, { word: "nobody", close: [] })).toContain("the game has no comm relic named");
-    expect(unknownSentence({ kind: "xp", name: "x1" }, { close: [] })).toBe('the game has no xp type named "x1". Look with find XP_TYPE in datatables/skill/skills.tab.');
+    expect(unknownSentence({ kind: "xp", name: "x1" }, { close: [] })).toBe('the game has no xp type named "x1". Look with catalog kind=xp.');
   });
 });
 

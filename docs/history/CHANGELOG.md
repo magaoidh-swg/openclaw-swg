@@ -6,6 +6,29 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A name of the game's is picked from a list, never typed (#432)
+
+- **Every lore, story and arc field that holds one of the game's names is a select.** A character entry's
+  "Appears as" and an event's herald search the game's creatures as you type; an arc's reward searches
+  items and buffs and offers the experience types as a list; an arc's world change searches creatures,
+  objects and lair types; a character's Bearing is a list of the moods the game's own tables use. A row
+  shows a name and a second line (a creature's level and planet, an item's id), and the game's own name is
+  what is saved. A saved name shows its label when the entry is opened again, and one the game does not
+  have is marked with the close names.
+- **A form drawn from a tool's schema picks the select by itself.** A field whose description says
+  `(catalog kind=creature)` is drawn as that select on the Tools page and in a story's steps written by
+  hand: a hunt's creature, a reward's item, experience type or buff, a thing's template, a speaker's
+  relic, `grant`, `spawn`, `world`, `prop`, `narrate`.
+- **One route: `GET /api/catalog?kind=<kind>&q=<text>&limit=<n>`**, with rows of `{ id, label, detail? }`.
+  Kinds: `creature`, `item`, `buff`, `skill`, `relic`, `xp`, `template`, `prop`, `lair`, `quest`,
+  `mood`. `&id=<name>` asks about one name and saves nothing. Every value is checked by pattern.
+- **When the game is not answering the form says so.** The field becomes a text box marked "Not checked",
+  takes the name typed, and the save checks it when the game is back. The experience types and the moods
+  are shipped with the service, so those two selects work with no game.
+- **The agent's `catalog` tool lists the same kinds**: `xp`, `template`, `prop`, `lair`, `quest` and
+  `mood` are new there.
+- Nothing changes in what a save accepts, and no store migration.
+
 ### The Rules page: four profiles, each a list of ticks and crosses (#426)
 
 **Read this before you update a running server.**
