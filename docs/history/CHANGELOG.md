@@ -50,6 +50,31 @@ What changed for a person:
   `sets`, each value's `allowed` and `line`, and `configNote` while the configuration says `relaxed`; a switch's
   `refuses`, `official` and `relaxed` are gone. `/api/given` answers `capped`.
 
+- **One table for every list (#429).** The web application's lists share one table
+  (`apps/web/src/components/data-table.tsx`, its rules in `apps/web/src/lib/table.ts`): a text filter, a
+  select for each column with few values, headers that sort (with `aria-sort`), pages of 25, 50 or 100 rows
+  with first, previous, next and last, "26–50 of 312", and an empty state. The view is in the address, so a
+  link opens the same filter, order and page. Resources is one table of every live type on every planet,
+  filtered by planet, class, rare or leaving and text, and sorted by days left, harvesters or the lowest
+  asking price. Characters and the notes about them, Stories, Activity, Tells, Turns, Changes, Game log,
+  Given, Tickets, the News page's headlines and the Lore list use it too; the tables inside a character's, a
+  story's, a ticket's or a turn's record show the controls once they are longer than a page. The service
+  still gives each list its newest rows only (500 calls, 1,000 events or tells, 500 turns or changes), and
+  the list says so when that is reached. A link to one turn (`/turns#turn-12`) opens the page it is on.
+
+- **The Lore page says what each kind of entry does in the game (#430).** Every kind is said in four parts, the
+  same on the form, the Lore list and the Glossary: what it is, who it reaches, the game system that carries it,
+  and what a player sees (`apps/web/src/lib/kinds.ts`, held to the service's code by `packages/web/kinds.test.ts`).
+  An arc is said exactly: it gives nobody a journal quest; a phase places its world changes for everyone, agents
+  write each character's part inside it, and those in the ledger are paid when it ends. The new-entry page is
+  "New lore entry"; its kind chooser is grouped (Background, Characters and places, Playable content, Schedules and
+  events, Templates) with the chosen kind's description beside the form. Every field has a realistic example as its
+  placeholder, the help under a field is one line, and the form says what is wrong on the field while it is typed
+  (a required field, a length, a coordinate off the map, an event without its start): the save button is disabled
+  with the list of what is still needed. A template's page has **Use this template**, which opens a new playable
+  story filled with the template's summary and text. The menu's lines for Arcs, Stories and Lore, and the Arcs
+  page's line, say what each is. No change to the service, the store or the game.
+
 - **The Team page is the Agents page: a tab for each agent, a switch that turns it on or off, less text** (#425).
   One agent is shown at a time, and each tab has a dot that says whether its agent is on. The switch is in the
   agent's header: on is at once, off is confirmed with what it does (the same call as before, nothing new asked).

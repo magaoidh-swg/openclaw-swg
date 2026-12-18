@@ -57,8 +57,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 6 | `packages/web/api.ts` | The route: `GET /api/<things>` reads the store, a `POST` runs a tool or a store method. Check every query value with a pattern (`text`, `limit`, `NAME`, `ID`), and answer a problem with a sentence a person can act on |
 | 7 | `packages/web/api.test.ts` | The route's test, on a store in memory |
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
+| 8a | `apps/web/src/lib/kinds.ts` | Only for a kind of lore entry: its four parts (what it is, who it reaches, the game system that carries it, what a player sees), its group in the chooser and its example, which the Lore form, the Lore list and the Glossary all read. Each sentence is held to the service's code; `packages/web/kinds.test.ts` asks for all four of every kind. What the Lore form says is wrong while a person types is `apps/web/src/lib/lore-form.ts`, never stricter than `checkContent` |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
+- **A rule file a test imports must not import `apps/web/src/lib/api.ts`**, not even for a type: the root type
+  check (`npm run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
+  build passes. Declare the small type in the rule file and let its test hold it equal to the service's
+  (`kinds.ts`, `scope.ts`).
 - **`Expand` (`apps/web/src/components/rows.tsx`) is a `<details>` that renders its children while closed**: a
   child that loads (`useLoad`) loads with every card on the page, opened or not. A block that is large or read
   rarely is loaded when it is opened: render it only while the `<details>` is open (`onToggle`), as `GivenBox` in
@@ -78,6 +83,41 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 - **A card that opens a page and holds links of its own** (the Tools page) is not one `<Link>`:
   a link inside a link is not valid HTML. The title is the link and covers the card
   (`after:absolute after:inset-0`), and the inner links sit above it (`relative z-10`).
+
+## A list is the shared table
+
+A page that lists records uses `DataTable` (`apps/web/src/components/data-table.tsx`) and never a bare
+`<Table>` with `rows.map`: every list has a text filter, selects, sorting and pages from the start (#429).
+
+- **Columns** say `head`, `cell` and, when the column sorts, `sort` (the value a row sorts by; `first: "desc"`
+  for a number or a date that matters when large or new). **`filters`** are the columns with few values:
+  each is a select whose choices are the values the rows have, so it is never free text. **`text`** is what
+  the text filter looks in, and **`find`** its placeholder with an example ("Type or class, e.g. copper").
+  **`empty`** is the sentence for a list with no rows at all; "Nothing matches" with "Clear filters" is the
+  table's own.
+- **The view is in the address** (`q`, a parameter for each filter's `id`, `sort`, `page`, `size`), so a
+  filter's `id` must not be a parameter the page already sends to the service. A second list on one page
+  takes a `prefix` ("notes."). A control of the page's own that asks the service (a name, a state, a span of
+  days) goes into `before`, keeps the page's other parameters when it changes (`new URLSearchParams(params)`,
+  never `setParams({ … })`) and deletes `page`; `useLoad` depends on what is sent to the service, never on
+  `params.toString()`, or every step of the pager reads the list again.
+- **A list drawn as cards** (Turns, the Lore list, the notes) uses `DataList` in the same file: the same
+  controls and pager, and `children` draws the page's rows. Its `sorts` are a "Sort" select.
+- **A table inside another record** (a character's calls) passes `inner`: its state is not in the address,
+  and it shows no controls while it fits on one page. `CallsTable`, `EventsTable`, `StoriesTable` and
+  `GiftsTable` are inner unless given `list`.
+- **A row that keeps a state of its own** (a headline being edited) is drawn by `row`, which returns the
+  whole `<TableRow>`; the columns then only give the headers and what sorts.
+- **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
+  keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
+- **The service pages nothing**: its routes take `limit` and give the newest rows. Ask for the most the
+  route gives, and pass `note` ("The newest 500") when that many came back, so nobody takes the list for
+  the whole record. A list that outgrows this needs `offset` in the route, and then the paging moves there.
+- The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
+  `packages/web/table.test.ts`. To try a list with many rows and no game, answer its route in the browser:
+  Playwright's `page.route("**/api/**", …)` with made-up rows, and let every other request reach the service.
+  A page whose feature a server without a game lacks (Resources) needs `features` added to the answer of
+  `/api/tools` the same way.
 
 ## Forms from schemas
 

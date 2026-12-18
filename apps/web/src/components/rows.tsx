@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, type Column } from "@/components/data-table";
 import type { GameEvent, Story, ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import type { Loaded } from "@/lib/live";
 import { argLines, argSummary } from "@/lib/readable";
+import type { TableFilter } from "@/lib/table";
 import { roleWord } from "@/lib/team";
 
 /** The programs that are this application itself: its pages and the Studio's runner. Their name says nothing to a person. */
@@ -112,146 +113,157 @@ export function Expand({ summary, children }: { summary: ReactNode; children: Re
 /** open, or how a closed story ended. */
 export const storyState = (s: Story) => (s.status === "open" ? "open" : (s.result ?? "closed"));
 
-export function StoriesTable({ stories, empty = "No stories." }: { stories: Story[]; empty?: string }) {
-  if (!stories.length) return <Empty>{empty}</Empty>;
+/**
+ * What the tables below share: `list` is a page's own list (its controls always shown, its state in the address);
+ * without it the table stands inside another record and shows controls only once it is longer than a page.
+ */
+interface ListProps {
+  list?: boolean;
+  /** Before each name in the address, for a second list on one page. */
+  prefix?: string;
+  /** The page's own controls, drawn first in the row of filters. */
+  before?: ReactNode;
+  note?: ReactNode;
+}
+
+const listProps = (p: ListProps) => ({ inner: !p.list, ...(p.prefix ? { prefix: p.prefix } : {}), ...(p.before ? { before: p.before } : {}), ...(p.note ? { note: p.note } : {}) });
+
+const STORY_COLUMNS: Column<Story>[] = [
+  {
+    id: "story",
+    head: "Story",
+    sort: (s) => s.title,
+    cell: (s) => (
+      <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/stories/${s.id}`}>
+        {s.title}
+      </Link>
+    ),
+  },
+  {
+    id: "state",
+    head: "State",
+    cell: (s) => (
+      <span className="inline-flex gap-1">
+        <StateBadge state={storyState(s)} />
+        {s.archived ? <Badge variant="outline">archived</Badge> : null}
+      </span>
+    ),
+  },
+  { id: "for", head: "For", sort: (s) => s.player, cell: (s) => <PlayerLink player={s.player} /> },
+  { id: "notes", head: "Notes", sort: (s) => s.notes, first: "desc", cell: (s) => s.notes ?? "" },
+  { id: "opened", head: "Opened", sort: (s) => s.created, first: "desc", className: "text-muted-foreground tabular-nums", cell: (s) => when(s.created) },
+  { id: "last", head: "Last activity", sort: (s) => s.lastNote ?? s.updated, first: "desc", className: "text-muted-foreground", cell: (s) => <span title={s.lastNote ?? s.updated}>{ago(s.lastNote ?? s.updated)}</span> },
+];
+
+export function StoriesTable({ stories, empty = "No stories.", ...list }: { stories: Story[]; empty?: string } & ListProps) {
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Story</TableHead>
-            <TableHead />
-            <TableHead>For</TableHead>
-            <TableHead>Notes</TableHead>
-            <TableHead>Opened</TableHead>
-            <TableHead>Last activity</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {stories.map((s) => (
-            <TableRow key={s.id}>
-              <TableCell>
-                <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/stories/${s.id}`}>
-                  {s.title}
-                </Link>
-              </TableCell>
-              <TableCell>
-                <span className="inline-flex gap-1">
-                  <StateBadge state={storyState(s)} />
-                  {s.archived ? <Badge variant="outline">archived</Badge> : null}
-                </span>
-              </TableCell>
-              <TableCell>
-                <PlayerLink player={s.player} />
-              </TableCell>
-              <TableCell>{s.notes ?? ""}</TableCell>
-              <TableCell className="text-muted-foreground tabular-nums">{when(s.created)}</TableCell>
-              <TableCell className="text-muted-foreground" title={s.lastNote ?? s.updated}>
-                {ago(s.lastNote ?? s.updated)}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable
+      rows={stories}
+      rowKey={(s) => s.id}
+      columns={STORY_COLUMNS}
+      filters={[{ id: "is", label: "State", value: storyState }]}
+      text={(s) => `${s.title} ${s.player ?? ""}`}
+      find="Title or character, e.g. smuggler"
+      empty={empty}
+      {...listProps(list)}
+    />
   );
 }
 
 /** How long a call took, as a person reads it: 8 ms, 0.7 s, 6.5 s. */
 const took = (ms: number) => (ms < 100 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
-export function CallsTable({ calls, empty = "No tool calls yet." }: { calls: ToolCall[]; empty?: string }) {
-  if (!calls.length) return <Empty>{empty}</Empty>;
+const CALL_COLUMNS: Column<ToolCall>[] = [
+  { id: "when", head: "When", sort: (c) => c.ts, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (c) => <span title={c.ts}>{when(c.ts)}</span> },
+  { id: "who", head: "Who", className: "whitespace-normal", cell: (c) => <Who of={c} /> },
+  { id: "tool", head: "Tool", sort: (c) => c.tool, className: "font-mono text-xs", cell: (c) => c.tool },
+  { id: "result", head: "Result", cell: (c) => <StateBadge state={c.isError ? "failed" : "ok"} /> },
+  { id: "took", head: "Took", sort: (c) => c.ms, first: "desc", className: "tabular-nums whitespace-nowrap", cell: (c) => took(c.ms) },
+  {
+    id: "for",
+    head: "For",
+    sort: (c) => c.player,
+    className: "whitespace-normal",
+    cell: (c) => (
+      <>
+        <PlayerLink player={c.player} />
+        {c.story ? (
+          <>
+            {c.player ? " · " : ""}
+            <Link className="text-primary underline-offset-4 hover:underline" to={`/stories/${c.story}`}>
+              {c.story}
+            </Link>
+          </>
+        ) : null}
+      </>
+    ),
+  },
+  {
+    id: "asked",
+    head: "What was asked",
+    headClassName: "w-2/5",
+    className: "whitespace-normal",
+    cell: (c) => (
+      <Expand summary={<span className="text-xs break-words">{argSummary(c.args, 90)}</span>}>
+        <ArgList args={c.args} />
+        <Code>{c.result}</Code>
+      </Expand>
+    ),
+  },
+];
+
+const CALL_FILTERS: TableFilter<ToolCall>[] = [
+  { id: "by", label: "Who", value: (c) => (c.agent ? (c.agentName ?? c.agent) : whoWord(c.role)) },
+  { id: "called", label: "Tool", value: (c) => c.tool },
+  { id: "result", label: "Result", value: (c) => (c.isError ? "failed" : "ok") },
+];
+
+export function CallsTable({ calls, empty = "No tool calls yet.", ...list }: { calls: ToolCall[]; empty?: string } & ListProps) {
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>When</TableHead>
-            <TableHead>Who</TableHead>
-            <TableHead>Tool</TableHead>
-            <TableHead>Result</TableHead>
-            <TableHead>Took</TableHead>
-            <TableHead>For</TableHead>
-            <TableHead className="w-2/5">What was asked</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {calls.map((c, i) => (
-            <TableRow key={`${c.ts}-${i}`} className="align-top">
-              <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={c.ts}>
-                {when(c.ts)}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <Who of={c} />
-              </TableCell>
-              <TableCell className="font-mono text-xs">{c.tool}</TableCell>
-              <TableCell>
-                <StateBadge state={c.isError ? "failed" : "ok"} />
-              </TableCell>
-              <TableCell className="tabular-nums whitespace-nowrap">{took(c.ms)}</TableCell>
-              <TableCell className="whitespace-normal">
-                <PlayerLink player={c.player} />
-                {c.story ? (
-                  <>
-                    {c.player ? " · " : ""}
-                    <Link className="text-primary underline-offset-4 hover:underline" to={`/stories/${c.story}`}>
-                      {c.story}
-                    </Link>
-                  </>
-                ) : null}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <Expand summary={<span className="text-xs break-words">{argSummary(c.args, 90)}</span>}>
-                  <ArgList args={c.args} />
-                  <Code>{c.result}</Code>
-                </Expand>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable<ToolCall & { i: number }>
+      // two calls can carry the same moment: the row's place in what was read tells them apart
+      rows={calls.map((c, i) => ({ ...c, i }))}
+      rowKey={(c) => `${c.ts}-${c.i}`}
+      columns={CALL_COLUMNS}
+      filters={CALL_FILTERS}
+      text={(c) => `${c.tool} ${c.player ?? ""} ${c.story ?? ""} ${c.agentName ?? ""} ${argSummary(c.args, 400)}`}
+      find="Tool, character or what was asked, e.g. grant"
+      empty={empty}
+      {...listProps(list)}
+    />
   );
 }
 
-export function EventsTable({ events, empty = "No game events yet." }: { events: GameEvent[]; empty?: string }) {
-  if (!events.length) return <Empty>{empty}</Empty>;
+const EVENT_COLUMNS: Column<GameEvent>[] = [
+  { id: "when", head: "When", sort: (e) => e.ts, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (e) => <span title={e.ts}>{when(e.ts)}</span> },
+  { id: "type", head: "Type", sort: (e) => e.type, cell: (e) => <Badge variant="outline">{e.type}</Badge> },
+  { id: "character", head: "Character", sort: (e) => e.player, cell: (e) => <PlayerLink player={e.player} /> },
+  { id: "scene", head: "Scene", sort: (e) => e.scene, cell: (e) => e.scene ?? "" },
+  {
+    id: "what",
+    head: "What",
+    headClassName: "w-1/2",
+    className: "whitespace-normal",
+    cell: (e) => (
+      <Expand summary={eventText(e.raw, Boolean(e.scene)).slice(0, 160)}>
+        <Code>{pretty(e.raw)}</Code>
+      </Expand>
+    ),
+  },
+];
+
+export function EventsTable({ events, empty = "No game events yet.", ...list }: { events: GameEvent[]; empty?: string } & ListProps) {
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>When</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Character</TableHead>
-            <TableHead>Scene</TableHead>
-            <TableHead className="w-1/2">What</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {events.map((e) => (
-            <TableRow key={e.n} className="align-top">
-              <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={e.ts}>
-                {when(e.ts)}
-              </TableCell>
-              <TableCell>
-                <Badge variant="outline">{e.type}</Badge>
-              </TableCell>
-              <TableCell>
-                <PlayerLink player={e.player} />
-              </TableCell>
-              <TableCell>{e.scene ?? ""}</TableCell>
-              <TableCell className="whitespace-normal">
-                <Expand summary={eventText(e.raw, Boolean(e.scene)).slice(0, 160)}>
-                  <Code>{pretty(e.raw)}</Code>
-                </Expand>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable
+      rows={events}
+      rowKey={(e) => e.n}
+      columns={EVENT_COLUMNS}
+      filters={[{ id: "kind", label: "Type", value: (e) => e.type }]}
+      text={(e) => `${e.type} ${e.player ?? ""} ${e.scene ?? ""} ${eventText(e.raw, Boolean(e.scene))}`}
+      find="Character or what happened, e.g. login"
+      empty={empty}
+      {...listProps(list)}
+    />
   );
 }
 

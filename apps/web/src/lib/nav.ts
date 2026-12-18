@@ -50,8 +50,8 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "In the game",
     about: "What is in the game now, and who is playing what.",
     items: [
-      { to: "/arcs", needs: "arcs", label: "Arcs", about: "Stories for many players at once, in phases. Start one, watch it, steer it." },
-      { to: "/stories", needs: "stories", label: "Stories", about: "One character's story as it is being played: the plan for them and what has happened so far." },
+      { to: "/arcs", needs: "arcs", label: "Arcs", about: "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself." },
+      { to: "/stories", needs: "stories", label: "Stories", about: "Stories being played, one character each: the plan for that character and what has happened so far." },
       { to: "/world", needs: "world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each." },
       { to: "/news", needs: "news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
       { to: "/resources", needs: "resources", label: "Resources", about: "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named." },
@@ -63,7 +63,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     about: "What is written for this server's world, by you and by the Writer.",
     items: [
       { to: "/author", needs: "studio", label: "Studio", about: "Tell the Writer what you want written. It saves drafts for you to approve." },
-      { to: "/lore", needs: "lore", label: "Lore", about: "Everything written about this server's world: its setting, characters, places, events, stories and arcs. Not a record of what happened." },
+      { to: "/lore", needs: "lore", label: "Lore", about: "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems." },
       { to: "/roadmap", needs: "arcs", label: "Roadmap", about: "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year." },
     ],
   },

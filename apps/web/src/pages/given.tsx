@@ -1,6 +1,7 @@
 // Given: everything the game master gave or promised, by day, by agent and by character, and how
 // the budgets stand. Also the two pieces other pages show: a budget's bar and a table of gifts.
 import { Link, useSearchParams } from "react-router";
+import { DataTable, type Column } from "@/components/data-table";
 import { Empty, Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type BudgetLeft, type Gift, type Given } from "@/lib/api";
 import { giftText, num, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import type { TableFilter } from "@/lib/table";
 import { cn } from "@/lib/utils";
 import { roleWord } from "@/lib/team";
 
@@ -48,7 +50,7 @@ function Source({ g }: { g: Gift }) {
   const link = "text-primary underline-offset-4 hover:underline";
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
-      <span>{g.source === "arc" ? "arc payout" : g.source === "quest" ? "quest reward" : g.source === "event" ? "event attendance" : "grant"}</span>
+      <span>{sourceWord(g)}</span>
       {g.text ? <span className="text-muted-foreground">{g.source === "quest" ? `"${g.text}"` : g.text}</span> : null}
       {g.arc && g.source === "event" ? (
         <Link className={link} to={`/lore/${g.arc}`}>
@@ -75,85 +77,68 @@ function Source({ g }: { g: Gift }) {
   );
 }
 
-/** Gifts, newest first. */
-export function GiftsTable({ gifts, empty = "Nothing was given.", character = true }: { gifts: Gift[]; empty?: string; character?: boolean }) {
-  if (!gifts.length) return <Empty>{empty}</Empty>;
+const sourceWord = (g: Gift) => (g.source === "arc" ? "arc payout" : g.source === "quest" ? "quest reward" : g.source === "event" ? "event attendance" : "grant");
+
+const stateWord = (g: Gift) => (g.state === "given" ? "given" : g.state === "promised" ? "promised" : "not paid");
+
+const GIFT_COLUMNS: Column<Gift>[] = [
+  { id: "when", head: "When", sort: (g) => g.ts, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (g) => <span title={g.ts}>{when(g.ts)}</span> },
+  { id: "to", head: "To", sort: (g) => g.player, cell: (g) => <PlayerLink player={g.player} /> },
+  {
+    id: "what",
+    head: "What",
+    className: "whitespace-normal",
+    cell: (g) => (
+      <>
+        {giftText(g)}
+        {g.state !== "given" ? (
+          <Badge variant="outline" className="ml-2 no-underline" title={g.state === "promised" ? "The reward of a quest that is in their journal and not finished. It counts against the budgets already." : "Never paid: the quest was abandoned, or the game refused it. It does not count."}>
+            {stateWord(g)}
+          </Badge>
+        ) : null}
+      </>
+    ),
+  },
+  { id: "worth", head: "Worth", sort: (g) => g.value, first: "desc", headClassName: "text-right", className: "text-right tabular-nums", cell: (g) => num(g.value) },
+  { id: "by", head: "By", className: "whitespace-normal", cell: (g) => <Who of={g} /> },
+  { id: "from", head: "From", headClassName: "w-2/5", className: "whitespace-normal", cell: (g) => <Source g={g} /> },
+];
+
+const GIFT_FILTERS: TableFilter<Gift>[] = [
+  { id: "from", label: "From", value: sourceWord },
+  { id: "is", label: "State", value: stateWord },
+];
+
+/** Gifts, newest first. `list`: the page's own list, with its state in the address; else a table inside another record. */
+export function GiftsTable({ gifts, empty = "Nothing was given.", character = true, list = false, note }: { gifts: Gift[]; empty?: string; character?: boolean; list?: boolean; note?: string }) {
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>When</TableHead>
-            {character ? <TableHead>To</TableHead> : null}
-            <TableHead>What</TableHead>
-            <TableHead className="text-right">Worth</TableHead>
-            <TableHead>By</TableHead>
-            <TableHead className="w-2/5">From</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {gifts.map((g) => (
-            <TableRow key={g.n} className={cn("align-top", g.state === "dropped" && "text-muted-foreground line-through decoration-muted-foreground/50")}>
-              <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={g.ts}>
-                {when(g.ts)}
-              </TableCell>
-              {character ? (
-                <TableCell>
-                  <PlayerLink player={g.player} />
-                </TableCell>
-              ) : null}
-              <TableCell className="whitespace-normal">
-                {giftText(g)}
-                {g.state !== "given" ? (
-                  <Badge variant="outline" className="ml-2 no-underline" title={g.state === "promised" ? "The reward of a quest that is in their journal and not finished. It counts against the budgets already." : "Never paid: the quest was abandoned, or the game refused it. It does not count."}>
-                    {g.state === "promised" ? "promised" : "not paid"}
-                  </Badge>
-                ) : null}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{num(g.value)}</TableCell>
-              <TableCell className="whitespace-normal">
-                <Who of={g} />
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <Source g={g} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable
+      rows={gifts}
+      rowKey={(g) => g.n}
+      columns={character ? GIFT_COLUMNS : GIFT_COLUMNS.filter((c) => c.id !== "to")}
+      rowClassName={(g) => (g.state === "dropped" ? "text-muted-foreground line-through decoration-muted-foreground/50" : undefined)}
+      filters={GIFT_FILTERS}
+      text={(g) => `${g.player} ${giftText(g)} ${g.text ?? ""} ${g.agentName ?? ""} ${g.story ?? ""} ${g.arc ?? ""}`}
+      find="Character or what was given, e.g. credits"
+      empty={empty}
+      inner={!list}
+      {...(note ? { note } : {})}
+    />
   );
 }
+
+type Day = Given["totals"]["byDay"][number];
 
 /** One bar per day: how much was given, against the largest day of the span. */
 function Days({ days }: { days: Given["totals"]["byDay"] }) {
   const most = Math.max(1, ...days.map((d) => d.value));
-  return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Day (UTC)</TableHead>
-            <TableHead className="text-right">Credits' worth</TableHead>
-            <TableHead className="text-right">Gifts</TableHead>
-            <TableHead className="w-1/2" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {[...days].reverse().map((d) => (
-            <TableRow key={d.day}>
-              <TableCell className="tabular-nums">{d.day}</TableCell>
-              <TableCell className="text-right tabular-nums">{num(d.value)}</TableCell>
-              <TableCell className="text-right tabular-nums">{d.count}</TableCell>
-              <TableCell>
-                <div className="h-2 rounded-full bg-primary" style={{ width: `${Math.round((d.value / most) * 100)}%` }} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
+  const columns: Column<Day>[] = [
+    { id: "day", head: "Day (UTC)", sort: (d) => d.day, first: "desc", className: "tabular-nums", cell: (d) => d.day },
+    { id: "value", head: "Credits' worth", sort: (d) => d.value, first: "desc", headClassName: "text-right", className: "text-right tabular-nums", cell: (d) => num(d.value) },
+    { id: "count", head: "Gifts", sort: (d) => d.count, first: "desc", headClassName: "text-right", className: "text-right tabular-nums", cell: (d) => d.count },
+    { id: "bar", head: "", headClassName: "w-1/2", className: "align-middle", cell: (d) => <div className="h-2 rounded-full bg-primary" style={{ width: `${Math.round((d.value / most) * 100)}%` }} /> },
+  ];
+  return <DataTable rows={[...days].reverse()} rowKey={(d) => d.day} columns={columns} empty="Nothing was given in these days." inner />;
 }
 
 export function GivenPage() {
@@ -165,7 +150,15 @@ export function GivenPage() {
       title="Given"
       hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards, arc payouts and what an event's attendance paid, with the budgets and what is left of each. Counted in credits' worth: credits as they are, 10 experience = 1, an object or a badge = 1,000 (a holiday's coin = 100), a skill = 5,000, a buff = 100."
       actions={
-        <Select value={days} onValueChange={(v) => setParams({ days: v })}>
+        <Select
+          value={days}
+          onValueChange={(v) => {
+            const next = new URLSearchParams(params);
+            next.set("days", v);
+            next.delete("page");
+            setParams(next);
+          }}
+        >
           <SelectTrigger className="w-36">
             <SelectValue />
           </SelectTrigger>
@@ -287,8 +280,8 @@ export function GivenPage() {
               </Section>
             </div>
 
-            <Section title={`Each gift (${g.gifts.length}${g.gifts.length < g.totals.count ? ` of ${g.totals.count}` : ""}, newest first)`}>
-              <GiftsTable gifts={g.gifts} empty="Nothing was given in these days." />
+            <Section title="Each gift">
+              <GiftsTable list gifts={g.gifts} empty="Nothing was given in these days." {...(g.gifts.length < g.totals.count ? { note: `The newest ${g.gifts.length} of ${g.totals.count}` } : {})} />
             </Section>
           </>
         )}

@@ -2,10 +2,11 @@
 // the names that are answered here. Who asked, what they wrote, how it ended, what it used, and
 // the tool calls the service recorded for it. Stop ends a running turn at once.
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { FeedbackBox } from "@/components/feedback";
-import { CallsTable, Empty, Expand, Loading, Page, PlayerLink } from "@/components/rows";
+import { DataList } from "@/components/data-table";
+import { CallsTable, Expand, Loading, Page, PlayerLink } from "@/components/rows";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -173,27 +174,31 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
   );
 }
 
+/** The most turns the service gives: the list says so when it is reached. */
+const TURNS_READ = 500;
+
 export function TurnsPage() {
   const [params, setParams] = useSearchParams();
+  const { hash } = useLocation();
   const name = params.get("name") ?? "";
   const state = params.get("state") ?? "";
   const player = params.get("player") ?? "";
-  const turns = useLoad(() => api.turns({ name, state, player }), [params.toString()]);
+  const turns = useLoad(() => api.turns({ name, state, player, limit: TURNS_READ }), [name, state, player]);
   const names = useLoad(() => api.names().catch(() => undefined), []);
   const pick = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value && value !== ANY) next.set(key, value);
     else next.delete(key);
+    next.delete("page");
     setParams(next);
   };
   const answered = (names.data?.names ?? []).filter((n) => n.answers);
-  // the Feedback and Agents pages link to one turn
-  useScrollToHash(Boolean(turns.data));
+  // the Feedback and Agents pages link to one turn: the list opens the page it is on, and then the page scrolls to it
+  const linked = /^#turn-(\d+)$/.exec(hash)?.[1];
+  const page = params.get("page") ?? "";
+  useScrollToHash(Boolean(turns.data), page);
   return (
-    <Page
-      title="Turns"
-      hint="Every turn of the agents, newest first: an answer to a player's tell, or a turn the game started (a line heard in a scene, a finished quest, a returning player, a person's decision). A turn acts for one player and nobody else, within its name's limits. Stop ends a running one at once: its next tool call is refused."
-    >
+    <Page title="Turns" hint="Every turn of the agents. Stop ends a running one at once.">
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
           No agent has a name in game yet. Add a name, or save one kept from before an update, on the{" "}
@@ -203,56 +208,69 @@ export function TurnsPage() {
           , and the Studio&apos;s runner answers its tells.
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
-          <SelectTrigger className="w-52" aria-label="Name">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>Every name</SelectItem>
-            {(names.data?.names ?? []).map((n) => (
-              <SelectItem key={n.name} value={n.name}>
-                {n.name}
-              </SelectItem>
-            ))}
-            {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
-          </SelectContent>
-        </Select>
-        <Select value={state || ANY} onValueChange={(v) => pick("state", v)}>
-          <SelectTrigger className="w-64" aria-label="How it stands">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>However it stands</SelectItem>
-            {Object.entries(TURN_STATE_WORDS).map(([key, w]) => (
-              <SelectItem key={key} value={key}>
-                {w.label}
-              </SelectItem>
-            ))}
-            <SelectItem value={UNKEPT.filter}>{UNKEPT.label}</SelectItem>
-          </SelectContent>
-        </Select>
-        {player ? (
-          <Button size="sm" variant="outline" onClick={() => pick("player", "")}>
-            Only {player}: show everyone
-          </Button>
-        ) : null}
-      </div>
       <Loading of={turns}>
-        {(list) =>
-          list.turns.length ? (
-            <>
-              <ul className="flex flex-col divide-y rounded-lg border">
-                {list.turns.map((t) => (
-                  <TurnCard key={t.n} turn={t} actions={list.actions} onChanged={turns.reload} />
-                ))}
-              </ul>
-              {list.actions ? null : <ActionsOff />}
-            </>
-          ) : (
-            <Empty>{name || state || player ? "No turns match." : "No turn has run yet. A tell to an agent's name becomes a turn as soon as it is read."}</Empty>
-          )
-        }
+        {(list) => (
+          <>
+            <DataList
+              rows={list.turns}
+              rowKey={(t) => t.n}
+              {...(linked ? { show: Number(linked) } : {})}
+              text={(t) => `${t.n} ${t.player} ${t.name} ${t.text} ${t.reply ?? ""}`}
+              find="Character or words, e.g. quest"
+              filters={[{ id: "kind", label: "Started by", value: (t) => turnKindWords(t.kind).label }]}
+              sorts={[{ id: "when", label: "Newest first", reverse: "Oldest first", value: (t) => t.created, first: "desc" }]}
+              sort={{ by: "when", dir: "desc" }}
+              empty={name || state || player ? "No turns match." : "No turn has run yet. A tell to an agent's name becomes a turn as soon as it is read."}
+              note={list.turns.length >= TURNS_READ ? `The newest ${TURNS_READ}` : undefined}
+              before={
+                <>
+                  <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
+                    <SelectTrigger className="w-52" aria-label="Name">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY}>Name: all</SelectItem>
+                      {(names.data?.names ?? []).map((n) => (
+                        <SelectItem key={n.name} value={n.name}>
+                          {n.name}
+                        </SelectItem>
+                      ))}
+                      {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
+                    </SelectContent>
+                  </Select>
+                  <Select value={state || ANY} onValueChange={(v) => pick("state", v)}>
+                    <SelectTrigger className="w-64" aria-label="How it stands">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY}>How it stands: all</SelectItem>
+                      {Object.entries(TURN_STATE_WORDS).map(([key, w]) => (
+                        <SelectItem key={key} value={key}>
+                          {w.label}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={UNKEPT.filter}>{UNKEPT.label}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {player ? (
+                    <Button size="sm" variant="outline" onClick={() => pick("player", "")}>
+                      Only {player}: show everyone
+                    </Button>
+                  ) : null}
+                </>
+              }
+            >
+              {(rows) => (
+                <ul className="flex flex-col divide-y rounded-lg border">
+                  {rows.map((t) => (
+                    <TurnCard key={t.n} turn={t} actions={list.actions} onChanged={turns.reload} />
+                  ))}
+                </ul>
+              )}
+            </DataList>
+            {list.actions || !list.turns.length ? null : <ActionsOff />}
+          </>
+        )}
       </Loading>
     </Page>
   );
