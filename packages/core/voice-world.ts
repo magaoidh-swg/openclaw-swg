@@ -12,7 +12,7 @@
  */
 import { outcomesOf, phasesOf } from "./arc.js";
 import { arcPlanet, sentence } from "./news.js";
-import { inScope } from "./scope.js";
+import { inScope, whoParts } from "./scope.js";
 import type { ArcRun, Content } from "./store.js";
 
 /** The most characters WHAT EVERYONE KNOWS takes: about 750 tokens, the same for every character of a planet. */
@@ -69,6 +69,12 @@ function cutAt(text: string, room: number): string {
 /** An entry that applies where the character stands: for everywhere, or for its planet. With no planet known, for everywhere only. */
 const appliesAt = (c: Content, planet: string | undefined) => (planet ? inScope(c, planet) : !c.scope?.planets.length);
 
+/**
+ * A theme that is for some sides or levels says so (#496): who the character is talking to is not known here, so the
+ * theme is not hidden and its line names who it is for. Nothing for a theme that is for everyone.
+ */
+const forSome = (c: Content): string => (whoParts(c.scope).length ? ` (for ${whoParts(c.scope).join("; ")})` : "");
+
 /** For everywhere first, then for the planet; by title within each, so that the block is the same text every time. */
 const order = (a: Content, b: Content) => Number(Boolean(a.scope?.planets.length)) - Number(Boolean(b.scope?.planets.length)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
@@ -81,7 +87,7 @@ export function everyoneKnows(lore: readonly Content[], planet: string | undefin
   const settings = lore.filter((c) => c.kind === "setting" && appliesAt(c, planet)).sort(order);
   if (!settings.length) return "";
   const themes = lore.filter((c) => c.kind === "theme" && appliesAt(c, planet)).sort(order);
-  const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.summary}`))];
+  const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}${forSome(c)}: ${c.summary}`))];
   const out: string[] = [];
   for (const block of blocks) {
     const used = out.join("\n").length;

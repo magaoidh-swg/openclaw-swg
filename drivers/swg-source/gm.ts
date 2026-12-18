@@ -132,7 +132,8 @@ import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, roadmapWindow, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
 import { draftWarnings, roadmapArcs } from "../../packages/core/roadmap-read.js";
-import { arcOutside, entryPlanets, groundOf, inScope, labelled, whereLabel } from "../../packages/core/scope.js";
+import { appliesWords, arcOutside, fitsWho, groundOf, inForceHead, inScope, labelled, namesWho, notFor, whereLabel, whoWords, type Who } from "../../packages/core/scope.js";
+import { whoInInspect, whoInSituation } from "./who.js";
 import { scopeProblemsIn } from "../../packages/core/scope-store.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
 import type { ArcMove } from "../../packages/core/arc.js";
@@ -1153,6 +1154,28 @@ export function createGm(d: GmDeps) {
     }
   }
 
+  /** A character's side and level as the game says them now (the bridge's inspect); a word it does not say is left out. Never throws. */
+  async function whoOf(player: string, signal?: AbortSignal): Promise<Pick<Who, "side" | "level">> {
+    try {
+      return whoInInspect(await readVerb("inspect", { player }, signal));
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * An arc that is for some sides or levels takes no line in its ledger for a character it is not for (#496): the
+   * ledger decides who is paid. Outside: refused, with the arc's sides and levels in the sentence. The game cannot
+   * say (the character is offline, or it does not answer): a person decides, it is never taken for a yes or a no.
+   * An arc for everyone asks the game nothing.
+   */
+  async function heldToWho(arc: Content, player: string, doing: string, undone: string, signal?: AbortSignal): Promise<void> {
+    if (!namesWho(arc.scope)) return;
+    const verdict = notFor(arc.scope, await whoOf(player, signal));
+    if (verdict.is === "out") throw new Refusal(`${player} ${verdict.why}: the arc "${arc.title}" is for ${whoWords(arc.scope)}. ${undone}`);
+    if (verdict.is === "unknown") needsApproval(`${doing} the arc "${arc.title}", which is for ${whoWords(arc.scope)}: the game could not say ${player}'s ${verdict.missing} (they are offline, or the game did not answer)`);
+  }
+
   // What is given is held to the table and the budgets, and recorded, as every driver does it (packages/core/gifts.ts).
   // the ruleset and the test list as they stand: a grant by hand is held under a ruleset that holds it (#323)
   /** Are gifts held to the reward caps and the budgets now (the ruleset's switch `caps`, #426)? */
@@ -2143,8 +2166,16 @@ export function createGm(d: GmDeps) {
       if (old && old.state !== "draft") throw new Refusal(`${id} is ${old.state}, not a draft: only the owner changes approved content. Write a new draft and say which piece it replaces.`);
       let input;
       try {
-        // where it applies (#197): the planets given (none is everywhere), or as it was when planets is left out
-        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope: p.planets !== undefined ? p.planets : old?.scope }, id, CHRONICLE_PLANETS);
+        // who and where (#197, #496): each word as given (none is everywhere, every side, every level), or as it was when it is left out
+        const was = old?.scope;
+        const named = (v: unknown) => v !== undefined;
+        const scope =
+          !named(p.sides) && !named(p.levels) && !namesWho(was)
+            ? named(p.planets)
+              ? p.planets
+              : was
+            : { planets: named(p.planets) ? p.planets : (was?.planets ?? []), sides: named(p.sides) ? p.sides : was?.sides, levels: named(p.levels) ? p.levels : was?.levels };
+        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope }, id, CHRONICLE_PLANETS);
       } catch (e) {
         if (e instanceof ContentProblem) throw new Refusal(e.message);
         throw e;
@@ -2188,7 +2219,6 @@ export function createGm(d: GmDeps) {
       const outside = await scopeProblemsIn(store, input);
       if (outside.length) throw new Refusal(`it is placed outside where it applies. Nothing was saved.\n${outside.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nMove what is outside, or change planets${old ? `, and save again with id=${id}` : ""}.`);
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
-      const where = entryPlanets(saved);
       // an arc's dates against what runs or is on the roadmap (#318): a warning on the draft, never a refusal
       const overlaps = saved.kind === "arc" ? await draftWarnings(store, saved, Date.parse(d.iso())) : [];
       const warned = overlaps.length
@@ -2197,7 +2227,7 @@ export function createGm(d: GmDeps) {
       // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
       const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
       const kept = stored ? `\nWHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", ${appliesWords(saved)}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -2436,7 +2466,8 @@ export function createGm(d: GmDeps) {
         return [
           `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
           arc.summary,
-          `FOR: ${audienceOf(arc) ?? "everyone on the server"}`,
+          // who it is for, as the service holds it (its sides and levels, #496); a line written before those is told as written
+          `FOR: ${namesWho(arc.scope) ? `${whoWords(arc.scope)}${audienceOf(arc) ? `. As written: ${audienceOf(arc)}` : ""}` : (audienceOf(arc) ?? "everyone on the server")}`,
           "PREMISE",
           arc.text,
           ...(outcomesOf(arc).length
@@ -2524,6 +2555,7 @@ export function createGm(d: GmDeps) {
       };
       if (action === "credit") {
         if (!who) throw new Refusal("credit needs player: the character who took part");
+        await heldToWho(arc, who, `putting ${who} in the ledger of`, "Nothing was put in its ledger.");
         await ledgerLine(who);
         await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "credit", amount: 0, text: why });
         return `${who} is in the ledger for phase ${run.phase + 1} "${phase?.title}"${phase?.rewards?.length ? "; they are paid when it ends" : ""}`;
@@ -2532,6 +2564,7 @@ export function createGm(d: GmDeps) {
         if (!phase?.count) throw new Refusal(`phase ${run.phase + 1} "${phase?.title}" counts nothing: it ends ${phase?.days ? "by time" : "when advanced"}. To record that a player took part, use action=credit`);
         const n = wholeIn(p.n, "n", 1, 1000, 1);
         const total = run.count + n;
+        if (who) await heldToWho(arc, who, `counting for ${who} in`, "Nothing was counted. To count what was done without naming who did it, leave player out.");
         if (who) await ledgerLine(who);
         if (who) await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "counted", amount: n, text: why });
         await store.updateArcRun(id, { count: total }, nowIso);
@@ -2928,7 +2961,8 @@ export function createGm(d: GmDeps) {
           const id = storyId(filled.title, Math.random());
           // Where the draft applies (#197): the pattern's own planets, or else the planet its slots were filled with.
           // A pattern for everywhere whose world changes lie on other planets keeps its drafts for everywhere, as before.
-          const scope = arc.scope ?? (arcOutside(filled.data, { planets: [planet] }).length ? undefined : { planets: [planet] });
+          // the pattern's own planets; with none, the type's planet when everything it places is there. Its sides and levels are kept
+          const scope = arc.scope?.planets.length || arcOutside(filled.data, { planets: [planet] }).length ? arc.scope : { ...arc.scope, planets: [planet] };
           let input;
           try {
             input = checkContent({ kind: "arc", ...filled, title: filled.title.slice(0, 80), summary: filled.summary.slice(0, 300), scope }, id, CHRONICLE_PLANETS);
@@ -3247,10 +3281,17 @@ export function createGm(d: GmDeps) {
       // Where the character is, as a ground planet (its space zone counts as it): what applies elsewhere is not told
       // (#197). Not known: nothing is hidden, and each line says where it applies.
       const onPlanet = groundOf(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1], CHRONICLE_PLANETS);
-      const here = (c: Content) => onPlanet === undefined || inScope(c, onPlanet);
+      // Who the character is, from the same report: the side and the level (#496). An entry for another side or other
+      // levels is not told. A word the report does not give is not known: nothing is hidden by it.
+      const who: Who = { ...(onPlanet ? { planet: onPlanet } : {}), ...whoInSituation(report) };
+      const here = (c: Content) => fitsWho(c, who);
+      // whether anything in force names a side or levels: only then does the heading speak of them
+      let someFor = false;
       try {
         const now = Date.parse(d.iso());
-        const lore = (await (await stories()).listContent({ states: CANON_STATES })).filter(here);
+        const canon = await (await stories()).listContent({ states: CANON_STATES });
+        someFor = canon.some((c) => namesWho(c.scope));
+        const lore = canon.filter(here);
         // a setting for everywhere stays in lore; one written for this planet is told here
         for (const c of lore.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
         for (const c of lore.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}${whereLabel(c)}: ${c.summary}`);
@@ -3273,7 +3314,7 @@ export function createGm(d: GmDeps) {
       // Which zones are up: a story is not sent where nothing can be placed now.
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
-      const head = onPlanet ? `IN FORCE on ${onPlanet} (lore has the rest; what applies only elsewhere is left out)` : "IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)";
+      const head = someFor ? inForceHead(who) : onPlanet ? `IN FORCE on ${onPlanet} (lore has the rest; what applies only elsewhere is left out)` : "IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)";
       return [report, ...(world.length ? [head, ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
@@ -3408,6 +3449,9 @@ export function createGm(d: GmDeps) {
         forArc = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list)");
         const run = await (await stories()).getArcRun(forArc);
         if (!run || run.state !== "running") throw new Refusal(`arc ${forArc} is not running, so a quest cannot count for it (arc action=list)`);
+        // finishing it puts the character in the arc's ledger: an arc for some sides or levels takes no such quest for another (#496)
+        const its = await (await stories()).getContent(forArc);
+        if (its) await heldToWho(its, player, `a quest for ${player} that counts for`, "No quest was written. Leave arc out for a quest that does not count for it.", signal);
       }
       guardProtected(player, `a chronicle for ${player}`);
       // What the quest pays, and what the quests after it pay: each inside the table, all of it inside the budgets.

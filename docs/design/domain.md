@@ -147,6 +147,10 @@ it answers: "what has a person decided is true, and where?"
 | `starts` | text | no | its type only | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it. |
 | `ends` | text | no | its type only | Events and arcs: when it ends. An event that does not repeat is ended by the clock then. |
 | `planets` | list of text | no | up to 12 of them; each: the shape `planet`: `^[a-z0-9_]{2,32}$` | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
+| `sides` | list of one of a list | no | up to 3 of them; each: `rebel`, `imperial`, `neutral` | A theme, a server event or an arc: the sides it is for, such as ["rebel"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance. |
+| `levels` | fields of its own | no | its own fields, in the rows below | A theme, a server event or an arc: the levels it is for, such as {"min": 20, "max": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance. |
+| `levels.min` | whole number | no | 1 to 90 | The lowest level it is for. Left out: 1. |
+| `levels.max` | whole number | no | 1 to 90 | The highest level it is for. Left out: 90. |
 <!-- /fields:entry -->
 
 Beside those, the store keeps for every entry (`Content`, `packages/core/store.ts:238`):
@@ -519,7 +523,7 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
 | `data.outcomes` | list of fields of its own | no | 2 to 6 of them | An arc: the ways it can end, or left out. |
 | `data.outcomes[].id` | text | yes | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | Such as "held". |
 | `data.outcomes[].label` | text | yes | 1 to 60 characters | What the news says: one line of up to 60 characters. |
-| `data.audience` | text | no | 1 to 200 characters | An arc: who it is for, one line of up to 200 characters. |
+| `data.audience` | text | no | 1 to 200 characters | An arc: a line of who it is for, up to 200 characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels. |
 | `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. |
 | `data.schedule.startBy` | date and time | no | its type only | Not started by then, it is missed. |
 | `data.schedule.maxDays` | whole number | no | 1 to 365 | It ends after that many days at the latest. |
