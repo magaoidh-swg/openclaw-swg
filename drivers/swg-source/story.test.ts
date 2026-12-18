@@ -48,7 +48,9 @@ import { createWeb } from "../../packages/web/api.ts";
 import { arcTool, arcTools } from "../../apps/web/src/lib/arc-tools.ts";
 import { setStory, setStoryTool } from "../../apps/web/src/lib/story-tools.ts";
 import type { FieldSpec } from "../../apps/web/src/lib/schema.ts";
-import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, typed as formTyped, written as formWritten } from "../../apps/web/src/lib/form-state.ts";
+import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, typed as formTyped, written as formWritten, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
+import { dataOf } from "../../apps/web/src/lib/form-changes.ts";
+import { formProblems, stillNeeded, strayDetails } from "../../apps/web/src/lib/lore-form.ts";
 import { notSuggestedAnswer, suggestedAnswer, suggestField, suggestFieldTool, suggestionGone, suggestionShown, suggestionUsed, type Suggestion, type Suggestions } from "../../apps/web/src/lib/suggest.ts";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
@@ -532,11 +534,16 @@ describe("activity", () => {
 });
 
 describe("draft and lore", () => {
-  const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z", data: { planet: "tatooine" } };
+  const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z" };
 
   it("a draft is not lore until a person approves it; then agents see it, and the situation names it", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server } = await boot(file);
+    // a field its kind does not have is refused by name, with the fields the kind has (#494): an event's planet is `planets`, not data.planet
+    await expect(server.gm.draft({ ...event, data: { planet: "tatooine" } })).rejects.toThrow(/^data\.planet is not a field of a server event\. The data of a server event has holiday and attendance: take it out/);
+    await expect(server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: { creature: "commoner" } })).rejects.toThrow(/data\.creature is not a field of a cast entry\. The data of a cast entry has mobile, mood and knows/);
+    expect(await server.gm.lore({ kind: "event", drafts: true })).toBe("(no event in the lore or in draft)");
+    expect(await server.gm.lore({ kind: "cast", drafts: true })).toBe("(no cast in the lore or in draft)");
     const saved = await server.gm.draft(event);
     const id = /draft (\S+) saved \(event, version 1\)/.exec(saved)?.[1] ?? "";
     expect(id).toMatch(/^boonta-eve-races-[a-z0-9]{4}$/);
@@ -6042,6 +6049,21 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     await expect(asPerson("operator", () => game.server.gm.arc({ action: "start", arc: "rush-pattern" }))).rejects.toThrow(/is a pattern, and a pattern is never started itself: a draft is written for each new type of iron_kammris/);
   });
 
+  it("a pattern kept from before with a field an arc does not have still writes its drafts, without the field, and its log says so (#494)", async () => {
+    const game = await boot(undefined, ["kira"], false, { ...DB });
+    // as an earlier version saved it: the save took any field then
+    const pattern = { pattern: { classes: ["iron_kammris"] }, tone: "greedy on {planet}", phases: [{ title: "The {type} rush", text: "A vein of {type} on {planet}." }] };
+    const store = await approve(undefined, game.settings, "rush-pattern", pattern, "The {type} rush on {planet}");
+    await game.server.resources.readNow();
+    const [id] = await game.server.gm.draftFromPatterns();
+    const draft = await store.getContent(id ?? "");
+    expect(draft).toMatchObject({ kind: "arc", state: "draft", title: "The Oxaxis rush on naboo" });
+    expect(Object.keys(JSON.parse(draft?.data ?? "{}")).sort()).toEqual(["from", "phases"]);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo: it waits for a person on the Lore page. Left out of the draft: data.tone, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page`);
+    // the pattern itself is as it was
+    expect(JSON.parse((await store.getContent("rush-pattern"))?.data ?? "{}")).toEqual(pattern);
+  });
+
   it("a pattern that needs the richest point waits for a game that can say it, and says why in its log", async () => {
     const game = await boot(undefined, ["kira"], false, { ...DB, bridge0: true });
     const store = await approve(undefined, game.settings, "rush-pattern", { pattern: { classes: ["iron_kammris"] }, phases: [{ title: "{type}", text: "At {x}, {z}." }] }, "Rush for {type}");
@@ -6410,7 +6432,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
    * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
    * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
    */
-  async function page(kind: "arc" | "story" | "cast" = "arc") {
+  async function page(kind: "arc" | "story" | "cast" = "arc", open: Partial<LoreDraft> = {}) {
     const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");
     const game = await boot(file);
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
@@ -6442,7 +6464,8 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     // what a story's data holds, as the page reads it: from /api/tools, the description of the tool `draft`
     const listed = (await (await fetch(`${base}/api/tools`)).json()) as { tools: Array<{ name: string; parameters: { properties?: Record<string, FieldSpec> } }> };
     const storyData = listed.tools.find((tool) => tool.name === "draft")?.parameters.properties?.data?.properties;
-    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind }));
+    // `open`: the entry the form was opened on, when it is one that is saved already
+    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind, ...open }));
     /** One call of a form tool, as pages/lore.tsx runs it: the answer the Writer reads. */
     async function calls(tool: string, args: unknown): Promise<string> {
       const done = await applied({
@@ -6489,8 +6512,39 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     }
     const story = kind === "story" ? setStoryTool(storyData, lists) : undefined;
     const offered = [setFieldsTool(kind, lists), ...(kind === "arc" ? arcTools(lists) : []), ...(story ? [story] : [])];
-    return { ...game, store, looksUp, calls, suggests, uses, shown: () => shown, suggestTool: (field: string) => suggestFieldTool(kind, field, lists), form: () => form, writer, offered, save: () => post("/api/content", entryOf(form.draft)) };
+    /** The person changes the form themselves. */
+    const types = (draft: LoreDraft) => {
+      form = formTyped(form, draft);
+    };
+    return { ...game, store, looksUp, calls, suggests, uses, types, shown: () => shown, suggestTool: (field: string) => suggestFieldTool(kind, field, lists), form: () => form, writer, offered, save: (id?: string) => post("/api/content", entryOf(form.draft, id)) };
   }
+
+  it("an entry kept from before with a field its kind does not have: the Writer's calls are still held to the game, the form names the field, and it is saved once a person took it out (#494)", async () => {
+    // as an earlier version saved it: the save took any field then
+    const held = { mobile: "criminal", owes: "a smuggler" };
+    const kept = { title: "The fence of Anchorhead", summary: "Buys what the raiders take.", text: "A quiet dealer behind the cantina." };
+    const { store, calls, types, form, save } = await page("cast", { ...kept, data: JSON.stringify(held) });
+    await store.saveContent({ id: "the-fence-0001", kind: "cast", ...kept, data: JSON.stringify(held), author: "human" }, "operator", new Date(NOW).toISOString());
+    const said = "data.owes is not a field of a cast entry. The data of a cast entry has mobile, mood and knows: take it out, and put what it says in one of those or in the entry's text";
+    // the form says it beside the list of what the entry holds, and holds the save back
+    expect(strayDetails("cast", form().draft.data)).toEqual(["owes"]);
+    expect(stillNeeded(formProblems(form().draft))).toEqual(["Take out owes"]);
+    // the field hides nothing: a creature the game does not have is refused as on any form
+    expect(await calls("set_fields", { mobile: "crime_lord" })).toBe('Refused, nothing was set in the form. the game has no creature "crime_lord" (close: criminal, crimelord_guard). Fix it and set it again.');
+    // a call that is fine is taken, and the Writer is told what a save would still be refused for
+    const taken = await calls("set_fields", { summary: "Buys what the raiders take, and asks nothing." });
+    expect(taken).toContain("Set in the form: summary.");
+    expect(taken).toContain(`a save now would be refused, for what the form lacked before this call. Set it if the person asked for it; otherwise it is theirs to fill in.\n- ${said}`);
+    // the save says the same sentence, and nothing was written
+    const refused = await save("the-fence-0001");
+    expect([refused.status, await refused.json()]).toEqual([400, { error: said }]);
+    expect(await store.getContent("the-fence-0001")).toMatchObject({ version: 1, data: JSON.stringify(held) });
+    // the person presses "Take out owes", having written what it said into what the character knows
+    types({ ...form().draft, data: dataOf({ mobile: "criminal", knows: ["Owes a smuggler."] }) });
+    expect(formProblems(form().draft)).toEqual([]);
+    expect((await save("the-fence-0001")).status).toBe(200);
+    expect(await store.getContent("the-fence-0001")).toMatchObject({ version: 2, summary: "Buys what the raiders take, and asks nothing.", data: JSON.stringify({ mobile: "criminal", knows: ["Owes a smuggler."] }) });
+  });
 
   it("an arc from one paragraph: no id typed, what the game does not have refused with the reason, and nothing saved until the person saves", async () => {
     const { store, looksUp, calls, form, writer, offered, save } = await page();

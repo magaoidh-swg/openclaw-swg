@@ -17,6 +17,7 @@ import { ATTENDANCE_MINUTES_DEFAULT, ATTENDANCE_MINUTES_MAX, ATTENDANCE_WORD, EV
 import { RESOURCE_DAYS_MAX } from "./conditions.js";
 import { CONTENT_DATA_MAX } from "./content.js";
 import { HOLIDAY_NAMES } from "./holidays.js";
+import { KIND_DATA_FIELDS } from "./kind-fields.js";
 import { NEWS_DAYS, NEWS_DAYS_MAX, NEWS_PLANET, NEWS_TEXT_MAX } from "./news.js";
 import { PATTERN_CLASS, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "./pattern.js";
 import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "./schedule.js";
@@ -338,27 +339,20 @@ export function dataFields(): Json {
 }
 
 /**
- * Which of `dataFields()` each kind's `data` holds, and which of them a save refuses to go without. The checks
- * decide this kind by kind (checkContent); it is said once here for the field tables of docs/design/domain.md
- * (`bun run gen`), and tests/generated.test.ts holds it to the checks. A story is not here: its fields
- * are PLAN_FIELDS (plan.ts).
+ * Which of `dataFields()` each kind's `data` holds, which of them a save refuses to go without, and which fields the
+ * service writes itself: said once in kind-fields.ts, where the save reads it (checkContent refuses a field that is
+ * not there, #494), and handed on here for the field tables of docs/design/domain.md and for the pages
+ * (`bun run gen`). tests/generated.test.ts holds it to the checks. A story is not in it: its fields are PLAN_FIELDS
+ * (plan.ts).
  */
-export const KIND_DATA_FIELDS: Readonly<Record<Exclude<(typeof CONTENT_KINDS)[number], "story">, { fields: readonly string[]; required?: readonly string[] }>> = {
-  setting: { fields: [] },
-  theme: { fields: [] },
-  event: { fields: ["holiday", "attendance"] },
-  cast: { fields: ["mobile", "mood", "knows"] },
-  place: { fields: ["planet", "x", "z"], required: ["planet", "x", "z"] },
-  story_template: { fields: [] },
-  scene_template: { fields: [] },
-  chronicle_template: { fields: [] },
-  arc: { fields: ["phases", "outcomes", "audience", "schedule", "pattern"], required: ["phases"] },
-};
+export { KIND_DATA_FIELDS } from "./kind-fields.js";
 
 /** What the pages get (`bun run gen` writes it to apps/web/src/lib/content-form.generated.ts). */
 export function formDefinition(): Json {
   return {
     ...CONTENT_FORM,
+    /** The fields each kind's `data` holds: the Lore page says which of an entry's fields its kind does not have. */
+    kindFields: KIND_DATA_FIELDS,
     schema: { common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), news: newsFields() },
   };
 }

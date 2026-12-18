@@ -281,8 +281,13 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   ([design](docs/design/game-master.md#zones-that-come-and-go)).
 - A check that rebuilds what an agent sent refuses a field it does not know, with where it belongs;
   it never drops one. A story's level put one object too deep vanished, and its reward check with it
-  (`PLAN_FIELDS` in `packages/core/plan.ts`). A tool that saves something answers with what was
-  saved, read back, so an agent reports the store and not its intention.
+  (`PLAN_FIELDS` in `packages/core/plan.ts`). A lore entry's `data` holds its kind's fields and no other
+  (`KIND_DATA_FIELDS` in `packages/core/kind-fields.ts`, #494): a new field of a kind is added there, or a save
+  refuses it. A tool that saves something answers with what was saved, read back, so an agent reports the store
+  and not its intention.
+- A check that becomes stricter leaves what the store already holds as it is: such an entry is still read,
+  is refused only at its next save, in a sentence that names what to change, and the page it opens on shows
+  that with a control that fixes it (#494). No migration rewrites what a person wrote.
 - A read an agent is told to make before it writes something dated covers the dates it writes for,
   not a fixed horizon from today, and the service checks the saved draft against the same rows: an
   author asked in December for May read 90 days and drafted over an arc armed in May (#318,
