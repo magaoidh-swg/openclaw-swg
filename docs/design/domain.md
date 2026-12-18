@@ -8,7 +8,8 @@ world move, with each place it is done by hand or not done at all.
 proposals: the decisions the design takes and the changes they need, each with its reason and its
 cost. Nothing in 10 or 11 is built until its issue is.
 
-**Sources.** Read from this repository at `eb8dcb6` and from the game's sources: scripts and tables
+**Sources.** Read from this repository at `c4dd47f` (server 0.53.0) and from the game's sources:
+scripts and tables
 in swgsource-dsrc at `447020a49`, the C++ server in swgsource-src at `4fe32183`. Path short forms:
 `dsrc/` is `swgsource-dsrc/sku.0/sys.server/compiled/game/`, `src/` is `swgsource-src/`; a bare path
 is in this repository. A claim about the game names its file and line. A claim about this
