@@ -20,7 +20,9 @@ the point. What could not be confirmed in a file is marked *unverified* and list
 `draft` read (`packages/core/content-form.ts`) and from a playable story's own list (`PLAN_FIELDS`,
 `packages/core/plan.ts`). `tests/generated.test.ts` fails when a kind or a field is in the code and
 not here. In those tables "Held to" is what the description itself says of a value; what is looked
-up in the game is in section 6.
+up in the game is in section 6. The tables hold what a form or `draft` may send. Two fields are
+written by the service alone and stand here by hand: a place's `seen` (4.5) and an arc's `from`
+(4.10).
 
 ---
 
@@ -340,6 +342,10 @@ Takes no `planets`: its planets are those its own fields name.
 | `data.z` | number | yes | -8000 to 8000 | A place: z, from -8000 to 8000: a point a player can stand on. |
 <!-- /fields:place -->
 
+   Written by the service only, in no form: `data.seen {at, from, what}`, when and from which world
+   change a person kept the point, and what stood there. A place that has it is a "good spot" and
+   is listed first (`placeOf`, `canonPlaceLines`, `packages/core/spots.ts`).
+
 3. **Life.** The common one. A person can keep a world change's point as a place:
    `POST /api/world/<id>/spot` saves it approved (`spotFrom`, `packages/core/spots.ts`).
 4. **Relations.** None that is checked. A story's step and a world change hold their own `planet`,
@@ -549,8 +555,9 @@ Takes `planets` (where it applies).
    place on the roadmap: 5.1 and 5.2.
 4. **Relations.** `schedule.follows` and `schedule.notWith` name arcs; `schedule.during` names an
    event; a world change's `cast` names a cast entry. A pattern's draft holds
-   `data.from {pattern, type, planet}` (`packages/core/pattern.ts`); a yearly arc's next draft has
-   the id `<arc>-y<year>` (`packages/core/yearly.ts`).
+   `data.from {pattern, type, planet}`, written by the service only
+   (`packages/core/pattern.ts`); a yearly arc's next draft has the id `<arc>-y<year>`
+   (`packages/core/yearly.ts`).
 5. **In the game.** Through its phases' world changes (5.3), its payouts (5.5) and its headlines
    (5.10). The arc itself touches nothing: "Nothing here touches the game"
    (`packages/core/arc.ts:1-8`).
@@ -1055,19 +1062,20 @@ and nothing asks it.
 
 ## 11. The changes the design needs
 
-In the order to take them. Each is an issue; none changes the client or the game's database.
+In the order to take them. Each is an issue of `magaoidh-swg/swg-gamemaster`; none changes the
+client or the game's database.
 
-| | Change | Decision | Closes | Before or after |
-|---|---|---|---|---|
-| 1 | An unknown field in `data` is refused for every kind | D5 | G10 | First: it is small, and every later change adds fields to kinds that take anything today |
-| 2 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock | D3 | G2, half of G1 | After 1. Before #486 |
-| 3 | #486: a theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
-| 4 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
-| 5 | #482: the three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
-| 6 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
-| 7 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
-| 8 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
-| 9 | Study: a placed character offers a playable story to whoever says its word | D5 | G5 | After 6. A study first: it decides who may be handed a quest unasked |
+| | Issue | Change | Decision | Closes | Before or after |
+|---|---|---|---|---|---|
+| 1 | #494 | An unknown field in `data` is refused for every kind | D5 | G10 | First: it is small, and every later change adds fields to kinds that take anything today |
+| 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock | D3 | G2, half of G1 | After 1. Before 3 |
+| 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
+| 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
+| 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
+| 6 | #497 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
+| 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
+| 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
+| 9 | #500 | Study: a placed character offers a playable story to whoever says its word | D5 | G5 | After 6. A study first: it decides who may be handed a quest unasked |
 
 ## 12. Not verified
 
