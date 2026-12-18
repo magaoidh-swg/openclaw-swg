@@ -6,6 +6,26 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Studio's choice sits in the composer (#483)
+
+- On the **Studio** page the bar above the conversation is gone. What you are making and the model are in the
+  composer's bottom row: **what you are making** beside the attach button, **the model** before the send button.
+  Nothing is above the conversation.
+- What you are making is one small select; each choice says what it is for in its own option. The line of small
+  text that said it under the bar is gone.
+- The model is one control that reads as the model and its effort ("claude-sonnet-5-5 · Low"; the provider's own
+  effort is not named). It opens the four choices, each with its label: provider, model, effort, thinking. "Chosen
+  for this conversation; new ones start from the models on the Settings page" is in that menu, with the link.
+- A provider that is chosen and no longer set up is said in a line under the composer, in the colour for a problem,
+  with a link to Settings. That a model is still to be chosen is said by the model's control itself.
+- **Write a season** is a starter under "How can I help you today?" in a new conversation, and **A season** in the
+  select of what you are making in every conversation. Its form is a dialog.
+- Nothing else changes: the choice is kept for each conversation, a new conversation starts from the Settings
+  page's jobs, and the use is counted under the job.
+- On a narrow screen an open conversation now has the height of the screen. It grew with its content there, and
+  from the second message on the page became longer without end (the thread keeps room under the newest turn).
+- **Season** is in the Glossary.
+
 ### The Writer's words under Describe what you want (#478)
 
 - Under **Describe what you want**, "The Writer:" now shows only what the Writer wrote after its last tool call:

@@ -343,6 +343,40 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `world`): the label then points at the wrong element, and a browser test finds two. Put the kind into the id
   (`…-heading-<id>`, `…-tool-<name>`), as `apps/web/src/pages/rules-tools.tsx` does (#427).
 
+## The chat's thread and its composer
+
+The Studio's chat is `Thread` (`apps/web/src/components/thread.aui.tsx`, assistant-ui's own file from its
+registry: change as little of it as a page needs). #481's panel uses the same thread, so what a page adds to
+it must work in a narrow one.
+
+- **A page's own parts go into the thread's slots**, `components` of `<Thread>`: `Welcome` (an empty
+  conversation), `ComposerExtra` (the composer's bottom row, beside the attach button), `ComposerEnd` (the same
+  row, before the send button) and `ComposerNote` (a line under the composer). A slot takes no arguments: the
+  page puts a context around `<Thread>` and the slot's component reads it (`ComposingContext` in
+  `apps/web/src/pages/studio.tsx`). The object given as `components` is a constant of the module: a new object
+  at each render mounts every slot again, and a menu that was open closes.
+- **The composer's row holds one small control for each thing, never a row of selects** (#483). A thing with one
+  choice is a select with no border of its own (`MakingSelect` in `apps/web/src/components/composer-choice.tsx`);
+  a thing with several is one button that reads as what was chosen and opens a popover of labelled selects
+  (`ModelMenu`: "claude-sonnet-5-5 · Low"). What each reads as is a rule without React
+  (`apps/web/src/lib/composer-choice.ts`). The part that can be long (a model's id) is the one that is cut short
+  (`truncate` on it, `min-w-0 shrink` on the button), and the part that says the choice (the effort) is never cut.
+  A sentence about a control goes into its menu; only what stops a send is said in `ComposerNote`.
+- **A select whose options explain themselves**: the option holds the label and a line under it, the trigger
+  shows the label alone (`<SelectValue>{label}</SelectValue>`), and the option takes `textValue={label}` so that
+  typing a letter finds it. An option that opens a form instead of choosing (A season) leaves the select's
+  `value` as it was: the select is controlled, so nothing else is needed, and the dialog takes the keyboard.
+- **A select in a narrow menu cuts a long name without an ellipsis** (shadcn's `SelectTrigger` makes its value a
+  flex box, where `line-clamp` shows none): `IN_MENU` in `composer-choice.tsx` is the classes that end it in one.
+- **A popover's content is not in the page while it is closed.** What it loads (a provider's models) is kept by
+  the component that holds the popover and asked for when it first opens (`useModels`), or every opening lists
+  them again.
+- **Whatever holds the thread has a height of its own** (`h-svh`, or a parent with one). The thread keeps the
+  newest turn at the top of its viewport by reserving a screen of room under it; in a box that grows with its
+  content (`min-h-…`) that room grows the box, which grows the room: at 390 pixels the Studio page grew by 3,000
+  pixels a second from the second message on. A browser driver shows it as a button that is "not stable" for the
+  whole wait, and `offsetHeight` of the section read twice shows it at once.
+
 ## Trying it in a browser
 
 The repository has no browser test runner. A page is tried by hand or with a headless browser
@@ -384,6 +418,14 @@ game:
   those two with made-up models, on the port `GM_STUDIO_URL` names, are enough to look at them.
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
+- **Look at 390 pixels wide too** wherever the page holds the chat's thread or a row of controls, and measure
+  what "fits" means instead of reading a picture: the bounding boxes of the row's buttons (the same middle, each
+  inside the composer, none over the next), `scrollWidth` against `clientWidth` of each button, and the
+  document's `scrollWidth` against the window's. A menu fades in: wait a third of a second before its picture.
+  While a dialog is open, the page behind it is hidden from roles: `getByRole` finds nothing there, read it by a
+  CSS selector. The `innerText` of a button whose parts are flex items has a line break between them.
+- **`pkill -f <name>` in `docker exec <it> bash -c '…'` stops the shell that runs it**: the pattern is in that
+  shell's own command line. Put the commands in a script file in the container and run that.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and
   `nohup` are not enough): start each with `setsid -f`. `setsid` forks, so the pid of `setsid cmd &` is
   not the service's: stop it by the pid that listens on its port (`ss -ltnp`), after checking its

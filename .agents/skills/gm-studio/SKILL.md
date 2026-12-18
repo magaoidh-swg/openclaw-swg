@@ -251,6 +251,19 @@ No test calls a real model, and none needs a key.
   first" typed into a field makes the first suggestion one the form refuses. Start it beside the service to try a form's turn in a browser; its head says how. The
   service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
   `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
+- **The Studio page's chat with that trial** (the model choice of a conversation, #483): a message typed on the
+  Studio page comes with no form, and the scripted model answers it with one fixed sentence, which is enough for
+  a conversation with messages and for reading back what it keeps (`GET /studio/conversations/<id>`, `choice`).
+  To have a second provider to change to with no key anywhere, give "Another OpenAI-compatible server" an address
+  as the Settings page would, by a row in the trial's own database
+  (`insert into studio.provider (id, base_url, key, updated) values ('compatible', 'http://other.invalid/v1', null, now())`):
+  an open deployment refuses to save an address from the page. Its list of models fails at once, so the page
+  offers a box to type a model's id in, and it takes four efforts. **Thinking cannot be kept without a key**:
+  only Anthropic has the switch, and `picked` refuses a provider with no key. Answer `**/studio/settings` in the
+  browser with Anthropic's `has_key` set and its list of models made up, and read the body the page posts to
+  `/studio/chat`; the Studio then refuses the turn in its own sentence. It checks thinking off against the
+  model's effort before it looks for the key (`thinking_off`: off only at effort high or below). That a choice
+  with thinking is kept is held by `test_app.py`.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn
   against a running service and model. Use it when you change how Strands is called, and say in
   the pull request which model answered.
