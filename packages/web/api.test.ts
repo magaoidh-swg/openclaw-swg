@@ -2142,13 +2142,15 @@ describe("the lore's retired kinds and the configuration's setting (#482)", () =
     // as store migration 46 leaves one
     await store.saveContent({ id: "a-debt-0000", kind: "story_template", title: "A debt comes due", summary: "Someone owes.", text: "Hook, journey, turn.", data: "{}", author: "human" }, "operator", "2026-12-01T10:00:00.000Z");
     await store.setContentState("a-debt-0000", "archived", "upgrade", "2026-12-01T10:00:00.000Z");
-    const retired = "a story template is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it";
+    const retired = "a story template is a retired kind: write a playable story (kind story), or copy an approved one, instead";
     for (const state of ["draft", "approved", "active"]) {
       const moved = await post("content/a-debt-0000/state", { state });
       expect(moved.status, state).toBe(400);
       expect(((await moved.json()) as { error: string }).error).toContain(`It stays archived: ${retired}`);
     }
-    expect((await post("content/a-debt-0000/state", { state: "archived" })).status).toBe(200);
+    const again = await post("content/a-debt-0000/state", { state: "archived" });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ id: "a-debt-0000", kind: "story_template", state: "archived", text: "Hook, journey, turn.", updated: "2026-12-01T10:00:00.000Z", version: 1 });
     const copied = await post("content/a-debt-0000/copy", {});
     expect(copied.status).toBe(400);
     expect(((await copied.json()) as { error: string }).error).toContain(`It was not copied: ${retired}`);
@@ -2161,7 +2163,7 @@ describe("the lore's retired kinds and the configuration's setting (#482)", () =
     expect((await get("content?kind=story_template")).map((c: { id: string }) => c.id)).toEqual(["a-debt-0000"]);
     const one = await get("content/a-debt-0000");
     expect(one.content).toMatchObject({ kind: "story_template", state: "archived", text: "Hook, journey, turn.", version: 1 });
-    expect(one.history.map((h: { what: string }) => h.what)).toContain("draft -> archived");
+    expect(one.history.map((h: { what: string }) => h.what)).toEqual(["draft -> archived", "created"]);
     expect(await store.listContent({ states: ["draft"] })).toEqual([]);
   });
 

@@ -901,6 +901,8 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
       const held = await store.getContent(stateOf[1] ?? "");
       if (!held) return json(res, 404, { error: "no such content" });
+      // The state it already has: the entry as stored, and nothing is written (#529).
+      if (held.state === body.state) return json(res, 200, held);
       // An entry of a retired kind stays archived (#482, store migration 46): it is read, never told again.
       if (isRetired(held.kind) && body.state !== "archived") return json(res, 400, { error: `It stays archived: ${retiredRefusal(held.kind)}.` });
       // Where it applies is checked again as it is approved: the list of planets is the driver's, and may have changed.

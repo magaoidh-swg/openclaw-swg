@@ -676,6 +676,22 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.moveContentState(`nobody-${run}`, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
     });
 
+    it("setting a state to the one an entry already has changes nothing and writes no history line (#529)", async () => {
+      const s = await get();
+      const eid = `still-${run}`;
+      const made = await s.saveContent({ id: eid, kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Quiet.", data: "{}", author: "human" }, "operator", "2026-12-17T09:00:00.000Z");
+      await s.setContentState(eid, "draft", "operator", "2026-12-17T09:01:00.000Z");
+      expect(await s.getContent(eid)).toEqual(made);
+      expect((await s.contentHistory(eid)).map((h) => h.what)).toEqual(["created"]);
+      await s.setContentState(eid, "archived", "operator", "2026-12-17T09:02:00.000Z");
+      const archived = await s.getContent(eid);
+      const history = await s.contentHistory(eid);
+      await s.setContentState(eid, "archived", "someone", "2026-12-17T09:03:00.000Z");
+      expect(await s.getContent(eid)).toEqual(archived);
+      expect(await s.contentHistory(eid)).toEqual(history);
+      expect(history.map((h) => h.what)).toEqual(["draft -> archived", "created"]);
+    });
+
     it("an entry kept from before with a field its kind does not have is read back whole, and is refused at its next save by name (#494)", async () => {
       const s = await get();
       // as an earlier version saved them: a save took any field then. No migration touches them
