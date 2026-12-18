@@ -4,7 +4,7 @@
  * server would set and one scripted tell. Whoever runs the turn (the Studio's runner, by a command or by its route) is
  * given the port and the runner key; afterwards `finish` stops the service and reads what the run left behind.
  *
- * Used by `npm run scenarios` (run.ts) and by the service itself, for a prompt version before it goes live (#144).
+ * Used by `bun run scenarios` (run.ts) and by the service itself, for a prompt version before it goes live (#144).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";

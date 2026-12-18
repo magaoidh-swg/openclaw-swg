@@ -69,8 +69,9 @@ server image must provide: [core3.md](core3.md).
 
 ## Without a container
 
-`npm ci && npm run build`, then `node dist/<driver>-mcp.mjs` (HTTP) or
-`node dist/<driver>-mcp.mjs --stdio`.
+`bun install --frozen-lockfile && bun run build`, then `bun dist/<driver>-mcp.mjs` (HTTP) or
+`bun dist/<driver>-mcp.mjs --stdio`. Bun 1.4.5 is what the image and the tests run on; the built file
+also runs on Node 22.13 or newer (`node dist/<driver>-mcp.mjs`), which the tests no longer cover.
 
 ## Settings
 
@@ -381,7 +382,7 @@ A call by a name with the prefix tools once had (`nge_status`, `precu_status`) i
 as the tool of that name without it, and is recorded in the activity log under the name of today.
 New prompts should not rely on it.
 - **Claude Code**: `claude mcp add --transport http swg http://<host>:8080/mcp --header "Authorization: Bearer <token>"`.
-- **A client that only launches local commands**: run `node dist/<driver>-mcp.mjs --stdio` on a
+- **A client that only launches local commands**: run `bun dist/<driver>-mcp.mjs --stdio` on a
   machine that can reach the Docker socket.
 
 ## What an agent gets

@@ -3,7 +3,7 @@
 // SWG Source forks: the new script files whole, the edits to stock files as patches, the install
 // script and its instructions, a release.json, per-file checksums, and a .tar.gz with its SHA-256.
 //
-//   node scripts/bridge-release.mjs --dsrc <checkout of swgsource-dsrc> --ref <commit or tag>
+//   bun scripts/bridge-release.mjs --dsrc <checkout of swgsource-dsrc> --ref <commit or tag>
 //        [--src <checkout of swgsource-src> --src-ref <commit or tag>] [--out <folder>] [--manifest <file>]
 //
 // It reads only: `git show` and `git diff` in the checkouts, at the commits given. bridge/manifest.json

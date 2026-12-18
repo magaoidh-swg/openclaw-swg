@@ -1,7 +1,7 @@
 // Bake each driver's skills and system prompt into a TypeScript module, so the
 // MCP server bundle carries them (guide, swg://skills/*, the system_prompt
 // prompt) with no files beside it. Run after editing skills/ or prompts/:
-//   npm run gen
+//   bun run gen
 // tests/generated.test.ts fails when the output is stale.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 

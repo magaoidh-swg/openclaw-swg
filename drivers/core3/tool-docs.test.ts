@@ -18,7 +18,7 @@ describe("tool documentation", () => {
   });
 
   it(`${PAGE} is what the tools say`, () => {
-    const page = renderToolDocs(tools, TOOL_DOCS, "Core3 driver", "UPDATE_DOCS=1 npx vitest run drivers/core3/tool-docs.test.ts");
+    const page = renderToolDocs(tools, TOOL_DOCS, "Core3 driver", "UPDATE_DOCS=1 bun run test drivers/core3/tool-docs.test.ts");
     if (process.env.UPDATE_DOCS) {
       mkdirSync("docs/tools", { recursive: true });
       writeFileSync(PAGE, page);

@@ -103,6 +103,12 @@ in `swgsource-src`.
 | [What small local models could not do](small-local-models.md) | A whole story, long structured tool calls, stopping when refused, and support: the models the Settings page warns about |
 | [The chat shows a box for typographic characters](the-chat-shows-a-box-for-typographic-characters.md) | A narrow no-break space and a non-breaking hyphen in a tell showed as boxes: the service sends plain characters |
 
+## The runtime
+
+| Finding | In one line |
+|---|---|
+| [Bun runs the service and the tests](bun-as-the-runtime.md) | Bun 1.4.5 has `node:sqlite` and runs everything unchanged; what differs is an upgraded socket in its HTTP server, `bun test`, and a script's `#!` line |
+
 ## More of the same kind
 
 [game-systems.md, section 9](../proposals/game-systems.md#9-what-a-design-must-not-assume) is a

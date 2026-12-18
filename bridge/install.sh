@@ -159,6 +159,7 @@ cat <<EOF
    Leave [GameServer] gmBridgeEval unset: it lets an agent run code inside the game.
 3. Restart the game, with nobody online and after a backup of its database.
 4. Check it: the bridge answers hello with its version and verbs.
-     docker compose exec core node /app/swg-source-mcp.mjs --bridge-check
+     docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check
+   (a service image that runs on Node: node in place of bun)
    (from the swg-gamemaster stack), or by hand, see README.md.
 EOF

@@ -15,7 +15,7 @@ describe("tool documentation", () => {
   });
 
   it(`${PAGE} is what the tools say`, () => {
-    const page = renderToolDocs(tools, TOOL_DOCS, "SWG Source driver", "UPDATE_DOCS=1 npx vitest run drivers/swg-source/tool-docs.test.ts");
+    const page = renderToolDocs(tools, TOOL_DOCS, "SWG Source driver", "UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts");
     if (process.env.UPDATE_DOCS) {
       mkdirSync("docs/tools", { recursive: true });
       writeFileSync(PAGE, page);
