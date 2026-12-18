@@ -26,7 +26,7 @@ import {
 } from "./bridge.js";
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
-import { createResources, type Resources } from "./resources.js";
+import { createResources, TABLES_RETRY_MS, type Resources } from "./resources.js";
 import { parseWarRegions, type WarRegion } from "../../packages/core/world.js";
 import { parseStf } from "./quest-items.js";
 import { askOver, newsUrlOf, writeOver } from "./voice.js";
@@ -367,10 +367,13 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   const WAR_SCORE_TABLE = "dsrc/sku.0/sys.server/compiled/game/datatables/gcw/gcw_score_category.tab";
   /** The game's own names for those categories: the string file its scripts read a region's name from (`string_id("gcw_regions", <category>)`). */
   const WAR_NAMES_FILE = "serverdata/string/en/gcw_regions.stf";
-  /** Both are the game's own files: read once a day, and again after five minutes when the table or the names could not be read. */
+  /**
+   * Both are the game's own files: read once a day; again after five minutes when the names could not be read, and
+   * by the next call after a few seconds when the table itself could not (the game may start after the service, #454).
+   */
   let warKept: { at: number; rows: WarRegion[]; whole: boolean } | undefined;
   async function warRegions(signal?: AbortSignal): Promise<WarRegion[]> {
-    if (warKept && clock.now() - warKept.at < (warKept.whole ? 24 * 60 * 60_000 : 5 * 60_000)) return warKept.rows;
+    if (warKept && clock.now() - warKept.at < (warKept.whole ? 24 * 60 * 60_000 : warKept.rows.length ? 5 * 60_000 : TABLES_RETRY_MS)) return warKept.rows;
     let rows: WarRegion[] = [];
     try {
       if (settings.serverContainer !== undefined) {
