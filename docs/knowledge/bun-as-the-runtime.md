@@ -25,8 +25,8 @@ What differs from Node, each found by a failure:
 - **`bun.lock` does not carry the package's own version**, so a release changes no line in it
   (`scripts/bump-version.mjs` names no lockfile for the root).
 
-**How it was found** (2026-12-18, Bun 1.4.5, containers of `oven/bun:1.4.5` and
-`oven/bun:1.4.5-alpine`, with a PostgreSQL 17 beside the tests):
+**How it was found.** By running it, on 2026-12-18, with Bun 1.4.5 in containers of `oven/bun:1.4.5`
+and `oven/bun:1.4.5-alpine`, and a PostgreSQL 17 beside the tests:
 
 - `bun install` wrote `bun.lock` from `package-lock.json`: 208 packages, each at the version it had.
 - The built file was started with a SQLite state folder and with a PostgreSQL, and answered

@@ -56,7 +56,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
 - **A rule file a test imports must not import `apps/web/src/lib/api.ts`**, not even for a type: the root type
-  check (`npm run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
+  check (`bun run typecheck`) follows the import and cannot resolve the `@/` paths `api.ts` uses, while the web
   build passes. Declare the small type in the rule file and let its test hold it equal to the service's
   (`kinds.ts`, `scope.ts`).
 - **`Expand` (`apps/web/src/components/rows.tsx`) is a `<details>` that renders its children while closed**: a
