@@ -89,7 +89,7 @@ voice chat details are never written. The service opens a ticket for it
 | `chronicle` | `player`, `action`; see below | event; `start` and `status` with `objects` (the chronicles) |
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
 | `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
-| `wake` | `player`, `story` (a story id), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
+| `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 | `news` | `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
 | `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, from bridge 7 `detached=`, from bridge 8 `builder= builderCredits=` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
@@ -142,7 +142,7 @@ resolved to an online player by the bridge and must be within 200 m of the actor
 | `stay`, `calm`, `flee`, `leave` | | `calm` ends combat and makes it safe again; `flee` removes it after 20 s |
 | `react` | `when` (`near`, `attacked`, `half`, `low`, `defeated`), `text`, `then` (`attack`, `calm`, `flee`, `leave`) | Stored on the actor and run by it when the moment comes, with no call from outside |
 
-An actor writes `scene` events: `heard` (a player spoke in earshot; at most one a second), `near`
+An actor writes `scene` events: `heard` (a player spoke where the game delivers speech: 50 m for ordinary speech, [the distance](../knowledge/ordinary-speech-is-heard-at-50-m.md); at most one a second), `near`
 and `left` (16 m), `attacked`, `half`, `low` (once each; `text` is `damage=<n> health=<now>/<max>`, with ` lethal` when the hit
 killed the actor, in which case its reaction does not run), `defeated`, `gift`, `emote` (only
 when the player is looking at the actor), `reacted` (`text`: the line said and the action taken),
