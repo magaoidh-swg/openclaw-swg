@@ -149,6 +149,7 @@ import {
   expiresFrom,
   headlineFrom,
   NEWS_ID,
+  newsFrom,
   newsId,
   newsNames,
   newsPeople,
@@ -2948,8 +2949,7 @@ export function createGm(d: GmDeps) {
       try {
         if (action === "read") {
           const all = await store.listNews({ states: ["published"] });
-          const from = (h: Headline) => (h.sourceKind === "arc" ? `arc ${h.sourceId}` : h.sourceKind === "story" ? `story ${h.sourceId}` : h.sourceKind === "operator" ? "written by the operator" : "written by an agent");
-          const line = (h: Headline) => `${h.id}  ${h.text}  (${from(h)}; news until ${h.expires.slice(0, 10)})`;
+          const line = (h: Headline) => `${h.id}  ${h.text}  (${newsFrom(h)}; news until ${h.expires.slice(0, 10)})`;
           if (p.planet !== undefined && p.planet !== null && checkPlanet(p.planet)) {
             const planet = checkPlanet(p.planet);
             const lines = edition(all, planet, now).map(line);

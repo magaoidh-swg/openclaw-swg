@@ -16,6 +16,13 @@ a release gives that heading its version and starts an empty one.
 - The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
 - With the caps held, nothing changes. No store migration, no tool, nothing in the game.
 
+### `news action=read` names each headline's source as the News page does (#447)
+
+- A headline made by rule from the resource report was read to an agent as "written by an agent". It now says
+  "made by rule from the resource report, about <type>", and every source uses the News page's words: "made by rule
+  from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
+  rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
+
 ### The Writer fills in the form you have open: the first part (#433)
 
 - **Describe what you want.** On the new lore entry form, on a server that has the Studio, a box takes a
