@@ -18,6 +18,11 @@ a release gives that heading its version and starts an empty one.
 - The game map draws the six in a new view, `domain_game_systems`, and says the edition is not saved by decision.
 - A note on the engine's theaters: made at height zero, and only objects that snap to the terrain are lifted
   (`docs/knowledge/a-theater-is-made-at-height-zero.md`).
+- Three of the spikes were run on a test stack and their results are in the model and two notes: the countdown
+  bar draws our own prompt and the seconds left, counts by itself, has no title and stays at zero until the server
+  closes it (`docs/knowledge/the-countdown-bar-takes-our-text.md`); the crashed X-wing set piece, placed from a
+  script with no self, stood on the ground and went whole with its master; a NewsNet terminal's own bark shows
+  nothing, and its fly text is still to be seen.
 
 ## Server 0.55.0
 

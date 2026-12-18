@@ -29,6 +29,28 @@ event perk deed's own call `script/systems/event_perk/event_perk_deed.java:206`,
 where the client draws such objects, and whether the event perk deeds stand on the ground because
 of something not read here.
 
+**Seen in a running game** (a test stack, 2026-12-18, for #398; one table, one point, no client looking).
+`createTheater("datatables/theater/event_perk/crashed_xwing.iff", <point>, null, null, null, TLT_none)`, run
+through `eval` on a test character's game server with the self argument null, at a point in Mos Eisley where
+the ground is at 5.0:
+
+| Object | Height read on the server | Ground there |
+|---|---|---|
+| the master, `base_theater.iff` | 0.0 | 5.0 |
+| `xwing.iff` | 5.0 | 5.0 |
+| `pt_sparks_small.iff` | 8.02 | 5.0 |
+| `pt_lair_med_burn.iff`, `pt_poi_broken_electronics.iff` | 7.82 | 5.0 |
+
+- The master and the four objects were all unsaved (`isObjectPersisted` false).
+- The hull stood at the ground's height, and **the three effects stood at the ground's height plus their row's
+  offset** (3.02 and 2.82), not at height 0 plus it. That is not what the reading above expects of a static
+  object that does not snap: for this table, at this point, everything was placed from the ground. Why is
+  *unverified* (one point, flat ground).
+- `destroyObject` of the master: five seconds later none of the five objects existed, and the point held the
+  same 8 objects as before.
+- *Not seen*: a table of static scenery only (`graveyard`, `fire_pit`), a slope, the same call from the console
+  handler (no character), and what a client draws.
+
 **What it means for us.** A world change of kind `theater` (proposed in the domain model, decision
 D6 of [domain.md](../design/domain.md)) is not built until a spike on a test stack measures each
 object's height on the server for every table it would offer. The catalog offers only the tables

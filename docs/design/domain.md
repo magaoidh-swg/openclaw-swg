@@ -1309,14 +1309,19 @@ Read as the model reads them, they are four things:
    cannot fail or branch on a clock (a quest cannot branch,
    [note](../knowledge/a-quest-cannot-branch.md)), so a step's time is its own design. The phase's
    last hour is the one time there is. The plan's cap of one hour stays.
-5. **The game master off, and a restart.** An open bar counts to its own end and closes, or goes
-   at logout; nothing is saved. With the service off the phase does not end, so a bar may end on
-   nothing for up to an hour: the cap is the only bound, since a service that is off cannot close
-   it. After a restart of the service, the end is read from the run (5.1) and shown again.
-6. **Proven, and the spike.** Read only. The spike, through `eval`: does the client show our own
-   prompt and title on this window (both game callers pass string ids and keys), does it count by
-   itself and close at zero over an hour, and what happens with a second bar open or the player's
-   own close button.
+5. **The game master off, and a restart.** The client does not close the bar at zero: it stays,
+   empty, until the server closes it (seen, point 6). So the script that opens the bar also sends
+   itself a message for the bar's end and closes it then (the plan's `messageTo`), in the game, with
+   no service needed; a bar also goes at logout, and nothing is saved. With the service off the
+   phase does not end, so a bar may end on nothing for up to an hour: the cap is the only bound.
+   After a restart of the service, the end is read from the run (5.1) and shown again.
+6. **Proven, and the spike.** Seen on a test stack through `eval`, with a client looking
+   (2026-12-18, [the note](../knowledge/the-countdown-bar-takes-our-text.md)): the bar draws our own
+   prompt followed by the seconds left ("Hold the pass until the convoy is through: 589"), counts by
+   itself, takes a time already gone (an hour's bar opened half empty at 1800), **draws no title**,
+   **stays at zero until the server closes it**, and a second bar covers the first. The number is
+   plain seconds also for an hour, so the prompt says what it counts. Still open: a logout, a
+   planet change, and the game's own short bar while ours is open.
 
 #### The headline's edition: a new one, and what is left of it (#395, #394)
 
@@ -1420,11 +1425,11 @@ client or the game's database.
 
   | Unverified | Answered by |
   |---|---|
-  | A set piece placed from the console handler, with no script of its own, stands on the ground at the point; every object goes with `world remove` | The spike of #398: each object's height on the server, a screenshot, the objects after the remove |
+  | A set piece of static scenery only (`graveyard`, `fire_pit`), one on a slope, and one placed from the console handler stand on the ground; what a client draws. (Seen on a test stack, 2026-12-18: `crashed_xwing` placed from a script with no self stood at the ground's height with its effects above it, nothing saved, and all five objects went with the master: [the note](../knowledge/a-theater-is-made-at-height-zero.md)) | The rest of the spike of #398: the other tables' heights on the server, and a screenshot |
   | The treasure hunt after the map is used: the waypoint, the guards, the chest, the loot, and the map's own texts in the client | A player who uses a map given by `grant` (#400) |
   | The conversation window draws our text, carried as the one parameter of a string the game has, for the greeting and each button; the client has those strings; the picked button is not echoed as the player's own speech | The spike of #397, with a second character near |
-  | The countdown bar shows our own prompt and title, counts by itself for up to an hour and closes at zero; a second bar and the player's close button | The spike of #396, through `eval` |
-  | The client has `gcw:newsnet_extra` and shows it as fly text over a NewsNet terminal; `chat.chat` from a terminal is dropped | The spike of #395 |
+  | The countdown bar across a logout and a planet change, and with the game's own short bar open. (Seen on a test stack, 2026-12-18: it draws our prompt and the seconds left, counts by itself, takes an elapsed time, draws no title, **stays at zero until the server closes it**, and a second bar covers the first: [the note](../knowledge/the-countdown-bar-takes-our-text.md)) | The rest of the spike of #396 |
+  | The client shows `gcw:newsnet_extra` as fly text over a NewsNet terminal. (Seen on a test stack, 2026-12-18: the server reads the string as "EXTRA! EXTRA!"; `chat.chat` from a terminal 3 m from a test character put nothing in its chat and no bubble on the screen; the fly text was called and not caught in a picture, so it is still open) | The spike of #395, with a camera that stands still |
   | A container's stop reaches the service as `SIGTERM`, so it can clear the editions | A check of #394 on a test stack |
 
 ## 13. Where the state of this model lives
