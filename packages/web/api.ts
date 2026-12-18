@@ -34,6 +34,9 @@ import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_O
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { forceWords, inForce, whenOf, windows } from "../core/when.js";
+import { standingState, standingWords, THEMES_AT_ONCE_KEY, THEMES_AT_ONCE_MAX, themeProblemsIn, themeRefusal, themesAtOnce, themesNow, themeSpans, timeWords, type ThemeStanding } from "../core/themes.js";
+import type { ResourceFacts } from "../core/arc.js";
+import { KIND_WORDS } from "../core/kind-fields.js";
 import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
 import { checkScope, entryPlanets, matchesScope, matchesSide, namesWho, ScopeProblem, SIDES, whoWords, type SideFilter } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
@@ -462,6 +465,11 @@ export interface WebOptions {
    */
   resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>>; classes?: () => Promise<Array<{ name: string; label: string; planets: string[] }>> };
   /**
+   * The resource report's newest reading as a condition reads it, for a theme that is out of force when a fact of the
+   * game is true (#486). Unset, or no reading: such a theme is not in force, and its standing says why.
+   */
+  resourceFacts?: () => Promise<ResourceFacts | undefined>;
+  /**
    * The game's names by kind, for the selects of the forms (#432, packages/core/catalog.ts): `search` answers the rows that
    * hold a text, `one` whether the game has one name, with nothing saved. Neither throws. Unset: this server has no game to read.
    */
@@ -552,12 +560,28 @@ async function promptsView(store: Store, slot: string) {
  * "begins 2026-12-20", "out of its time: comes back 2027-12-20". From the function every reader of an entry's time
  * asks (packages/core/when.ts). A draft, an ended and an archived event say it with their state.
  */
-function whenOfEntry(c: Content, nowMs: number): { when?: string } {
-  if (c.kind !== "event" || (c.state !== "approved" && c.state !== "active")) return {};
+function whenOfEntry(c: Content, nowMs: number, stands?: ReadonlyMap<string, ThemeStanding>): { when?: string; theme?: ThemeView } {
+  const canon = c.state === "approved" || c.state === "active";
+  // a theme (#486): how it stands, from the function every reader of a theme asks (packages/core/themes.ts), and its switch
+  const stand = c.kind === "theme" ? stands?.get(c.id) : undefined;
+  if (stand) return { ...(canon ? { when: standingWords(stand) } : {}), theme: themeView(stand) };
+  if (c.kind !== "event" || !canon) return {};
   return { when: forceWords(inForce(c, nowMs)) };
 }
 
-async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean) {
+/** A theme's standing as the pages read it: its state in a word, its switch, and its time in a sentence. */
+interface ThemeView {
+  state: ReturnType<typeof standingState>;
+  on: boolean;
+  switchedBy?: string;
+  switchedAt?: string;
+  /** Its time as its fields say it: "every year from 20 December to 6 January"; "always" for none. */
+  time: string;
+  why: string;
+}
+const themeView = (s: ThemeStanding, titles?: ReadonlyMap<string, string>): ThemeView => ({ state: standingState(s), on: s.on, ...(s.switchedBy ? { switchedBy: s.switchedBy } : {}), ...(s.switchedAt ? { switchedAt: s.switchedAt } : {}), time: timeWords(s.theme, titles), why: s.why });
+
+async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean, resource?: ResourceFacts) {
   const settings = scheduleSettings(await store.settings());
   const arcs = await roadmapArcs(store);
   const all = bars(arcs, nowMs);
@@ -580,7 +604,23 @@ async function roadmapView(store: Store, year: number, nowMs: number, withArchiv
   // a window over the new year is one window: it is this year's, and not said again as the next year's
   const eventsNext = eventsOf(year + 1).filter((n) => !events.some((e) => e.id === n.id && e.from === n.from));
   const approved = new Set(arcs.filter((a) => a.state === "approved" && a.place?.state !== "armed" && !a.run).map((a) => a.id));
+  // the themes (#486): each on a lane with the spans its dates and its event give in the year shown, how it stands
+  // now and its switch. One with no date of its own (it goes with an arc) has no bar: its words say what it waits for
+  const allEvents = new Map((await store.listContent({ kind: "event" })).map((e) => [e.id, e]));
+  const titles = new Map([...arcs.map((a) => [a.id, a.title] as const), ...[...allEvents.values()].map((e) => [e.id, e.title] as const)]);
+  const themes = (await themesNow(store, nowMs, resource))
+    .filter((t) => t.theme.state !== "archived" || withArchived)
+    .map((t) => {
+      const spansOf = (y: number) => themeSpans(t.theme, allEvents, Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1) - 1);
+      const here = spansOf(year);
+      // a span over the new year is this year's, and not said again as the next year's
+      const next = spansOf(year + 1).spans.filter((n) => n.from !== undefined && !here.spans.some((x) => x.from === n.from));
+      return { id: t.theme.id, title: t.theme.title, entry: t.theme.state, planets: entryPlanets(t.theme), ...themeView(t, titles), words: standingWords(t), spans: here.spans, next, open: here.open, ...(here.problem ? { problem: here.problem } : {}) };
+    })
+    .sort((x, y) => (x.spans[0]?.from ?? Number.NEGATIVE_INFINITY) - (y.spans[0]?.from ?? Number.NEGATIVE_INFINITY) || x.title.localeCompare(y.title));
   return {
+    themes,
+    themesAtOnce: themesAtOnce(await store.settings()),
     year,
     now: nowMs,
     schedule: { on: settings.on, atOnce: settings.atOnce, ...(settings.held ? { held: settings.held } : {}) },
@@ -604,7 +644,7 @@ async function scheduleView(store: Store) {
   const settings = scheduleSettings(await store.settings());
   const rows = await store.listArcSchedules(["armed"]);
   const running = (await store.listArcRuns(["running", "suspended"])).length;
-  return { ...settings, armed: rows.length, running };
+  return { ...settings, armed: rows.length, running, themesAtOnce: themesAtOnce(await store.settings()), themesAtOnceMax: THEMES_AT_ONCE_MAX };
 }
 
 export function createWeb(o: WebOptions): WebHandler {
@@ -655,6 +695,8 @@ export function createWeb(o: WebOptions): WebHandler {
   };
 
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
+  /** The resource report's newest reading, for a theme's fact of the game; undefined when there is none. Never throws. */
+  const resourceNow = async (): Promise<ResourceFacts | undefined> => (o.resourceFacts ? o.resourceFacts().catch(() => undefined) : undefined);
   const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, names: o.confirmNames });
 
   const signedIn = (req: IncomingMessage): boolean => {
@@ -825,6 +867,24 @@ export function createWeb(o: WebOptions): WebHandler {
       const id = storyId(old.title, Math.random());
       return json(res, 200, await store.saveContent({ id, kind: old.kind, title: old.title, summary: old.summary, text: old.text, data: old.data, author: old.author, starts: undefined, ends: undefined, scope: old.scope }, "operator", new Date(now()).toISOString()));
     }
+    // A theme's switch (#486): On and Off, by a person. Off takes it out of force at once and keeps its time and its text;
+    // On brings it back with its time unchanged. It is not a field of the entry (a save would be a new version) and no
+    // tool of an agent's: the record is the store's theme_turn, and the switch is a line in the activity.
+    const switchOf = /^\/api\/content\/([a-z0-9-]{3,60})\/switch$/.exec(path);
+    if (switchOf && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true to switch the theme on, false to switch it off" });
+      const held = await store.getContent(switchOf[1] ?? "");
+      if (!held) return json(res, 404, { error: "no such content" });
+      if (held.kind !== "theme") return json(res, 400, { error: `Only a theme is switched on and off. ${held.title} is ${KIND_WORDS[held.kind]}: change its state, or for an arc its place on the roadmap.` });
+      const at = new Date(now()).toISOString();
+      await store.switchTheme(held.id, body.on, OPERATOR_ROLE, at);
+      const stand = (await themesNow(store, now(), await resourceNow())).find((t) => t.theme.id === held.id);
+      const text = `the theme "${held.title}" (${held.id}) is switched ${body.on ? "on" : "off"}${stand ? `: ${standingWords(stand)}` : ""}`;
+      await store.recordCall({ ts: at, role: OPERATOR_ROLE, client: "web", tool: "lore", args: JSON.stringify({ id: held.id, switch: body.on ? "on" : "off" }), result: text, isError: false, ms: 0 });
+      const content = await store.getContent(held.id);
+      return json(res, 200, { ...content, planets: entryPlanets(held), ...(stand ? { ...(held.state === "approved" || held.state === "active" ? { when: standingWords(stand) } : {}), theme: themeView(stand) } : {}) });
+    }
     const stateOf = /^\/api\/content\/([a-z0-9-]{3,60})\/state$/.exec(path);
     if (stateOf && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
@@ -868,6 +928,11 @@ export function createWeb(o: WebOptions): WebHandler {
       if (held.kind === "arc" && body.state === "approved") {
         const problems = await scheduleProblemsIn(store, held, true);
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
+      }
+      // A theme's time names an event and arcs that exist (#486): one that named nothing real would never be in force.
+      if (held.kind === "theme" && body.state === "approved") {
+        const problems = await themeProblemsIn(store, held, true);
+        if (problems.length) return json(res, 400, { error: `It was not approved: ${themeRefusal(held.title, problems)}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
       // Not while the ruleset's reward caps and budgets are off (#426): then no budget holds an arc.
@@ -1299,12 +1364,16 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its settings (SWG_MCP_WEB_ACTIONS)" });
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
       const at = new Date(now()).toISOString();
-      if (body.on === undefined && body.atOnce === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once" });
+      if (body.on === undefined && body.atOnce === undefined && body.themesAtOnce === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once; themesAtOnce: how many themes are in force on one planet at once" });
+      // how many themes are in force on one planet at once (#486): over it, the ones that began first stay
+      const themes = body.themesAtOnce;
+      if (themes !== undefined && (typeof themes !== "number" || !Number.isInteger(themes) || themes < 1 || themes > THEMES_AT_ONCE_MAX)) return json(res, 400, { error: `themesAtOnce: a whole number from 1 to ${THEMES_AT_ONCE_MAX}` });
       if (body.on !== undefined && typeof body.on !== "boolean") return json(res, 400, { error: "on: true for arcs to start and end by their schedules, false to stop that" });
       const many = body.atOnce;
       if (many !== undefined && (typeof many !== "number" || !Number.isInteger(many) || many < 1 || many > ARCS_AT_ONCE_MAX)) return json(res, 400, { error: `atOnce: a whole number from 1 to ${ARCS_AT_ONCE_MAX}` });
       if (typeof body.on === "boolean") await store.setSetting(SCHEDULE_ON_KEY, body.on ? "on" : "off", "operator", at);
       if (typeof many === "number") await store.setSetting(ARCS_AT_ONCE_KEY, String(many), "operator", at);
+      if (typeof themes === "number") await store.setSetting(THEMES_AT_ONCE_KEY, String(themes), "operator", at);
       return json(res, 200, await scheduleView(store));
     }
     const closeOf = /^\/api\/events\/([a-z0-9-]{1,80})\/close$/.exec(path);
@@ -1685,6 +1754,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const draftArcs = rows.some((c) => c.kind === "arc" && c.state === "draft");
       const arcs = draftArcs ? await roadmapArcs(store) : [];
       const atOnce = draftArcs ? scheduleSettings(await store.settings()).atOnce : 0;
+      // how every theme stands (#486), asked once for the list
+      const stands = rows.some((c) => c.kind === "theme") ? new Map((await themesNow(store, now(), await resourceNow())).map((t) => [t.theme.id, t])) : undefined;
       return json(
         res,
         200,
@@ -1692,7 +1763,7 @@ export function createWeb(o: WebOptions): WebHandler {
           .filter((c) => matchesScope(c, planet) && matchesSide(c, side as SideFilter))
           .map((c) => {
             const warnings = c.kind === "arc" && c.state === "draft" ? draftOverlaps(c.id, arcs, atOnce, now()) : [];
-            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(c, now()) };
+            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(c, now(), stands) };
           }),
       );
     }
@@ -1701,7 +1772,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
       const warnings = await draftWarnings(store, content, now());
-      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(content, now()) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
+      const stands = content.kind === "theme" ? new Map((await themesNow(store, now(), await resourceNow())).map((t) => [t.theme.id, t])) : undefined;
+      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(content, now(), stands) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
     }
 
     if (path === "/api/runs") {
@@ -1957,7 +2029,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const thisYear = new Date(now()).getUTCFullYear();
       const y = Number(q.get("year") ?? thisYear);
       const year = Number.isInteger(y) && y >= 2000 && y <= 2200 ? y : thisYear;
-      return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1")) });
+      return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1", await resourceNow())) });
     }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();

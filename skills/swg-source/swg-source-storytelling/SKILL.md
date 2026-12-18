@@ -37,7 +37,8 @@ stage again what their current task needs.
 ## 1. Look
 
 `lore` first: what the people who run this server have written about its world. The setting,
-the themes in force, server events that are running or near, and how many characters, places and
+the themes in force (each with until when, where it has an end; one marked `coming:` begins within
+seven days), server events that are running or near, and how many characters, places and
 templates there are to use (`kind=cast`, `kind=place`, `kind=story_template`, …). Use a character
 who exists before you invent one, and do not contradict a theme or an event. A line that ends with
 planets, such as `[naboo, rori]`, applies only there; `lore planet=<planet>` (with `kind=` too)
@@ -51,7 +52,7 @@ Then `situation player=<name>`. Read every part.
 | WAR | Who holds this place. Under an Imperial hold, stormtroopers patrol and Rebels whisper; under a Rebel hold the reverse. Contested ground is tense, and a story can be about that |
 | CHARACTER | Who the story is for. Profession, faction, species and what they are doing now |
 | NEARBY | Who would see it. Other players, guards, vendors, hostile creatures |
-| IN FORCE | Themes, server events and arcs from the lore that apply now on the character's planet (or everywhere), and `setting:` lines true of this planet. Colour the story with them. What is written for other planets is left out, and so is a theme, an event or an arc written for another side or other levels than this character's: the service decides that from what the game reports, so what you see is what is for them. What the game could not say (the planet, the side, the level) hides nothing: the heading says which, and each line then ends with who and where it is for, such as `[tatooine; side rebel; levels 20 to 40]`. Its `news:` lines are what people on this planet have lately heard (an arc's turn, a story someone finished): a character in your scene can know it and mention it |
+| IN FORCE | Themes, server events and arcs from the lore that apply now on the character's planet (or everywhere), and `setting:` lines true of this planet. Colour the story with them. A `coming theme:` line begins within seven days: a story may lead into it, but it is not true yet. What is written for other planets is left out, and so is a theme, an event or an arc written for another side or other levels than this character's: the service decides that from what the game reports, so what you see is what is for them. What the game could not say (the planet, the side, the level) hides nothing: the heading says which, and each line then ends with who and where it is for, such as `[tatooine; side rebel; levels 20 to 40]`. Its `news:` lines are what people on this planet have lately heard (an arc's turn, a story someone finished): a character in your scene can know it and mention it |
 | SETTING | What the owner says is true of this server's world. It overrides your assumptions |
 
 Add `inspect` and `quest action=list` when the story should pick up what the player has

@@ -23,6 +23,9 @@ describe('"Write a season" in the Studio (#191, slice 7)', () => {
     expect(m).toContain("Each later one follows the one before (schedule.follows");
     expect(m).toContain("none starts after May 2027");
     expect(m).toContain("Approve and arm nothing");
+    // the season's themes with their times, as drafts beside its arcs (#486)
+    expect(m).toContain("its own draft of kind theme with its time: starts and ends inside the season (January 2027 to May 2027), or schedule.with an arc's id");
+    expect(m).toContain("then the themes, with their ids and their times");
     expect(seasonMessage({ ...season, to: "2027-01" }).split("\n")[0]).toContain("It runs in January 2027");
     expect(monthWords("2027-02")).toBe("February 2027");
   });

@@ -22,6 +22,7 @@ import { NEWS_DAYS, NEWS_DAYS_MAX, NEWS_PLANET, NEWS_TEXT_MAX } from "./news.js"
 import { PATTERN_CLASS, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "./pattern.js";
 import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "./schedule.js";
 import { SCOPE_LEVEL_MAX, SCOPE_LEVEL_MIN, SCOPE_PLANETS_MAX, SIDES } from "./scope.js";
+import { wordsOf } from "./when.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "./store.js";
 import { LAIR_TYPE, WORLD_ABOUT_MAX, WORLD_CAST, WORLD_CHANGES_MAX, WORLD_COORDINATE_MAX, WORLD_COUNT_MAX, WORLD_KINDS, WORLD_LEVEL_MAX, WORLD_MOBILE, WORLD_MOOD, WORLD_NAME_MAX, WORLD_PLANET, WORLD_POINTS_MAX, WORLD_RADIUS_MAX, WORLD_REGION, WORLD_RESPAWN_MAX, WORLD_RESPAWN_MIN, WORLD_SIDES, WORLD_TEMPLATE, WORLD_WEATHERS, WORLD_YAW_MAX, WORLD_YAW_MIN } from "./world.js";
 
@@ -142,8 +143,8 @@ export function commonFields(): Json {
 /** When an entry runs, and who and where it is for: beside its own fields, not in `data`. */
 export function placingFields(): Json {
   return {
-    starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it." },
-    ends: { type: "string", description: "Events and arcs: when it ends. An event that does not repeat is ended by the clock then." },
+    starts: { type: "string", description: "Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it." },
+    ends: { type: "string", description: "Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then." },
     planets: {
       type: "array",
       maxItems: M.planets,
@@ -262,9 +263,71 @@ export function phaseSchema(): Json {
   };
 }
 
+/** The fields of a group that are named, in the group's own order: the words of a schedule one kind takes. */
+function wordsOnly(group: Json, names: readonly string[]): Json {
+  return { ...group, properties: Object.fromEntries(Object.entries(group.properties as Json).filter(([key]) => names.includes(key))) };
+}
+
+/**
+ * `data.schedule`, with every word a schedule may hold (`WHEN_WORDS`, when.ts). A theme, a server event and an arc
+ * each take some of them: `wordsOf(kind)`, which `KIND_DATA_FIELDS` names under `only` and `checkWhen` holds.
+ */
+export function scheduleSchema(): Json {
+  const id = name(S.contentId, "The id of an entry of the lore.");
+  return {
+    type: "object",
+    description: "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
+    additionalProperties: false,
+    properties: {
+      startBy: { type: "string", format: "date-time", description: "Not started by then, it is missed." },
+      maxDays: whole(1, L.scheduleMaxDays, "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."),
+      players: { type: "object", additionalProperties: false, description: "Characters online: min, max or both.", properties: { min: whole(0, L.schedulePlayers, "At least."), max: whole(0, L.schedulePlayers, "At most."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
+      follows: {
+        type: "array",
+        maxItems: L.scheduleFollows,
+        description: "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
+        items: { type: "object", required: ["arc"], additionalProperties: false, properties: { arc: { type: "array", minItems: 1, maxItems: L.scheduleFollows, items: id }, outcomes: { type: "array", maxItems: 8, items: name(S.outcomeId, "An outcome's id.") }, afterDays: whole(0, L.scheduleAfterDays, "Days more.") } },
+      },
+      notWith: { type: "array", maxItems: L.scheduleNotWith, description: "Arcs it does not run with.", items: id },
+      during: name(S.contentId, "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."),
+      with: name(S.contentId, "A theme: the id of an arc of the lore; the theme is in force while that arc runs."),
+      until: {
+        type: "object",
+        description: "A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer.",
+        required: ["kind", "type"],
+        additionalProperties: false,
+        properties: {
+          kind: { type: "string", enum: ["resource"] },
+          type: name(S.resourceType, "The resource type's name as the resource report gives it, such as Oxaxis."),
+          planet: name(S.resourcePlanet, "Gone from this planet; left out, from every planet."),
+          days: whole(1, L.untilDays, "Days left or fewer; left out, gone."),
+        },
+      },
+      endsWithEvent: { type: "boolean", description: "It ends when that event ends. Needs during." },
+      hold: { type: "object", required: ["playersBelow"], additionalProperties: false, description: "It stands still while few are online.", properties: { playersBelow: whole(1, L.schedulePlayers, "Fewer characters online than this."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
+      repeat: { type: "string", enum: ["yearly"], description: "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve." },
+    },
+  };
+}
+
+/** A theme's structured fields: when it is in force, and the two lines the news prints when it turns (#486). */
+export function themeFields(): Json {
+  return {
+    schedule: wordsOnly(scheduleSchema(), wordsOf("theme")),
+    headlines: {
+      type: "object",
+      description: "A theme: what the news says when it comes into force and when it goes out of it. Both optional; without one, nothing is said.",
+      additionalProperties: false,
+      properties: {
+        begins: line(M.newsText, `The headline when the theme comes into force: one line of up to ${M.newsText} characters.`),
+        ends: line(M.newsText, `The headline when it goes out of force: one line of up to ${M.newsText} characters.`),
+      },
+    },
+  };
+}
+
 /** An arc's structured fields: phases, how it can end, when it runs, a pattern, who it is for. */
 export function arcFields(): Json {
-  const id = name(S.contentId, "The id of an entry of the lore.");
   return {
     phases: { type: "array", minItems: 1, maxItems: L.phases, description: "An arc: its phases, in order.", items: phaseSchema() },
     outcomes: {
@@ -275,27 +338,8 @@ export function arcFields(): Json {
       items: { type: "object", required: ["id", "label"], additionalProperties: false, properties: { id: name(S.outcomeId, 'Such as "held".'), label: line(L.outcomeLabel, `What the news says: one line of up to ${L.outcomeLabel} characters.`) } },
     },
     audience: line(L.audience, `An arc: a line of who it is for, up to ${L.audience} characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels.`),
-    schedule: {
-      type: "object",
-      description: "When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only.",
-      additionalProperties: false,
-      properties: {
-        startBy: { type: "string", format: "date-time", description: "Not started by then, it is missed." },
-        maxDays: whole(1, L.scheduleMaxDays, "It ends after that many days at the latest."),
-        players: { type: "object", additionalProperties: false, description: "Characters online: min, max or both.", properties: { min: whole(0, L.schedulePlayers, "At least."), max: whole(0, L.schedulePlayers, "At most."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
-        follows: {
-          type: "array",
-          maxItems: L.scheduleFollows,
-          description: "It follows other arcs.",
-          items: { type: "object", required: ["arc"], additionalProperties: false, properties: { arc: { type: "array", minItems: 1, maxItems: L.scheduleFollows, items: id }, outcomes: { type: "array", maxItems: 8, items: name(S.outcomeId, "An outcome's id.") }, afterDays: whole(0, L.scheduleAfterDays, "Days more.") } },
-        },
-        notWith: { type: "array", maxItems: L.scheduleNotWith, description: "Arcs it does not run with.", items: id },
-        during: name(S.contentId, "The id of an event of the lore it runs during."),
-        endsWithEvent: { type: "boolean", description: "It ends when that event ends. Needs during." },
-        hold: { type: "object", required: ["playersBelow"], additionalProperties: false, description: "It stands still while few are online.", properties: { playersBelow: whole(1, L.schedulePlayers, "Fewer characters online than this."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
-        repeat: { type: "string", enum: ["yearly"], description: "Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve." },
-      },
-    },
+    // an arc's words of when: the rows of the one schedule (scheduleSchema) an arc takes
+    schedule: wordsOnly(scheduleSchema(), wordsOf("arc")),
     pattern: {
       type: "object",
       description: `An arc written once for every new resource type that fits; its words hold the slots ${C.slots.join(" ")}. No schedule and no dates.`,
@@ -353,9 +397,10 @@ export function otherFields(): Json {
   };
 }
 
-/** Every structured field `data` may hold, by its name: an arc's and the other kinds'. A story's quests are the driver's (its steps are its tools'). */
+/** Every structured field `data` may hold, by its name: an arc's, a theme's and the other kinds'. A story's quests are the driver's (its steps are its tools'). */
 export function dataFields(): Json {
-  return { ...arcFields(), ...otherFields() };
+  // the schedule with every word: each kind's table and form shows the words it takes (KIND_DATA_FIELDS, `only`)
+  return { ...arcFields(), ...otherFields(), ...themeFields(), schedule: scheduleSchema() };
 }
 
 /**
@@ -373,6 +418,6 @@ export function formDefinition(): Json {
     ...CONTENT_FORM,
     /** The fields each kind's `data` holds: the Lore page says which of an entry's fields its kind does not have. */
     kindFields: KIND_DATA_FIELDS,
-    schema: { common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), news: newsFields() },
+    schema: { common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), theme: themeFields(), news: newsFields() },
   };
 }

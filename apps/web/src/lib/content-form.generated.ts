@@ -129,7 +129,20 @@ export const CONTENT_FORM = {
       "fields": []
     },
     "theme": {
-      "fields": []
+      "fields": [
+        "schedule",
+        "headlines"
+      ],
+      "only": {
+        "schedule": [
+          "repeat",
+          "during",
+          "with",
+          "follows",
+          "maxDays",
+          "until"
+        ]
+      }
     },
     "event": {
       "fields": [
@@ -185,6 +198,19 @@ export const CONTENT_FORM = {
       "required": [
         "phases"
       ],
+      "only": {
+        "schedule": [
+          "repeat",
+          "during",
+          "follows",
+          "maxDays",
+          "endsWithEvent",
+          "startBy",
+          "players",
+          "notWith",
+          "hold"
+        ]
+      },
       "service": {
         "from": "The pattern a drafted arc was filled from, with the resource type and its planet: {pattern, type, planet} (pattern.ts)."
       }
@@ -214,11 +240,11 @@ export const CONTENT_FORM = {
     "placing": {
       "starts": {
         "type": "string",
-        "description": "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
+        "description": "Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
       },
       "ends": {
         "type": "string",
-        "description": "Events and arcs: when it ends. An event that does not repeat is ended by the clock then."
+        "description": "Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then."
       },
       "planets": {
         "type": "array",
@@ -607,7 +633,7 @@ export const CONTENT_FORM = {
       },
       "schedule": {
         "type": "object",
-        "description": "When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only.",
+        "description": "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
         "additionalProperties": false,
         "properties": {
           "startBy": {
@@ -619,7 +645,7 @@ export const CONTENT_FORM = {
             "type": "integer",
             "minimum": 1,
             "maximum": 365,
-            "description": "It ends after that many days at the latest."
+            "description": "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."
           },
           "players": {
             "type": "object",
@@ -649,7 +675,7 @@ export const CONTENT_FORM = {
           "follows": {
             "type": "array",
             "maxItems": 6,
-            "description": "It follows other arcs.",
+            "description": "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
             "items": {
               "type": "object",
               "required": [
@@ -698,7 +724,7 @@ export const CONTENT_FORM = {
           "during": {
             "type": "string",
             "pattern": "^[a-z0-9-]{3,60}$",
-            "description": "The id of an event of the lore it runs during."
+            "description": "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."
           },
           "endsWithEvent": {
             "type": "boolean",
@@ -731,7 +757,7 @@ export const CONTENT_FORM = {
             "enum": [
               "yearly"
             ],
-            "description": "Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve."
+            "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
           }
         }
       },
@@ -917,6 +943,129 @@ export const CONTENT_FORM = {
                 "description": "How many each attendee gets; 1 for a badge."
               }
             }
+          }
+        }
+      }
+    },
+    "theme": {
+      "schedule": {
+        "type": "object",
+        "description": "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
+        "additionalProperties": false,
+        "properties": {
+          "maxDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."
+          },
+          "follows": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
+            "items": {
+              "type": "object",
+              "required": [
+                "arc"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "arc": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{3,60}$",
+                    "description": "The id of an entry of the lore."
+                  }
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{1,40}$",
+                    "description": "An outcome's id."
+                  }
+                },
+                "afterDays": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 365,
+                  "description": "Days more."
+                }
+              }
+            }
+          },
+          "during": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{3,60}$",
+            "description": "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."
+          },
+          "with": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{3,60}$",
+            "description": "A theme: the id of an arc of the lore; the theme is in force while that arc runs."
+          },
+          "until": {
+            "type": "object",
+            "description": "A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer.",
+            "required": [
+              "kind",
+              "type"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "resource"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_]{1,60}$",
+                "description": "The resource type's name as the resource report gives it, such as Oxaxis."
+              },
+              "planet": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,31}$",
+                "description": "Gone from this planet; left out, from every planet."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21,
+                "description": "Days left or fewer; left out, gone."
+              }
+            }
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "yearly"
+            ],
+            "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
+          }
+        }
+      },
+      "headlines": {
+        "type": "object",
+        "description": "A theme: what the news says when it comes into force and when it goes out of it. Both optional; without one, nothing is said.",
+        "additionalProperties": false,
+        "properties": {
+          "begins": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The headline when the theme comes into force: one line of up to 200 characters."
+          },
+          "ends": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The headline when it goes out of force: one line of up to 200 characters."
           }
         }
       }

@@ -22,6 +22,8 @@ import { dataOf, detailSet, detailsOf, repeatSet } from "./form-changes";
 import { readBackLines, toLocal, type LoreDraft } from "./form-state";
 import type { ContentKind } from "./kinds";
 import { formProblems } from "./lore-form";
+import { writeSchedule, type ScheduleForm } from "./schedule";
+import { headlineSet } from "./theme-time";
 import { LEVEL_MAX, LEVEL_MIN, levelsProblem, SIDES, takesScope, takesWho } from "./scope";
 
 /** A tool as the page offers it to the Writer: the Studio takes no name from a page that is not on its list (studio/forms.py). */
@@ -82,8 +84,8 @@ const FIELDS: Record<string, Field> = {
   // who it is for (#496): the sides and the levels the service holds it to
   sides: { words: "the sides it is for", label: "Sides", schema: S.placing.sides, shape: "texts", on: takesWho },
   levels: { words: "the levels it is for", label: "Levels", schema: S.placing.levels, shape: "object", on: takesWho, ids: ["levels"] },
-  starts: { words: "the start", label: "Starts", schema: S.placing.starts, shape: "text", on: only("event", "arc"), ids: ["starts"] },
-  ends: { words: "the end", label: "Ends", schema: S.placing.ends, shape: "text", on: only("event", "arc"), ids: ["ends"] },
+  starts: { words: "the start", label: "Starts", schema: S.placing.starts, shape: "text", on: only("event", "arc", "theme"), ids: ["starts"] },
+  ends: { words: "the end", label: "Ends", schema: S.placing.ends, shape: "text", on: only("event", "arc", "theme"), ids: ["ends"] },
   // a server event's one word of when beside its dates (packages/core/when.ts): kept as data.schedule.repeat
   repeat: { words: "whether it comes back every year", label: "Every year", schema: { ...S.arc.schedule.properties.repeat, enum: ["yearly", ""] }, shape: "text", on: only("event"), ids: ["repeat"] },
   planet: { words: "the planet", label: "Planet", schema: S.other.planet, shape: "text", on: only("place"), ids: ["detail-planet"] },
@@ -94,6 +96,9 @@ const FIELDS: Record<string, Field> = {
   knows: { words: "what it knows", label: "What it knows", schema: S.other.knows, shape: "texts", on: only("cast"), ids: ["detail-knows"] },
   holiday: { words: "the holiday", label: "Holiday", schema: S.other.holiday, shape: "text", on: only("event") },
   attendance: { words: "who is counted and paid", label: "Attendance", schema: S.other.attendance, shape: "object", on: only("event"), ids: (id) => id.startsWith("herald-") || id.startsWith("attendance-") },
+  // a theme's time (#486): the words of the one schedule a theme takes, beside its dates; and the two lines of the news
+  schedule: { words: "its time", label: "Its time", schema: S.theme.schedule, shape: "object", on: only("theme"), ids: ["repeat", "theme-maxdays"] },
+  headlines: { words: "its headlines", label: "Headlines", schema: S.theme.headlines, shape: "object", on: only("theme"), ids: (id) => id.startsWith("headline-") },
 };
 
 /** The names set_fields takes on the form of this kind of entry, in the order of the form. */
@@ -115,7 +120,7 @@ export function setFieldsTool(kind: ContentKind, lists: FormLists = {}): FormToo
   const names = fieldNames(kind);
   return {
     name: "set_fields",
-    description: `Sets fields of the form the person has open, for a lore entry of kind ${kind}: ${names.join(", ")}. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.`,
+    description: `Sets fields of the form the person has open, for a lore entry of kind ${kind}: ${names.join(", ")}. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere.${kind === "theme" ? " A theme's schedule and its headlines are each replaced whole: give every word of its time you want kept; {} is no time (always in force)." : ""} Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -188,6 +193,20 @@ export function setFields(draft: LoreDraft, args: unknown, lists: FormLists = {}
       if (value !== "yearly" && value !== "") problems.push('repeat: "yearly", or an empty text for an event that runs once.');
       else {
         details = repeatSet(details, value === "yearly");
+        detailed = true;
+      }
+    } else if (name === "schedule") {
+      // the whole of a theme's time, as the form keeps it: nothing empty, a fact of the game named a resource
+      details = detailsOf(writeSchedule(dataOf(details), value as ScheduleForm));
+      detailed = true;
+    } else if (name === "headlines") {
+      const given = value as Record<string, unknown>;
+      const strangers = Object.keys(given).filter((key) => key !== "begins" && key !== "ends");
+      if (strangers.length) problems.push(`headlines: begins and ends only, not ${strangers.join(", ")}.`);
+      else if (Object.values(given).some((text) => text !== undefined && typeof text !== "string")) problems.push("headlines: each one a line of text.");
+      else {
+        // the two lines as given: one left out is taken out, as the schedule is replaced whole
+        for (const key of ["begins", "ends"] as const) details = headlineSet(details, key, typeof given[key] === "string" ? (given[key] as string).trim() : "");
         detailed = true;
       }
     } else {

@@ -227,7 +227,13 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   named in both kinds of `KIND_DATA_FIELDS`. The kind that takes only some of its words says which under `only`
   (`event: { …, only: { schedule: wordsOf("event") } }`), and that kind's field table lists those rows alone. `only`
   refuses nothing: the words are refused by the check of when (`checkWhen`, `packages/core/when.ts`), in a sentence
-  that says which kinds take the word.
+  that says which kinds take the word. A field may be narrowed in every kind that has it (the schedule: an arc, an
+  event and a theme each take some words) as long as their `only` lists together hold all its words:
+  `tests/generated.test.ts` holds that. `scripts/gen.mjs` reads every kind's fields from `dataFields()`: a kind
+  whose fields are its own (a theme's `headlines`) is added there, or the generator stops (#486).
+- **A theme is in force by one function's answer too** (#486): `themesNow` and `standings` in
+  `packages/core/themes.ts` (its time from `inForce`, the person's switch, how many at once). `lore`, `situation`,
+  the voice, the Lore list, the Roadmap and the clock ask it; a page's words come from the API (`when`, `theme`).
 - **Whether an entry is in force is one function's answer** (#495): `inForce(entry, now, facts)` in
   `packages/core/when.ts`. A read, a sync, a route or a page that needs to know whether a server event is on asks it
   and never compares `starts` and `ends` itself: the window of this year for an event that comes back, a schedule
@@ -518,7 +524,14 @@ locks the account. If one must be used, launch it once for the whole run. Withou
   Windows path: set `MSYS_NO_PATHCONV=1`.
 - **What an upgrading server sees**: build `origin/main` in a worktree of its own (`git worktree add`,
   with `node_modules` linked), start it on a database of your own, put the old state in through its
-  data API, stop it, and start your branch on the same database. Remove the worktree after.
+  data API, stop it, and start your branch on the same database. Remove the worktree after. In the
+  container of the checks it is shorter: `git archive origin/main | docker exec -i <it> tar -xf - -C /main`, then
+  `bun install --frozen-lockfile && bun run build` there, start `/main/dist/…` on a state folder, put the old state
+  in, stop it by the pid on its port, and start `/src/dist/…` on the same folder. Wait a minute and more: what
+  the clock writes at its first tick (#486: one line for each theme) is what the upgrade shows.
+- **Rows that can overlap get a row each in the year view.** Bars on one lane hide each other and their titles
+  run together (#486: four themes in force all year drew one bar). The server events still share one lane;
+  an arc and a theme have a row each, titled and linked.
 - **An upgrade on PostgreSQL, as a deployed server meets it**: pull the previous release's images
   (`ghcr.io/magaoidh-swg/swg-gamemaster:<version>`, `-web`, `-studio`), build yours (`docker build -t <yours>-core .`,
   `docker build -t <yours>-web apps/web`), and write a compose file of your own with its own `name:` and port, no

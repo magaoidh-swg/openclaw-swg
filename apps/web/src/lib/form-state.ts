@@ -386,7 +386,7 @@ export function readBack(draft: LoreDraft): Record<string, string> {
     out.levels = draft.where.levels && (draft.where.levels.min !== undefined || draft.where.levels.max !== undefined) ? levelsWords(draft.where.levels) : "(every level)";
   }
   const details = detailsOf(draft.data);
-  if (draft.kind === "event" || (draft.kind === "arc" && !isRecord(details.pattern))) {
+  if (draft.kind === "event" || draft.kind === "theme" || (draft.kind === "arc" && !isRecord(details.pattern))) {
     out.starts = fromLocal(draft.starts) ?? "(none)";
     out.ends = fromLocal(draft.ends) ?? "(none)";
   }

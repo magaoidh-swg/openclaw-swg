@@ -256,16 +256,22 @@ export function windows(w: Pick<When, "notBefore" | "endBy" | "repeat">, from: n
   return out;
 }
 
+/**
+ * Which word of a theme's time keeps it out of force (#486): an event (`during`), an arc (`with`, `follows`) or a
+ * fact of the game (`until`). Left out: its dates, or the entry's own state.
+ */
+export type WhenBy = "event" | "arc" | "fact";
+
 /** Whether an entry is in force at a time: the one answer every reader of an entry's time is given. */
 export type Force =
   /** In force now: since when and until when, where its dates or its facts say. */
   | { state: "in_force"; from?: number; to?: number }
   /** Its time has not come yet, and will: its first window, or the day the arc it follows allows. */
-  | { state: "coming"; from: number; to?: number }
+  | { state: "coming"; from: number; to?: number; by?: WhenBy }
   /** Out of its time, and it may come again: until when (the start of its next window), when that is known. */
-  | { state: "out"; until?: number; to?: number; why: string }
+  | { state: "out"; until?: number; to?: number; why: string; by?: WhenBy }
   /** Over for good: its time cannot come again. */
-  | { state: "over"; since?: number; why: string }
+  | { state: "over"; since?: number; why: string; by?: WhenBy }
   /** Something it depends on could not be read. Never taken for true: it is not in force. */
   | { state: "unknown"; why: string };
 
@@ -306,9 +312,9 @@ function themeForce(w: When, now: number, facts: WhenFacts): Force {
   if (w.with) {
     const run = facts.runs?.get(w.with);
     if (!facts.runs) parts.push({ state: "unknown", why: `it is not known whether ${title(w.with)} runs` });
-    else if (!run) parts.push({ state: "out", why: `${title(w.with)} has not started` });
+    else if (!run) parts.push({ state: "out", why: `${title(w.with)} has not started`, by: "arc" });
     else if (run.state === "running" || run.state === "suspended") parts.push({ state: "in_force", from: Date.parse(run.started) });
-    else parts.push({ state: "over", ...(run.ended ? { since: Date.parse(run.ended) } : {}), why: `${title(w.with)} is over, and an arc runs once` });
+    else parts.push({ state: "over", ...(run.ended ? { since: Date.parse(run.ended) } : {}), why: `${title(w.with)} is over, and an arc runs once`, by: "arc" });
   }
   for (const f of w.follows ?? []) {
     if (!facts.runs) {
@@ -322,7 +328,7 @@ function themeForce(w: When, now: number, facts: WhenFacts): Force {
       // every arc it names ended, and none in a way it follows: the branch not taken
       const allEnded = runs.every((r) => r && (r.state === "ended" || r.state === "cancelled"));
       const why = verdict.met === true ? "" : verdict.why;
-      parts.push(allEnded ? { state: "over", why: `${why}: not a way it follows` } : { state: "out", why });
+      parts.push(allEnded ? { state: "over", why: `${why}: not a way it follows`, by: "arc" } : { state: "out", why, by: "arc" });
       continue;
     }
     const ended = matched.map((r) => Date.parse(r?.ended ?? "")).filter((t) => !Number.isNaN(t));
@@ -332,18 +338,18 @@ function themeForce(w: When, now: number, facts: WhenFacts): Force {
     }
     const from = Math.min(...ended) + (f.afterDays ?? 0) * DAY;
     const to = w.maxDays !== undefined ? from + w.maxDays * DAY : undefined;
-    if (to !== undefined && now >= to) parts.push({ state: "over", since: to, why: `its ${w.maxDays} day${w.maxDays === 1 ? "" : "s"} after ${listed(f.arc.map(title))} ended are over` });
-    else if (now < from) parts.push({ state: "coming", from, ...(to !== undefined ? { to } : {}) });
+    if (to !== undefined && now >= to) parts.push({ state: "over", since: to, why: `its ${w.maxDays} day${w.maxDays === 1 ? "" : "s"} after ${listed(f.arc.map(title))} ended are over`, by: "arc" });
+    else if (now < from) parts.push({ state: "coming", from, ...(to !== undefined ? { to } : {}), by: "arc" });
     else parts.push({ state: "in_force", from, ...(to !== undefined ? { to } : {}) });
   }
   if (w.during) {
     if (!facts.eventsInForce) parts.push({ state: "unknown", why: `it is not known whether the event ${title(w.during)} is in force` });
-    else if (!facts.eventsInForce.has(w.during)) parts.push({ state: "out", why: `the event ${title(w.during)} is not in force` });
+    else if (!facts.eventsInForce.has(w.during)) parts.push({ state: "out", why: `the event ${title(w.during)} is not in force`, by: "event" });
   }
   if (w.until) {
     const verdict = check(w.until, { now, runs: new Map(), eventsInForce: new Set(), ...(facts.resource ? { resource: facts.resource } : {}) });
     if (verdict.met === "unknown") parts.push({ state: "unknown", why: verdict.why });
-    else if (verdict.met === true) parts.push({ state: "out", why: sentence(w.until) });
+    else if (verdict.met === true) parts.push({ state: "out", why: sentence(w.until), by: "fact" });
   }
   // Over first: nothing brings it back. Then its dates, which say when; then what is not so now; then what nobody
   // could read. In force only when every part is.

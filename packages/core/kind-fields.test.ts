@@ -52,8 +52,10 @@ describe("a field in data that the kind does not have (#494)", () => {
     expect(() => save("cast", { mobile: "commoner", mood: "nervous", knows: ["The well went dry."] })).not.toThrow();
   });
 
-  it("a setting, a theme and a template take no field at all", () => {
-    for (const kind of ["setting", "theme", "story_template", "scene_template", "chronicle_template"] as const) {
+  it("a setting and a template take no field at all; a theme takes its time and its headlines and nothing else (#486)", () => {
+    expect(KIND_DATA_FIELDS.theme.fields).toEqual(["schedule", "headlines"]);
+    expect(refusal(() => save("theme", { tone: "grim" }))).toBe("data.tone is not a field of a theme. The data of a theme has schedule and headlines: take it out, and put what it says in one of those or in the entry's text");
+    for (const kind of ["setting", "story_template", "scene_template", "chronicle_template"] as const) {
       expect(KIND_DATA_FIELDS[kind].fields, kind).toEqual([]);
       expect(refusal(() => save(kind, { faction: "hutt" })), kind).toBe(`data.faction is not a field of ${KIND_WORDS[kind]}. ${KIND_WORDS[kind][0]?.toUpperCase()}${KIND_WORDS[kind].slice(1)} has no fields in data: take it out, and put what it says in the entry's text`);
       // no data, an empty one and one given as text are the same thing

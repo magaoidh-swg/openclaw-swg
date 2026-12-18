@@ -113,6 +113,10 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Every year (a server event)": "lore",
   "In force (a server event)": "lore",
   "Ended (a server event)": "lore",
+  "Time (a theme's)": "lore",
+  "In force (a theme)": "lore",
+  "Switch on, switch off (a theme)": "lore",
+  "Themes at once": "lore",
   "Holiday (the game's)": "lore",
   "Arc pattern": "resources",
   "Slot (of an arc pattern)": "resources",
@@ -520,7 +524,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "Where it applies, and for a theme, a server event and an arc also which sides and which levels it is for: Rebel, Imperial, Neutral (a character on leave counts as neutral), and a lowest and a highest level from 1 to 90, each picked from a list. None ticked is every side and every level, the default and what every entry written before it keeps. This application holds it, not the agents: a game master is told the entry only for a character the game reports on those sides and levels, and an arc's ledger refuses any other character, so nobody else is paid by it. When the game cannot say a character's side or level, nothing is hidden and the game master is told who the entry is for; a ledger line for that character waits for a person on the Approvals page. An event that names a holiday or counts attendance is for everyone. An arc written before with a line of who it is for keeps the line, told as written, until you take it out. Example: the arc \"Smuggler's run\" is for Rebel and Neutral, levels 20 to 40: the game master beside an Imperial is not told of it, and crediting a level 12 character is refused.",
       },
-      { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
+      { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a running arc). Ended and archived are kept and no longer used." },
       {
         word: "The game's own name (of a creature, an item, an object)",
         means:
@@ -660,6 +664,26 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Ended (a server event)",
         means:
           "The state this application gives a server event whose end has passed and that does not come back every year: within a minute, with a line in the Activity by \"clock\" and one in the event's History. Agents are told nothing of it any more; its holiday is stopped and its attendance is closed and paid. To run it again, give it new dates, save, and Switch on again. Example: \"The Boonta Eve races\" is ended the minute after its end on the 14th.",
+      },
+      {
+        word: "Time (a theme's)",
+        means:
+          "When a theme is true, on its form under its dates: its dates (and Every year, for a season), while a server event runs, while an arc runs, after an arc ended (with which ending, how many days later and for how many days), until a resource type has so few days left on a planet. Everything you give must hold at once. With none, it is in force whenever it is approved and switched on, as every theme was before. The form says in one sentence what you gave. Example: \"In force each year from 12-20 to 01-06, and while the event Life Day runs.\"",
+      },
+      {
+        word: "In force (a theme)",
+        means:
+          "Whether a theme is told now: approved, switched on, its time has come, and room for it among the themes at once. Only a theme in force is told to agents and known by characters; one whose time begins within seven days is told to agents as coming, so a story can lead into it. The Lore page says why one is not: off, begins on a day, out of its time, waits for room, or its time cannot be read (never taken for in force). Each turn is a line in the Activity by \"clock\", and its headline in the news. A theme whose time cannot come again is ended, as an event is. Example: \"in force until 2027-01-06\" beside a theme on the Lore page.",
+      },
+      {
+        word: "Switch on, switch off (a theme)",
+        means:
+          "The button on an approved theme's page and on the Roadmap that stops it being told without archiving it, and brings it back. It keeps its state, its time and its history, and it is written in the Activity with who pressed it. Switched off, it is not told even in its time; switched on, it is told when its time comes. Example: Switch off on \"The Spice Shortage\" while a story about plenty runs.",
+      },
+      {
+        word: "Themes at once",
+        means:
+          "How many themes may be in force at once on one planet, set on the Roadmap page: 3 unless set, at most 50. A theme for everywhere counts on every planet. Over it, the ones that came first stay and the others wait, and the Lore page says which ones hold their place. Example: with 3, a fourth theme for Tatooine waits until one of the three ends.",
       },
       { word: "Holiday (the game's)", means: "One of the four holidays the game ships complete, with decorations, vendors, quests and gifts: the Galactic Moon Festival, Life Day, Love Day, Empire Day. An event in the Lore can name one: this application starts it on the event's start and stops it on its end. It runs only on a game started with its key in the game's configuration; Settings shows which. Example: an event \"Life Day\" from 20 to 31 December that names Life Day." },
       { word: "Arc pattern", means: "An arc approved with slots where a resource type's name, its planet and its richest point will go, because the game makes a type's name up when it spawns one. It is never started itself: each time the resource report shows a new type that fits, this application writes the arc as a draft with the slots filled in, and the draft waits for you on the Lore page. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on naboo\"." },

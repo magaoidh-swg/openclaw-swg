@@ -404,8 +404,10 @@ export interface Content {
   planets?: string[];
   /** A draft arc: what its dates overlap of what runs or is on the roadmap, in sentences (#318). Warnings, never refusals. */
   warnings?: string[];
-  /** A server event in the lore: whether it is in force now, in a few words ("in force until 2027-01-06"; packages/core/when.ts). */
+  /** A server event or a theme in the lore: whether it is in force now, in a few words ("in force until 2027-01-06"; packages/core/when.ts, themes.ts). */
   when?: string;
+  /** A theme: how it stands, its switch and its time in words (#486). */
+  theme?: ThemeView;
   created: string;
   updated: string;
   version: number;
@@ -820,6 +822,9 @@ export interface ScheduleView {
   running: number;
   /** Whether this page may change them. */
   actions?: boolean;
+  /** How many themes are in force on one planet at once (#486), and the most it may be set to. */
+  themesAtOnce: number;
+  themesAtOnceMax: number;
 }
 
 /** An arc of the lore with its run, when it has been started. */
@@ -840,6 +845,42 @@ export interface RoadmapBar {
   planets: string[];
   /** A draft: what its dates overlap of what runs or is on the roadmap (#318). */
   warnings?: string[];
+}
+
+/** How a theme stands now (packages/core/themes.ts): in force, off, waiting for room, coming, out of its time, over, or unknown. */
+export type ThemeState = "in_force" | "off" | "waiting" | "coming" | "out" | "over" | "unknown";
+
+/** A theme's standing as the pages read it: its state, its switch, its time in words, and why it is in force or not. */
+export interface ThemeView {
+  state: ThemeState;
+  on: boolean;
+  switchedBy?: string;
+  switchedAt?: string;
+  /** Its time as its fields say it: "every year from 20 December to 6 January"; "always" for none. */
+  time: string;
+  why: string;
+}
+
+/** One span of a theme's time on the roadmap. */
+export interface ThemeSpan {
+  from?: number;
+  to?: number;
+}
+
+/** A theme on the roadmap's lane: the spans its dates and its event give in the year shown and the next, and how it stands. */
+export interface RoadmapTheme extends ThemeView {
+  id: string;
+  title: string;
+  /** The entry's own state: approved, draft, ended, archived. */
+  entry: ContentState;
+  planets: string[];
+  /** How it stands, in a few words: "in force until 2027-01-06", "off: out of its time until 2027-12-20". */
+  words: string;
+  spans: ThemeSpan[];
+  next: ThemeSpan[];
+  /** It also waits for something no date says (an arc, a fact of the game): the spans are the most it can be. */
+  open: boolean;
+  problem?: string;
 }
 
 /** One window of a server event on the roadmap. `repeat`: it comes back every year. `ended`: the event is ended. */
@@ -869,6 +910,10 @@ export interface RoadmapView {
   chains: Record<string, string[]>;
   /** The ended, cancelled and missed arcs of the year, not archived yet. */
   archivable: string[];
+  /** The themes, each on the lane with its spans and its switch (#486). */
+  themes: RoadmapTheme[];
+  /** How many themes are in force on one planet at once. */
+  themesAtOnce: number;
 }
 
 export interface ArcView {
@@ -1245,6 +1290,8 @@ export const api = {
   checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) =>
     post<{ ok: boolean; saved: false; problems: string[]; unconfirmed: Array<{ kind: string; name: string; why: string }> }>("/api/content/check", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
+  /** A theme's switch (#486): Off takes it out of force at once and keeps its time and its text; On brings it back. */
+  switchTheme: (id: string, on: boolean) => post<Content>(`/api/content/${id}/switch`, { on }),
   /** Close an event that counts attendance before its end (#325): it pays every account that came, once. */
   closeEvent: (id: string) => post<{ text: string }>(`/api/events/${id}/close`, {}),
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
@@ -1252,7 +1299,7 @@ export const api = {
   correctOutcome: (arc: string, outcome: string) => post<ArcRun>(`/api/arcs/${arc}/outcome`, { outcome }),
   /** The schedule's settings: whether arcs start and end by their schedules, how many at once, and whether Stop everything holds it. */
   schedule: () => request<ScheduleView>("/api/schedule"),
-  saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
+  saveSchedule: (change: { on?: boolean; atOnce?: number; themesAtOnce?: number }) => post<ScheduleView>("/api/schedule", change),
   /** Feedback, newest first: open unless a state (or all) is asked; one subject's when it is named. */
   feedback: (f: { state?: string; kind?: string; subject?: string; limit?: string } = {}) =>
     request<Feedback[]>(`/api/feedback?${new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string")).toString()}`),

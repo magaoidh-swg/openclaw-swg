@@ -4,22 +4,29 @@ import { describe, expect, it } from "vitest";
 import { applied, fieldNames, fieldWords, FORM_STEPS, newProblems, problemWords, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { asked, EMPTY_DRAFT, entryOf, started, toLocal, typed, undoneTurn, written, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
 import { formProblems } from "../../apps/web/src/lib/lore-form.ts";
-import { arcFields, commonFields, otherFields, placingFields } from "../core/content-form.ts";
+import { arcFields, commonFields, otherFields, placingFields, themeFields } from "../core/content-form.ts";
 import { checkContent } from "../core/content.ts";
 
-const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, summary: "Spice is scarce.", ...more });
+// a setting: the kind with no dates and no details of its own (a theme has its time since #486)
+const draft = (more: Partial<LoreDraft> = {}): LoreDraft => ({ ...EMPTY_DRAFT, kind: "setting", summary: "Spice is scarce.", ...more });
 
 describe("set_fields", () => {
   it("is described by the service's own description of an entry's fields, for the kind of entry the form holds", () => {
     const placing = placingFields() as Record<string, unknown>;
     const other = otherFields() as Record<string, unknown>;
     const pick = (from: Record<string, unknown>, ...names: string[]) => Object.fromEntries(names.map((name) => [name, from[name]]));
+    const setting = setFieldsTool("setting");
+    expect(setting.name).toBe("set_fields");
+    expect(setting.parameters.properties).toEqual({ ...commonFields(), planets: placing.planets });
+    expect(setting.parameters.additionalProperties).toBe(false);
+    expect(setting.description).toContain("Saves nothing");
     const theme = setFieldsTool("theme");
-    expect(theme.name).toBe("set_fields");
-    // who it is for (#496): a theme, an event and an arc take sides and levels; no other kind does
-    expect(theme.parameters.properties).toEqual({ ...commonFields(), ...pick(placing, "planets", "sides", "levels") });
     expect(theme.parameters.additionalProperties).toBe(false);
-    expect(theme.description).toContain("Saves nothing");
+    // who it is for (#496): a theme, an event and an arc take sides and levels; no other kind does.
+    // A theme's dates, the words of its time and its headlines, as the service describes a theme's (#486)
+    expect(theme.parameters.properties).toEqual({ ...commonFields(), ...pick(placing, "planets", "sides", "levels", "starts", "ends"), ...(themeFields() as Record<string, unknown>) });
+    expect(Object.keys(theme.parameters.properties as object)).toEqual(["title", "summary", "text", "planets", "sides", "levels", "starts", "ends", "schedule", "headlines"]);
+    expect(theme.description).toContain("A theme's schedule and its headlines are each replaced whole");
     // each kind: the fields every entry has, where it applies, its dates, and the details of its kind
     expect(setFieldsTool("place").parameters.properties).toEqual({ ...commonFields(), ...pick(other, "planet", "x", "z") });
     expect(setFieldsTool("cast").parameters.properties).toEqual({ ...commonFields(), planets: placing.planets, ...pick(other, "mobile", "mood", "knows") });
@@ -86,7 +93,7 @@ describe("set_fields", () => {
     expect(setFields(draft({ kind: "event", starts: "2026-12-19T18:00" }), { repeat: "yearly" })).toEqual({ ok: false, problems: ["repeat: Needs an end: the time from starts to ends is what comes back each year."] });
     expect(setFields(yearly.draft, { ends: "2027-12-19T18:00:00Z" })).toMatchObject({ ok: true });
     expect(setFields(yearly.draft, { ends: "2027-12-19T18:00:00Z", repeat: "yearly" })).toEqual({ ok: false, problems: ["repeat: From starts to ends must be less than a year: next year's would begin before this one ended."] });
-    // a theme has no dates
+    // a setting has no dates
     expect(setFields(draft(), { starts: "2026-12-19T18:00:00Z" })).toMatchObject({ ok: false });
   });
 
@@ -152,10 +159,11 @@ describe("set_fields", () => {
   });
 
   it("refuses what is not one of its fields, and what is not text", () => {
-    expect(setFields(draft(), { kind: "arc" })).toEqual({ ok: false, problems: ["kind: not a field of this form. It has: title, summary, text, planets, sides, levels."] });
+    // a theme's form (#496, #486): who and where, and its time
+    expect(setFields(draft({ kind: "theme" }), { kind: "arc" })).toEqual({ ok: false, problems: ["kind: not a field of this form. It has: title, summary, text, planets, sides, levels, starts, ends, schedule, headlines."] });
     expect(setFields(draft(), { data: "{}", title: "Fine" })).toMatchObject({ ok: false });
     expect(setFields(draft(), { title: 7 })).toEqual({ ok: false, problems: ["title: give it as text."] });
-    expect(setFields(draft(), {})).toEqual({ ok: false, problems: ["Nothing to set: give at least one of title, summary, text, planets, sides, levels."] });
+    expect(setFields(draft({ kind: "theme" }), {})).toEqual({ ok: false, problems: ["Nothing to set: give at least one of title, summary, text, planets, sides, levels, starts, ends, schedule, headlines."] });
     for (const wrong of [null, undefined, "title", ["title"], 3]) expect(setFields(draft(), wrong)).toMatchObject({ ok: false });
   });
 
@@ -188,7 +196,7 @@ describe("set_fields", () => {
   });
 
   it("answers the Writer with the form read back and what the service's check said", () => {
-    const set = setFields(draft(), { title: "The Spice Shortage" });
+    const set = setFields(draft({ kind: "theme" }), { title: "The Spice Shortage" });
     if (!set.ok) throw new Error("refused");
     const taken = setAnswer(set.draft, set.set, { ok: true, problems: [], unconfirmed: [{ kind: "creature", name: "womp_rat", why: "this server has no game to ask" }] });
     expect(taken.split("\n")).toEqual([
@@ -200,6 +208,8 @@ describe("set_fields", () => {
       "- planets: (everywhere)",
       "- sides: (every side)",
       "- levels: (every level)",
+      "- starts: (none)",
+      "- ends: (none)",
       "The service's check of the whole form: it would take this form as it is.",
       "Names of the game the service could not confirm:",
       "- creature womp_rat: this server has no game to ask",

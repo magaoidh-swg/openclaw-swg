@@ -121,12 +121,13 @@ const fieldTable = (rows) => [...FIELD_HEAD, ...rows].join("\n");
  */
 export async function domainFieldBlocks() {
   const { build } = await import("esbuild");
-  const contents = ['export { formDefinition, KIND_DATA_FIELDS } from "./packages/core/content-form.ts";', 'export { PLAN_FIELDS } from "./packages/core/plan.ts";', 'export { SCOPED_KINDS, WHO_KINDS } from "./packages/core/scope.ts";'].join("\n");
+  const contents = ['export { dataFields, formDefinition, KIND_DATA_FIELDS } from "./packages/core/content-form.ts";', 'export { PLAN_FIELDS } from "./packages/core/plan.ts";', 'export { SCOPED_KINDS, WHO_KINDS } from "./packages/core/scope.ts";'].join("\n");
   const out = await build({ stdin: { contents, resolveDir: process.cwd(), loader: "ts" }, bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
   const core = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
   const form = core.formDefinition();
   const shapes = Object.entries(form.shapes);
-  const data = { ...form.schema.arc, ...form.schema.other };
+  // every field `data` may hold, as the tool `draft` is told: a schedule with every word, each kind narrowed by its `only`
+  const data = core.dataFields();
   const held = new Set(Object.values(core.KIND_DATA_FIELDS).flatMap((k) => k.fields));
   const homeless = Object.keys(data).filter((f) => !held.has(f));
   if (homeless.length) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS names no kind for ${homeless.join(", ")}`);

@@ -69,8 +69,11 @@ describe("the Lore form's problems", () => {
       expect(problemOf(formProblems({ ...d, data: "" }), "repeat")).toBeUndefined();
     }
     expect(stillNeeded(formProblems(draft({ kind: "event", starts: "2026-12-20T12:00", data: yearly })))).toEqual(["Every year"]);
-    // no other kind's form reads it as every year: on a theme it is a field the kind does not have (#494)
-    expect(fields(draft({ kind: "theme", data: yearly }))).toEqual(["details-stray"]);
+    // a theme's form reads it as every year too (#486): it needs both dates; a setting does not have it (#494)
+    expect(fields(draft({ kind: "theme", data: yearly }))).toEqual(["repeat"]);
+    expect(problemOf(formProblems(draft({ kind: "theme", data: yearly })), "repeat")?.problem).toBe("Needs a start and an end: the time from starts to ends is what comes back each year.");
+    expect(fields(draft({ kind: "theme", data: yearly, starts: "2026-12-20T12:00", ends: "2027-01-06T12:00" }))).toEqual([]);
+    expect(fields(draft({ kind: "setting", data: yearly }))).toEqual(["details-stray"]);
     // and an event's schedule is one of its fields, so the form does not list it to be taken out
     expect(strayDetails("event", yearly)).toEqual([]);
   });

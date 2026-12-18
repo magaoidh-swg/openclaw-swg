@@ -1,6 +1,6 @@
 // "Write a season" in the Studio (issue #191, slice 7): what a person asks for, checked, and the
-// message the arc job is sent. The model drafts linked arcs with the author's tools; each is a draft
-// a person reads, approves and arms. No React here.
+// message the arc job is sent. The model drafts linked arcs with the author's tools, and the season's
+// themes with their times beside them (#486); each is a draft a person reads, approves and arms. No React here.
 
 export const SEASON_ARCS = { min: 2, max: 6 } as const;
 export const SEASON_THEME_MAX = 300;
@@ -60,7 +60,8 @@ export function seasonMessage(s: Season): string {
     `- Read the roadmap for the season's months first (arc action=roadmap from=${s.from}-01 to=${lastDay(s.to)}) and the lore, and do not overlap what is planned. A draft whose dates overlap is saved with a warning: move its dates and save it again.`,
     "- Save each arc as its own draft of kind arc, complete: its phases, its outcomes, every place and creature looked up, and when it runs.",
     `- The first arc has its dates inside the season (not before, start by). Each later one follows the one before (schedule.follows with the arc's id from the draft you saved), with the outcome it needs when the story depends on it, and none starts after ${monthWords(s.to)}.`,
+    `- Beside the arcs, propose the season's mood as one or two themes, each its own draft of kind theme with its time: starts and ends inside the season (${monthWords(s.from)} to ${monthWords(s.to)}), or schedule.with an arc's id for a mood that lasts while that arc runs, or schedule.follows with an outcome and maxDays for how the world reads after it ended. A theme is words told to agents while it is in force: it places nothing in the world.`,
     "- Approve and arm nothing: a person reads each draft on the Lore page, approves it, and arms the first with its chain on the Roadmap page.",
-    "- End with the arcs in order: their titles, their ids and when each would run.",
+    "- End with the arcs in order: their titles, their ids and when each would run; then the themes, with their ids and their times.",
   ].join("\n");
 }

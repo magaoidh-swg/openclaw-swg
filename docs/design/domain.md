@@ -54,7 +54,9 @@ kind's table does not have (`KIND_DATA_FIELDS`, `packages/core/kind-fields.ts`; 
 ```mermaid
 erDiagram
     SETTING
-    THEME
+    THEME ||--o| THEME_TURN : "is switched, and seen turn, in"
+    THEME }o--o| EVENT : "is in force during"
+    THEME }o--o{ ARC : "is in force with, or after"
     EVENT ||--o| EVENT_RUN : "is counted in"
     EVENT_RUN ||--o{ ATTENDANCE : "holds, one for a character"
     EVENT ||--o| HERALD : "places while it runs"
@@ -78,11 +80,12 @@ erDiagram
     CHRONICLE ||--o{ GIFT : "promises, then pays"
     HEADLINE }o--o| ARC_RUN : "is written by rule for"
     HEADLINE }o--o| STORY_RECORD : "is written by rule for"
+    HEADLINE }o--o| THEME : "is written by rule for"
     PLACE }o--o| WORLD_CHANGE : "is kept from, by a person"
 ```
 
-`PLACE`, `SETTING` and `THEME` have no checked relation to any other entity: section 6 says what
-that means.
+`PLACE` and `SETTING` have no checked relation to any other entity: section 6 says what that
+means. A theme names the event and the arcs its time depends on (4.2).
 
 ## 2. Layers: where each entity lives and who writes it
 
@@ -150,8 +153,8 @@ it answers: "what has a person decided is true, and where?"
 | `title` | text | yes | 1 to 80 characters | One line of up to 80 characters. |
 | `summary` | text | yes | 1 to 300 characters | One or two sentences an agent can skim: one line of up to 300 characters. |
 | `text` | text | yes | 1 to 8000 characters | The content itself, up to 8000 characters. |
-| `starts` | text | no | its type only | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it. |
-| `ends` | text | no | its type only | Events and arcs: when it ends. An event that does not repeat is ended by the clock then. |
+| `starts` | text | no | its type only | Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it. |
+| `ends` | text | no | its type only | Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then. |
 | `planets` | list of text | no | up to 12 of them; each: the shape `planet`: `^[a-z0-9_]{2,32}$` | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
 | `sides` | list of one of a list | no | up to 3 of them; each: `rebel`, `imperial`, `neutral` | A theme, a server event or an arc: the sides it is for, such as ["rebel"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance. |
 | `levels` | fields of its own | no | its own fields, in the rows below | A theme, a server event or an arc: the levels it is for, such as {"min": 20, "max": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance. |
@@ -251,8 +254,9 @@ No field of its own: a save refuses any field in `data`.
 <!-- /fields:setting -->
 
 3. **Life.** The common one. Nothing ends it but a person.
-4. **Relations.** None that is checked. `everyoneKnows` (`packages/core/voice-world.ts`) makes a
-   theme depend on it: section 9, G11.
+4. **Relations.** None that is checked. A theme no longer depends on it: a character that answers
+   by itself is told the themes in force where it stands whether or not a setting applies there
+   (`everyoneKnows`, `packages/core/voice-world.ts`; #486).
 5. **In the game.** Nothing. With the game master off, nothing remains.
 6. **Told.** `lore`: under SETTING, its title and its **whole text**. `situation`: only a setting
    written for some planets, and of it the **summary**; one for everywhere is not in `situation`.
@@ -265,28 +269,88 @@ its own heading, in every `situation`. And a theme with no time behaves as a set
 
 ### 4.2 `theme`
 
-1. **What it is for.** As it is described: "a tone or subject running for a while; colours every
-   story" (`CONTENT_KIND_HELP`, `packages/core/content.ts`). The question it is meant to answer:
-   "what is true now, that was not always?"
+1. **What it is for.** What is true now, and was not always: "a tone or subject that is true now:
+   told only while it is in force" (`CONTENT_KIND_HELP`, `packages/core/content.ts`). A setting is
+   what is always true; a theme is what is true now, and its time is what tells the two apart.
 2. **Fields.**
 
 <!-- fields:theme -->
-Takes `planets` (where it applies), and `sides` and `levels` (who it is for).
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A save refuses a field of `data` that is not in this table.
 
-No field of its own: a save refuses any field in `data`.
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force. |
+| `data.schedule.maxDays` | whole number | no | 1 to 365 | An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows). |
+| `data.schedule.follows` | list of fields of its own | no | up to 6 of them | It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named. |
+| `data.schedule.follows[].arc` | list of text | yes | 1 to 6 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | - |
+| `data.schedule.follows[].outcomes` | list of text | no | up to 8 of them; each: the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | - |
+| `data.schedule.follows[].afterDays` | whole number | no | 0 to 365 | Days more. |
+| `data.schedule.during` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is. |
+| `data.schedule.with` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | A theme: the id of an arc of the lore; the theme is in force while that arc runs. |
+| `data.schedule.until` | fields of its own | no | its own fields, in the rows below | A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer. |
+| `data.schedule.until.kind` | one of a list | yes | `resource` | - |
+| `data.schedule.until.type` | text | yes | the shape `resourceType`: `^[A-Za-z0-9_]{1,60}$` | The resource type's name as the resource report gives it, such as Oxaxis. |
+| `data.schedule.until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Gone from this planet; left out, from every planet. |
+| `data.schedule.until.days` | whole number | no | 1 to 21 | Days left or fewer; left out, gone. |
+| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
+| `data.headlines` | fields of its own | no | its own fields, in the rows below | A theme: what the news says when it comes into force and when it goes out of it. Both optional; without one, nothing is said. |
+| `data.headlines.begins` | text | no | 1 to 200 characters | The headline when the theme comes into force: one line of up to 200 characters. |
+| `data.headlines.ends` | text | no | 1 to 200 characters | The headline when it goes out of force: one line of up to 200 characters. |
 <!-- /fields:theme -->
 
-3. **Life.** The common one. **It has no time**: `lore`, `situation` and a character that answers
-   by itself list every approved theme, and the `starts` and `ends` a theme can hold are read by
-   nothing. An approved theme is told until a person archives it. The words of when a theme takes
-   are written and tested (`WHEN_WORDS`, `checkWhen` and `inForce` in `packages/core/when.ts`:
-   `repeat`, `during`, `with`, `follows`, `maxDays`, `until`), and **no save and no read calls
-   them for a theme** (G1): a theme's `data` takes no field, so a `schedule` on one is refused.
-4. **Relations.** None that is checked.
-5. **In the game.** Nothing.
-6. **Told.** `lore`: under THEMES, title, **summary** and id. `situation`: every theme that applies
-   on the character's planet, its summary. A character that answers by itself: title and summary,
-   after the settings, and **only when at least one setting applies there**.
+3. **Life.** The common one for its state, and a time (D3). **A theme is in force when it is in
+   the lore (approved or active), switched on, its time has come, and there is room for it**:
+
+   - **Its time** is its `starts` and `ends` and the words of its `schedule`, all of which must
+     hold at once: every year (`repeat`: the window from `starts` to `ends` comes back by itself;
+     one over the new year is one window), during an event (`during`: exactly while that event is
+     in force), with an arc (`with`: while it runs or is paused), after an arc (`follows`, with
+     `afterDays`, and `maxDays`: from the day it ended with one of the named outcomes, for so many
+     days), until a fact of the game (`until`: out of force while a resource type is gone, or has
+     so few days left). No time written: always, as a setting is. Checked by `checkWhen` on every
+     save; the event and the arcs it names are checked against the lore on save when they exist
+     and on approval that they do (`themeProblemsIn`, `packages/core/themes.ts`). Answered by
+     `inForce` (`packages/core/when.ts`), the one function every reader of a time asks. **A
+     condition that cannot be read is never taken for true**: a theme whose schedule no longer
+     passes, whose event or arc nobody could look up, or whose fact has no reading (the resource
+     report has none) is not in force, and the page and the clock's line say why.
+   - **Its switch**, On and Off, is a person's, on the Lore page and the Roadmap (`POST
+     /api/content/<id>/switch`). Off takes it out of force at once and keeps its time and its
+     text; On brings it back with its time unchanged. It is not a state and not a field of the
+     entry (a save would be a new version): it is the record `theme_turn` (5.12). A theme never
+     switched is on. No tool of an agent's switches a theme. Archiving is for a theme that is not
+     wanted any more.
+   - **How many at once.** At most `themesAtOnce` themes in force on one planet (3 unless set;
+     1 to 50; the Roadmap page sets it). A theme for everywhere counts on every planet. Over it,
+     the ones that began first stay: those the clock already saw in force, by when it saw them
+     turn, then by when their time came. One that waits is not in force, and says which hold its
+     place (`standings`, `packages/core/themes.ts`).
+
+   In force is computed on each read and stored nowhere. **The clock** (`clockThemes`, each
+   minute, after the arcs and the events) writes what it saw: each turn into force and out of it is
+   one line in the activity with what turned it (its date, the event, the arc, a fact of the game,
+   a person, the number at once, the lore), written once even when two clocks run in the same
+   minute; and the theme's headline for that turn, when it has one. A turn that only the reading
+   made (into or out of "cannot be read") and a theme a person took out of the lore get the line
+   and no headline. **The one state the clock writes is `ended`**, when a theme's time cannot come
+   again: its `ends` has passed and it does not repeat, the days after the arc it follows are over,
+   the arc it went with is over, or the arc it follows ended in a way it does not follow. A theme
+   that repeats, one during an event and one until a fact stay approved between their times.
+4. **Relations.** `schedule.during` names an event, `schedule.with` and `schedule.follows` name
+   arcs (section 6).
+5. **In the game.** Nothing. A theme is words told to agents and nothing else: it places nothing,
+   so out of force, switched off, or with the game master off, nothing of it remains in the game.
+   A season that needs characters, objects or weather is a theme and an arc with the same time.
+   Its two headlines are news (5.7) and reach the NewsNet terminals as every headline does.
+6. **Told.** Only a theme in force, on its planets. `lore`: under THEMES, title, until when (where
+   its time has an end), **summary** and id; one whose time begins within seven days is told as
+   `coming:` with its dates, so that a story can lead into it; `(none in force)` when the lore has
+   themes and none is in force. `situation`: the themes in force where the character is,
+   `theme: <title> (until …): <summary>`, and `coming theme:` for one that begins within seven days;
+   one for other sides or levels than the character's is left out (section 7, #496).
+   A character that answers by itself: the themes in force where it stands, title and summary,
+   after the settings, **whether or not a setting applies there**. A theme with no time is told
+   exactly as before it had one.
 
 ### 4.3 `event` (a server event)
 
@@ -323,8 +387,8 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `data.attendance.reward.kind` | one of a list | yes | `badge`, `static_item` | - |
 | `data.attendance.reward.name` | text | yes | its type only | One of the game's tokens an event pays. |
 | `data.attendance.reward.count` | whole number | no | 1 to 50 | How many each attendee gets; 1 for a badge. |
-| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. |
-| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
+| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force. |
+| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
 <!-- /fields:event -->
 
 3. **Life.** The common one for its state. Whether it is in force is computed on each read and
@@ -530,24 +594,24 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `data.outcomes[].id` | text | yes | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | Such as "held". |
 | `data.outcomes[].label` | text | yes | 1 to 60 characters | What the news says: one line of up to 60 characters. |
 | `data.audience` | text | no | 1 to 200 characters | An arc: a line of who it is for, up to 200 characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels. |
-| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. |
+| `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force. |
 | `data.schedule.startBy` | date and time | no | its type only | Not started by then, it is missed. |
-| `data.schedule.maxDays` | whole number | no | 1 to 365 | It ends after that many days at the latest. |
+| `data.schedule.maxDays` | whole number | no | 1 to 365 | An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows). |
 | `data.schedule.players` | fields of its own | no | its own fields, in the rows below | Characters online: min, max or both. |
 | `data.schedule.players.min` | whole number | no | 0 to 10000 | At least. |
 | `data.schedule.players.max` | whole number | no | 0 to 10000 | At most. |
 | `data.schedule.players.minutes` | whole number | no | 0 to 1440 | For that long. |
-| `data.schedule.follows` | list of fields of its own | no | up to 6 of them | It follows other arcs. |
+| `data.schedule.follows` | list of fields of its own | no | up to 6 of them | It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named. |
 | `data.schedule.follows[].arc` | list of text | yes | 1 to 6 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | - |
 | `data.schedule.follows[].outcomes` | list of text | no | up to 8 of them; each: the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | - |
 | `data.schedule.follows[].afterDays` | whole number | no | 0 to 365 | Days more. |
 | `data.schedule.notWith` | list of text | no | up to 12 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | Arcs it does not run with. |
-| `data.schedule.during` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of an event of the lore it runs during. |
+| `data.schedule.during` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is. |
 | `data.schedule.endsWithEvent` | true or false | no | its type only | It ends when that event ends. Needs during. |
 | `data.schedule.hold` | fields of its own | no | its own fields, in the rows below | It stands still while few are online. |
 | `data.schedule.hold.playersBelow` | whole number | yes | 1 to 10000 | Fewer characters online than this. |
 | `data.schedule.hold.minutes` | whole number | no | 0 to 1440 | For that long. |
-| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event: its window (starts to ends, both needed, shorter than a year) comes back each year by itself, and it is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
+| `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
 | `data.pattern` | fields of its own | no | its own fields, in the rows below | An arc written once for every new resource type that fits; its words hold the slots {type} {class} {planet} {x} {z} {density}. No schedule and no dates. |
 | `data.pattern.classes` | list of text | yes | 1 to 20 of them; each: the shape `resourceClass`: `^[a-z0-9_]{2,64}$` | - |
 | `data.pattern.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Only types on this planet. |
@@ -795,8 +859,8 @@ stateDiagram-v2
 | | |
 |---|---|
 | For | "What would a player on this planet read as news today?" |
-| Fields | The three above, and `sourceKind` (`arc`, `story`, `operator`, `agent`, `resources`), `sourceId`, `key`, `state`, `expires` |
-| Life | Written by rule when an arc starts, a phase ends, a count passes half, an arc expires, a story is done (`report`, `packages/core/news.ts`) and from the resource report (`packages/core/resource-news.ts`); by a person on the News page; by an agent, which waits for a person. It stops being news at `expires` |
+| Fields | The three above, and `sourceKind` (`arc`, `story`, `operator`, `agent`, `resources`, `theme`), `sourceId`, `key`, `state`, `expires` |
+| Life | Written by rule when an arc starts, a phase ends, a count passes half, an arc expires, a story is done (`report`, `packages/core/news.ts`), when a theme comes into force or goes out of it and has a headline for that turn (written by a person, or by the Writer and approved with the theme: `clockThemes`, `packages/core/themes.ts`), and from the resource report (`packages/core/resource-news.ts`); by a person on the News page; by an agent, which waits for a person. It stops being news at `expires` |
 | In the game | The planet's edition on its NewsNet terminals: the newest 6, sent by `syncNewsNow` with the bridge verb `news` (`gm_bridge.java:798-830`) and shown by `gm.gm_news` in front of the game's war headline (`dsrc/script/gm/gm_news.java:26-36`). Game memory only: sent again after a restart. With the game master off, the last edition stays until the game restarts, then the game's own headline shows |
 | Told | `situation`: the edition for the character's planet. A character that answers by itself: the same |
 
@@ -860,6 +924,17 @@ Not stored: built on each read from the ended arc runs on a planet, the newest 3
 without the cancelled and those that left canon (`happenedHere`, `packages/core/voice-world.ts`;
 the numbers are the setting `voice:past`). Told only to a character that answers by itself.
 
+### 5.12 A theme's switch and its last turn (`theme_turn`)
+
+| | |
+|---|---|
+| For | "Has a person switched this theme off, and what did the clock last see of it?" |
+| Fields | `theme` (its id), `switched` (`on` or `off`), `switched_by`, `switched_at`, `force` (`in` or `out`: what the clock last saw), `since` (when it saw it turn), `cause` (what turned it, in a word: `date`, `event`, `arc`, `fact`, `person`, `limit`, `lore`, `unknown`), `why` (the same in a sentence, as the activity has it), `updated`. A theme with no row is on and was never seen in force |
+| Written by | A person's switch (`switchTheme`, on the Lore page and the Roadmap: a line in the activity by `operator`), and the clock (`turnTheme`, only while the row still says what it was read as, so two clocks write one turn; `noteTheme`, when a theme that stays out is out for another reason) |
+| Relations | The theme. In force is never stored here as the truth: it is computed on each read (4.2) |
+| In the game | Nothing |
+| Told | Not told to agents. The Lore page and the Roadmap show the switch, who set it and when |
+
 ## 6. Relations: what is checked, and what happens when one end goes
 
 | From | Field | To | Checked when | When the far end is archived or sent back to draft |
@@ -873,7 +948,10 @@ the numbers are the setting `voice:past`). Told only to a character that answers
 | An arc's run, roadmap entry, world changes, ledger, payouts | `arc` | The arc | Always: they are made from it | The run ends `out_of_canon` at the next tick, its world changes are taken out, it is disarmed. Payouts already queued are still paid |
 | An event's run | `event`: the event's id, or `<id>@<year>` | The event | Always | The run closes and nobody is paid; the same when a person ends the event before its end. Ended by the clock: it closes at its window's end and pays |
 | A story run | `content`, `version` | The story | When it starts: approved | Nothing: the run plays its own copy |
-| A headline | `sourceKind`, `sourceId` | An arc, a story | Never | Nothing: it stays news for its days |
+| A headline | `sourceKind`, `sourceId` | An arc, a story, a theme | Never | Nothing: it stays news for its days |
+| A theme | `schedule.during` | An event | On save, when it exists, that it is an event; on approval, that it exists and is not archived (`themeProblemsIn`, `packages/core/themes.ts`) | The event is not in force: neither is the theme. Its approval is refused while it is so |
+| A theme | `schedule.with`, `schedule.follows[].arc` | An arc | The same, that it is an arc, and that a `follows` names its outcomes | The arc does not run: the theme is not in force; once the arc is over, the theme that went with it is ended by the clock |
+| A theme's record (`theme_turn`) | `theme` | The theme | Always | Kept: the switch holds if the theme comes back into the lore. A theme taken out of the lore goes out of force with a line in the activity |
 
 **Names of the game's.** On save, each of these is looked up in the game (`draftRefs`,
 `packages/core/content-check.ts`; the driver answers from the tables its tools are checked
@@ -913,7 +991,7 @@ Two other fields say who, and neither is who may see an entry:
 | `story` | `data.for` | One character's first name | Nobody: it is printed ("Written for …") |
 | `story` | `data.level` | A level, 1 to 90 | The service, for the rewards only |
 
-**When** has one vocabulary in the code and two kinds that are read by it. The words, the kinds
+**When** has one vocabulary in the code and three kinds that are read by it. The words, the kinds
 that take each, the shared check and the one answer are in `packages/core/when.ts` (`WHEN_WORDS`,
 `checkWhen`, `inForce`); an arc's own words and its check stay in `packages/core/schedule.ts`,
 which calls the shared check first.
@@ -923,7 +1001,7 @@ which calls the shared check first.
 | `event` | `starts`, `ends`, and `data.schedule`: `repeat` | `checkWhen`, on every save | `inForce`: `lore`, `situation`, the holiday sync, the attendance sync, the clock's end, the Lore list, the Roadmap; an arc's `during` |
 | `arc` | `starts`, `ends`, and `data.schedule`: the shared `repeat`, `during`, `follows`, `maxDays`; its own `endsWithEvent`, `startBy`, `players`, `notWith`, `hold` | `checkSchedule`: `checkWhen`, then its own words | The arc clock, through `Condition` |
 | An arc's phase | `days`, `count`, `atLeastDays`, `until` (a fact of the game: `kind: resource`) | `checkArc` | `phaseOver` |
-| `theme` | `starts`, `ends` may be saved. `checkWhen` and `inForce` take a theme's words (`repeat`, `during`, `with`, `follows`, `maxDays`, `until`) | Nothing: a theme's `data` takes no field, so a `schedule` on one is refused (`KIND_DATA_FIELDS`) | Nothing (G1) |
+| `theme` | `starts`, `ends`, and `data.schedule`: `repeat`, `during`, `with`, `follows`, `maxDays`, `until` | `checkWhen`, on every save; the names it holds against the lore (`themeProblemsIn`) | `inForce`, through `standings` (`packages/core/themes.ts`): `lore`, `situation`, a character that answers by itself, the themes' clock, the Lore list, the Roadmap |
 | Every other kind | `starts`, `ends` may be saved | Nothing | Nothing: `inForce` answers "in force" while it is in canon |
 
 A condition that cannot be read is never taken for true: `inForce` answers "unknown" with the
@@ -953,7 +1031,7 @@ flowchart LR
 | Arrow | Carried by | Code that runs it | By | Where it is broken or done by hand |
 |---|---|---|---|---|
 | 1 to 2 | A draft entry | `draft` (`gm.ts`), `POST /api/content`, `checkDraft` | A person, the Writer, an agent | Works |
-| 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | **A theme has no time (G1).** An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
+| 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | A theme is in force by its time and its switch, and ended by the clock when its time cannot come again (`clockThemes`). An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
 | 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
 | 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12)**. Who and where it is for is held by the service (`scope`, #496) |
 | 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
@@ -961,7 +1039,7 @@ flowchart LR
 | 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
 | 8 to 9 | A story run's step; an attendance row; a ledger line | `storyrun.ts`; `events.ts`; the `complete` event in `gm.ts` | A rule | **A playable story's completion is not in an arc's ledger (G4). A phase's count is moved only by `arc action=count` (G3)** |
 | 9 to 10 | The run's phase; payouts; headlines; the outcome | `tickArcs`, `advanceArc`, `queuePayouts`, `payNow`, `report` | A rule | Works once a count is in |
-| 10 to 3 | An outcome that another arc follows; next year's draft | `followersStarted`, the `follows` condition; `yearlyDrafts` | A rule, then a person approves the draft | Works for arcs written and armed before. **A theme cannot follow an outcome (G1)** |
+| 10 to 3 | An outcome that another arc follows; next year's draft | `followersStarted`, the `follows` condition; `yearlyDrafts` | A rule, then a person approves the draft | Works for arcs written and armed before, and for a theme that follows an outcome |
 | 10 to 5 | What happened here | `happenedHere` | A rule | Told only to a character that answers by itself, and of arcs only (G15) |
 | 11 to 3 | A resource fact | `phaseOver` with `ResourceFacts` | A rule | **Only as a phase's end, and only resources (G8)** |
 | 11 to 1 | A pattern's draft | `draftPatternsOnce` | A rule, then a person approves | Works |
@@ -971,7 +1049,7 @@ flowchart LR
 
 | | Finding | Where it is seen |
 |---|---|---|
-| G1 | **A theme has no time.** It is told from approval until a person archives it; its `starts` and `ends` are read by nothing. The check and the answer for a theme's words exist (`checkWhen`, `inForce`), and nothing calls them for a theme | `lore` and `situation` in `gm.ts`; `everyoneKnows`; `KIND_DATA_FIELDS.theme` has no field |
+| G1 | **Closed (#486): a theme has a time.** It is in force by its dates, its season each year, an event, an arc or a fact of the game, and a person switches it on and off without archiving it (4.2) | `standings` and `clockThemes`, `packages/core/themes.ts` |
 | G2 | **Closed (#495): an event repeats and ends.** `schedule.repeat` brings its window back each year, and the clock sets a past event to `ended` (4.3) | `inForce`, `packages/core/when.ts`; `endOver`, `packages/core/when-clock.ts` |
 | G3 | **A phase's count is moved only by an agent or a person** (`arc action=count`). `counts` is free words; no event of the game moves it | `gm.ts`, the `count` action |
 | G4 | **A playable story has no tie to an arc.** A phase cannot name the stories that belong to it, and a story run's completion writes no ledger line: only an agent's own `chronicle` with `arc=` does | `storyrun.ts` holds no arc; the `complete` event in `gm.ts` |
@@ -981,8 +1059,8 @@ flowchart LR
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
 | G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
 | G10 | **Closed (#494): a field in `data` that the kind does not have is refused**, for every kind, by name (section 3). Left of it: an entry saved before keeps such a field until a person takes it out, and the two fields the service writes (`seen`, `from`) are taken with any shape. The check and the placement of a cast entry read `data.mobile` (`worldRefs`, `packages/core/names.ts`; `putIn`, `drivers/swg-source/gm.ts`), and `data.creature` is refused with that name | `checkContent`, `packages/core/content.ts`; `tests/generated.test.ts` holds the tables to what a save takes |
-| G11 | **A setting and a theme differ only in how much of their text is sent**, and nothing on the form says so. A theme is not told to a character that answers by itself unless a setting applies there | 4.1, 4.2; `everyoneKnows` |
-| G12 | **The setting is in three places**: the kind, a theme with no time, and one line of the configuration | `main.ts:317`; `lore` and `situation` in `gm.ts` |
+| G11 | **A setting and a theme differ in how much of their text is sent**, and nothing on the form says so. (Closed by #486: a theme in force is told to a character that answers by itself whether or not a setting applies there) | 4.1, 4.2; `everyoneKnows` |
+| G12 | **The setting is in three places**: the kind, a theme with no time (always in force), and one line of the configuration | `main.ts:317`; `lore` and `situation` in `gm.ts` |
 | G13 | **The end of an arc proposes nothing.** What follows exists only if a person wrote and armed it before | No code |
 | G14 | **Three things are called a story**: the lore's playable story, one character's story record, and a story's run | 4.6, 5.8, 5.9 |
 | G15 | **What happened here knows arcs only**, and only characters that answer by themselves are told | `happenedHere` |
@@ -1082,10 +1160,9 @@ checked by one function and read by one clock. Six words:
 An arc alone keeps the words that belong to something that starts once and can be missed:
 `startBy`, `players`, `notWith`, `hold`.
 
-**What of it is built (#495).** The words, the split check and the one answer
-(`packages/core/when.ts`), an event's `repeat`, and the clock's `ended` for an event (4.3, section
-7). `inForce` and `checkWhen` take a theme's column of the table, with tests; a theme's save, its
-reads, its switch and its place on the Roadmap are #486, which calls them and writes no second
+**Built.** The words, the split check and the one answer (`packages/core/when.ts`), an event's
+`repeat`, and the clock's `ended` for an event (#495, 4.3, section 7). A theme's save, its reads,
+its switch, how many at once and its place on the Roadmap (#486, 4.2), which call them: no second
 check and no second clock.
 
 - **In force is computed, not stored**, for a theme and an event: approved, and its time has come.
@@ -1102,8 +1179,8 @@ check and no second clock.
   alike.
 - **A person's switch is not part of when.** An arc has "on the roadmap" (armed, disarmed). #486
   gives a theme On and Off. They are the same idea on the same page: a person's yes for the clock.
-  They do not share a table. Where a theme's switch is kept is #486's to say: it is a record, not
-  a field of the entry, because a save of an approved entry is a new version.
+  They do not share a table. A theme's switch is the record `theme_turn` (5.12), not a field of
+  the entry, because a save of an approved entry is a new version.
 - **Why.** Three kinds have a time and three ways of writing it (section 7), one of which reads
   nothing (G1) and one of which cannot repeat (G2).
 - **Cost.** No store migration: `starts` and `ends` are columns and `schedule` is in `data`. The
@@ -1140,7 +1217,7 @@ check and no second clock.
 | Kind | Enough to drive the game? | What changes |
 |---|---|---|
 | `setting` | Yes: it is words | One rule for how much is told, said on the form: the summary with every `situation` on its planets, the whole text when `lore` is read and to a character that answers. An empty `data`: anything in it is refused |
-| `theme` | No: it has no time | D3 and #486. A theme is told to a character that answers whether or not a setting applies (G11). An empty `data` but for its `schedule` and its two headlines |
+| `theme` | Yes, since #486: it has a time | D3, built. A theme is told to a character that answers whether or not a setting applies (G11). An empty `data` but for its `schedule` and its two headlines |
 | `event` | Nearly | `repeat` and an end by the clock (D3). An unknown field in `data` is refused. Not added: world changes of its own; decorations beyond the game's holiday are an arc `during` it |
 | `cast` | Nearly | An unknown field in `data` is refused (G10). A story's scene may name a cast entry by `id`, as a world change does (G7) |
 | `place` | Yes | Nothing. A step and a world change keep their own point: a story in play must not move because a place was edited. The form may fill a point from a place |
@@ -1400,7 +1477,7 @@ client or the game's database.
 |---|---|---|---|---|---|
 | 1 | #494 | An unknown field in `data` is refused for every kind. **Built** (section 3) | D5 | G10 | First: it is small, and every later change adds its fields to `KIND_DATA_FIELDS`, or a save refuses them |
 | 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock. **Built** (4.3, 5.6, section 7) | D3 | G2, half of G1 | After 1. Before 3 |
-| 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
+| 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap rows. **Built** (4.2, 5.12) | D3 | G1 | After 2 |
 | 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more. **Built** (section 7) | D2 | G6 | After 1. Beside 2 and 3 |
 | 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
 | 6 | #497 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
@@ -1452,11 +1529,11 @@ client or the game's database.
 | Question | Answer |
 |---|---|
 | Where is the lore kept? | The store, table `content`, every version in `content_history` |
-| Where are the records kept? | The store: `arc_run`, `arc_log`, `arc_schedule`, `world_change`, `participation`, `payout`, `gift`, `event_run`, `attendance`, `news`, `story`, and the key-value rows of a story's run |
-| What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed. Whether an event is in force is computed from its dates on each read: an event that ended meanwhile is set to `ended` at the first tick, its holiday stopped and its attendance closed at its end |
+| Where are the records kept? | The store: `arc_run`, `arc_log`, `arc_schedule`, `world_change`, `participation`, `payout`, `gift`, `event_run`, `attendance`, `theme_turn`, `news`, `story`, and the key-value rows of a story's run |
+| What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed. Whether an event is in force is computed from its dates on each read: an event that ended meanwhile is set to `ended` at the first tick, its holiday stopped and its attendance closed at its end. So is a theme: what turned while the service was down is one line each at the first tick, and its switch is kept |
 | What survives a restart of the game? | Everything in the store. In the game: quests in journals, waypoints, the war score, the login message. Everything placed, the weather, the holiday list, the NewsNet editions and the map entries are put back by the service within a minute of the game being up ([nothing placed is saved](../knowledge/nothing-placed-is-saved.md)) |
 | What is in the client or the game's database? | Nothing of ours |
-| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON; D6 adds fields and values and no table. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, which is a record of that issue's own, as an event's run is (5.6) |
+| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON; D6 adds fields and values and no table. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, the record `theme_turn` of that issue's own (store migration 45; 5.12), as an event's run is (5.6) |
 
 The whole design, with every lifecycle in full, is [game-master.md](game-master.md); this document
 is its model of the content. The same model drawn against the game's systems is in

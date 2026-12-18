@@ -23,9 +23,10 @@ export interface KindFields {
    */
   service?: Readonly<Record<string, string>>;
   /**
-   * A field several kinds share, of which this kind takes some of its own fields and is refused the rest. A server
-   * event's `schedule` holds the words of when an event takes (`WHEN_WORDS`, when.ts): `repeat`. The check of the
-   * words is `checkWhen`; this is what the field tables and the pages say of it.
+   * A field several kinds share, of which this kind takes some of its own fields and is refused the rest. The
+   * `schedule` of a theme, a server event and an arc holds the words of when that kind takes (`WHEN_WORDS`, when.ts):
+   * an event `repeat` alone. The check of the words is `checkWhen`; this is what the field tables and the pages say
+   * of it.
    */
   only?: Readonly<Record<string, readonly string[]>>;
 }
@@ -37,7 +38,8 @@ export interface KindFields {
  */
 export const KIND_DATA_FIELDS: Readonly<Record<Exclude<ContentKind, "story">, KindFields>> = {
   setting: { fields: [] },
-  theme: { fields: [] },
+  // a theme's time (#486): the words of when a theme takes, and the two lines the news prints when it turns
+  theme: { fields: ["schedule", "headlines"], only: { schedule: wordsOf("theme") } },
   event: { fields: ["holiday", "attendance", "schedule"], only: { schedule: wordsOf("event") } },
   cast: { fields: ["mobile", "mood", "knows"] },
   place: {
@@ -51,6 +53,7 @@ export const KIND_DATA_FIELDS: Readonly<Record<Exclude<ContentKind, "story">, Ki
   arc: {
     fields: ["phases", "outcomes", "audience", "schedule", "pattern"],
     required: ["phases"],
+    only: { schedule: wordsOf("arc") },
     service: { from: "The pattern a drafted arc was filled from, with the resource type and its planet: {pattern, type, planet} (pattern.ts)." },
   },
 };

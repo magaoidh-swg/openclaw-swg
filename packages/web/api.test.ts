@@ -696,10 +696,71 @@ describe("the operator's actions", () => {
     expect(when("the-wake-0000")).toBeUndefined();
     expect(when("the-draft-0000")).toBeUndefined();
     expect(((await (await fetch(`${base}/api/content/the-fete-0000`)).json()) as { content: { when?: string } }).content.when).toBe("begins 2097-12-20");
-    // a theme's time is not read here yet
+    // a theme says how it stands (#486): with no time, always in force
     await store.saveContent({ ...checkContent({ kind: "theme", title: "A Theme", summary: "S", text: "X" }, "a-theme-0000"), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
     await store.setContentState("a-theme-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
-    expect(((await (await fetch(`${base}/api/content/a-theme-0000`)).json()) as { content: { when?: string } }).content.when).toBeUndefined();
+    expect(((await (await fetch(`${base}/api/content/a-theme-0000`)).json()) as { content: { when?: string } }).content.when).toBe("in force");
+  });
+
+  it("switches a theme off and on without archiving it, draws the themes on the Roadmap, sets how many at once, and approves no theme whose time names what is not there (#486)", async () => {
+    const { base, store } = await startWith(true);
+    const at = "2026-12-16T12:00:00.000Z";
+    const put = async (id: string, raw: Record<string, unknown>, approve = true) => {
+      await store.saveContent({ ...checkContent({ title: id, summary: "S", text: "X", ...raw }, id), author: "human" }, "operator", at);
+      if (approve) await store.setContentState(id, "approved", "operator", at);
+    };
+    await put("the-always-0000", { kind: "theme" });
+    await put("the-feast-0000", { kind: "theme", starts: "2097-03-01T00:00:00Z", ends: "2097-03-10T00:00:00Z", data: { headlines: { begins: "The feast begins." } } });
+    await put("a-setting-0000", { kind: "setting" });
+    const flip = async (id: string, body: unknown) => fetch(`${base}/api/content/${id}/switch`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    // only a theme has a switch; it takes true or false
+    const setting = await flip("a-setting-0000", { on: false });
+    expect(setting.status).toBe(400);
+    expect(((await setting.json()) as { error: string }).error).toMatch(/^Only a theme is switched on and off\. a-setting-0000 is /);
+    expect((await flip("the-always-0000", {})).status).toBe(400);
+    expect((await flip("no-such-0000", { on: false })).status).toBe(404);
+    // Off: out of force at once, its state, its time and its text kept, and a line in the activity with who did it
+    const off = (await (await flip("the-always-0000", { on: false })).json()) as { state: string; version: number; when?: string; theme?: { state: string; on: boolean; switchedBy?: string; time: string } };
+    expect(off).toMatchObject({ state: "approved", version: 1, when: "off: its time has come", theme: { state: "off", on: false, switchedBy: "operator", time: "always" } });
+    const lines = async () => (await store.calls({ tool: "lore", limit: 20 })).filter((c) => (JSON.parse(c.args) as { switch?: string }).switch).map((c) => `${c.role} ${c.client}: ${c.result}`);
+    expect(await lines()).toEqual(['operator web: the theme "the-always-0000" (the-always-0000) is switched off: off: its time has come']);
+    const listed = async () => (await (await fetch(`${base}/api/content?kind=theme`)).json()) as Array<{ id: string; when?: string; theme?: { state: string } }>;
+    expect((await listed()).find((c) => c.id === "the-always-0000")).toMatchObject({ when: "off: its time has come", theme: { state: "off" } });
+    expect((await listed()).find((c) => c.id === "the-feast-0000")).toMatchObject({ when: "begins 2097-03-01", theme: { state: "coming" } });
+    // On: back with its time unchanged
+    expect(((await (await flip("the-always-0000", { on: true })).json()) as { when?: string }).when).toBe("in force");
+    expect((await lines())[0]).toBe('operator web: the theme "the-always-0000" (the-always-0000) is switched on: in force');
+    expect((await store.getContent("the-always-0000"))?.version).toBe(1);
+
+    // the Roadmap: each theme with its spans in the year and how it stands; how many at once on one planet
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const view = (await (await fetch(`${base}/api/roadmap?year=2097`)).json()) as any;
+    expect(view.themesAtOnce).toBe(3);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const lane = (id: string) => view.themes.find((t: any) => t.id === id);
+    expect(lane("the-feast-0000")).toMatchObject({ title: "the-feast-0000", entry: "approved", state: "coming", on: true, words: "begins 2097-03-01", spans: [{ from: Date.parse("2097-03-01T00:00:00Z"), to: Date.parse("2097-03-10T00:00:00Z") }], next: [], open: false });
+    expect(lane("the-always-0000")).toMatchObject({ state: "in_force", words: "in force", time: "always", spans: [{}] });
+    expect(view.themes.map((t: { id: string }) => t.id)).not.toContain("a-setting-0000");
+
+    // how many at once: a person's setting, only where the web application may change settings
+    const schedule = (body: unknown) => fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect(await (await schedule({ themesAtOnce: 5 })).json()).toMatchObject({ themesAtOnce: 5, themesAtOnceMax: 50 });
+    expect((await store.settings()).themesAtOnce).toMatchObject({ value: "5", by: "operator" });
+    for (const bad of [0, 51, 2.5, "4"]) expect((await schedule({ themesAtOnce: bad })).status, String(bad)).toBe(400);
+    expect(((await (await fetch(`${base}/api/roadmap?year=2097`)).json()) as { themesAtOnce: number }).themesAtOnce).toBe(5);
+
+    // approval: the event and the arcs a theme's time names must be in the lore; a draft may name what is written later
+    await put("the-wait-0000", { kind: "theme", data: { schedule: { during: "no-such-event-0000" } } }, false);
+    const refused = await fetch(`${base}/api/content/the-wait-0000/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toBe('It was not approved: the time of "the-wait-0000" cannot be kept: 1. during names no-such-event-0000, and the lore has no event no-such-event-0000');
+    expect((await store.getContent("the-wait-0000"))?.state).toBe("draft");
+  });
+
+  it("refuses to change how many themes are in force at once where the web application may not change settings (#486)", async () => {
+    const { base } = await startWith(false);
+    const answer = await fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ themesAtOnce: 5 }) });
+    expect(answer.status).toBe(403);
   });
 
   it("shows a draft arc whose dates overlap an armed one with a warning on the Lore and Roadmap pages, never a refusal (#318)", async () => {
