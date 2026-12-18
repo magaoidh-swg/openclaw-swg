@@ -55,6 +55,12 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   phrase in `packages/core/ruleset.ts` (`allows` or `refuses`, naming the thing and not the verdict, so two
   lists read line against line), `webRuleset` sends them as `lines`, and `Mark` in
   `apps/web/src/pages/rules.tsx` draws the green tick or red cross with the word for a screen reader.
+  An agent's limits are the same (#468): each limit of a role is written with `never(…)` (a refusal: what
+  the agent may never do) or `within(…)` (a bound: what it does, and how far) in the driver's `roles.ts`,
+  `GET /api/modes` sends its `kind`, and `limitMarks` in `apps/web/src/lib/team.ts` turns it into the cross
+  or the tick. **A page never reads a verdict out of a sentence's words**: a sentence that holds both ("is
+  moved or healed; never killed") is two limits, and each driver's test fails on a limit that does not say
+  which it is (`limitProblems` in `packages/core/roles.ts`).
 
 ## The places a new page touches
 

@@ -27,6 +27,46 @@ import { switchedOffRefusal, TOOLS_UNREAD_REFUSAL, toolsMode, toolsOff, type Too
  */
 export type ActsOn = "anyone" | "test" | "nobody" | "asker";
 
+/**
+ * One of a role's limits in words, and which of two things it is (#468). A **refusal** is what the agent may never do:
+ * the service refuses the call, whatever a person would approve (`refusal` below, a driver's `more`, a role's `only`).
+ * A **bound** is what it does and how far: who it acts on, what it reads, what waits for a person. A page draws a
+ * cross beside the first and a tick beside the second, and guesses neither from the words.
+ */
+export interface RoleLimit {
+  kind: "refusal" | "bound";
+  /** One or two whole sentences. A refusal says what is never done; a bound says what is done. */
+  text: string;
+}
+/** A limit that is a refusal: what the agent may never do. */
+export const never = (text: string): RoleLimit => ({ kind: "refusal", text });
+/** A limit that is a bound: what the agent does, and how far. */
+export const within = (text: string): RoleLimit => ({ kind: "bound", text });
+/** A role's limits as the agent is told them: every sentence, in the role's order. */
+export const limitsText = (role: Pick<Role, "limits">): string => role.limits.map((l) => l.text).join(" ");
+
+/**
+ * What is wrong with the limits of these roles as they are written, for each driver's tests (#468): a limit that does
+ * not say which it is, one that is not whole sentences, a refusal that does not say what is never done, a bound that
+ * opens with what is never done, and a role that names nothing it may never do (the developer aside, which holds every
+ * tool) or nothing it does. Empty: every limit of every role says which it is.
+ */
+export function limitProblems(roles: readonly Role[]): string[] {
+  const problems: string[] = [];
+  for (const r of roles) {
+    for (const l of r.limits) {
+      const at = `${r.name}: "${l.text}"`;
+      if (l.kind !== "refusal" && l.kind !== "bound") problems.push(`${at} does not say whether it is a refusal or a bound`);
+      if (!l.text.trim() || !l.text.endsWith(".")) problems.push(`${at} is not a whole sentence`);
+      if (l.kind === "refusal" && !/\b(?:no|never|not|nothing|nobody|cannot|refused)\b/i.test(l.text)) problems.push(`${at} is a refusal that does not say what is never done`);
+      if (l.kind === "bound" && /^(?:no|never|nobody|nothing)\b/i.test(l.text)) problems.push(`${at} is a bound that opens with what is never done`);
+    }
+    if (r.tools !== "all" && !r.limits.some((l) => l.kind === "refusal")) problems.push(`${r.name} names nothing it may never do`);
+    if (!r.limits.some((l) => l.kind === "bound")) problems.push(`${r.name} names nothing it does`);
+  }
+  return problems;
+}
+
 export interface Role {
   /** Lower-case; the token variable is SWG_MCP_TOKEN_<NAME in upper case>. */
   name: string;
@@ -45,8 +85,11 @@ export interface Role {
    * the value the tool takes when the argument is left out.
    */
   only?: Readonly<Record<string, { arg: string; values: readonly string[]; absent?: string }>>;
-  /** Its limits in words, for people. Each one is code in the driver's `refusal`, or in `only`. */
-  limits: readonly string[];
+  /**
+   * Its limits in words, for people, each saying which it is (`never`, `within`). Each one is code in the driver's
+   * `refusal`, or in `only`.
+   */
+  limits: readonly RoleLimit[];
   /** What waits for a person, until the owner sets another on the Agents page or in the settings file. */
   policy: ApprovalPolicy;
   /**
@@ -338,7 +381,7 @@ export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: Role
       listed.length === tools.length
         ? `Your tools are ${listed.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles and do not exist for you: do not try to call them; say that it is another role's job.`
         : `Your tools are ${listed.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles, or are switched off on this server, and do not exist for you: do not try to call them; say that it is not yours to do here.`,
-      `Your limits, which this server enforces: ${role.limits.join(" ")} Who you may act on: ${role.actsText}`,
+      `Your limits, which this server enforces: ${limitsText(role)} Who you may act on: ${role.actsText}`,
       "",
       base.instructions ?? "",
     ].join("\n");

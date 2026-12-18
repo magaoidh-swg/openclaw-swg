@@ -29,7 +29,7 @@ const tool = (name: string, description = `What ${name} does.\nMore about ${name
 const TOOLS = ["look", "ticket", "tell", "grant", "heal", "scene", "code"].map((n) => tool(n));
 const WORDS = TOOLS.map((t) => ({ name: t.name, description: t.description }));
 
-const ROLE = { summary: "A made-up role.", purpose: "For the tests.", reads: "data", limits: ["A limit."], policy: "risky", acts: "anyone", actsText: "Anyone.", prompt: "You are a made-up agent." } as const;
+const ROLE = { summary: "A made-up role.", purpose: "For the tests.", reads: "data", limits: [{ kind: "bound", text: "A limit." }], policy: "risky", acts: "anyone", actsText: "Anyone.", prompt: "You are a made-up agent." } as const;
 const DEVELOPER: Role = { ...ROLE, name: "developer", title: "Developer", tools: "all", policy: "none" };
 const GAMEMASTER: Role = { ...ROLE, name: "gamemaster", title: "Game master", tools: ["look", "tell", "grant", "scene"] };
 const SUPPORT: Role = { ...ROLE, name: "support", title: "Support", tools: ["look", "ticket", "tell", "grant", "heal"], free: ["tell"], changes: "ticket", policy: "all" };

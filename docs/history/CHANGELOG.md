@@ -6,6 +6,20 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Agents page: limits as ticks and crosses the service names (#468)
+
+No store migration, no game change. What the service refuses is as before.
+
+- **An agent's Limits are a list of red crosses and green ticks.** A cross stands beside what the agent may
+  never do, a tick beside what it does and how far. Before, the page guessed a refusal from a sentence's
+  first word and drew a dash beside every other line.
+- **Each limit of a role now says which it is**, in the role itself (`never(…)`, `within(…)` in
+  `packages/core/roles.ts` and each driver's `roles.ts`); `GET /api/modes` sends each limit as
+  `{ kind, text }` in place of a sentence. A limit that held both ("is moved, healed or revived; never
+  killed") is two lines. An agent is told the same limits in the same order, in these sentences.
+- **A name's row lists the limits of its turns** in a few short lines (one answer, one player, the name in a
+  day, the game's events, a conversation) in place of one long sentence, and not while its form is open.
+
 ### The Rules page: Agents' tools (#427)
 
 The page for the choice the service has held since the entry below. No store migration, no game change.

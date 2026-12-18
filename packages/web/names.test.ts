@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -94,6 +94,33 @@ describe("the Turns page and a name answered here", () => {
   it("asks for each limit the service holds, in the service's ranges", () => {
     expect(LIMIT_WORDS.map((l) => l.key).sort()).toEqual(Object.keys(TURN_LIMITS_DEFAULT).sort());
     for (const l of LIMIT_WORDS) expect([l.min, l.max]).toEqual([...TURN_LIMITS_RANGE[l.key]]);
+  });
+
+  it("lists a name's limits as a few short lines, in place of one sentence (#468)", () => {
+    const name = { on: true, limits: { ...TURN_LIMITS_DEFAULT, seconds: 120, calls: 12, tokens: 200_000, perDay: 30, dayTokens: 0, eventsPerDay: 0, cost: 0, dayCost: 0, keepTurns: 6, summariseAfter: 20, idleHours: 0, keepDays: 30 } };
+    expect(nameLimitLines(name)).toEqual([
+      { key: "answer", mark: "yes", text: "One answer: at most 120 seconds, 12 tool calls, 200,000 tokens." },
+      { key: "player", mark: "yes", text: "One player: 30 answers in a day." },
+      { key: "conversation", mark: "yes", text: "A conversation: its newest 6 turns word for word, the older ones summarised past 20 turns; forgotten after 30 days unused." },
+    ]);
+    // the cents, the name's day and the hours away are said only when they are set
+    const held = { ...name, limits: { ...name.limits, cost: 25, dayTokens: 2_000_000, dayCost: 300, idleHours: 12 } };
+    expect(nameLimitLines(held).map((l) => l.text)).toEqual([
+      "One answer: at most 120 seconds, 12 tool calls, 200,000 tokens, $0.25.",
+      "One player: 30 answers in a day.",
+      "The name in a day: at most 2,000,000 tokens and $3.00.",
+      "A conversation: its newest 6 turns word for word, the older ones summarised past 20 turns or after 12 hours away; forgotten after 30 days unused.",
+    ]);
+    // the game's events, for an agent that takes them: a cross while they start nothing, a tick with how many
+    const kinds = [{ kind: "scene", label: "A line heard in a scene" }, { kind: "quest", label: "A finished quest" }];
+    expect(nameLimitLines(name, { events: true, kinds }).find((l) => l.key === "events")).toEqual({ key: "events", mark: "no", text: "The game's events start no turn (0 in a day)." });
+    const some = { ...name, limits: { ...name.limits, eventsPerDay: 40 } };
+    expect(nameLimitLines(some, { events: true, kinds }).find((l) => l.key === "events")).toEqual({ key: "events", mark: "no", text: "The game's events start no turn: none is chosen." });
+    expect(nameLimitLines({ ...some, events: ["quest"] }, { events: true, kinds }).find((l) => l.key === "events")).toEqual({ key: "events", mark: "yes", text: "The game's events (a finished quest): at most 40 turns in a day, while its agent is on." });
+    // a server whose own rules choose the events names none; a name switched off for tells still takes them
+    expect(nameLimitLines({ ...some, on: false }, { events: true }).find((l) => l.key === "events")?.text).toBe("The game's events: at most 40 turns in a day, while its agent is on; switched off for players' tells, events still reach it.");
+    // an agent that takes no events has no such line
+    expect(nameLimitLines(some).some((l) => l.key === "events")).toBe(false);
   });
 
   it("binds a name only to a mode the runner knows, as the service does", () => {
