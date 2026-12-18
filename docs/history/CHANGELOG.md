@@ -6,6 +6,7 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
 - **A planet's NewsNet edition is cleared when the game master is off (#394).** The edition stays in the game's memory and is sent again as before, and nothing is saved. The service clears it when it stops (a game that does not answer does not hold the stop), when a planet is switched off on the World page while its zone is up, and once at the start on each planet that is up and has no edition. A planet whose zone is down is not asked. A crash still leaves the edition until that zone restarts. No store migration, and no change to the game.
 
 ## Server 0.57.0

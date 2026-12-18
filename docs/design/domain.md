@@ -559,7 +559,8 @@ entry, a save, a copy or a tool's `kind` argument takes (`CONTENT_KINDS`).
   retired)`). No other entry changed.
 - **Refused**: a save of one (`checkContent`, by `retiredRefusal`, `packages/core/content.ts`), a
   copy (`POST /api/content/<id>/copy`), and any state but `archived` (`POST
-  /api/content/<id>/state`).
+  /api/content/<id>/state`). The refusal is one sentence: it names the kind and what to write
+  instead.
 - **Read**: the Lore page lists them under their own heading, "(retired)", and opens one read
   only, with its words and its history. Archived, it is in no read an agent makes.
 - **What is left of the idea**: a copy ("Tell it again", for every kind) and an arc pattern (4.10,
