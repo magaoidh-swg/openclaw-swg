@@ -245,7 +245,8 @@ function WriteHeadline({ onWritten }: { onWritten: () => void }) {
       <CardContent className="flex flex-col gap-3">
         <WriterMarks marks={marks}>
           <DescribeBox
-            form={() => ({ kind: "news", fields: newsReadBack(store.getState().draft) })}
+            kind="news"
+            fields={() => newsReadBack(store.getState().draft)}
             job="chat"
             tools={NEWS_TOOLS}
             run={writerRuns}
@@ -255,7 +256,6 @@ function WriteHeadline({ onWritten }: { onWritten: () => void }) {
             onUndoAll={() => store.getState().undoTurn()}
             placeholder="What happened, in a few words. For example: the harvest fair opens in Theed tomorrow, news on Naboo for three days."
             after="publish it yourself"
-            title="Writing a headline"
           />
           <form className="flex flex-col gap-3" onSubmit={submit}>
             <div className="flex flex-col gap-1">

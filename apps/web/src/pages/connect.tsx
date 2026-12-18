@@ -229,7 +229,7 @@ export function ConnectPage() {
               {made ? <KeyOnce made={made} onDone={() => setMade(undefined)} /> : null}
               {list.actions ? null : <ActionsOff />}
               {coding.length ? (
-                <div className="grid gap-3 lg:grid-cols-2">
+                <div className="grid gap-3 @min-[49rem]/main:grid-cols-2">
                   {coding.map((a) => {
                     const kind = keyKindOf(a);
                     const mode = modeList?.modes.find((m) => m.name === a.defined);

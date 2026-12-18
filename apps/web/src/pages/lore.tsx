@@ -607,7 +607,7 @@ function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: 
 function KindCard({ kind }: { kind: ContentKind }) {
   const words = KINDS[kind];
   return (
-    <Card className="lg:sticky lg:top-4 lg:order-last">
+    <Card className="@min-[49rem]/main:sticky @min-[49rem]/main:top-4 @min-[49rem]/main:order-last">
       <CardHeader>
         <CardTitle className="text-base first-letter:uppercase">{words.label}</CardTitle>
       </CardHeader>
@@ -753,12 +753,14 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   return (
     <WriterMarks marks={marks}>
     <SuggestingFields value={suggesting}>
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
       <KindCard kind={draft.kind} />
       <Card>
         <CardContent className="flex flex-col gap-4">
           <DescribeBox
-            form={() => ({ kind: store.getState().draft.kind, entry: id, fields: readBack(store.getState().draft) })}
+            kind={draft.kind}
+            entry={id}
+            fields={() => readBack(store.getState().draft)}
             job={draft.kind === "story" ? "story" : draft.kind === "arc" ? "arc" : "chat"}
             tools={tools}
             run={writerRuns}
@@ -768,7 +770,6 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
             onUndoAll={() => store.getState().undoTurn()}
             placeholder={id ? "What should change. For example: shorten the summary, and say the Hutts already know." : "What the entry is about, in a sentence or two. For example: a spice shortage on Tatooine, smugglers profit, the Hutts are nervous."}
             after="save it yourself"
-            title={id ? "Changing a lore entry" : "Filling in a lore entry"}
             onWriter={setWriter}
             onBusy={onBusy}
           />

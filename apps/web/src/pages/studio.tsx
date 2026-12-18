@@ -1,60 +1,21 @@
-// The studio: a chat with the authoring agent, which drafts content for the lore. What a person is making and the
-// model, its effort and thinking are chosen in the composer, for each conversation (#483); Settings holds the keys
-// and what a new one starts with.
-import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
-import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+// The studio: the conversation with the Writer at full width, and the list of the others. It is the one conversation a
+// person carries from page to page (#481, components/writer-provider.tsx): the panel beside every other page shows
+// the same thread, and the conversation opened here is the one the panel talks in after. What a person is making
+// and the model, its effort and thinking are chosen in the composer, for each conversation (#483); Settings holds
+// the keys and what a new one starts with.
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
-import { ChoiceProblem, MakingSelect, ModelMenu } from "@/components/composer-choice";
-import { Thread, type ThreadComponents } from "@/components/thread.aui";
+import { WriterThread } from "@/components/writer-thread";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { studio, type Conversation, type StudioInfo, type StudioSettings } from "@/lib/api";
-import { starting, switchJob, type ChatChoice } from "@/lib/chat-choice";
-import { NOTHING_CHOSEN } from "@/lib/composer-choice";
+import { studio, type Conversation } from "@/lib/api";
 import { ago } from "@/lib/format";
+import type { StoredMessage } from "@/lib/stored-thread";
 import { cn } from "@/lib/utils";
+import { useWriter } from "@/lib/writer";
 import { FeedbackBox } from "@/components/feedback";
-import { SeasonForm } from "./season-form";
-
-interface StoredPart {
-  type: string;
-  id?: string;
-  name?: string;
-  args?: Record<string, unknown>;
-  result?: string;
-  isError?: boolean;
-}
-
-interface StoredMessage {
-  n: number;
-  role: "user" | "assistant";
-  text: string;
-  parts: StoredPart[];
-  created: string;
-}
-
-/** A stored conversation as assistant-ui shows it: text, and each tool call with its result. */
-function toThread(messages: StoredMessage[]): ThreadMessageLike[] {
-  return messages.map((m): ThreadMessageLike => {
-    if (m.role === "user") return { role: "user", id: String(m.n), content: m.text };
-    const results = new Map(m.parts.filter((p) => p.type === "tool-result").map((p) => [p.id, p]));
-    const calls = m.parts
-      .filter((p) => p.type === "tool-call" && p.id && p.name)
-      .map((p) => ({
-        type: "tool-call" as const,
-        toolCallId: p.id as string,
-        toolName: p.name as string,
-        args: (p.args ?? {}) as never,
-        argsText: JSON.stringify(p.args ?? {}),
-        result: results.get(p.id)?.result ?? "",
-        isError: results.get(p.id)?.isError ?? false,
-      }));
-    return { role: "assistant", id: String(m.n), content: [...calls, { type: "text" as const, text: m.text }] };
-  });
-}
 
 /** Feedback on the Studio's replies in this conversation, newest first: what was asked and answered is kept with it. */
 function RepliesFeedback({ conversation, turns }: { conversation: string; turns: number }) {
@@ -90,139 +51,47 @@ function RepliesFeedback({ conversation, turns }: { conversation: string; turns:
   );
 }
 
-/** What the composer's controls of the open conversation read and change. Without the Settings there is nothing to choose from. */
-interface Composing {
-  choice: ChatChoice | undefined;
-  onChange: (c: ChatChoice) => void;
-  settings: StudioSettings | undefined;
-  /** Opens the season's form. */
-  season: () => void;
-}
-
-const ComposingContext = createContext<Composing>({ choice: undefined, onChange: () => undefined, settings: undefined, season: () => undefined });
-
-/** Beside the attach button: what the person is making. */
-function Making() {
-  const { choice, onChange, settings, season } = useContext(ComposingContext);
-  return settings ? <MakingSelect choice={choice} onChange={onChange} onSeason={season} jobs={settings.jobs} providers={settings.providers} /> : null;
-}
-
-/** Before the send button: the model of this conversation. */
-function Model() {
-  const { choice, onChange, settings } = useContext(ComposingContext);
-  return settings ? <ModelMenu choice={choice} onChange={onChange} providers={settings.providers} /> : null;
-}
-
-/** Under the composer: what stops a send. */
-function Problem() {
-  const { choice, settings } = useContext(ComposingContext);
-  return settings ? <ChoiceProblem choice={choice} providers={settings.providers} /> : null;
-}
-
-/** An empty conversation: the thread's own greeting, and under it what can be started from a form. */
-function Welcome() {
-  const { settings, season } = useContext(ComposingContext);
-  return (
-    <div className="aui-thread-welcome-root mb-6 flex flex-col items-start gap-3 px-2">
-      <p className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-2xl font-medium tracking-tight duration-200 motion-reduce:animate-none">How can I help you today?</p>
-      <Button variant="outline" size="sm" disabled={!settings} onClick={season}>
-        Write a season
-      </Button>
-    </div>
-  );
-}
-
-const THREAD: ThreadComponents = { Welcome, ComposerExtra: Making, ComposerEnd: Model, ComposerNote: Problem };
-
-function Chat({ conversation, initial, stored, onTurn, settings }: { conversation: string; initial: ThreadMessageLike[]; stored: unknown; onTurn: () => void; settings: StudioSettings | undefined }) {
-  const [choice, setChoice] = useState<ChatChoice | undefined>(() => (settings ? starting(stored, settings.jobs, settings.providers) : undefined));
-  useEffect(() => {
-    if (settings && !choice) setChoice(starting(stored, settings.jobs, settings.providers));
-  }, [settings, stored, choice]);
-  // Read when a message is sent, so changing it does not start the thread again.
-  const chosen = useRef<ChatChoice | undefined>(choice);
-  chosen.current = choice;
-  const body = useMemo(
-    () => ({
-      conversation,
-      get job() {
-        return chosen.current?.job ?? "chat";
-      },
-      // without a choice (the Settings could not be read) the Studio uses the job's model from Settings
-      get choice() {
-        return chosen.current && chosen.current.model.trim() ? { ...chosen.current, model: chosen.current.model.trim() } : undefined;
-      },
-    }),
-    [conversation],
-  );
-  const runtime = useDataStreamRuntime({
-    api: "/studio/chat",
-    protocol: "data-stream",
-    credentials: "same-origin",
-    body,
-    initialMessages: initial,
-    onFinish: onTurn,
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
-  });
-  // Write a season (issue #191, slice 7): the arc job is chosen for it, and the message is sent as the person's own.
-  const [seasonOpen, setSeasonOpen] = useState(false);
-  const season = (text: string) => {
-    if (!settings) return;
-    const arc = switchJob(choice ?? NOTHING_CHOSEN, "arc", settings.jobs, settings.providers);
-    chosen.current = arc;
-    setChoice(arc);
-    runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
-  };
-  return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <ComposingContext.Provider value={{ choice, onChange: setChoice, settings, season: () => setSeasonOpen(true) }}>
-        <Thread components={THREAD} />
-      </ComposingContext.Provider>
-      <SeasonForm open={seasonOpen} onOpenChange={setSeasonOpen} onSend={season} />
-    </AssistantRuntimeProvider>
-  );
-}
-
 export function StudioPage() {
   const { conversation } = useParams();
   const navigate = useNavigate();
-  const [info, setInfo] = useState<StudioInfo>();
+  const writer = useWriter();
+  const { info, turns, openConversation, gone } = writer;
   const [problem, setProblem] = useState<string>();
   const [list, setList] = useState<Conversation[]>([]);
-  const [initial, setInitial] = useState<{ id: string; messages: ThreadMessageLike[]; choice: unknown }>();
-  // counted up when a turn ends, so the replies to give feedback on are read again
-  const [turns, setTurns] = useState(0);
+  // the conversation of the address was read into the thread
+  const [opened, setOpened] = useState<string>();
 
-  const refresh = () => studio.conversations().then(setList, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
-  const [settings, setSettings] = useState<StudioSettings>();
+  // the list is read when the page opens and again when the Writer has ended an answer: a first ask names its conversation
   useEffect(() => {
-    studio.settings().then(setSettings, () => setSettings(undefined));
-  }, []);
+    studio.conversations().then(setList, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+  }, [turns, conversation]);
 
-  useEffect(() => {
-    studio.info().then(setInfo, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
-    void refresh();
-  }, []);
-
+  // The conversation the address names is the one the thread holds, here and in the panel after.
   useEffect(() => {
     if (!conversation) return;
     let current = true;
-    fetch(`/studio/conversations/${conversation}`, { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("That conversation no longer exists."))))
-      .then((d: { conversation: Conversation; messages: StoredMessage[] }) => current && setInitial({ id: conversation, messages: toThread(d.messages), choice: d.conversation.choice }))
-      .catch((e: unknown) => {
-        toast.error(e instanceof Error ? e.message : String(e));
-        navigate("/author", { replace: true });
-      });
+    void openConversation(conversation).then((found) => {
+      if (!current) return;
+      if (found) return setOpened(conversation);
+      toast.error("That conversation no longer exists.");
+      navigate("/author", { replace: true });
+    });
     return () => {
       current = false;
     };
-  }, [conversation, navigate]);
+  }, [conversation, openConversation, navigate]);
+  // Opened with no conversation named: the one the person is in, where there is one. And one that went while it was
+  // open here (deleted from another window, found out by asking in it) leaves its address.
+  const carried = writer.conversation;
+  const reading = writer.loading;
+  useEffect(() => {
+    if (!conversation && carried) navigate(`/author/${carried}`, { replace: true });
+    if (conversation && opened === conversation && !carried && !reading) navigate("/author", { replace: true });
+  }, [conversation, carried, opened, reading, navigate]);
 
   async function start() {
     try {
       const made = await studio.create("New conversation");
-      await refresh();
       navigate(`/author/${made.id}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -231,15 +100,12 @@ export function StudioPage() {
 
   async function remove(id: string) {
     await studio.remove(id).catch(() => undefined);
-    await refresh();
+    gone(id);
+    setList((now) => now.filter((c) => c.id !== id));
     if (id === conversation) navigate("/author");
   }
 
-  const turnEnded = () => {
-    void refresh();
-    setTurns((n) => n + 1);
-  };
-  const ready = initial && initial.id === conversation;
+  const ready = conversation !== undefined && writer.conversation === conversation && !writer.loading;
   return (
     <div className="grid min-h-0 flex-1 md:grid-cols-[18rem_1fr]">
       <aside className="flex min-h-0 flex-col gap-3 border-b p-3 md:border-r md:border-b-0">
@@ -285,8 +151,10 @@ export function StudioPage() {
         {conversation ? (
           ready ? (
             <>
-              <Chat key={initial.id} conversation={initial.id} initial={initial.messages} stored={initial.choice} onTurn={turnEnded} settings={settings} />
-              <RepliesFeedback conversation={initial.id} turns={turns} />
+              <div className="min-h-0 flex-1">
+                <WriterThread />
+              </div>
+              <RepliesFeedback conversation={conversation} turns={turns} />
             </>
           ) : (
             <p className="p-6 text-sm text-muted-foreground">Loading…</p>

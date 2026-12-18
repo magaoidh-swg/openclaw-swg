@@ -6,6 +6,55 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer's panel on every page (#481, step 1)
+
+Read this before you update a running server: nothing is to be set and no store is migrated, and two things
+behave differently after the update.
+
+- **An ask from a form is now a turn of your one conversation**, so it is listed on the Studio page and kept like
+  any other. In 0.52.0 to 0.54.0 each form's box had a conversation to itself that the Studio page did not list and the
+  Studio removed after a day. Those are still not listed and still removed a day after their last ask; no new one
+  is made.
+- **A turn on a form is given the conversation so far** (the newest 40 messages, `STUDIO_HISTORY_LIMIT`). In a
+  long conversation each ask on a form, and each **Suggest**, uses more tokens than it did from a box that started
+  empty. **New conversation** in the panel begins a short one.
+
+What a person sees:
+
+- **Ask the Writer**, at the top of the menu on every page of a server that has the Studio, opens the Writer's
+  panel: your conversation with the Writer beside the page you are on, with the Studio page's thread (Markdown,
+  tool calls, the Writer's thinking folded) and its composer (what you are making, the model, its effort and
+  thinking).
+- It is **one conversation**, carried from page to page and kept when you close the panel or reload. The Studio
+  page shows the same one at full width with the list of your others, and the one you open there is the one the
+  panel goes on in. **New conversation** in the panel begins another; the Studio makes it with its first ask.
+- From 1280 pixels of width the panel stands beside the page; on a narrower window it lies over the page (the
+  whole screen at a phone's width) until you close it. It is not on the Studio page.
+- **On a page with a form** of the Lore or the headline's form, the composer reads **This form**: the Writer sees
+  that form and fills it in, and a follow-up typed in the panel ("make it three phases") changes the same form.
+  A story's form is written by the model of **Writing a story** and an arc's by that of **Writing an arc**, as
+  before; when you leave the form, what you were making in the panel comes back.
+  The box **Describe what you want** on the form is a way to type into the panel. The lines under the box, with
+  **Undo** and **Undo all**, the mark **Set by the Writer** and **Suggest** with **Use** and **Dismiss** are as
+  before.
+- The Writer's words are no longer under the box: they are in the panel, drawn as every reply is. On a wide
+  window the panel opens beside the form when the box asks; on a narrow one the box offers **Read what the Writer
+  said**.
+- A **Suggest** is a turn of the same conversation and still runs on the model of **Suggesting a value for one
+  field** on the Settings page, whatever model the conversation chose.
+- A page's columns now follow the width of the page area, not of the window (the Lore form with its kind beside
+  it, the Agents, Approvals, Rules, Settings, Connect and setup pages): with the panel closed they are as before,
+  with it open beside the page they stack as on a narrower window.
+
+What does not change: the Writer saves nothing on a form and approves nothing; every value it sets goes through
+the form's rules and the check that saves nothing; every model call is on the Model use page under its job.
+
+What is not built yet (the later steps of #481): the Writer is not told which page is open or what is on it, it
+has tools only for the forms it had, and a page cannot offer tools of its own. Which conversation a panel talks
+in is kept by the browser only: another browser starts with none and opens one from the Studio page.
+
+- **Ask the Writer** is in the Glossary, and **Describe what you want** and **Suggest** say where the answer is.
+
 ### Model use says at which effort a model's calls were made (#505)
 
 - The **Model use** page's table by model has a row for each model and effort that was used, with the effort beside

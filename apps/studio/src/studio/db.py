@@ -101,11 +101,14 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
     ),
 )
 
-# What a person's message carries in its parts when it was asked from a form's box (Fill in the form, Suggest).
+# What a person's message carries in its parts when it was asked from a form's box of its own (#480): until the
+# Writer's panel (#481) each box kept a conversation of the Studio to itself, and its asks were stored with this
+# part. Nothing is stored with it any more: an ask that comes with a form is a turn of the person's one
+# conversation. It is read only to tell the conversations those boxes left behind.
 FORM_PART: dict[str, JsonValue] = {"type": "form"}
-# A conversation in which every ask came from a form: a box's working memory, not one a person opened on the Studio
-# page. It is not listed there and is forgotten a day after its last ask (#480). A conversation with one message a
-# person typed on the Studio page is theirs, whatever else is in it. Nothing is stored for this but FORM_PART.
+# A conversation in which every ask carries that part: a box's working memory from before the panel, not one a
+# person opened. It is not listed on the Studio page and is forgotten a day after its last ask. A conversation with
+# one message stored without the part is a person's, whatever else is in it.
 ONLY_FORM_ASKS: LiteralString = (
     "(exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user')"
     " and not exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user'"
@@ -319,7 +322,7 @@ class Database:
         return conversation
 
     async def list_conversations(self, limit: int = 100) -> list[Conversation]:
-        """The conversations of the Studio page, newest first: never one in which every ask came from a form (#480)."""
+        """The conversations of the Studio page, newest first: never one a form's box kept to itself (#480)."""
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
@@ -331,7 +334,7 @@ class Database:
         return [Conversation.model_validate(row) for row in rows]
 
     async def forget_form_asks(self, before: datetime) -> int:
-        """Remove the conversations of forms nobody has asked in since ``before``. What their runs used stays."""
+        """Remove the conversations a form's box kept to itself, last asked before ``before``. What they used stays."""
         async with self._pool.connection() as conn:
             done = await conn.execute(
                 "delete from studio.conversation c where c.updated < %s and " + ONLY_FORM_ASKS, (before,)

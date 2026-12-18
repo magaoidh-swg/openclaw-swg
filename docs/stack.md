@@ -98,7 +98,8 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Studio | Conversations with the authoring agent. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form |
+| Studio | Your conversation with the Writer at full width, and the list of the others. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form; open another conversation, which the Writer's panel then goes on in |
+| Ask the Writer (the Writer's panel, on every other page) | The same conversation beside the page you are on, kept when you move to another page, close the panel or reload. On a page with a form of the Lore or the headline's form the composer reads This form | Talk; choose the model as on the Studio page; begin a new conversation; have the Writer fill in the form on the page, and change it with a follow-up. It saves nothing on a form and approves nothing |
 | Lore | The lore entries of this server, by kind and state. The form groups the ten kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. A template's page has Use this template, which opens a new playable story with its words. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
 
 **Team**: who works on this server, and what it allows at all.
@@ -473,8 +474,16 @@ the Now page say so. Two things must be true for a turn to run:
   needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
-**The Writer filling in a form** (issue #433): the box **Describe what you want** on a lore entry's
-form and on the News page's headline form is a turn of the Studio chat. It runs with the model of the
+**The Writer's panel** (issue #481): **Ask the Writer**, at the top of the menu on a server that has
+the Studio, opens a person's conversation with the Writer beside the page they are on. It is one
+conversation: the Studio page shows the same one at full width, and the panel goes on in whichever
+was opened last. Which one that is, and whether the panel is open, is kept by the browser alone; the
+Studio stores conversations as before and nothing new. From 1280 pixels of width the panel stands
+beside the page, below that it lies over it. It needs nothing set: no variable, no migration.
+
+**The Writer filling in a form** (issue #433): on a lore entry's form and on the News page's
+headline form, what is typed into the box **Describe what you want** or into the panel is a turn of
+that conversation with the form's tools. It runs with the model of the
 job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
 **Studio chat** on every other and on the News page. The turn waits for the page while it sets the
 fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
@@ -483,11 +492,14 @@ phase pays, how it can end), each a request of its own in the one turn, so the m
 an arc** must call tools well: a small local model is not enough. A story is written whole in one
 call (`set_story`: every quest with its steps), which a refusal makes the model write again in full,
 so the model for **Writing a story** must hold a long, nested call together. **Suggest** beside a
-field is a turn of the same chat with the model of **Suggesting a value for one field**, whatever kind
-of entry the form holds. Where the model streams its
-thinking, the box shows it folded, as the Studio page does. The asks from a form are not among the
-Studio page's conversations: the Studio keeps a box's asks for a day after the last one and then
-removes them, and every one stays counted on the **Model use** page.
+field is a turn of the same conversation with the model of **Suggesting a value for one field**, whatever kind
+of entry the form holds and whatever model the conversation chose. The Writer's words and, where the
+model streams any, its thinking are read in the panel. A turn on a form is given the conversation
+so far (the newest `STUDIO_HISTORY_LIMIT` messages, 40 unless set): a long conversation makes each
+ask on a form cost more than a first one, and **New conversation** in the panel begins a short one.
+The conversations that a form's box kept to itself before the panel are still not among the Studio
+page's conversations, and the Studio removes each a day after its last ask; every ask stays counted
+on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the
