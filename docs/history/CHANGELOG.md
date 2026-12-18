@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.55.0
+
+**The lore keeps to its fields and its time.** A save refuses a field a lore entry's kind does not have, and the
+Lore page shows an older entry's such fields with a button to take each out (#494); a server event can come back
+every year, and one whose time is over is ended by the clock (#495); and the Model use page names the effort each
+model's runs were made at (#505). Read the two notes of #494 and #495 below before you update a running server.
+
+### Model use says at which effort a model's calls were made (#505)
+
+- The **Model use** page's table by model has a row for each model and effort that was used, with the effort beside
+  the model as the Studio's composer writes it ("anthropic claude-sonnet-5-5 · High"). A call made at the provider's
+  own effort reads "Default". The rows of one model add up to the row it had before. Nothing else on the page
+  changes: the totals, the jobs, the agents and the days count each run once, as before.
+- The Studio's `GET /studio/usage` answers `by_model` by provider, model and effort; each line has `provider`,
+  `model` and `effort`, and its `key` is now `<provider>/<model>@<effort>` (it was `<provider>/<model>`).
+  No store change: the effort was already kept with every call.
+
 ### One vocabulary of when: a server event repeats each year and ends by itself (#495)
 
 A server event can come back every year, and an event that is over is set to ended by the application. Under
