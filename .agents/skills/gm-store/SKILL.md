@@ -28,7 +28,7 @@ server. The game's own database is read on request and never written.
   with no check in the write is that race.
 - Queries are written once with `?` placeholders; `numbered` turns them into PostgreSQL's `$1`.
 - **A list the pages read to its end is paged here** (#455): `callsPage`, `eventsPage`, `turnsPage`, `tellsPage`,
-  `giftsPage`, each on `pageOf`, with `…Choices` for the selects. The row's own number is the last key of every
+  `giftsPage`, `approvalsPage` (#465), each on `pageOf`, with `…Choices` for the selects. The row's own number is the last key of every
   order, so rows that sort alike are never repeated or skipped between pages; a row with no value sorts last in
   both directions (`(expr is null), expr, n desc`), the same on both backends. `scope` is what the page asked
   for, `narrow` the table's own filters: `total` counts the first, `matched` both. The text filter is
@@ -81,6 +81,11 @@ server. The game's own database is read on request and never written.
 
 - `packages/core/store.test.ts` runs one set of tests (`behaves`) on a SQLite file, in memory, and
   on PostgreSQL when `TEST_DATABASE_URL` is set. Add your cases there, so that all three run them.
+- **The tests of `behaves` share one store for each backend**, and the PostgreSQL database keeps its rows
+  from one run to the next. A new case never closes the store it was given (every case after it fails),
+  never expects an empty table, and makes its own rows findable by a value only it has: a role or an id
+  built from `run`, and the ids the writes returned. A locally aborted run leaves rows behind: a failure in
+  a case you did not touch is first answered by emptying your throwaway database.
 - **Without `TEST_DATABASE_URL` the PostgreSQL run is skipped** and the summary still looks green.
   CI sets it. Locally, start a throwaway `postgres:17-alpine` and set the variable (skill
   `gm-checks`). A statement that SQLite accepts and PostgreSQL refuses is the usual failure.
