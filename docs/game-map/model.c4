@@ -1,0 +1,904 @@
+// How swg-gamemaster maps onto the systems of a SWG Source (NGE) server.
+// Every element names the file it was read from. Paths:
+//   dsrc/  = swgsource-dsrc/sku.0/sys.server/compiled/game/   (shared/ = sys.shared/compiled/game/)
+//   src/   = swgsource-src/
+//   gm/    = swg-gamemaster (this repository)
+// Anything that could not be confirmed in a file is tagged #unverified.
+
+specification {
+
+  element player {
+    style {
+      shape person
+      color slate
+    }
+  }
+  element client {
+    style {
+      shape browser
+      color slate
+    }
+  }
+  element gameSystem {
+    style {
+      color blue
+    }
+  }
+  element datatable {
+    style {
+      shape storage
+      color blue
+    }
+  }
+  element script {
+    style {
+      color blue
+    }
+  }
+  element bridgeScript {
+    style {
+      color green
+    }
+  }
+  element bridgeVerb {
+    style {
+      color green
+    }
+  }
+  element gmService {
+    style {
+      color green
+    }
+  }
+  element gmTool {
+    style {
+      color green
+    }
+  }
+  element agent {
+    style {
+      shape person
+      color green
+    }
+  }
+  element store {
+    style {
+      shape cylinder
+      color green
+    }
+  }
+  element webPage {
+    style {
+      shape browser
+      color green
+    }
+  }
+
+  tag ours
+  tag game
+  tag patched
+  tag unused-by-us
+  tag unverified
+
+  relationship command {
+    color red
+    line solid
+  }
+  relationship event {
+    color green
+    line dashed
+  }
+  relationship reads {
+    color gray
+    line dotted
+  }
+}
+
+model {
+
+  // ------------------------------------------------------------------ people and client
+
+  pc = player 'Player' {
+    description 'Plays a character on the server.'
+  }
+  owner = player 'Server owner and team' {
+    description 'Writes and approves the lore, approves risky calls, watches what the agents do.'
+  }
+
+  swgclient = client 'SWG game client' {
+    #game #unverified
+    description 'The windows a player sees. Only the server side was read; what each window looks like is not verified from client code.'
+
+    journal = client 'Quest journal' {
+      #game
+      description 'Lists ground quests and Chronicles with their tasks.'
+    }
+    comm = client 'Comm window' {
+      #game
+      description 'The pop-up with a face or hologram that talks. Opened by the commPlayers natives.'
+    }
+    suiwin = client 'SUI windows' {
+      #game
+      description 'Message box, list box, input box: pages the server creates (Script.messageBox, Script.listBox, Script.inputBox).'
+    }
+    convo = client 'Conversation window' {
+      #game #unused-by-us
+      description 'NPC dialogue with answer choices (npcStartConversation). We open none.'
+      style {
+        color gray
+        border dashed
+      }
+    }
+    datapad = client 'Datapad waypoints' {
+      #game
+      description 'Waypoints kept with the character.'
+    }
+    pmap = client 'Planetary map' {
+      #game
+      description 'The map of a planet with its listed places.'
+    }
+    chatwin = client 'Chat, tells, system messages, mail' {
+      #game
+      description 'Where a player types /tell and reads replies, system lines and mail.'
+    }
+    radial = client 'Radial menu on an object' {
+      #game
+      description 'Use on a terminal or a prop: Read Headline on a NewsNet terminal.'
+    }
+  }
+
+  // ------------------------------------------------------------------ the game
+
+  game = gameSystem 'SWG Source game server (NGE)' {
+    #game
+    description 'C++ engine, Java scripts, Oracle database. One Docker container on the owner host.'
+
+    console = gameSystem 'ServerConsole to CentralServer' {
+      #game
+      description 'The admin console. One line: game <any|pid> runScript <class> <method> <text>. src/engine/server/library/serverGame/src/shared/console/CentralCommandParserGame.cpp:51'
+    }
+
+    chat = gameSystem 'ChatServer' {
+      #game #patched
+      description 'Carries tells. Patched: a tell to a name in [ChatServer] agentChatName is written to logs/agent-inbox.jsonl and the sender sees it delivered. src/engine/server/application/ChatServer/src/shared/ChatServer.cpp:202-240, 2135-2143'
+      style {
+        color amber
+      }
+    }
+
+    db = datatable 'Game database (Oracle)' {
+      #game #unverified
+      description 'Where the game saves characters and objects. We only read it (tools sql, resources); gm README, Where state lives. How the engine writes it was not read.'
+    }
+
+    logs = gameSystem 'exe/linux/logs' {
+      #ours
+      description 'Two append-only JSON-lines files inside the game container.'
+      style {
+        color green
+      }
+
+      events = store 'gm-bridge-events.jsonl' {
+        #ours
+        description 'Events out of the game: result, login, logout, chronicle, scene, prop, answer, survey, report, story. Written by gm_bridge_lib.writeEvent. dsrc/script/library/gm_bridge_lib.java:21, 148-167'
+      }
+      inbox = store 'agent-inbox.jsonl' {
+        #ours
+        description 'Tells players sent to an agent name: {ts,type:tell,from,to,text}. Written by the patched ChatServer. ChatServer.cpp:237'
+      }
+    }
+
+    zone = gameSystem 'Game server process (one per planet)' {
+      #game
+      description 'Runs a planet scene and the Java script engine. A console call lands on any one of them unless a process id is given.'
+
+      // ---------------------------------------------------------------- ground quests
+
+      ground = gameSystem 'Ground quests' {
+        #game
+        description 'The quests the game shipped with: 1,699 quests, 9,871 task rows.'
+
+        engine = gameSystem 'Quest engine (C++)' {
+          #game
+          description 'Reads the two tables, keeps active and completed quests on the player, opens the next tasks, calls the task script triggers. src/engine/shared/library/sharedGame/src/shared/quest/Quest.cpp:29, QuestTask.cpp:23'
+        }
+        questlist = datatable 'questlist/quest/*.tab' {
+          #game
+          description '1,699 files, one row each: journal title and description, level, PREREQUISITE_QUESTS, the QUEST_REWARD_* columns (xp, credits, faction, loot, items, badge). shared/datatables/questlist/quest/'
+        }
+        questtask = datatable 'questtask/quest/*.tab' {
+          #game
+          description '1,699 files, 9,871 task rows: ATTACH_SCRIPT, TASKS_ON_COMPLETE, GRANT_QUEST_ON_COMPLETE, SIGNALS_ON_COMPLETE, waypoint columns, COMM_MESSAGE_TEXT. shared/datatables/questtask/quest/'
+        }
+        lib = script 'library.groundquests' {
+          #game
+          description 'Grant, reward (grantQuestReward :1000), waypoints (createQuestWaypoints :1435-1460), signals (sendSignal :464). dsrc/script/library/groundquests.java'
+        }
+        base_task = script 'quest.task.ground.base_task' {
+          #game
+          description 'Every task type extends it. On complete: grants GRANT_QUEST_ON_COMPLETE, sends SIGNALS_ON_COMPLETE. dsrc/script/quest/task/ground/base_task.java:93-113'
+        }
+        comm_task = script 'quest.task.ground.comm_player' {
+          #game
+          description '877 task rows. Opens the comm window with COMM_MESSAGE_TEXT and NPC_APPEARANCE_SERVER_TEMPLATE. comm_player.java:22-30'
+        }
+        box_task = script 'quest.task.ground.show_message_box' {
+          #game
+          description '287 task rows. A SUI message box; OK completes the task. show_message_box.java:43-68'
+        }
+        signal_task = script 'quest.task.ground.wait_for_signal' {
+          #game
+          description '2,737 task rows, the commonest type: waits for a named signal another script sends (an NPC conversation, a kill, an item).'
+        }
+        reward_task = script 'quest.task.ground.reward' {
+          #game
+          description '648 task rows: pays items, weapons, armor or loot in the middle of a quest.'
+        }
+      }
+
+      // ---------------------------------------------------------------- chronicles
+
+      pgc = gameSystem 'Chronicles (player-made quests)' {
+        #game
+        description 'The NGE quest builder. A quest is a holocron object the game saves; it shows in the journal like any quest.'
+
+        lib = script 'library.pgc_quests' {
+          #game
+          description 'Limits: 4 active per player, 12 tasks, 4 tasks per phase (:26-28). Activation, task and phase advance, completion, quest xp. dsrc/script/library/pgc_quests.java'
+        }
+        saga = script 'player.player_saga_quest' {
+          #game
+          description 'On the player. handleSharedPgcHolocronCreation builds the shared holocron from a task dictionary. dsrc/script/player/player_saga_quest.java:246-252'
+        }
+        holocron = script 'quest.task.pgc.quest_holocron' {
+          #game
+          description 'On the holocron. Counts kills, crafts, arrivals, comm tasks and message boxes. dsrc/script/quest/task/pgc/quest_holocron.java:598-887'
+        }
+        relics = datatable 'collection.tab relic slots' {
+          #game
+          description '1,499 slots named relic_*: each is a task building block (UIType Kill, Location, Message, Craft, PvP, Perform, Retrieve) with level, creature, waypoint or speaker. shared/datatables/collection/collection.tab'
+        }
+        natives = gameSystem 'Player quest natives' {
+          #game
+          description 'setPlayerQuestTaskStatus and friends: what the journal shows for a Chronicle. dsrc/script/base_class.java:26591-26834'
+        }
+        player_quest = script 'systems.player_quest.*' {
+          #game #unused-by-us
+          description 'Relics, fragments and booster packs a player consumes to build quests. We write the quest directly and use none of it. dsrc/script/systems/player_quest/'
+          style {
+            color gray
+            border dashed
+          }
+        }
+      }
+
+      // ---------------------------------------------------------------- UI natives
+
+      ui = gameSystem 'Windows and messages (server side)' {
+        #game
+        description 'What a script can put on a player screen.'
+
+        sui = script 'library.sui' {
+          #game
+          description 'Server UI pages: msgbox, listbox, inputbox, and table, transfer, countdown timer, colour picker. dsrc/script/library/sui.java:46-165'
+        }
+        comm = gameSystem 'commPlayers natives' {
+          #game
+          description 'commPlayer, commPlayers(source, appearance template, sound, seconds, targets, prose), commPlayerQuest (the Chronicles flavour). dsrc/script/base_class.java:25397-25500'
+        }
+        sysmsg = gameSystem 'System message, spatial chat, mail' {
+          #game
+          description 'sendSystemMessage, chat.chat, chatSendPersistentMessage.'
+        }
+        convo = gameSystem 'NPC conversations' {
+          #game #unused-by-us
+          description 'npcStartConversation with a greeting and answer choices; 1,397 scripts in dsrc/script/conversation/. base_class.java:13346-13402. We use none: our NPCs speak in spatial chat.'
+          style {
+            color gray
+            border dashed
+          }
+        }
+        sui_more = gameSystem 'SUI table, transfer, countdown' {
+          #game #unused-by-us
+          description 'Page types we never open. sui.java:58, 104, 165'
+          style {
+            color gray
+            border dashed
+          }
+        }
+      }
+
+      // ---------------------------------------------------------------- newsnet
+
+      news = gameSystem 'NewsNet terminals' {
+        #game
+        description 'A terminal in a starport with one menu entry, Read Headline. systems/news_net holds only a read.me.'
+
+        tpf = gameSystem 'terminal_newsnet.tpf' {
+          #game #patched
+          description 'The terminal template. Patched: gm.gm_news added last to its scripts, so it gets the menu trigger first. dsrc/object/tangible/terminal/terminal_newsnet.tpf:23'
+          style {
+            color amber
+          }
+        }
+        terminal = script 'systems.gcw.newsnet_terminal' {
+          #game
+          description 'Shows one headline in a message box: string gcw:headline_<naboo|corellia|general>_<one of 9 war ratings>. 27 headlines in all. No datatable, no list, no input. dsrc/script/systems/gcw/newsnet_terminal.java:64-81'
+        }
+        updater = script 'systems.gcw.gcw_data_updater' {
+          #game
+          description 'Keeps Imperial.controlScore and Rebel.controlScore on the terminal from the region war score. dsrc/script/systems/gcw/gcw_data_updater.java:22-40'
+        }
+        strings = datatable 'string file gcw' {
+          #game #unverified
+          description 'The 27 headline texts and 3 window titles. Compiled string file; not in the dsrc checkout, so the texts were not read.'
+        }
+        gm_news = bridgeScript 'gm.gm_news' {
+          #ours
+          description 'When the planet holds an edition, shows it in a message box and stops the game script; otherwise the war headline shows as before. dsrc/script/gm/gm_news.java:26-36'
+        }
+        planet_vars = store 'Edition on the planet object' {
+          #ours
+          description 'Script variables gm_news.text and gm_news.title: one edition per planet, in memory, gone with a restart. gm_news.java:23-24'
+        }
+      }
+
+      // ---------------------------------------------------------------- items and rewards
+
+      items = gameSystem 'Items and rewards' {
+        #game
+        description 'What can be given to a character.'
+
+        master_item = datatable 'master_item.tab' {
+          #game
+          description '8,669 static items by name. dsrc/datatables/item/master_item/master_item.tab'
+        }
+        static_item = script 'library.static_item' {
+          #game
+          description 'createNewItemFunction(name, container) builds an item from its master_item row. dsrc/script/library/static_item.java:16, 71'
+        }
+        money = gameSystem 'Credits (library.money, bank natives)' {
+          #game
+          description 'transferBankCreditsFromNamedAccount: credits come from a named account, never from nothing.'
+        }
+        xp_skill_buff = gameSystem 'XP, skills, buffs' {
+          #game
+          description 'grantExperiencePoints, skill.grant (skills.tab, 2,768 rows), buff.applyBuff (buff.tab, 1,991 rows).'
+        }
+        collections = datatable 'collection.tab (badges, collections)' {
+          #game
+          description '6,207 slots. Badges are collection slots.'
+        }
+        loot = datatable 'loot tables' {
+          #game #unused-by-us
+          description '538 tables under dsrc/datatables/loot/. What creatures drop; we never roll a loot table.'
+          style {
+            color gray
+            border dashed
+          }
+        }
+        storyteller_items = datatable 'storyteller_item.tab' {
+          #game #unused-by-us
+          description '1,737 storyteller tokens (props, NPCs, effects, theaters). dsrc/datatables/item/master_item/storyteller_item.tab'
+          style {
+            color gray
+            border dashed
+          }
+        }
+      }
+
+      // ---------------------------------------------------------------- places
+
+      places = gameSystem 'Places and waypoints' {
+        #game
+        description 'Where things are and how a player is pointed there.'
+
+        regions = datatable 'region_*.tab' {
+          #game
+          description '23 files, about 2,520 named regions: cities, named areas, mission spots. dsrc/datatables/region/'
+        }
+        map_cat = datatable 'planet_map_cat.tab' {
+          #game
+          description '88 map categories (city, cantina, poi, camp...). The engine refuses an unknown one. shared/datatables/player/planet_map_cat.tab'
+        }
+        map = gameSystem 'Planetary map natives' {
+          #game
+          description 'addPlanetaryMapLocation, removePlanetaryMapLocation, getPlanetaryMapLocation. base_class.java:18235'
+        }
+        waypoints = gameSystem 'Datapad waypoint natives' {
+          #game
+          description 'createWaypointInDatapad, setWaypointName, setWaypointActive, destroyWaypointInDatapad. Saved with the character.'
+        }
+        map_static = datatable 'map_locations.tab' {
+          #game #unused-by-us
+          description '108 fixed map entries. dsrc/datatables/planet_map/map_locations.tab. Not read by any tool we found.'
+          style {
+            color gray
+            border dashed
+          }
+        }
+      }
+
+      // ---------------------------------------------------------------- patched game files
+
+      base_player = script 'player.base.base_player' {
+        #game #patched
+        description 'Patched: attaches gm.gm_bridge_player at login. dsrc/script/player/base/base_player.java:1325-1328'
+        style {
+          color amber
+        }
+      }
+      base_class = script 'base_class' {
+        #game #patched
+        description 'The natives. Patched: chatSendInstantMessage(from, to, text, oob), so a console handler can send a tell from any name. dsrc/script/base_class.java:3724'
+        style {
+          color amber
+        }
+      }
+
+      // ---------------------------------------------------------------- the bridge
+
+      bridge = bridgeScript 'GM bridge (our scripts)' {
+        #ours
+        description 'Eight Java files added to the game. Protocol 2, bridge version 8. gm/bridge/manifest.json'
+
+        gm_bridge = bridgeScript 'gm.gm_bridge' {
+          #ours
+          description 'Console entry: one public method per verb (37). Answers one line, OK <id> or ERROR <id>. Verbs with no player run here; the rest go to the player. dsrc/script/gm/gm_bridge.java:21-57, 65-150'
+
+          v_news = bridgeVerb 'verb news' {
+            #ours
+            description 'set: scene, title up to 60, text 1 to 1,000 characters; clear. Must run on the game server of that planet. gm_bridge.java:790-830'
+          }
+          v_map = bridgeVerb 'verb map' {
+            #ours
+            description 'Lists an object the world verb placed on the planetary map (MLT_DYNAMIC, not saved). gm_bridge.java:236-297'
+          }
+          v_world = bridgeVerb 'verbs world, lair' {
+            #ours
+            description 'NPCs kept at a place, objects, a push on a region war score, a lair. Nothing saved. gm_bridge.java:833-854, 1069-1082'
+          }
+          v_place = bridgeVerb 'verb place' {
+            #ours
+            description 'Read-only: can a player stand at this point (water, slope, building, line of sight). gm_bridge.java:438-449'
+          }
+          v_motd = bridgeVerb 'verb motd' {
+            #ours
+            description 'The login message: the game objvar galaxyMessage on the Tatooine planet object, up to 500 characters, saved by the game. gm_bridge.java:299-339'
+          }
+          v_tell = bridgeVerb 'verb tell' {
+            #ours
+            description 'A tell from an agent name to a player, in pieces of 512 characters. gm_bridge.java:1219-1220'
+          }
+        }
+
+        gm_bridge_player = bridgeScript 'gm.gm_bridge_player' {
+          #ours
+          description 'On every player. Handles gmBridgeDo on the player own game server and writes the result event. Also writes login, logout, survey and report events. dsrc/script/gm/gm_bridge_player.java:185-280'
+
+          v_quest = bridgeVerb 'verb quest' {
+            #ours
+            description 'Ground quests as the QA tool does them: list, status, grant, complete, clear. gm_bridge_player.java:555-643'
+          }
+          v_chronicle = bridgeVerb 'verb chronicle' {
+            #ours
+            description 'draft, task (one per call, checked against the relic table), start, status, advance, abandon. gm_bridge_player.java:1676-1918, 2006-2100'
+          }
+          v_narrate = bridgeVerb 'verb narrate' {
+            #ours
+            description 'Free text to one player: message (400), box (2,000), comm (500, with a portrait template and 3 to 60 seconds), mail. gm_bridge_player.java:2104-2161'
+          }
+          v_ask = bridgeVerb 'verb ask' {
+            #ours
+            description 'A window that asks: yesno, list (2 to 8 choices), text (one line), ok. The answer comes back as an answer event. gm_bridge_player.java:2168-2312'
+          }
+          v_grant = bridgeVerb 'verb grant' {
+            #ours
+            description 'static_item, template, credits, skill, xp, buff, frog. Caps: 50 items, 100,000,000 credits, 10,000,000 xp. gm_bridge_player.java:19-21, 286-380'
+          }
+          v_waypoint = bridgeVerb 'verb waypoint' {
+            #ours
+            description 'add, remove, list a datapad waypoint with no quest. gm_bridge_player.java:2314-2400'
+          }
+          v_prop = bridgeVerb 'verbs prop, scene, spawn' {
+            #ours
+            description 'An object for one player to find; NPCs of a scene near the player. gm_bridge_player.java:949-1080'
+          }
+          v_badge = bridgeVerb 'verbs badge, collection' {
+            #ours
+            description 'Badges are collection slots: has, grant, revoke; a collection slots and values. gm_bridge_player.java:708-790'
+          }
+        }
+
+        lib = bridgeScript 'library.gm_bridge_lib' {
+          #ours
+          description 'Query parsing, JSON, writeEvent and writeResult (the events file), chronicle task helpers. dsrc/script/library/gm_bridge_lib.java'
+        }
+        gm_chronicle = bridgeScript 'gm.gm_chronicle' {
+          #ours
+          description 'Watcher attached to each Chronicle we start. Reports activated, task, complete, abandoned, destroyed. Changes nothing but which first-phase tasks show as active. dsrc/script/gm/gm_chronicle.java:94-196'
+        }
+        gm_actor = bridgeScript 'gm.gm_actor' {
+          #ours
+          description 'An NPC of a scene: reports what it hears and sees as scene events, carries out say, emote, move, attack. dsrc/script/gm/gm_actor.java:50-201'
+        }
+        gm_prop = bridgeScript 'gm.gm_prop' {
+          #ours
+          description 'Something to find: on use or open it writes a prop event and completes the Chronicle task it belongs to. dsrc/script/gm/gm_prop.java:49-80'
+        }
+        gm_world = bridgeScript 'gm.gm_world' {
+          #ours
+          description 'Unseen keeper that holds NPCs at a place and puts back the defeated. dsrc/script/gm/gm_world.java'
+        }
+      }
+
+      // ---------------------------------------------------------------- game systems we do not use
+
+      unused = gameSystem 'Game systems not used yet' {
+        #game #unused-by-us
+        description 'Shipped with the game and able to serve a game master. See README, Gaps.'
+        style {
+          color gray
+          border dashed
+        }
+
+        storyteller = gameSystem 'Storyteller' {
+          #game #unused-by-us
+          description 'Tokens that place props, NPCs, effects and whole theaters, with invitations. dsrc/script/systems/storyteller/ (20 scripts), library/storyteller.java'
+          style {
+            color gray
+            border dashed
+          }
+        }
+        theater = gameSystem 'Theaters' {
+          #game #unused-by-us
+          description 'A table of objects placed together as one set piece. dsrc/script/library/theater.java, dsrc/datatables/theater/'
+          style {
+            color gray
+            border dashed
+          }
+        }
+        treasure = gameSystem 'Treasure maps' {
+          #game #unused-by-us
+          description 'A map item that leads to a guarded chest. dsrc/script/systems/treasure_map/, dsrc/datatables/treasure_map/treasure_map.tab'
+          style {
+            color gray
+            border dashed
+          }
+        }
+        sequencer = gameSystem 'Dungeon sequencer' {
+          #game #unused-by-us
+          description 'Timed, table-driven encounter sequences. dsrc/script/systems/dungeon_sequencer/, library/sequencer.java, dsrc/datatables/sequencer/'
+          style {
+            color gray
+            border dashed
+          }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ swg-gamemaster
+
+  gm = gmService 'swg-gamemaster' {
+    #ours
+    description 'Runs beside the game on the same Docker host: web, core, studio, db. gm/deploy/compose.yml'
+
+    web = gmService 'Web application' {
+      #ours
+      description 'Where people watch, write and approve. gm/apps/web/src/pages/'
+
+      p_lore = webPage 'Lore' {
+        #ours
+        description 'Write and approve setting, themes, events, cast, places, stories, templates, arcs. lore.tsx'
+      }
+      p_news = webPage 'News' {
+        #ours
+        description 'Headlines, by planet; approve an agent headline. news.tsx'
+      }
+      p_arcs = webPage 'Arcs and roadmap' {
+        #ours
+        description 'Server-wide stories in phases, their schedule. arcs.tsx, roadmap.tsx'
+      }
+      p_approvals = webPage 'Approvals' {
+        #ours
+        description 'Risky calls wait here for a person. approvals.tsx'
+      }
+      p_studio = webPage 'Studio' {
+        #ours
+        description 'Chat with the authoring agent. studio.tsx'
+      }
+      p_watch = webPage 'Turns, players, world, audit' {
+        #ours
+        description 'What the agents did and what is in the world now. turns.tsx, players.tsx, world.tsx, audit.tsx'
+      }
+    }
+
+    studio = gmService 'Studio service' {
+      #ours
+      description 'Python, Strands Agents. Runs the model. gm/apps/studio/'
+
+      runner = agent 'In-game agents (runner)' {
+        #ours
+        description 'One agent per mode: Game master, Support, Sandbox (staff asks), narrator. Claims a turn, runs the model with that mode tools over /mcp. gm/packages/core/turns.ts:1-11, gm/README.md Modes'
+      }
+      author = agent 'Writer (authoring agent)' {
+        #ours
+        description 'Turns what the owner tells it into drafts for the lore. Reads the game, changes nothing in it. gm/README.md Modes, row author'
+      }
+    }
+
+    core = gmService 'Game master service (core)' {
+      #ours
+      description 'TypeScript. The MCP endpoint, the driver for this game, the clock. gm/drivers/swg-source/main.ts'
+
+      mcp = gmService 'MCP endpoint /mcp' {
+        #ours
+        description 'Typed tools with guards: modes, budgets, approvals, journal and undo. gm/packages/core/mcp.ts'
+      }
+      desk = gmService 'Desk: tells to turns' {
+        #ours
+        description 'A tell to a name this application answers becomes a turn in that player lane. gm/packages/core/desk.ts, turns.ts, tells.ts'
+      }
+      transport = gmService 'Console transport' {
+        #ours
+        description 'docker exec in the game container: printf the line into ./bin/ServerConsole. Query up to 2,000 bytes. gm/drivers/swg-source/server.ts:271-277, bridge.ts:17, 45-51'
+      }
+      tailer = gmService 'Log tailer' {
+        #ours
+        description 'Follows the two JSON-lines files by byte offset, one docker exec per read. gm/drivers/swg-source/tail.ts:1-3, server.ts:402'
+      }
+      storyrun = gmService 'Story runner' {
+        #ours
+        description 'Runs an approved story step by step from the game events, with no model. gm/drivers/swg-source/storyrun.ts:1-33'
+      }
+      newssync = gmService 'News sync' {
+        #ours
+        description 'Every minute: sends each planet its edition when it changed, after a game restart, and every ten minutes. gm/drivers/swg-source/gm.ts:406, 2987-3040'
+      }
+      arcclock = gmService 'Arc clock' {
+        #ours
+        description 'One-minute clock that starts and ends arc phases by days, counts or conditions. No model. gm/packages/core/arc.ts:1-8, arc-clock.ts:1-10'
+      }
+
+      tools = gmService 'Agent tools (swg-source driver)' {
+        #ours
+        description 'The MCP tools of this driver (README counts 52). Defined in gm/drivers/swg-source/tools.ts. Only the ones this map is about are drawn.'
+
+        t_news = gmTool 'news' {
+          #ours
+          description 'read, add (up to 200 characters, waits for approval), remove, login_read/set/clear. tools.ts:1430'
+        }
+        t_quest = gmTool 'quest' {
+          #ours
+          description 'A character ground quests: list, status, grant, complete, clear. tools.ts:688'
+        }
+        t_chronicle = gmTool 'chronicle' {
+          #ours
+          description 'Write a quest into the journal: up to 12 tasks, rewards (up to 5), then (the next quest, chain up to 5). tools.ts:1698'
+        }
+        t_story = gmTool 'story' {
+          #ours
+          description 'The plan and log of a story; start an approved story for a character. tools.ts:1265'
+        }
+        t_arc = gmTool 'arc' {
+          #ours
+          description 'A story for the whole server, in phases, with a ledger and payouts. tools.ts:1309'
+        }
+        t_narrate = gmTool 'narrate' {
+          #ours
+          description 'message, box, comm or mail to one player. tools.ts:1668'
+        }
+        t_ask = gmTool 'ask' {
+          #ours
+          description 'A question in a window, and the player own answer. tools.ts:1638'
+        }
+        t_grant = gmTool 'grant' {
+          #ours
+          description 'Items, credits, skill, xp, buff, under a reward table and budgets. tools.ts:639'
+        }
+        t_catalog = gmTool 'catalog' {
+          #ours
+          description 'Read-only search of the game tables: item, creature, skill, buff, place, relic, quest_item. tools.ts:574, bridge.ts:467-497'
+        }
+        t_player = gmTool 'player (waypoint)' {
+          #ours
+          description 'heal, revive, warp... and a datapad waypoint with undo. tools.ts:881'
+        }
+        t_world = gmTool 'world' {
+          #ours
+          description 'NPCs and objects for everyone, a war score push, a place on the planetary map. tools.ts:1373'
+        }
+        t_scene = gmTool 'scene, actor, prop' {
+          #ours
+          description 'NPCs the agent directs and things to find. tools.ts:1547, 1580, 1782'
+        }
+        t_tell = gmTool 'tell' {
+          #ours
+          description 'A tell to a player from an agent name. tools.ts:970'
+        }
+        t_events = gmTool 'events, scene_events' {
+          #ours
+          description 'Read what the game reported. tools.ts:988, 1615'
+        }
+        t_lore = gmTool 'lore, draft' {
+          #ours
+          description 'Read the approved lore; write a draft a person approves. tools.ts:1006, 1031'
+        }
+      }
+    }
+
+    db = store 'Game master database (PostgreSQL)' {
+      #ours
+      description 'Everything the game master knows that the game does not. gm/packages/core/store.ts'
+
+      lore = store 'Lore' {
+        #ours
+        description 'Ten kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc. States draft, approved, active, ended, archived. store.ts:225-228'
+      }
+      runs = store 'Stories, story runs, arc runs' {
+        #ours
+        description 'Which quest and task a story is on; which phase an arc is in; the ledger. storyrun.ts:74, arc.ts'
+      }
+      headlines = store 'News headlines' {
+        #ours
+        description 'Each up to 200 characters, news for 7 days (up to 60). An edition is the newest 6. gm/packages/core/news.ts:17-26'
+      }
+      log = store 'Events, tells, activity, journal' {
+        #ours
+        description 'The game events as reported, the tells, every call an agent made. gm/README.md Where state lives'
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ relationships
+  // -[command]-> goes into the game. -[event]-> comes out of it. -[reads]-> reads a file or table.
+
+  // people
+  pc -> swgclient 'plays'
+  owner -> gm.web 'writes lore, approves, watches (browser, port 8080)'
+  swgclient -> game.zone 'game connection (not read in this study)'
+  game.zone -> game.db 'saves characters and objects (not read in this study)'
+
+  // a tell comes in
+  swgclient.chatwin -> game.chat '/tell Holocron ...'
+  game.chat -[event]-> game.logs.inbox 'appends the tell as one JSON line (ChatServer.cpp:2135-2143)'
+  game.logs.inbox -[event]-> gm.core.tailer 'read by byte offset (docker exec tail)'
+  gm.core.tailer -[event]-> gm.core.desk 'a tell to an agent name becomes a turn'
+  gm.studio.runner -> gm.core.desk 'claims the turn'
+  gm.studio.runner -> gm.core.mcp 'calls tools with a token made for that turn'
+  gm.studio.author -> gm.core.mcp 'reads the game, writes drafts'
+  gm.core.mcp -> gm.core.tools 'checks mode, budget, approval; then runs the tool'
+  gm.web -> gm.core 'data API; a person acts through the same tools'
+  gm.core -> gm.db 'keeps its state'
+  gm.web.p_studio -> gm.studio.author 'chat'
+  gm.web.p_lore -> gm.db.lore 'write, approve'
+  gm.web.p_news -> gm.db.headlines 'read, approve'
+  gm.web.p_arcs -> gm.db.runs 'schedule, start, advance'
+
+  // a command goes in
+  gm.core.tools -[command]-> gm.core.transport 'one bridge call = one console line'
+  gm.core.transport -[command]-> game.console 'docker exec: game <any|pid> runScript gm.gm_bridge <verb> <url-encoded query>'
+  game.console -[command]-> game.zone.bridge.gm_bridge 'runScript calls the Java method; reply OK <id> or ERROR <id>'
+  game.zone.bridge.gm_bridge -[command]-> game.zone.bridge.gm_bridge_player 'remoteMessageTo(player, gmBridgeDo): reaches the player own game server (gm_bridge.java:172-191)'
+  game.zone.base_player -> game.zone.bridge.gm_bridge_player 'attaches it at login'
+  game.zone.bridge.v_tell -> game.zone.base_class 'chatSendInstantMessage(from, to, text)'
+  game.zone.base_class -> game.chat 'the tell'
+  game.chat -> swgclient.chatwin 'the reply, as a tell from the agent name'
+
+  // events come out
+  game.zone.bridge.gm_bridge_player -[event]-> game.zone.bridge.lib 'writeResult, login, logout'
+  game.zone.bridge.gm_chronicle -[event]-> game.zone.bridge.lib 'chronicle events'
+  game.zone.bridge.gm_actor -[event]-> game.zone.bridge.lib 'scene events: heard, near, attacked, defeated'
+  game.zone.bridge.gm_prop -[event]-> game.zone.bridge.lib 'prop event: found'
+  game.zone.bridge.lib -[event]-> game.logs.events 'appends one JSON line'
+  game.logs.events -[event]-> gm.core.tailer 'read by byte offset (docker exec tail)'
+  gm.core.tailer -[event]-> gm.core.storyrun 'chronicle, answer, scene, prop, login events drive a running story'
+  gm.core.tailer -[event]-> gm.db.log 'kept for agents (tool events) and people'
+  gm.core.tools.t_events -[reads]-> gm.db.log 'what the game reported'
+
+  // ---------------- 1. NewsNet
+  swgclient.radial -> game.zone.news.gm_news 'Read Headline: the script attached last gets the trigger first'
+  game.zone.news.tpf -> game.zone.news.terminal 'attaches'
+  game.zone.news.tpf -> game.zone.news.updater 'attaches'
+  game.zone.news.tpf -> game.zone.news.gm_news 'attaches (our patch)'
+  game.zone.news.gm_news -[reads]-> game.zone.news.planet_vars 'has this planet an edition?'
+  game.zone.news.gm_news -> game.zone.ui.sui 'sui.msgbox(edition, title), then SCRIPT_OVERRIDE'
+  game.zone.news.gm_news -> game.zone.news.terminal 'no edition: SCRIPT_CONTINUE, the game script runs'
+  game.zone.news.updater -> game.zone.news.terminal 'sets the two control scores as objvars on the terminal'
+  game.zone.news.terminal -[reads]-> game.zone.news.strings 'one of 27 headline keys, by planet and rebel/imperial ratio'
+  game.zone.news.terminal -> game.zone.ui.sui 'sui.msgbox(headline, title)'
+  game.zone.ui.sui -> swgclient.suiwin 'opens the window'
+  game.zone.bridge.gm_bridge.v_news -[command]-> game.zone.news.planet_vars 'set or clear the whole edition (no append)'
+  gm.core.tools.t_news -> gm.db.headlines 'add: a headline, after a person approves it'
+  gm.core.storyrun -> gm.db.headlines 'a finished story becomes a headline, by rule'
+  gm.core.arcclock -> gm.db.headlines 'arc begins, phase ends, count passes half: headlines by rule'
+  gm.core.newssync -[reads]-> gm.db.headlines 'newest 6 for the planet and for everywhere'
+  gm.core.newssync -[command]-> game.zone.bridge.gm_bridge.v_news 'bridgeAt(planet, news, set): text under 900 characters and under the 2,000-byte line'
+  gm.core.tools.t_news -[command]-> game.zone.bridge.gm_bridge.v_motd 'login_set: the login message, after approval'
+
+  // ---------------- 2. journal and comm window
+  gm.core.tools.t_quest -[command]-> game.zone.bridge.gm_bridge_player.v_quest 'bridge verb quest'
+  game.zone.bridge.gm_bridge_player.v_quest -> game.zone.ground.engine 'questActivateQuest, questCompleteTask, questCompleteQuest, questClearQuest'
+  game.zone.ground.engine -[reads]-> game.zone.ground.questlist 'the quest row'
+  game.zone.ground.engine -[reads]-> game.zone.ground.questtask 'the task rows'
+  game.zone.ground.engine -> game.zone.ground.base_task 'OnTaskActivated, OnTaskCompleted on the row ATTACH_SCRIPT'
+  game.zone.ground.engine -> swgclient.journal 'quest and task state (client sync, not read)'
+  game.zone.ground.comm_task -> game.zone.ui.comm 'commPlayer(self, self, COMM_MESSAGE_TEXT, appearance)'
+  game.zone.ground.box_task -> game.zone.ui.sui 'createSUIPage(Script.messageBox)'
+  game.zone.ground.base_task -> game.zone.ground.lib 'waypoints, signals, next quest'
+  game.zone.ground.lib -> game.zone.places.waypoints 'createWaypointInDatapad from the task row'
+  game.zone.ui.comm -> swgclient.comm 'opens the comm window'
+
+  gm.core.tools.t_chronicle -[command]-> game.zone.bridge.gm_bridge_player.v_chronicle 'draft, one call per task, start; later status, advance, abandon'
+  game.zone.bridge.gm_bridge_player.v_chronicle -[reads]-> game.zone.pgc.relics 'each task must be a saga_relic_book slot (getCollectionSlotInfo)'
+  game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.pgc.saga 'messageTo handleSharedPgcHolocronCreation: the game builds the holocron itself'
+  game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.pgc.lib 'activateQuestHolocron; advance = setTaskComplete; abandon = setQuestAbandoned'
+  game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.bridge.gm_chronicle 'attaches the watcher before activation'
+  game.zone.pgc.saga -> game.zone.pgc.holocron 'createChronicleQuestObject: the holocron carries this script'
+  game.zone.pgc.holocron -> game.zone.pgc.lib 'kill, craft, arrival, comm done: setTaskComplete'
+  game.zone.pgc.lib -> game.zone.pgc.natives 'setPlayerQuestTaskStatus'
+  game.zone.pgc.natives -> swgclient.journal 'the Chronicle and its task states'
+  game.zone.pgc.lib -> game.zone.ui.comm 'Message relic: commPlayerQuest (pgc_quests.java:2070)'
+  game.zone.pgc.lib -> game.zone.ui.sui 'relic_comm_message_box: showChroniclesMessageBox (:2079-2096)'
+  game.zone.pgc.lib -> game.zone.places.waypoints 'task activated: createWaypointInDatapad (:834)'
+  game.zone.pgc.holocron -> game.zone.bridge.gm_chronicle 'same messages reach both scripts; ours looks one second later'
+
+  gm.core.tools.t_narrate -[command]-> game.zone.bridge.gm_bridge_player.v_narrate 'bridge verb narrate'
+  game.zone.bridge.gm_bridge_player.v_narrate -> game.zone.ui.comm 'how=comm: commPlayers(self, portrait template, null, seconds, self, prose)'
+  game.zone.bridge.gm_bridge_player.v_narrate -> game.zone.ui.sui 'how=box: sui.msgbox, OK only'
+  game.zone.bridge.gm_bridge_player.v_narrate -> game.zone.ui.sysmsg 'how=message or mail'
+  gm.core.tools.t_story -> gm.core.storyrun 'start: an approved story of the lore, for one character'
+  gm.core.storyrun -> gm.core.tools.t_chronicle 'writes each quest of the plan as a Chronicle; on complete, questDone starts the branch of a choice, else the next quest, else ends (storyrun.ts:755-791)'
+  gm.core.storyrun -> gm.core.tools.t_ask 'choice step, and a plain message (kind=ok)'
+  gm.core.storyrun -> gm.core.tools.t_scene 'find and scene steps'
+  gm.core.storyrun -[reads]-> gm.db.lore 'the approved story (kind story)'
+  gm.core.storyrun -> gm.db.runs 'saves where the run is'
+
+  // ---------------- 3. dialogs
+  gm.core.tools.t_ask -[command]-> game.zone.bridge.gm_bridge_player.v_ask 'bridge verb ask'
+  game.zone.bridge.gm_bridge_player.v_ask -> game.zone.ui.sui 'createSUIPage msgbox (yes/no), sui.listbox, sui.inputbox, sui.msgbox (ok)'
+  swgclient.suiwin -> game.zone.bridge.gm_bridge_player.v_ask 'the answer: handler gmBridgeAnswer writes an answer event'
+  game.zone.bridge.gm_prop -> game.zone.ui.sui 'shows the text of a found thing'
+  game.zone.ui.convo -> swgclient.convo 'npcStartConversation'
+  game.zone.bridge.gm_actor -> game.zone.ui.sysmsg 'NPC lines in spatial chat (chat.chat)'
+  game.zone.ui.sysmsg -> swgclient.chatwin 'chat line, system line, mail'
+
+  // ---------------- 4. items, rewards, waypoints
+  gm.core.tools.t_grant -[command]-> game.zone.bridge.gm_bridge_player.v_grant 'bridge verb grant'
+  game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.static_item 'static_item.createNewItemFunction(name, inventory)'
+  game.zone.items.static_item -[reads]-> game.zone.items.master_item 'dataTableGetRow'
+  game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.money 'transferBankCreditsFromNamedAccount(ACCT_BETA_TEST)'
+  game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.xp_skill_buff 'grantExperiencePoints, skill.grant, buff.applyBuff'
+  game.zone.bridge.gm_bridge_player.v_badge -> game.zone.items.collections 'collection slot natives'
+  gm.core.tools.t_catalog -[reads]-> game.zone.items.master_item 'kind=item: grep in the game checkout (docker exec)'
+  gm.core.tools.t_catalog -[reads]-> game.zone.pgc.relics 'kind=relic: slots named relic_*'
+  gm.core.tools.t_catalog -[reads]-> game.zone.places.regions 'kind=place: grep region_*.tab (server.ts:1045)'
+  gm.core.tools.t_catalog -[reads]-> game.zone.ground.questtask 'kind=quest_item: which items a quest gives or asks for (quest-items.ts)'
+  gm.core.tools.t_catalog -[reads]-> gm.db.lore 'kind=place: also the lore places, good spots first'
+  gm.core.tools.t_catalog -[command]-> game.zone.bridge.gm_bridge.v_place 'kind=place with a point: can a player stand here'
+  gm.core.tools.t_chronicle -> gm.core.tools.t_grant 'rewards: paid by the service when the complete event arrives, under grant rules'
+  game.zone.ground.lib -> game.zone.items.static_item 'questlist QUEST_REWARD_* columns: grantQuestReward (not followed to the item call)'
+  game.zone.ground.reward_task -> game.zone.ground.lib 'pays in the middle of a quest'
+  gm.core.tools.t_player -[command]-> game.zone.bridge.gm_bridge_player.v_waypoint 'action=waypoint'
+  game.zone.bridge.gm_bridge_player.v_waypoint -> game.zone.places.waypoints 'createWaypointInDatapad, setWaypointName, setWaypointActive'
+  game.zone.places.waypoints -> swgclient.datapad 'the waypoint'
+  gm.core.tools.t_world -[command]-> game.zone.bridge.gm_bridge.v_world 'place NPCs, objects, lairs'
+  gm.core.tools.t_world -[command]-> game.zone.bridge.gm_bridge.v_map 'list the change on the map'
+  game.zone.bridge.gm_bridge.v_map -> game.zone.places.map 'addPlanetaryMapLocation(MLT_DYNAMIC)'
+  game.zone.bridge.gm_bridge.v_map -[reads]-> game.zone.places.map_cat 'category must be a row'
+  game.zone.places.map -> swgclient.pmap 'the listed place'
+  game.zone.bridge.gm_bridge.v_world -> game.zone.bridge.gm_world 'the keeper of the NPCs'
+
+  // ---------------- 5. chaining
+  game.zone.ground.questtask -> game.zone.ground.engine 'TASKS_ON_COMPLETE: the next tasks of the same quest (6,340 rows; 695 open more than one: a branch or parallel tasks)'
+  game.zone.ground.base_task -> game.zone.ground.engine 'GRANT_QUEST_ON_COMPLETE: grantQuestNoAcceptUI (307 rows in 246 quests)'
+  game.zone.ground.base_task -> game.zone.ground.signal_task 'SIGNALS_ON_COMPLETE: wakes waiting tasks, also of other quests (2,324 rows)'
+  game.zone.pgc.lib -> game.zone.pgc.holocron 'phase done: next phase tasks become active (incrementActivePhaseNum); no phase left: setQuestComplete (pgc_quests.java:682-764)'
+  game.zone.bridge.gm_prop -> game.zone.pgc.lib 'found: completeChronicleTask'
+  gm.core.tailer -[event]-> gm.core.tools.t_chronicle 'complete event: the service pays the rewards and starts then, the quest that follows (chain up to 5)'
+  gm.core.tools.t_arc -> gm.core.arcclock 'start, advance'
+  gm.core.arcclock -> gm.db.runs 'phase N ends, phase N+1 begins; ledger and payouts'
+  gm.core.arcclock -> gm.core.tools.t_world 'a phase world changes go in and come out with the phase'
+  gm.core.arcclock -[reads]-> gm.db.lore 'the approved arc (kind arc) and its phases'
+}

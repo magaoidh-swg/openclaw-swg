@@ -1,0 +1,220 @@
+// Views: one per question. Colours: blue = the game, green = ours, amber = game file we patched,
+// grey dashed = game system we do not use yet. Red arrows = command into the game,
+// green dashed arrows = event out of the game, grey dotted = reads a table or file.
+
+views {
+
+  // ---------------------------------------------------------------- 6. the overall picture
+
+  view overview {
+    title '6. Overall picture: player, game, bridge, swg-gamemaster'
+    description 'Commands go in through the admin console (red). Events and tells come out through two log files (green dashed). Nothing else connects the two.'
+
+    include pc, owner, swgclient
+    include game, game.console, game.chat, game.db, game.logs, game.logs.events, game.logs.inbox
+    include game.zone, game.zone.bridge, game.zone.ground, game.zone.pgc, game.zone.ui, game.zone.news, game.zone.items, game.zone.places, game.zone.unused
+    include game.zone.base_player
+    include gm, gm.web, gm.studio, gm.studio.runner, gm.studio.author
+    include gm.core, gm.core.mcp, gm.core.desk, gm.core.tools, gm.core.transport, gm.core.tailer, gm.core.storyrun, gm.core.newssync, gm.core.arcclock
+    include gm.db
+
+    // The tools reach the game only through the console transport: hide the shortcut arrows and the table reads.
+    exclude gm.core.tools -> game.zone.bridge
+    exclude gm.core.newssync -> game.zone.bridge
+    exclude gm.core.tools -> game.zone.ground
+    exclude gm.core.tools -> game.zone.pgc
+    exclude gm.core.tools -> game.zone.items
+    exclude gm.core.tools -> game.zone.places
+    exclude gm.core.tools -> gm.db
+    exclude game.zone.bridge -> game.chat
+    exclude game.zone.news -> game.zone.ui
+    exclude game.zone.ground -> game.zone.ui
+    exclude game.zone.ground -> game.zone.items
+    exclude game.zone.ground -> game.zone.places
+    exclude game.zone.pgc -> game.zone.places
+    exclude game.zone.pgc -> game.zone.ui
+    exclude game.zone.pgc -> game.zone.bridge
+    exclude swgclient -> game.zone.news
+    exclude swgclient -> game.zone.bridge
+
+    autoLayout TopBottom
+  }
+
+  dynamic view overview_flow {
+    title '6b. One round trip: a tell in, a command in, an event out'
+    description 'What happens when a player writes /tell Holocron make it a story.'
+
+    pc -> swgclient.chatwin 'types /tell Holocron ...'
+    swgclient.chatwin -> game.chat 'the tell'
+    game.chat -> game.logs.inbox 'patched: appended as one JSON line'
+    game.logs.inbox -> gm.core.tailer 'EVENT OUT: read by docker exec tail'
+    gm.core.tailer -> gm.core.desk 'becomes a turn for the name Holocron'
+    gm.studio.runner -> gm.core.desk 'claims the turn'
+    gm.studio.runner -> gm.core.mcp 'tool calls over /mcp'
+    gm.core.mcp -> gm.core.tools 'mode, budget, approval checked'
+    gm.core.tools -> gm.core.transport 'one bridge call'
+    gm.core.transport -> game.console 'COMMAND IN: docker exec ServerConsole, game any runScript gm.gm_bridge <verb> <query>'
+    game.console -> game.zone.bridge.gm_bridge 'Java method runs; reply OK <id>'
+    game.zone.bridge.gm_bridge -> game.zone.bridge.gm_bridge_player 'remoteMessageTo the player own game server'
+    game.zone.bridge.gm_bridge_player -> game.zone.bridge.lib 'the outcome'
+    game.zone.bridge.lib -> game.logs.events 'result event, same id'
+    game.logs.events -> gm.core.tailer 'EVENT OUT: read by docker exec tail'
+    gm.core.tools -> game.zone.bridge.gm_bridge.v_tell 'the answer, as verb tell'
+    game.zone.bridge.gm_bridge.v_tell -> game.chat 'chatSendInstantMessage from Holocron'
+    game.chat -> swgclient.chatwin 'the player reads the reply'
+
+    autoLayout LeftRight
+  }
+
+  // ---------------------------------------------------------------- 1. NewsNet
+
+  view newsnet {
+    title '1. NewsNet terminals'
+    description 'The game terminal shows one of 27 fixed war headlines. Ours puts one edition per planet in front of it: up to 6 headlines, under 900 characters, kept in memory and sent again by the service.'
+
+    include pc, swgclient, swgclient.radial, swgclient.suiwin
+    include game.zone.news, game.zone.news.*
+    include game.zone.ui.sui
+    include game.zone.bridge.gm_bridge, game.zone.bridge.gm_bridge.v_news, game.zone.bridge.gm_bridge.v_motd
+    include game.console
+    include gm.core.newssync, gm.core.tools.t_news, gm.core.storyrun, gm.core.arcclock, gm.core.transport
+    include gm.db.headlines, gm.web.p_news, owner
+
+    autoLayout LeftRight
+  }
+
+  dynamic view newsnet_flow {
+    title '1b. A headline from the game master to a terminal'
+
+    gm.core.arcclock -> gm.db.headlines 'a phase ends: a headline, by rule'
+    gm.core.tools.t_news -> gm.db.headlines 'or an agent adds one; a person approves it'
+    gm.core.newssync -> gm.db.headlines 'every minute: newest 6 for this planet'
+    gm.core.newssync -> gm.core.transport 'edition changed, game restarted, or ten minutes passed'
+    gm.core.transport -> game.console 'game <pid of the planet> runScript gm.gm_bridge news ...'
+    game.console -> game.zone.bridge.gm_bridge.v_news 'action=set scene title text'
+    game.zone.bridge.gm_bridge.v_news -> game.zone.news.planet_vars 'replaces the edition (script variables, memory only)'
+    pc -> swgclient.radial 'Read Headline on a terminal'
+    swgclient.radial -> game.zone.news.gm_news 'menu trigger, ours first'
+    game.zone.news.gm_news -> game.zone.news.planet_vars 'is there an edition?'
+    game.zone.news.gm_news -> game.zone.ui.sui 'yes: message box with it; the game script is skipped'
+    game.zone.ui.sui -> swgclient.suiwin 'the window'
+
+    autoLayout LeftRight
+  }
+
+  // ---------------------------------------------------------------- 2. journal and comm window
+
+  view journal_and_comms {
+    title '2. Quests in the journal and the comm window'
+    description 'Two game systems fill the journal: ground quests (tables) and Chronicles (holocron objects). Tool quest drives the first as the QA tool does. Tools chronicle and story write the second. Tool narrate calls the comm native directly, with no quest.'
+
+    include swgclient, swgclient.journal, swgclient.comm, swgclient.suiwin, swgclient.datapad
+    include game.zone.ground, game.zone.ground.engine, game.zone.ground.questlist, game.zone.ground.questtask, game.zone.ground.base_task, game.zone.ground.comm_task, game.zone.ground.box_task, game.zone.ground.lib
+    include game.zone.pgc, game.zone.pgc.*
+    include game.zone.ui, game.zone.ui.comm, game.zone.ui.sui
+    include game.zone.places.waypoints
+    include game.zone.bridge.gm_bridge_player, game.zone.bridge.gm_bridge_player.v_quest, game.zone.bridge.gm_bridge_player.v_chronicle, game.zone.bridge.gm_bridge_player.v_narrate
+    include game.zone.bridge.gm_chronicle, game.zone.bridge.lib, game.logs.events
+    include gm.core.tools.t_quest, gm.core.tools.t_chronicle, gm.core.tools.t_story, gm.core.tools.t_narrate, gm.core.storyrun, gm.core.tailer
+
+    autoLayout LeftRight
+  }
+
+  dynamic view chronicle_flow {
+    title '2b. An agent starts a Chronicle; the game runs it; completion comes back'
+
+    gm.studio.runner -> gm.core.tools.t_chronicle 'action=create: title, text, by, tasks, rewards, then'
+    gm.core.tools.t_chronicle -> game.zone.bridge.gm_bridge_player.v_chronicle 'draft, then one call per task, then start (through the console)'
+    game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.pgc.relics 'each task checked against its relic'
+    game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.pgc.saga 'handleSharedPgcHolocronCreation'
+    game.zone.pgc.saga -> game.zone.pgc.holocron 'the game builds the holocron in the inventory'
+    game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.bridge.gm_chronicle 'two seconds later: tasks regrouped into phases, watcher attached'
+    game.zone.bridge.gm_bridge_player.v_chronicle -> game.zone.pgc.lib 'activateQuestHolocron: into the datapad'
+    game.zone.pgc.lib -> game.zone.pgc.natives 'task states'
+    game.zone.pgc.natives -> swgclient.journal 'the quest is in the journal'
+    game.zone.pgc.lib -> game.zone.places.waypoints 'waypoint for the open task'
+    game.zone.pgc.lib -> game.zone.ui.comm 'a Message task: commPlayerQuest'
+    game.zone.ui.comm -> swgclient.comm 'the comm window; the task completes 6 seconds later'
+    game.zone.pgc.holocron -> game.zone.pgc.lib 'kills counted, place reached: setTaskComplete, next phase'
+    game.zone.bridge.gm_chronicle -> game.zone.bridge.lib 'task n done; at the end: complete'
+    game.zone.bridge.lib -> game.logs.events 'chronicle events'
+    game.logs.events -> gm.core.tailer 'read'
+    gm.core.tailer -> gm.core.storyrun 'task: place what the next step needs. complete: next quest'
+    gm.core.tools.t_chronicle -> gm.core.tools.t_grant 'complete: the service pays the rewards and starts then'
+
+    autoLayout LeftRight
+  }
+
+  // ---------------------------------------------------------------- 3. dialogs
+
+  view dialogs {
+    title '3. Dialog and pop-up boxes'
+    description 'We use SUI message, list and input boxes and the comm window. We do not use NPC conversation windows or the other SUI page types.'
+
+    include swgclient, swgclient.suiwin, swgclient.comm, swgclient.convo, swgclient.chatwin
+    include game.zone.ui, game.zone.ui.*
+    include game.zone.ground.box_task, game.zone.ground.comm_task
+    include game.zone.pgc.lib
+    include game.zone.news.gm_news, game.zone.news.terminal
+    include game.zone.bridge.gm_bridge_player, game.zone.bridge.gm_bridge_player.v_ask, game.zone.bridge.gm_bridge_player.v_narrate
+    include game.zone.bridge.gm_prop, game.zone.bridge.gm_actor
+    include gm.core.tools.t_ask, gm.core.tools.t_narrate, gm.core.storyrun
+
+    autoLayout LeftRight
+  }
+
+  // ---------------------------------------------------------------- 4. items, rewards, waypoints
+
+  view items_rewards_waypoints {
+    title '4. Items, rewards, points of interest and waypoints'
+    description 'grant creates items the way the game does, from master_item. catalog only reads the game tables. Waypoints and map entries use the game natives.'
+
+    include swgclient, swgclient.datapad, swgclient.pmap
+    include game.zone.items, game.zone.items.*
+    include game.zone.places, game.zone.places.*
+    include game.zone.pgc.relics, game.zone.ground.questtask, game.zone.ground.lib, game.zone.ground.reward_task
+    include game.zone.bridge.gm_bridge_player, game.zone.bridge.gm_bridge_player.v_grant, game.zone.bridge.gm_bridge_player.v_waypoint, game.zone.bridge.gm_bridge_player.v_badge
+    include game.zone.bridge.gm_bridge, game.zone.bridge.gm_bridge.v_map, game.zone.bridge.gm_bridge.v_world, game.zone.bridge.gm_bridge.v_place, game.zone.bridge.gm_world
+    include gm.core.tools.t_grant, gm.core.tools.t_catalog, gm.core.tools.t_player, gm.core.tools.t_world, gm.core.tools.t_chronicle
+    include gm.db.lore
+
+    autoLayout LeftRight
+  }
+
+  // ---------------------------------------------------------------- 5. chaining
+
+  view quest_chaining {
+    title '5. How quests chain'
+    description 'Ground quests chain inside the game tables. A Chronicle chains only its own phases. Everything beyond one Chronicle (next quest, branch, arc phase) is chained by our service, on the complete event.'
+
+    include game.zone.ground, game.zone.ground.engine, game.zone.ground.questlist, game.zone.ground.questtask, game.zone.ground.base_task, game.zone.ground.signal_task
+    include game.zone.pgc, game.zone.pgc.lib, game.zone.pgc.holocron
+    include game.zone.bridge.gm_chronicle, game.zone.bridge.gm_prop, game.zone.bridge.lib, game.logs.events
+    include game.zone.bridge.gm_bridge_player.v_quest, game.zone.bridge.gm_bridge_player.v_chronicle
+    include gm.core.tailer, gm.core.storyrun, gm.core.arcclock
+    include gm.core.tools.t_quest, gm.core.tools.t_chronicle, gm.core.tools.t_story, gm.core.tools.t_arc, gm.core.tools.t_ask, gm.core.tools.t_world
+    include gm.db.lore, gm.db.runs
+
+    autoLayout LeftRight
+  }
+
+  dynamic view chain_flow {
+    title '5b. Where the two chains meet: a story of two quests with a choice'
+
+    gm.core.tools.t_story -> gm.core.storyrun 'start an approved story'
+    gm.core.storyrun -> gm.core.tools.t_chronicle 'quest 1 of the plan'
+    gm.core.tools.t_chronicle -> game.zone.bridge.gm_bridge_player.v_chronicle 'written into the journal'
+    game.zone.pgc.holocron -> game.zone.pgc.lib 'GAME CHAIN: task done, next phase opens'
+    game.zone.bridge.gm_chronicle -> game.logs.events 'task events'
+    game.logs.events -> gm.core.tailer 'read'
+    gm.core.tailer -> gm.core.storyrun 'each task event: stage the next step'
+    gm.core.storyrun -> gm.core.tools.t_ask 'last step is a choice: a window asks'
+    gm.core.tailer -> gm.core.storyrun 'answer event: the service completes the task (advance)'
+    game.zone.pgc.lib -> game.zone.pgc.holocron 'no phase left: setQuestComplete'
+    game.zone.bridge.gm_chronicle -> game.logs.events 'complete event'
+    gm.core.storyrun -> gm.db.runs 'OUR CHAIN: questDone picks the branch of the answer'
+    gm.core.storyrun -> gm.core.tools.t_chronicle 'the branch, as a new quest in the journal; then quest 2; then the end'
+
+    autoLayout LeftRight
+  }
+}
