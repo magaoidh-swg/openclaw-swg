@@ -175,7 +175,7 @@ Studio's side, headless Edge on the page's).
   what an arc's details (8000 characters) read back as. The page cuts a long text itself.
 - **Thinking on a form's turn** is forwarded as on any chat turn (`Thought` → `append_reasoning`)
   and never stored; the box draws it folded. To see it without a model, the scripted model of
-  `tests/form_trial.py` streams one before its first move: a content block whose deltas are
+  `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
   `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
   `agent.py` reads.
 - **What the second request carries.** The conversation again, ending in
