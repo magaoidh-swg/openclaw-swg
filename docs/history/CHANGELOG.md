@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Writer's words under Describe what you want (#478)
+
+- Under **Describe what you want**, "The Writer:" now shows only what the Writer wrote after its last tool call:
+  the sentence a model writes before it calls a tool ("Pick a spot outside town.") no longer runs into the summary.
+  Pieces of text are kept apart as paragraphs.
+- The summary is drawn as the Studio's chat draws a reply: a list is a list, bold is bold, a name in backticks is
+  set apart. It was shown as typed, in one paragraph.
+
 ### Asks from a form are not among the Studio's conversations (#480)
 
 - **Fill in the form** and **Suggest** no longer leave an entry in the Studio page's list of conversations. The

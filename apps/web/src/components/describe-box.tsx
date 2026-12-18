@@ -7,8 +7,9 @@
 // A form can also ask through the box for one thing with tools and a model job of its own (`Writer.ask`): a
 // suggestion for one field is asked that way (lib/suggest.ts), in the same conversation.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
+import { AssistantRuntimeProvider, TextMessagePartProvider, useAuiState } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
+import { MarkdownText } from "@/components/markdown-text";
 import { ReasoningContent, ReasoningRoot, ReasoningText, ReasoningTrigger } from "@/components/reasoning";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -18,6 +19,7 @@ import { askIn, type FormAsk } from "@/lib/form-ask";
 import { canUndo, type Step } from "@/lib/form-state";
 import { FORM_STEPS, problemWords, type FormTool } from "@/lib/form-tools";
 import { useHas } from "@/lib/server";
+import { lastWords } from "@/lib/writer-said";
 
 /** What the Studio is told of the form a turn comes from. */
 export interface FormShown {
@@ -178,14 +180,11 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem,
   const [text, setText] = useState("");
   const [starting, setStarting] = useState(false);
   const running = useAuiState((s) => s.thread.isRunning);
-  // the Writer's last words of this ask: what it set, and what it could not
+  // the Writer's last words of this ask: what it set, and what it could not (lib/writer-said.ts)
   const said = useAuiState((s) => {
     const last = s.thread.messages.at(-1);
     if (!last || last.role !== "assistant") return "";
-    return last.content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .join("")
-      .trim();
+    return lastWords(last.content);
   });
   // the Writer's thinking in this ask, where its model streams any: every piece so far, and whether more is coming
   const thought = useAuiState((s) => {
@@ -258,7 +257,15 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem,
             ))}
           </ul>
         ) : null}
-        {said && !running ? <p>The Writer: {said}</p> : null}
+        {said && !running ? (
+          // drawn as the Studio's chat draws a reply: the Writer answers in Markdown (#478)
+          <div aria-label="What the Writer said" className="flex flex-col gap-0.5 [&_.aui-md-ol]:my-1 [&_.aui-md-p]:my-1 [&_.aui-md-ul]:my-1">
+            <p className="font-medium">The Writer:</p>
+            <TextMessagePartProvider text={said}>
+              <MarkdownText />
+            </TextMessagePartProvider>
+          </div>
+        ) : null}
         {problem ? (
           <p role="alert" className="text-destructive">
             {problem}

@@ -186,6 +186,11 @@ Studio's side, headless Edge on the page's).
   `apps/studio/tests/form_trial.py` streams one before its first move: a content block whose deltas are
   `{"reasoningContent": {"text": …}}`, which Strands turns into the `reasoningText` events
   `agent.py` reads.
+- **One answer is one message of many parts** in the page: the words before a tool call, the calls, the
+  words after. The box shows as the Writer's words only the text after the newest tool call
+  (`lastWords` in `apps/web/src/lib/writer-said.ts`, #478), drawn as Markdown with assistant-ui's
+  `TextMessagePartProvider` around the chat's own `MarkdownText`: that provider is how a plain string
+  is drawn as a reply outside a thread's message.
 - **What the second request carries.** The conversation again, ending in
   `{role: "tool", content: [{type: "tool-result", toolCallId, toolName, output: {type, value}}]}`
   with a result for every tool call of the message, the game master's included: only the ids of this
@@ -238,7 +243,8 @@ No test calls a real model, and none needs a key.
   collected by pytest: everything else is real (the database, the service's tools over MCP, the
   stream). It sets every field the form's tool offers, read from the tool's own schema, so a new
   field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
-  long", "two steps", "only the summary"; on an arc's form "wrong name", on a story's "wrong step").
+  long", "two steps", "only the summary", "as a model writes" for a sentence before each tool call and a
+  closing summary in Markdown; on an arc's form "wrong name", on a story's "wrong step").
   On a story's form it writes a story of two quests with `set_story` (`story`), each step with the
   fields of its kind only. Asked for a suggestion it suggests one value for the field the tool names
   (`suggest_step`); the page writes that request itself, so the trial is steered by the form: "refuse
