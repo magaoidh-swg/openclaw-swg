@@ -956,7 +956,7 @@ describe("the news", () => {
     expect(situation).toMatch(/IN FORCE on tatooine \(lore has the rest; what applies only elsewhere is left out\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
     const read = await gm.news({ action: "read", planet: "tatooine" });
     expect(read).toContain("Tatooine NewsNet: what a player on tatooine reads, newest first");
-    expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(arc ${id}; news until 2026-12-\\d\\d\\)`));
+    expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(made by rule from the arc ${id}; news until 2026-12-\\d\\d\\)`));
     expect(await gm.news({})).toContain("TATOOINE (only in this planet's edition)");
   });
 
@@ -1002,6 +1002,16 @@ describe("the news", () => {
     tick += 25 * 60 * 60 * 1000;
     expect(await server.gm.news({ planet: "naboo" })).toContain("(no news on naboo");
     tick = before;
+  });
+
+  it("news action=read calls a headline the resource report made by rule what it is, not an agent's (#447)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-news-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    await store.addNews({ id: "n-res00001", text: "Aseukav, a Nabooian Avian Meat, is gone from Naboo.", planet: "naboo", sourceKind: "resources", sourceId: "Aseukav", key: "resources:aseukav:end", expires: "2099-01-01T00:00:00.000Z" }, "2026-12-16T12:00:00.000Z");
+    const read = await server.gm.news({ planet: "naboo" });
+    expect(read).toContain("n-res00001  Aseukav, a Nabooian Avian Meat, is gone from Naboo.  (made by rule from the resource report, about Aseukav; news until 2099-01-01)");
+    expect(read).not.toContain("written by an agent");
   });
 
   it("each planet's edition is sent to its game server once, again when it changes, and again after the game restarts", async () => {
@@ -1527,7 +1537,7 @@ describe("a playable story", () => {
     expect(await server.gm.storyRuns()).toEqual([]);
 
     // a story played to its end is news, on the one planet it was played on
-    expect(await server.gm.news({ planet: "tatooine" })).toContain(`Kira finished "What Pell Owes".  (story ${run}; news until `);
+    expect(await server.gm.news({ planet: "tatooine" })).toContain(`Kira finished "What Pell Owes".  (made by rule from the story ${run}; news until `);
     expect(await server.gm.news({ planet: "naboo" })).toContain("(no news on naboo");
   });
 

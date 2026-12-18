@@ -4,9 +4,12 @@
 // breaks a rule stays in the field with its reason beside it, a set value that breaks one is refused and the form
 // is left as it was, because nobody typed it. No React; tested in packages/web/form-tools.test.ts.
 //
+// How the form remembers what a tool set, and takes it back, is lib/form-state.ts.
+//
 // One tool so far: set_fields, for the fields every kind of entry has. Its arguments are the service's own
 // description of those fields (packages/core/content-form.ts, written here as content-form.generated.ts).
 import { CONTENT_FORM } from "./content-form.generated";
+import { readBackLines, type LoreDraft } from "./form-state";
 import { formProblems, type FormDraft } from "./lore-form";
 
 /** The fields set_fields can set, in the order of the form. */
@@ -61,9 +64,6 @@ export interface FormCheck {
   unconfirmed: Array<{ kind: string; name: string; why: string }>;
 }
 
-const SHOWN = 600;
-const shown = (value: string): string => (value.trim() ? (value.length > SHOWN ? `${value.slice(0, SHOWN)}… (${value.length} characters)` : value) : "(empty)");
-
 /** "the title and the summary" */
 export function fieldWords(fields: readonly CommonField[]): string {
   const names = fields.map((field) => `the ${field}`);
@@ -71,8 +71,8 @@ export function fieldWords(fields: readonly CommonField[]): string {
 }
 
 /** The tool's answer to the Writer when its values were set: the form read back, and what the service's check said. */
-export function setAnswer(draft: FormDraft, set: readonly CommonField[], check: FormCheck | undefined): string {
-  const lines = [`Set in the form: ${set.join(", ")}. Nothing was saved: the person saves.`, "THE FORM NOW", ...COMMON_FIELDS.map((field) => `- ${field}: ${shown(draft[field])}`)];
+export function setAnswer(draft: LoreDraft, set: readonly CommonField[], check: FormCheck | undefined): string {
+  const lines = [`Set in the form: ${set.join(", ")}. Nothing was saved: the person saves.`, "THE FORM NOW", ...readBackLines(draft)];
   if (!check) lines.push("The service's check of the whole form could not be asked. The save checks it.");
   else if (check.ok) lines.push("The service's check of the whole form: it would take this form as it is.");
   else lines.push("The service's check of the whole form: a save now would be refused. That may be a field the person still has to fill in.", ...check.problems.map((problem) => `- ${problem}`));
@@ -94,21 +94,6 @@ function labelled(problem: string): string {
   const [name, ...rest] = problem.split(": ");
   return name !== undefined && isField(name) ? `${LABEL[name]}: ${rest.join(": ")}` : problem;
 }
-
-/** What the fields the Writer set held before, kept for one step back. Within one ask the earliest value is kept. */
-export type Undo = Partial<Record<CommonField, string>>;
-
-export function rememberFor(undo: Undo | undefined, before: FormDraft, set: readonly CommonField[]): Undo {
-  const kept: Undo = { ...undo };
-  for (const field of set) if (kept[field] === undefined) kept[field] = before[field];
-  return kept;
-}
-
-/** The form one step back: the fields the Writer set as they were before; everything else as it is now. */
-export const undone = <T extends FormDraft>(draft: T, undo: Undo): T => ({ ...draft, ...undo });
-
-/** The fields the Writer is shown with a turn: the form as it is now. */
-export const fieldsOf = (draft: FormDraft): Record<CommonField, string> => ({ title: draft.title, summary: draft.summary, text: draft.text });
 
 /** What went wrong with a turn, as a sentence: the Studio's own words where it gave them, never its JSON. */
 export function problemWords(error: unknown): string {

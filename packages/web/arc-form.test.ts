@@ -2,7 +2,7 @@
 // form says no exactly where the service's own check of an arc's shape would, and its limits are the service's.
 import { describe, expect, it } from "vitest";
 import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SHAPES, ARC_SIDES, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, fitsPattern, hasPattern, insertAt, missingList, previewSample, problemAt, regionsOf, regionPlanet, type ArcInput, type LiveType } from "../../apps/web/src/lib/arc-form.ts";
-import { creditsWorth, payoutLevels, type TableRow } from "../../apps/web/src/lib/payout.ts";
+import { arcBudgetHint, budgetLine, creditsWorth, payoutLevels, rewardRules, type TableRow } from "../../apps/web/src/lib/payout.ts";
 import { EVENT_TOKEN_OPTIONS } from "../../apps/web/src/lib/attendance.ts";
 import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_KINDS as CORE_REWARD_KINDS, ARC_REWARDS_MAX } from "../core/arc.ts";
 import { arcCost, LEVEL_MAX, payoutAt, rewardTable } from "../core/budget.ts";
@@ -407,6 +407,45 @@ describe("what a phase pays, across the levels", () => {
     expect(small?.rows.some((r) => r.full || r.cut)).toBe(false);
     expect(payoutLevels([{ kind: "static_item", name: "item_x" }], TABLE)).toBeUndefined();
     expect(payoutLevels([{ kind: "credits", count: 5 }], [])).toBeUndefined();
+  });
+
+  it("is every level paid as written while the reward caps are off, in one line", () => {
+    // 50,000 credits is above the table at every level, and 7,000 experience at most of them
+    const rewards = [{ kind: "credits", count: 30_000 }, { kind: "credits", count: 20_000 }, { kind: "xp", name: "quest_combat", count: 7_000 }];
+    expect(payoutLevels(rewards, TABLE)?.rows.every((r) => r.cut)).toBe(true);
+    expect(payoutLevels(rewards, TABLE, false)).toEqual({ asked: { credits: 50_000, xp: 7_000 }, fullFrom: 1, rows: [{ level: 1, to: LEVEL_MAX, credits: 50_000, xp: 7_000, cut: false }] });
+    // held is the default, and nothing changes for it
+    expect(payoutLevels(rewards, TABLE, true)).toEqual(payoutLevels(rewards, TABLE));
+    expect(payoutLevels([{ kind: "static_item", name: "item_x" }], TABLE, false)).toBeUndefined();
+  });
+
+  it("lists what is cut while the caps are held, and that nothing is while they are off", () => {
+    const held = rewardRules(true, 500_000);
+    const off = rewardRules(false, 500_000);
+    expect(held.filter(([ok]) => !ok).map(([, words]) => words)).toEqual([
+      "Credits and experience above the reward table for a character's level are not paid.",
+      "A payout that would take the arc over the arc's budget (500,000 credits' worth) is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100.",
+    ]);
+    expect(rewardRules(true, undefined).at(-1)?.[1]).toMatch(/^A payout that would take the arc over the arc's budget is not paid\./);
+    // off: no line refuses, and none names the table or a budget as a limit
+    expect(off.every(([ok]) => ok)).toBe(true);
+    expect(off.slice(-2).map(([, words]) => words)).toEqual(["Credits and experience are paid as written, at every level.", "No budget stops a payout."]);
+    expect(off.slice(0, 4)).toEqual(held.slice(0, 4));
+  });
+
+  it("says what a character costs, and what the budget makes of it only while it is held", () => {
+    expect(budgetLine(0, 500_000, true)).toBeUndefined();
+    expect(budgetLine(600, 500_000, true)).toEqual({ text: "A character who takes part in every phase is paid 600 credits' worth. The budget pays 833 such characters, then nothing more.", over: false });
+    expect(budgetLine(300_000, 500_000, true)?.text).toMatch(/The budget pays one such character, then nothing more\.$/);
+    expect(budgetLine(600_000, 500_000, true)).toEqual({ text: "A character who takes part in every phase is paid 600,000 credits' worth. That is more than the arc's budget (500,000 credits' worth): the arc cannot be approved until its rewards are lowered or the budget is raised.", over: true });
+    expect(budgetLine(600_000, undefined, true)).toEqual({ text: "A character who takes part in every phase is paid 600,000 credits' worth.", over: false });
+    // off: the same arc can be approved, and the form does not say otherwise
+    expect(budgetLine(600_000, 500_000, false)).toEqual({ text: "A character who takes part in every phase is paid 600,000 credits' worth.", over: false });
+    // a running arc's page: the bar's words
+    expect(arcBudgetHint(500, 500_000, true)).toBe("Its phases pay 500 credits' worth to a character who takes part in all of them, so the budget covers 1000 such character(s). A payout that would go over is not paid, and the log below says so. The rewards of quests written for the arc count too.");
+    expect(arcBudgetHint(0, 500_000, true)).toBe("Its phases pay nothing. The rewards of quests written for the arc count against this budget.");
+    expect(arcBudgetHint(500, 500_000, false)).toBe("Its phases pay 500 credits' worth to a character who takes part in all of them. The budget is not held: this server's rules turn the reward caps and budgets off, and what is paid is still recorded here.");
+    expect(arcBudgetHint(undefined, 500_000, false)).toMatch(/^Its phases pay nothing\. The budget is not held/);
   });
 
   it("counts a phase against the arc's budget as the service does", () => {

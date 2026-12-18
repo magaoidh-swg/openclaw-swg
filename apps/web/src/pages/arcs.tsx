@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { WorldBadge } from "@/pages/world";
 import { BudgetCard, GiftsTable } from "@/pages/given";
-import { num } from "@/lib/format";
+import { arcBudgetHint } from "@/lib/payout";
 
 const stateOf = (a: ArcView) =>
   a.run
@@ -418,11 +418,7 @@ export function ArcPage() {
                 <BudgetCard
                   title="This arc's budget, from its start to its end"
                   of={a.budget}
-                  hint={
-                    a.budget.cost
-                      ? `Its phases pay ${num(a.budget.cost)} credits' worth to a character who takes part in all of them, so the budget covers ${Math.floor(a.budget.budget / a.budget.cost)} such character(s). A payout that would go over is not paid, and the log below says so. The rewards of quests written for the arc count too.`
-                      : "Its phases pay nothing. The rewards of quests written for the arc count against this budget."
-                  }
+                  hint={arcBudgetHint(a.budget.cost, a.budget.budget, a.budget.capped !== false)}
                 />
               ) : null}
               {a.given?.length ? <GiftsTable gifts={a.given} /> : null}

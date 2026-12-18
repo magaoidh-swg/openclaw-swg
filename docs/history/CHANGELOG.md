@@ -35,6 +35,32 @@ server until a person switches a tool off: no store migration, no game change, n
 - A new tool of a driver gets its heading in the driver's `TOOL_GROUP` (`roles.ts`); the role tests fail on one
   without.
 
+### The lore form's state is held in one place (#433, step 4)
+
+Nothing a person sees changes. The lore form's fields were the state of one component, and an arc's
+phases, rewards and world changes were rewritten inside each editor. They are now held in a store
+outside React (`apps/web/src/lib/form-store.ts`), and every change is a function that a test calls
+(`form-changes.ts`, `form-state.ts`): a button of the form and a form tool of the Writer's go through
+the same one. What the Writer set is kept as steps, each with the parts of the entry it changed, so
+one can be taken back without losing what was typed elsewhere. No store migration, no game change.
+
+### The arc form asks the switch "Reward caps and budgets" (#456)
+
+- On a server whose rules turn the reward caps and budgets off (the Developer profile, or a Custom one with
+  that switch off), the arc form no longer shows cuts the service does not make. Its table of what each level
+  is paid is one line for every level, paid as written; the two "not paid" lines say what is true; an arc
+  over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
+  nothing is cut on this server and under which profile, with a link to the Rules page.
+- The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- With the caps held, nothing changes. No store migration, no tool, nothing in the game.
+
+### `news action=read` names each headline's source as the News page does (#447)
+
+- A headline made by rule from the resource report was read to an agent as "written by an agent". It now says
+  "made by rule from the resource report, about <type>", and every source uses the News page's words: "made by rule
+  from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
+  rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
+
 ### The Writer fills in the form you have open: the first part (#433)
 
 - **Describe what you want.** On the new lore entry form, on a server that has the Studio, a box takes a

@@ -181,7 +181,7 @@ export const ARC_FACTS: ReadonlyArray<{ label: string; text: string }> = [
   { label: "A phase begins", text: "Its world changes are placed for everyone, and every agent on its planets is told the phase's text. The news says the arc has begun, or how the phase before ended." },
   { label: "Who took part", text: "Those in the phase's ledger: a character someone counted or credited, or who completed a quest written for the arc. An agent's line is written only when the game reported something that character did in the phase; otherwise it waits for a person." },
   { label: "A phase ends", text: "After its days, at its count, when the fact of the game it waits for is true, or when someone advances it. Its world changes are taken out and a headline is written." },
-  { label: "Payout", text: "Everyone in the ledger gets the phase's rewards once: at once when online, otherwise at their next login. They are cut to the reward table for the character's level and stop at the arc's budget." },
+  { label: "Payout", text: "Everyone in the ledger gets the phase's rewards once: at once when online, otherwise at their next login. They are cut to the reward table for the character's level and stop at the arc's budget, unless this server's rules turn the reward caps and budgets off." },
 ];
 
 /** The kinds that are templates, and what "Use this template" starts from one: a new playable story with its words. */

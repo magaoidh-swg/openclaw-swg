@@ -1,12 +1,13 @@
 // The lore: what people and the Writer have written about the world, and its state.
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useStore } from "zustand";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { DataList } from "@/components/data-table";
 import { Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
-import { outsidePlanets, planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
+import { outsidePlanets, planetsBadge, whereOptions } from "@/lib/scope";
 import { Group, Pairs } from "@/components/schema-form";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
@@ -15,7 +16,10 @@ import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
 import { formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
 import { DescribeBox, FormToolRefusal, type FormToolAnswer } from "@/components/describe-box";
-import { fieldsOf, refusedAnswer, refusedLine, rememberFor, setAnswer, setFields, setLine, undone, type Undo } from "@/lib/form-tools";
+import { refusedAnswer, refusedLine, setAnswer, setFields, setLine } from "@/lib/form-tools";
+import { audienceSet, dataOf, detailSet, detailsOf } from "@/lib/form-changes";
+import { canUndoTurn, EMPTY_DRAFT, entryOf, readBack, toLocal, type LoreDraft } from "@/lib/form-state";
+import { createFormStore } from "@/lib/form-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,7 +32,7 @@ import { WhenItRuns } from "@/components/when-it-runs";
 import { PatternEditor, PhasesEditor, useArcNeeded } from "@/pages/lore-arc";
 import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
-import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
+import { isRecord, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { ActionsOff, act, useTools } from "@/pages/operate";
@@ -189,21 +193,6 @@ function StartingSetting() {
   );
 }
 
-interface Draft {
-  kind: ContentKind;
-  title: string;
-  summary: string;
-  text: string;
-  data: string;
-  starts: string;
-  ends: string;
-  /** Where it applies: `on` when the person chose "on these planets"; none ticked is everywhere. */
-  where: { on: boolean; planets: string[] };
-}
-
-const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
-const fromLocal = (local: string) => (local ? new Date(local).toISOString() : undefined);
-
 /** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
 const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string; catalog?: CatalogKind; optional?: boolean }>>> = {
   cast: [
@@ -260,15 +249,6 @@ function Lines({ id, label, value, add, placeholder, max, length, onChange }: { 
       </div>
     </div>
   );
-}
-
-function readDetails(data: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(data || "{}");
-    return isRecord(value) ? value : {};
-  } catch {
-    return {};
-  }
 }
 
 /** A lore entry's details: fields for what its kind is known to carry, and a name with a value for anything else. */
@@ -470,18 +450,13 @@ function EventAttendance({ id }: { id: string }) {
 }
 
 function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; data: string; problems: readonly FieldProblem[]; onChange: (data: string) => void }) {
-  const held = readDetails(data);
+  const held = detailsOf(data);
   const lists = LISTS[kind] ?? [];
   // a list has rows of its own below: it is not one of the "other details"
   const known = [...(DETAILS[kind] ?? []), ...lists.map((list) => ({ ...list, number: false, list: true }))];
   const fields = DETAILS[kind] ?? [];
-  const write = (next: Record<string, unknown>) => onChange(JSON.stringify(next));
-  const set = (key: string, value: unknown) => {
-    const next = { ...held };
-    if (value === undefined || value === "") delete next[key];
-    else next[key] = value;
-    write(next);
-  };
+  const write = (next: Record<string, unknown>) => onChange(dataOf(next));
+  const set = (key: string, value: unknown) => write(detailSet(held, key, value));
   const own = (key: string) => kind === "event" && (key === "holiday" || key === "attendance");
   const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || own(key)));
   // an event's holiday and its attendance have their own fields above
@@ -550,7 +525,7 @@ function StoryEditor({ id, data, problem, onChange }: { id?: string; data: strin
         </div>
       ) : null}
       <Problem of={problem} />
-      {open && spec ? <Group id="story" spec={spec} value={readDetails(data)} onChange={(v) => onChange(JSON.stringify(isRecord(v) ? v : {}))} /> : null}
+      {open && spec ? <Group id="story" spec={spec} value={detailsOf(data)} onChange={(v) => onChange(JSON.stringify(isRecord(v) ? v : {}))} /> : null}
     </div>
   );
 }
@@ -587,10 +562,13 @@ function KindCard({ kind }: { kind: ContentKind }) {
   );
 }
 
-function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; own?: string[]; onSaved: (c: Content) => void }) {
-  const [draft, setDraft] = useState(initial);
+function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string; own?: string[]; onSaved: (c: Content) => void }) {
+  // The form is held in a store outside React (lib/form-store.ts): a form tool the Writer calls changes it from there.
+  const [store] = useState(() => createFormStore(initial));
+  const draft = useStore(store, (state) => state.draft);
+  const undoable = useStore(store, (state) => canUndoTurn(state));
   const [saving, setSaving] = useState(false);
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const set = store.getState().set;
   const dated = draft.kind === "event";
   const example = KINDS[draft.kind].example;
   // what is wrong as it stands, said on each field while the person types; the service still decides on save
@@ -599,36 +577,24 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
   const arcNeeded = useArcNeeded(draft);
   const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
-  /** The form as a save sends it. Throws when an arc's details cannot be read. */
-  const entryOf = (d: Draft) => {
-    const data = d.kind === "arc" ? (d.data.trim() ? (JSON.parse(d.data) as unknown) : undefined) : tidy(readDetails(d.data));
-    const scope = d.kind === "place" || d.kind === "story" || !d.where.on ? null : scopeFor(d.where.planets);
-    return { id, kind: d.kind, title: d.title, summary: d.summary, text: d.text, data, starts: fromLocal(d.starts), ends: fromLocal(d.ends), scope };
-  };
-  // What the Writer set since the last ask, as it was before: one step back (#433).
-  const [undo, setUndo] = useState<Undo>();
-  const live = useRef(draft);
-  live.current = draft;
   /** The Writer sets fields of this form (the form tool set_fields): the form's rules, then the service's check that saves nothing. */
   async function writerSets(args: unknown): Promise<FormToolAnswer> {
-    const before = live.current;
-    const outcome = setFields(before, args);
+    const outcome = setFields(store.getState().draft, args);
     if (!outcome.ok) throw new FormToolRefusal(refusedAnswer(outcome.problems), refusedLine(outcome.problems));
     const check = await Promise.resolve()
-      .then(() => api.checkContent(entryOf(outcome.draft)))
+      .then(() => api.checkContent(entryOf(outcome.draft, id)))
       .catch(() => undefined);
-    const changes = fieldsOf(outcome.draft);
-    const set = Object.fromEntries(outcome.set.map((field) => [field, changes[field]]));
-    // only the fields set: what the person typed elsewhere while the check ran stays
-    live.current = { ...live.current, ...set };
-    setDraft((d) => ({ ...d, ...set }));
-    setUndo((kept) => rememberFor(kept, before, outcome.set));
-    return { answer: setAnswer(outcome.draft, outcome.set, check), line: setLine(outcome.set) };
+    // on the form as it is now: what the person typed elsewhere while the check ran stays
+    const now = setFields(store.getState().draft, args);
+    if (!now.ok) throw new FormToolRefusal(refusedAnswer(now.problems), refusedLine(now.problems));
+    store.getState().write(now.draft, setLine(now.set));
+    return { answer: setAnswer(now.draft, now.set, check), line: setLine(now.set) };
   }
   async function save() {
     setSaving(true);
     try {
-      const saved = await api.saveContent(entryOf(draft));
+      const saved = await api.saveContent(entryOf(draft, id));
+      store.getState().saved();
       toast.success(id ? "Saved as a new version" : "Draft created");
       onSaved(saved);
     } catch (e) {
@@ -645,17 +611,10 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           {id ? null : (
             <DescribeBox
               kind={draft.kind}
-              fields={() => fieldsOf(live.current)}
+              fields={() => readBack(store.getState().draft)}
               apply={writerSets}
-              onAsk={() => setUndo(undefined)}
-              undo={
-                undo
-                  ? () => {
-                      setDraft((d) => undone(d, undo));
-                      setUndo(undefined);
-                    }
-                  : undefined
-              }
+              onAsk={() => store.getState().ask()}
+              undo={undoable ? () => store.getState().undoTurn() : undefined}
             />
           )}
           {id ? null : (
@@ -732,17 +691,14 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
                   id="audience"
                   maxLength={200}
                   placeholder="Rebel characters on Tatooine"
-                  value={typeof readDetails(draft.data).audience === "string" ? (readDetails(draft.data).audience as string) : ""}
-                  onChange={(e) => {
-                    const { audience: _, ...rest } = readDetails(draft.data);
-                    set("data", JSON.stringify(e.target.value ? { ...rest, audience: e.target.value } : rest));
-                  }}
+                  value={typeof detailsOf(draft.data).audience === "string" ? (detailsOf(draft.data).audience as string) : ""}
+                  onChange={(e) => set("data", dataOf(audienceSet(detailsOf(draft.data), e.target.value)))}
                 />
                 <p className="text-xs text-muted-foreground">Empty: everyone. Agents are told it; this application does not check it.</p>
               </div>
               <PatternEditor data={draft.data} title={draft.title} summary={draft.summary} onChange={(data) => set("data", data)} />
               <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
-              {isRecord(readDetails(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
+              {isRecord(detailsOf(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
             </>
           ) : draft.kind === "story" ? (
             <StoryEditor id={id} data={draft.data} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
@@ -771,8 +727,6 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
     </div>
   );
 }
-
-const EMPTY_DRAFT: Draft = { kind: "theme", title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } };
 
 /** The new-entry form as "Use this template" opens it: a playable story that starts with the template's summary and text. */
 function FromTemplate({ id, onSaved }: { id: string; onSaved: (c: Content) => void }) {

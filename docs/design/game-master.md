@@ -3353,7 +3353,8 @@ sequenceDiagram
 | The Writer saves nothing on such a turn | It does not hold `draft` there, and `set_fields` only changes the form in the browser |
 | Which tools a page may give it | The names on the Studio's own list and no other, and only with a form; anything else is refused before a model is asked |
 | A value it sets | The form's own rules, as for a typed value. One that breaks a rule is refused whole, the form is left as it was, and the Writer is told why |
-| What the person can take back | The fields the Writer set since the last ask, as they were before: one step |
+| Where the form is held | In a store outside React (`apps/web/src/lib/form-store.ts`), so a form tool changes it from outside any component. Every change is a function with no React and no store: what a control does to the entry's details (`form-changes.ts`), and what the Writer's change keeps (`form-state.ts`) |
+| What the person can take back | Each change the Writer made is a step that keeps the parts of the entry it changed as they were: a field of the form, or one of the entry's details by its name. Taking a step back puts those parts back and leaves what was typed elsewhere; a later step that set the same part goes with it. The page offers the newest request as one undo; a save forgets the steps |
 | One description of a form's fields | `packages/core/content-form.ts`, from the constants the checks use: the form's rules, the Writer's `draft` tool and `set_fields` read it, and a test tries each bound against the save's check |
 | The check that saves nothing | `POST /api/content/check` runs what the save runs before it writes, and answers its refusal and the game names it could not confirm. With no game, or no catalog to ask, every name is "not confirmed" with the reason |
 | What a restart loses | A Studio restarted while a turn waits for the page loses that turn: the page says so in a sentence. The form is in the browser and is untouched |
