@@ -222,7 +222,7 @@ views {
 
   view domain_entities {
     title '7. The domain: the kinds of lore and the records they make'
-    description 'Ten kinds of lore, written by people and the Writer and approved by a person. Each record is written by a rule or a tool. docs/design/domain.md'
+    description 'Seven kinds of lore, written by people and the Writer and approved by a person. Each record is written by a rule or a tool. docs/design/domain.md'
 
     include owner, gm.studio.author
     include domain, domain.lore, domain.lore.*, domain.records, domain.records.*

@@ -33,7 +33,8 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Lore: "lore",
   "Describe what you want": "studio",
   Kind: "lore",
-  "Template (of the lore)": "lore",
+  "Template (of the lore, retired)": "lore",
+  "Setting from the configuration": "lore",
   "Comm call": "stories",
   "Where it applies": "lore",
   "Who and where": "lore",
@@ -513,8 +514,9 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "A small button beside a field of a lore entry's form, on a server that has the Studio: the title, the summary and the text of every kind, what a character appears as and its bearing. The Writer suggests one value for that field, held to the form's rules and to what this application would refuse on save, and it is shown under the field with Use and Dismiss. It is not in the form until you press Use; Dismiss takes it away. The ask and the Writer's answer are a turn of your conversation in the Writer's panel. The model is the one chosen for the job Suggesting a value for one field on the Settings page, whatever the conversation's own model is. Example: Suggest beside Title, with a summary already written, shows \"The Spice Shortage\" under the title field.",
       },
-      { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
-      { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
+      { word: "Kind", means: "What sort of thing a lore entry is. There are seven, listed below, each with who it reaches, the game system that carries it and what a player sees. This application's tools call two of them by shorter names: cast is a character, and story a playable story. A setting and a theme are told the same way; what tells them apart is time: a setting holds always, a theme only while it is in force." },
+      { word: "Template (of the lore, retired)", means: "A story template, a scene template or a quest template: a kind of lore entry that is retired, because nothing in the game ran one. An entry of them is kept archived with its words and its versions, opens on the Lore page to be read, and is not told to agents. To reuse its words, copy them into a new entry. What is left of the idea is a copy (Tell it again) and an arc pattern. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
+      { word: "Setting from the configuration", means: "The one line about this server's world that its configuration may hold. Agents are told it only while the lore has no approved setting for everywhere; the Lore page shows it, and whether it is told now. To change it, write a setting for everywhere and approve it. For example: The war has reached the Outer Rim, and the Hutts are paid by both sides." },
       {
         word: "Where it applies",
         means:

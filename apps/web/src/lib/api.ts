@@ -345,7 +345,12 @@ export interface Character {
 // An arc's fields are described in a file of their own, which the form's change functions read too.
 export { REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPhase, type ArcReward, type WorldSpec } from "./arc-fields";
 
-export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+/** The seven kinds a new entry may have (CONTENT_KINDS in packages/core/store.ts, #482). */
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "arc"] as const;
+/** The three template kinds, retired (#482): an entry of them is archived and read only. */
+export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_template"] as const;
+/** Every kind the store holds, in the order the Lore list sorts them. */
+export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
 
 /** Where a story the server runs stands. */
 export interface StoryRun {
@@ -371,6 +376,10 @@ export interface StoryRun {
   outline?: string;
 }
 export type ContentKind = (typeof CONTENT_KINDS)[number];
+export type RetiredKind = (typeof RETIRED_KINDS)[number];
+/** The kind of an entry as the store holds it: a retired one too. */
+export type StoredKind = (typeof STORED_KINDS)[number];
+export const isRetired = (kind: string): kind is RetiredKind => (RETIRED_KINDS as readonly string[]).includes(kind);
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
 export type ContentState = (typeof CONTENT_STATES)[number];
 
@@ -389,7 +398,7 @@ export type ScopeSent = Omit<Scope, "levels"> & { levels?: { min?: number; max?:
 
 export interface Content {
   id: string;
-  kind: ContentKind;
+  kind: StoredKind;
   title: string;
   summary: string;
   text: string;
