@@ -340,7 +340,7 @@ export function dataFields(): Json {
 /**
  * Which of `dataFields()` each kind's `data` holds, and which of them a save refuses to go without. The checks
  * decide this kind by kind (checkContent); it is said once here for the field tables of docs/design/domain.md
- * (`bun run gen`), and packages/core/content-form.test.ts holds it to the checks. A story is not here: its fields
+ * (`bun run gen`), and tests/generated.test.ts holds it to the checks. A story is not here: its fields
  * are PLAN_FIELDS (plan.ts).
  */
 export const KIND_DATA_FIELDS: Readonly<Record<Exclude<(typeof CONTENT_KINDS)[number], "story">, { fields: readonly string[]; required?: readonly string[] }>> = {
