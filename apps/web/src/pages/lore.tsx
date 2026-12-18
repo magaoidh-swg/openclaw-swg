@@ -1,5 +1,5 @@
 // The lore: what people and the Writer have written about the world, and its state.
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -15,7 +15,10 @@ import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
 import { CAST_KNOWS, formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
-import { DescribeBox } from "@/components/describe-box";
+import { DescribeBox, type Writer } from "@/components/describe-box";
+import { SuggestButton, Suggested, SuggestingFields } from "@/components/suggest";
+import { notSuggestedAnswer, suggestAsk, suggestedAnswer, suggestedFields, suggestField, suggestFieldTool, suggestionUsed, type Suggestion } from "@/lib/suggest";
+import type { Suggesting } from "@/lib/suggesting";
 import { WriterMark, WriterMarks } from "@/components/writer-mark";
 import { useWriterSet } from "@/lib/writer-marks";
 import { CONTENT_FORM } from "@/lib/content-form.generated";
@@ -489,6 +492,7 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
               <span className="flex items-baseline gap-2">
                 <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
                 <WriterMark part={`data.${field.key}`} />
+                <SuggestButton field={field.key} label={field.label} />
               </span>
               {field.key === "planet" ? (
                 <PlanetSelect id={`detail-${field.key}`} label={field.label} className="w-56" value={typeof held.planet === "string" ? held.planet : undefined} onChange={(planet) => set("planet", planet)} />
@@ -499,6 +503,7 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
               ) : (
                 <Input id={`detail-${field.key}`} className="w-56" placeholder={field.placeholder} aria-invalid={problemOf(problems, `detail-${field.key}`)?.empty === false} value={typeof held[field.key] === "string" ? (held[field.key] as string) : ""} onChange={(e) => set(field.key, e.target.value.trim().toLowerCase())} />
               )}
+              <Suggested field={field.key} label={field.label} />
               {problemOf(problems, `detail-${field.key}`) ? <Problem of={problemOf(problems, `detail-${field.key}`)} /> : field.help ? <p className="max-w-64 text-xs text-muted-foreground">{field.help}</p> : null}
             </div>
           ))}
@@ -631,8 +636,65 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     const story = draft.kind === "story" ? setStoryTool(storyData, lists) : undefined;
     return [setFieldsTool(draft.kind, lists), ...(isArc ? arcTools(lists) : []), ...(story ? [story] : [])];
   }, [draft.kind, isArc, lists, storyData]);
+  // a suggestion for one field (lib/suggest.ts): asked through the box, shown beside the field, in the form only after Use
+  const suggestions = useStore(store, (state) => state.suggestions);
+  const [writer, setWriter] = useState<Writer>();
+  const [writerBusy, setWriterBusy] = useState(false);
+  const [asking, setAsking] = useState<string>();
+  // the field the Writer was last asked a suggestion for: suggest_field is held to it
+  const askedFor = useRef("");
+  const onBusy = useCallback((busy: boolean) => {
+    setWriterBusy(busy);
+    if (!busy) setAsking(undefined);
+  }, []);
+  const suggesting = useMemo<Suggesting>(
+    () => ({
+      fields: writer ? suggestedFields(draft.kind) : [],
+      ask: (field) => {
+        const tool = suggestFieldTool(draft.kind, field, lists);
+        if (!writer || !tool) return;
+        askedFor.current = field;
+        setAsking(field);
+        writer.ask(suggestAsk(field), { job: "suggest", tools: [tool] });
+      },
+      busy: writerBusy,
+      asking,
+      suggestions,
+      use: (field) => {
+        const suggestion = store.getState().suggestions[field];
+        if (!suggestion) return;
+        const built = suggestionUsed(store.getState().draft, suggestion, lists);
+        if (built.ok) store.getState().take(built.draft, field);
+        else toast.error(built.problems.join(" "));
+      },
+      dismiss: (field) => store.getState().dismiss(field),
+    }),
+    [writer, draft.kind, lists, writerBusy, asking, suggestions, store],
+  );
+  /** The Writer suggests a value for the field the person asked about: held to the form's rules and the check, shown, not set. */
+  async function writerSuggests(args: unknown): Promise<string> {
+    const field = askedFor.current;
+    let suggestion: Suggestion | undefined;
+    const done = await applied({
+      now: () => store.getState().draft,
+      build: (form) => {
+        const built = suggestField(form, args, field, lists);
+        suggestion = built.ok ? built.suggestion : undefined;
+        return built;
+      },
+      check: (form) => api.checkContent(standIn(entryOf(form, id))),
+    });
+    if (!done.ok || !suggestion) {
+      const problems = done.ok ? ["no value was given"] : done.problems;
+      store.getState().refuse(refusedLine(problems));
+      throw new Error(notSuggestedAnswer(problems));
+    }
+    store.getState().suggest(suggestion);
+    return suggestedAnswer(field);
+  }
   /** The Writer calls a form tool: the form's rules, then the service's check that saves nothing (lib/form-tools.ts). */
   async function writerRuns(tool: string, args: unknown): Promise<string> {
+    if (tool === "suggest_field") return writerSuggests(args);
     const done = await applied({
       now: () => store.getState().draft,
       build: (form) => (tool === "set_fields" ? setFields(form, args, lists) : tool === "set_story" ? setStory(form, args, storyData, lists) : arcTool(tool, form, args, lists)),
@@ -661,6 +723,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   }
   return (
     <WriterMarks marks={marks}>
+    <SuggestingFields value={suggesting}>
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <KindCard kind={draft.kind} />
       <Card>
@@ -677,6 +740,8 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
             placeholder={id ? "What should change. For example: shorten the summary, and say the Hutts already know." : "What the entry is about, in a sentence or two. For example: a spice shortage on Tatooine, smugglers profit, the Hutts are nervous."}
             after="save it yourself"
             title={id ? "Changing a lore entry" : "Filling in a lore entry"}
+            onWriter={setWriter}
+            onBusy={onBusy}
           />
           {id ? null : (
             <div className="flex flex-col gap-1.5">
@@ -705,10 +770,12 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
               <span className="flex items-baseline gap-2">
                 <Label htmlFor="title">Title</Label>
                 <WriterMark part="title" />
+                <SuggestButton field="title" label="Title" />
               </span>
               <span className="text-xs text-muted-foreground tabular-nums">{used(draft.title, "title")}</span>
             </div>
             <Input id="title" placeholder={example.title} aria-invalid={wrong("title")} value={draft.title} onChange={(e) => set("title", e.target.value)} />
+            <Suggested field="title" label="Title" />
             <Problem of={problemOf(problems, "title")} />
           </div>
           <div className="flex flex-col gap-1.5">
@@ -716,10 +783,12 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
               <span className="flex items-baseline gap-2">
                 <Label htmlFor="summary">Summary</Label>
                 <WriterMark part="summary" />
+                <SuggestButton field="summary" label="Summary" />
               </span>
               <span className="text-xs text-muted-foreground tabular-nums">{used(draft.summary, "summary")}</span>
             </div>
             <Input id="summary" placeholder={example.summary} aria-invalid={wrong("summary")} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
+            <Suggested field="summary" label="Summary" />
             {problemOf(problems, "summary") ? <Problem of={problemOf(problems, "summary")} /> : <p className="text-xs text-muted-foreground">What an agent sees when it skims the lore.</p>}
           </div>
           <WhereItApplies kind={draft.kind} data={draft.data} value={draft.where} own={own} onChange={(where) => set("where", where)} />
@@ -733,10 +802,12 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
               <span className="flex items-baseline gap-2">
                 <Label htmlFor="text">Text</Label>
                 <WriterMark part="text" />
+                <SuggestButton field="text" label="Text" />
               </span>
               <span className="text-xs text-muted-foreground tabular-nums">{used(draft.text, "text")}</span>
             </div>
             <Textarea id="text" rows={12} placeholder={example.text} aria-invalid={wrong("text")} value={draft.text} onChange={(e) => set("text", e.target.value)} />
+            <Suggested field="text" label="Text" />
             {problemOf(problems, "text") ? <Problem of={problemOf(problems, "text")} /> : <p className="text-xs text-muted-foreground">Written for a game master who was not in the room.</p>}
           </div>
           {dated ? (
@@ -765,6 +836,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
                 <span className="flex items-baseline gap-2">
                   <Label htmlFor="audience">Who it is for (optional)</Label>
                   <WriterMark part="data.audience" />
+                  <SuggestButton field="audience" label="Who it is for" />
                 </span>
                 <Input
                   id="audience"
@@ -773,6 +845,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
                   value={typeof detailsOf(draft.data).audience === "string" ? (detailsOf(draft.data).audience as string) : ""}
                   onChange={(e) => set("data", dataOf(audienceSet(detailsOf(draft.data), e.target.value)))}
                 />
+                <Suggested field="audience" label="Who it is for" />
                 <p className="text-xs text-muted-foreground">Empty: everyone. Agents are told it; this application does not check it.</p>
               </div>
               <PatternEditor data={draft.data} title={draft.title} summary={draft.summary} onChange={(data) => set("data", data)} />
@@ -804,6 +877,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
         </CardContent>
       </Card>
     </div>
+    </SuggestingFields>
     </WriterMarks>
   );
 }

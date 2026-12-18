@@ -32,7 +32,8 @@ from strands.types.tools import ToolResult, ToolUse
 
 # The tools a page may offer the Writer. A request that offers any other name is refused.
 # set_fields: the fields of any form. set_story: a playable story's quests and steps, whole
-# (apps/web/src/lib/story-tools.ts). The others: the rows of an arc's form (apps/web/src/lib/arc-tools.ts).
+# (apps/web/src/lib/story-tools.ts). suggest_field: one value shown beside one field, which sets nothing
+# (apps/web/src/lib/suggest.ts). The others: the rows of an arc's form (apps/web/src/lib/arc-tools.ts).
 FORM_TOOLS = frozenset(
     {
         "set_fields",
@@ -45,6 +46,7 @@ FORM_TOOLS = frozenset(
         "set_rewards",
         "set_arc_plan",
         "set_story",
+        "suggest_field",
     }
 )
 # The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.
@@ -294,7 +296,38 @@ def tools_for(service_tools: Sequence[Any], page: PageTools | None) -> list[Any]
 
 
 # Written by the service after the job's instructions on a form's turn, and not editable: what the turn is for.
+# The form tool of a turn that suggests: the person pressed Suggest beside one field, and the page offers this alone.
+SUGGEST_TOOL = "suggest_field"
+
+
+def suggests(page: PageTools) -> bool:
+    """Is this a turn that only suggests a value for one field? The page offers suggest_field and no tool that sets."""
+    return page.names == {SUGGEST_TOOL}
+
+
+def suggest_rules(page: PageTools) -> str:
+    """What the Writer is told on a turn that suggests: it sets nothing, the person presses Use."""
+    return "\n".join(
+        [
+            "THIS TURN COMES FROM A FORM (written by the service; where the instructions above say to save a draft,"
+            " this comes first)",
+            f"- {page.form.what()}. They asked you to suggest a value for one field of it. Suggest it with"
+            f" {SUGGEST_TOOL}: it sets nothing in the form, it shows your value beside the field, and the person"
+            " presses Use or Dismiss. You hold no tool that sets a field or saves on this turn.",
+            "- One value, your best one, fit for the rest of the form as it is below. Where the field takes a name of"
+            " the game, look it up first, as always. Never invent a name.",
+            f"- {SUGGEST_TOOL} answers that the value is shown, or with what was refused and why. A refused value is"
+            " not shown: fix it and suggest again.",
+            "- End with one sentence: what you suggested, or why you could not.",
+            "THE FORM AS IT IS NOW",
+            *(page.form.lines() or ["- (nothing in it yet)"]),
+        ]
+    )
+
+
 def form_rules(page: PageTools) -> str:
+    if suggests(page):
+        return suggest_rules(page)
     return "\n".join(
         [
             "THIS TURN COMES FROM A FORM (written by the service; where the instructions above say to save a draft,"
@@ -320,3 +353,12 @@ FORM_CLOSING = (
     "You have not told the person anything since your last tool call. Say in one or two sentences what you set in"
     " the form, and what was refused or could not be done. Call no tool."
 )
+SUGGEST_CLOSING = (
+    "You have not told the person anything since your last tool call. Say in one sentence what you suggested, or"
+    " why you could not. Call no tool."
+)
+
+
+def form_closing(page: PageTools) -> str:
+    """What the Writer is asked when a form's turn ended on a tool call with no words for the person."""
+    return SUGGEST_CLOSING if suggests(page) else FORM_CLOSING

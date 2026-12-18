@@ -22,7 +22,20 @@ from studio.agent import StrandsRunner
 from studio.app import FORM_TURN_GONE, ChatMessage, create_app
 from studio.config import Settings
 from studio.db import Database
-from studio.forms import FORM_TOOLS, FormState, OfferedTool, PageAnswer, PageTools, form_rules, offered, tools_for
+from studio.forms import (
+    FORM_CLOSING,
+    FORM_TOOLS,
+    SUGGEST_CLOSING,
+    FormState,
+    OfferedTool,
+    PageAnswer,
+    PageTools,
+    form_closing,
+    form_rules,
+    offered,
+    suggests,
+    tools_for,
+)
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 needs_database = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
@@ -358,6 +371,55 @@ async def test_a_story_is_written_into_its_form_whole(page: Page) -> None:
     assert await page.calls() == before + 1
 
 
+SUGGEST_OFFER = {
+    "suggest_field": {"description": "Suggests one value for the field title.", "parameters": {"type": "object"}}
+}
+
+
+async def suggest_calls(page: Page) -> int:
+    """How many turns of the job `suggest` the Model use page counts today."""
+    use = (await page.client.get("/studio/usage?days=1")).json()
+    line = next((line for line in use["by_job"] if line["key"] == "suggest"), None)
+    assert line is None or line["label"] == "Suggesting a value for one field"
+    return int(line["calls"]) if line else 0
+
+
+@needs_database
+@script(
+    Step(tool="suggest_field", args={"field": "title", "value": "x" * 90}),
+    Step(tool="suggest_field", args={"field": "title", "value": "The Spice Shortage"}),
+    Step(text="I suggested a title."),
+)
+async def test_a_suggestion_for_one_field_is_a_turn_of_the_job_suggest(page: Page) -> None:
+    before = await suggest_calls(page)
+    asked = {"tools": SUGGEST_OFFER, "job": "suggest"}
+    first = await page.ask("Suggest a value for the field title (Title) of this form.", **asked)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(first.text, "b")] == [("suggest_field", "t1")]
+    # the Writer holds the tool that shows a value and the game master's reads: none that sets a field, none that saves
+    assert sorted(spec["name"] for spec in page.model.prompts[0]["specs"]) == ["lore", "suggest_field"]
+    system = str(page.model.prompts[0]["system"])
+    assert "They asked you to suggest a value for one field of it" in system
+    assert "it sets nothing in the form" in system
+    assert "- summary: Spice is short." in system
+
+    # the page refuses a title that is too long: nothing is shown, the Writer is told and suggests again
+    refused = "Refused, nothing is shown. title: 10 over the 80 characters a title may have. Fix it and suggest again."
+    second = await page.answer("t1", refused, "error-text", "suggest_field", **asked)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(second.text, "b")] == [("suggest_field", "t2")]
+    shown = "Shown beside the field title (Title) for the person to use or dismiss. Nothing was set in the form."
+    last = await page.answer("t2", shown, "text", "suggest_field", **asked)
+    assert "".join(of(last.text, "0")) == "I suggested a title. "
+    told = [
+        (block["toolResult"]["toolUseId"], block["toolResult"]["status"])
+        for message in page.model.prompts[-1]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert told == [("t1", "error"), ("t2", "success")]
+    # one turn, counted once, under the job of its own: its line on the Model use page
+    assert await suggest_calls(page) == before + 1
+
+
 @needs_database
 @script(*FILLS, wait_s=0.3)
 async def test_a_page_that_never_answers_ends_the_turn_which_is_still_stored(page: Page) -> None:
@@ -415,7 +477,8 @@ def test_the_form_tools_of_a_request() -> None:
     assert offered({}, None) == {}
     assert offered({}, form) == {}
     assert offered({"set_fields": tool_}, form) == {"set_fields": tool_}
-    # the list is fixed here, name by name: set_fields for any form, the tools of an arc's rows, and a story's
+    # the list is fixed here, name by name: set_fields for any form, the tools of an arc's rows, a story's, and the
+    # one that only shows a value beside a field
     arc_tools = {
         "add_phase",
         "change_phase",
@@ -426,7 +489,8 @@ def test_the_form_tools_of_a_request() -> None:
         "set_rewards",
         "set_arc_plan",
     }
-    assert frozenset({"set_fields", "set_story"} | arc_tools) == FORM_TOOLS
+    assert frozenset({"set_fields", "set_story", "suggest_field"} | arc_tools) == FORM_TOOLS
+    assert offered({"suggest_field": tool_}, form) == {"suggest_field": tool_}
     assert offered(dict.fromkeys(sorted(arc_tools), tool_), form) == dict.fromkeys(sorted(arc_tools), tool_)
     assert offered({"set_story": tool_}, form) == {"set_story": tool_}
     # nothing that saves, approves, starts or publishes is on it, whatever a page offers
@@ -447,6 +511,21 @@ def test_the_form_tools_of_a_request() -> None:
     # a long text is cut: the Writer is shown the form, not sent it whole
     assert len(rules) < 12000
     assert "named by its number in the form read back" in rules
+    assert (suggests(page), form_closing(page)) == (False, FORM_CLOSING)
+
+    # a turn that only suggests: the Writer is told that it sets nothing, and is asked at the end what it suggested
+    asked = PageTools({"suggest_field": tool_}, form)
+    held = tools_for([lore, draft], asked)
+    assert [t.tool_name for t in held] == ["lore", "suggest_field"]
+    told = form_rules(asked)
+    assert "They asked you to suggest a value for one field of it" in told
+    assert "it sets nothing in the form" in told
+    assert "You hold no tool that sets a field or saves on this turn" in told
+    assert "Fill the form in for them" not in told
+    assert "- title: (empty)" in told
+    assert (suggests(asked), form_closing(asked)) == (True, SUGGEST_CLOSING)
+    # with a tool that sets beside it, it is a turn that fills the form
+    assert not suggests(PageTools({"suggest_field": tool_, "set_fields": tool_}, form))
 
 
 def test_the_writer_is_told_what_the_form_is_for() -> None:

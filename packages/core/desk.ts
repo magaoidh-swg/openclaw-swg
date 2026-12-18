@@ -564,17 +564,17 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
 export const RUNNER_PATH = "/runner";
 
 /** The Studio's jobs, by the id its Settings page uses (apps/studio/src/studio/models.py, JOBS). */
-export const STUDIO_JOBS = ["chat", "story", "arc", "voice", "answer", "news", "review"] as const;
+export const STUDIO_JOBS = ["chat", "story", "arc", "suggest", "voice", "answer", "news", "review"] as const;
 export type StudioJob = (typeof STUDIO_JOBS)[number];
 
 /**
- * Which of the Studio's jobs this instance has, from the parts it has (issue #297): the authoring jobs need a mode
- * named author, the review job one named reviewer, a character's voice and the news the service's address for each,
+ * Which of the Studio's jobs this instance has, from the parts it has (issue #297): the authoring jobs (the chat, a
+ * story, an arc, and a suggestion for one field of a form) need a mode named author, the review job one named reviewer, a character's voice and the news the service's address for each,
  * and answering a player only the turn desk, which every instance has. Never from the driver's name.
  */
 export function studioJobs(parts: { modes: readonly string[]; voice: boolean; news: boolean }): StudioJob[] {
   const author = parts.modes.includes("author");
-  return STUDIO_JOBS.filter((job) => (job === "chat" || job === "story" || job === "arc" ? author : job === "review" ? parts.modes.includes("reviewer") : job === "voice" ? parts.voice : job === "news" ? parts.news : true));
+  return STUDIO_JOBS.filter((job) => (job === "chat" || job === "story" || job === "arc" || job === "suggest" ? author : job === "review" ? parts.modes.includes("reviewer") : job === "voice" ? parts.voice : job === "news" ? parts.news : true));
 }
 const BODY_MAX = 64 * 1024;
 

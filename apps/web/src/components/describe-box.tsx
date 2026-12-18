@@ -4,7 +4,9 @@
 // value is lib/form-tools.ts; what the form remembers of it is lib/form-state.ts; how the turn spans two requests
 // is in the gm-studio skill. The Writer's thinking is shown as the Studio page's chat shows it (components/reasoning.tsx):
 // one folded line, closed until it is clicked, as the model streams it and never stored (#470).
-import { useEffect, useMemo, useRef, useState } from "react";
+// A form can also ask through the box for one thing with tools and a model job of its own (`Writer.ask`): a
+// suggestion for one field is asked that way (lib/suggest.ts), in the same conversation.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
 import { ReasoningContent, ReasoningRoot, ReasoningText, ReasoningTrigger } from "@/components/reasoning";
@@ -24,6 +26,18 @@ export interface FormShown {
   entry?: string;
   /** The form's fields, as they are now. */
   fields: Record<string, string>;
+}
+
+/** A request with a job and tools of its own, in place of the form's: a suggestion for one field. */
+export interface OwnTurn {
+  job: "suggest";
+  tools: readonly FormTool[];
+}
+
+/** The Writer as the form can ask it, where the box is there. */
+export interface Writer {
+  /** Asks in the box's conversation. `own`: with these tools and this job; without it, as the box itself asks. */
+  ask: (text: string, own?: OwnTurn) => void;
 }
 
 export interface DescribeBoxProps {
@@ -49,6 +63,10 @@ export interface DescribeBoxProps {
   after: string;
   /** The name of the Studio's conversation the box talks in. */
   title: string;
+  /** The Writer can be asked from the form (the box is there and the Studio answers), or no longer. */
+  onWriter?: (writer: Writer | undefined) => void;
+  /** The Writer started or stopped working. */
+  onBusy?: (busy: boolean) => void;
 }
 
 /** The box, on a server that has the Studio and where it answers. Otherwise nothing. */
@@ -77,10 +95,12 @@ function Box(props: DescribeBoxProps) {
   now.current = props;
   // The Studio's conversation this box talks in: made with the first ask.
   const conversation = useRef("");
+  // The request being answered has a job and tools of its own (a suggestion), until the next ask.
+  const own = useRef<OwnTurn | undefined>(undefined);
   const body = useMemo(
     () => ({
       get job() {
-        return now.current.job;
+        return own.current?.job ?? now.current.job;
       },
       get conversation() {
         return conversation.current;
@@ -106,7 +126,7 @@ function Box(props: DescribeBoxProps) {
         // read at each request: the tools follow the form's kind and the lists this server gave
         getModelContext: () => ({
           tools: Object.fromEntries(
-            now.current.tools.map((tool) => [
+            (own.current?.tools ?? now.current.tools).map((tool) => [
               tool.name,
               {
                 type: "frontend" as const,
@@ -121,12 +141,29 @@ function Box(props: DescribeBoxProps) {
       }),
     [runtime],
   );
-  async function ask(text: string) {
-    setProblem("");
-    now.current.onAsk();
-    if (!conversation.current) conversation.current = (await studio.create(now.current.title)).id;
-    runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
-  }
+  const ask = useCallback(
+    async (text: string, turn?: OwnTurn) => {
+      setProblem("");
+      own.current = turn;
+      now.current.onAsk();
+      if (!conversation.current) conversation.current = (await studio.create(now.current.title)).id;
+      runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
+    },
+    [runtime],
+  );
+  // the form may ask too, while the box is there
+  useEffect(() => {
+    const report = now.current.onWriter;
+    report?.({
+      ask: (text, turn) => {
+        ask(text, turn).catch((e: unknown) => {
+          setProblem(problemWords(e));
+          now.current.onBusy?.(false);
+        });
+      },
+    });
+    return () => report?.(undefined);
+  }, [ask]);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <Asking {...props} problem={problem} onProblem={setProblem} ask={ask} stop={() => runtime.thread.cancelRun()} />
@@ -134,7 +171,7 @@ function Box(props: DescribeBoxProps) {
   );
 }
 
-function Asking({ steps, placeholder, after, onUndo, onUndoAll, problem, onProblem, ask, stop }: DescribeBoxProps & { problem: string; onProblem: (problem: string) => void; ask: (text: string) => Promise<void>; stop: () => void }) {
+function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem, onProblem, ask, stop }: DescribeBoxProps & { problem: string; onProblem: (problem: string) => void; ask: (text: string) => Promise<void>; stop: () => void }) {
   const [text, setText] = useState("");
   const [starting, setStarting] = useState(false);
   const running = useAuiState((s) => s.thread.isRunning);
@@ -158,6 +195,7 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, problem, onProbl
   });
   const thinking = useAuiState((s) => s.thread.isRunning && s.thread.messages.at(-1)?.content.at(-1)?.type === "reasoning");
   const busy = starting || running;
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
   async function send() {
     const wanted = text.trim();
     if (!wanted || busy) return;

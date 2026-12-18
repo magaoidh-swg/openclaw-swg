@@ -22,7 +22,7 @@ from strands.models import Model
 from strands.tools.mcp import MCPClient
 
 from studio.config import Settings
-from studio.forms import FORM_CLOSING, PageTools, form_rules, tools_for
+from studio.forms import PageTools, form_closing, form_rules, tools_for
 from studio.models import ModelChoice, build_model, from_environment
 from studio.usage import Tokens, tokens_from
 
@@ -383,7 +383,7 @@ class StrandsRunner:
         # What the model was sent and gave back is counted by the agent as it runs. It is told once the turn
         # is over, and when it broke: a turn that failed has still been paid for.
         try:
-            async for event in self._turn(agent, prompt, FORM_CLOSING if page else CLOSING):
+            async for event in self._turn(agent, prompt, form_closing(page) if page else CLOSING):
                 yield event
         except Exception:
             yield Used(tokens_from(agent.event_loop_metrics))

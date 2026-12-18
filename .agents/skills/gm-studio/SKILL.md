@@ -65,9 +65,13 @@ source for how Strands is used, and this skill does not repeat it.
   (`SessionWindow.tokens`). Strands' `Storage` is called from its own loop in another thread
   (`run_async`): open an HTTP client per call. A `Offload.*("*")` strategy without
   `context_utilization` runs before every model call.
-- **Six jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
-  `arc`, `voice`, `answer` (the runner), `news`. A new use of a model is a new job there, so that it has a row on the Settings
-  page and a line on the Model use page. A job the service asks for (a line, a headline) is a route behind
+- **Eight jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
+  `arc`, `suggest` (one value for one field of a form, #433), `voice`, `answer` (the runner), `news`, `review`. A new use of a model is a new job there, so that it has a row on the Settings
+  page and a line on the Model use page. What adding `suggest` took, as the list for the next one: `JobId`, `JOBS`,
+  `RECOMMENDED` (only models that already have a price), `WITH_TOOLS` when it calls tools, `AUTHORING` in `jobs.py`
+  when it needs the authoring agent, and the service's own list, `STUDIO_JOBS` with its rule in `studioJobs`
+  (`packages/core/desk.ts`): a job the service does not list is not shown on the Settings page. The page's `JobId`
+  in `apps/web/src/lib/api.ts` is a type only; the rows and the labels come from the Studio. A job the service asks for (a line, a headline) is a route behind
   `require_service` that records its call with `record_call` and answers 502 with `explain` when the model fails:
   `/studio/voice` and `/studio/news` are the pattern, and the service's side of each is in `drivers/swg-source/voice.ts`.
   A test adds the job to the jobs listed in `test_app.py`.
@@ -132,7 +136,10 @@ source for how Strands is used, and this skill does not repeat it.
 
 Every form of the Lore, for a new entry and a saved one, and the News page's headline form have a
 box, **Describe what you want**: the Writer fills in the form, the person reads it, edits it and
-saves it (issue #433). The Writer does that with form tools (`set_fields`, on an arc's form the
+saves it (issue #433). **Suggest** beside a field asks for one value in the same conversation: the
+page posts the job `suggest` and the one tool `suggest_field`, and a turn whose only form tool is
+that one (`suggests` in `forms.py`) gets rules and closing words of its own: it sets nothing, the
+person presses Use. The Writer does that with form tools (`set_fields`, on an arc's form the
 eight of `apps/web/src/lib/arc-tools.ts`, on a story's form `set_story` of `apps/web/src/lib/story-tools.ts`), which
 are not the game master's: assistant-ui runs
 them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the names one by one, and
@@ -225,7 +232,9 @@ No test calls a real model, and none needs a key.
   field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
   long", "two steps", "only the summary"; on an arc's form "wrong name", on a story's "wrong step").
   On a story's form it writes a story of two quests with `set_story` (`story`), each step with the
-  fields of its kind only. Start it beside the service to try a form's turn in a browser; its head says how. The
+  fields of its kind only. Asked for a suggestion it suggests one value for the field the tool names
+  (`suggest_step`); the page writes that request itself, so the trial is steered by the form: "refuse
+  first" typed into a field makes the first suggestion one the form refuses. Start it beside the service to try a form's turn in a browser; its head says how. The
   service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
   `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn

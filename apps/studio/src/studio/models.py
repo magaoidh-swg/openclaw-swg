@@ -25,7 +25,7 @@ from strands.models.openai import OpenAIModel
 from studio.config import Settings
 
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
-type JobId = Literal["chat", "story", "arc", "voice", "answer", "news", "review"]
+type JobId = Literal["chat", "story", "arc", "suggest", "voice", "answer", "news", "review"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
 # Whether the model thinks before it answers: on, off, or what the model does when it is not told.
 type Thinking = Literal["default", "on", "off"]
@@ -112,6 +112,13 @@ JOBS: dict[JobId, JobKind] = {
         help="A story for the whole server in phases over days or weeks.",
         max_tokens=16000,
     ),
+    "suggest": JobKind(
+        label="Suggesting a value for one field",
+        help="One value for one field of a form, each time you press Suggest beside it: it is shown beside the"
+        " field and is not in the form until you press Use. Asked often, and you wait for it: use a fast, cheap"
+        " model that calls tools well.",
+        max_tokens=4000,
+    ),
     "voice": JobKind(
         label="A character answering a player",
         help="One spoken line, each time a player speaks to a character that answers by itself: one placed in the"
@@ -161,6 +168,7 @@ RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
         "answer": ("claude-haiku-5-5", "low"),
         "voice": ("claude-haiku-5-5", "low"),
         "news": ("claude-haiku-5-5", "low"),
+        "suggest": ("claude-haiku-5-5", "low"),
         "chat": ("claude-sonnet-5-5", "low"),
         "story": ("claude-sonnet-5-5", "low"),
         "arc": ("claude-sonnet-5-5", "low"),
@@ -170,6 +178,7 @@ RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
         "answer": ("grok-4.3", "default"),
         "voice": ("grok-4.3", "default"),
         "news": ("grok-4.3", "default"),
+        "suggest": ("grok-4.3", "default"),
         "chat": ("grok-4.7", "default"),
         "story": ("grok-4.7", "default"),
         "arc": ("grok-4.7", "default"),
@@ -231,7 +240,7 @@ class TooSmall(BaseModel):
 
 
 # The jobs whose model calls tools. A character's line and a headline are words only.
-WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "answer", "review")
+WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "suggest", "answer", "review")
 
 # What was seen (docs/knowledge/small-local-models.md). Add a model here when it fails a job on a real server.
 TOO_SMALL: tuple[TooSmall, ...] = (

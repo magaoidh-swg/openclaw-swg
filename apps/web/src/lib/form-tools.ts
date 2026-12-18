@@ -289,6 +289,9 @@ export const labelledBy =
 
 const LABELS: Record<string, string> = Object.fromEntries(Object.entries(FIELDS).map(([name, field]) => [name, field.label]));
 
+/** A field's label on the form, by the name set_fields takes for it. */
+export const fieldLabel = (name: string): string => LABELS[name] ?? name;
+
 /** What the person reads under the box when the Writer's values were refused: "Refused: Title: 3 over …". */
 export const refusedLine = (problems: readonly string[], labels: Readonly<Record<string, string | undefined>> = LABELS): string => `Refused: ${problems.map(labelledBy(labels)).map(sentence).join(" ")}`;
 

@@ -5,11 +5,14 @@
 //   a person types                               ── set                ──▶ typed
 //   a form tool runs                             ── write / refuse     ──▶ written / refusedStep
 //   Undo, Undo all                               ── undo / undoTurn    ──▶ undone / undoneTurn
+//   the Writer suggests a value for one field    ── suggest            ──▶ suggestions (not the draft)
+//   Use, Dismiss                                 ── take / dismiss     ──▶ typed, and the suggestion gone
 //
 // Everything it does is a function of lib/form-state.ts, which has no store and is tested by itself
 // (packages/web/form-state.test.ts): this file only keeps the state and hands it to those functions.
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { asked, loreForm, type Form, type FormState, type LoreDraft } from "./form-state";
+import { suggestionGone, suggestionShown, type Suggestion, type Suggestions } from "./suggest";
 
 export interface FormStore<D> extends FormState<D> {
   /** A person changed one field. */
@@ -26,6 +29,14 @@ export interface FormStore<D> extends FormState<D> {
   undoTurn: () => void;
   /** The entry was saved: the form starts again from `next` when one is given, with nothing to take back. */
   saved: (next?: D) => void;
+  /** What the Writer suggested and nobody has used or dismissed, by field: shown beside the field, not in the draft. */
+  suggestions: Suggestions;
+  /** The Writer suggested a value for one field: it is shown, and the form stays as it is. */
+  suggest: (suggestion: Suggestion) => void;
+  /** The person dismissed a suggestion. */
+  dismiss: (field: string) => void;
+  /** The person took a value into the form themselves (Use on a suggestion): as when they type, and the suggestion is gone. */
+  take: (next: D, field: string) => void;
 }
 
 export type FormStoreApi<D = LoreDraft> = StoreApi<FormStore<D>>;
@@ -43,7 +54,11 @@ export function createStoreOf<D>(form: Form<D>, initial: D): FormStoreApi<D> {
     refuse: (line) => set((state) => form.refusedStep(state, line)),
     undo: (id) => set((state) => form.undone(state, id)),
     undoTurn: () => set((state) => form.undoneTurn(state)),
-    saved: (next) => set((state) => form.saved(next === undefined ? state : { ...state, draft: next })),
+    saved: (next) => set((state) => ({ ...form.saved(next === undefined ? state : { ...state, draft: next }), suggestions: {} })),
+    suggestions: {},
+    suggest: (suggestion) => set((state) => ({ suggestions: suggestionShown(state.suggestions, suggestion) })),
+    dismiss: (field) => set((state) => ({ suggestions: suggestionGone(state.suggestions, field) })),
+    take: (next, field) => set((state) => ({ ...form.typed(state, next), suggestions: suggestionGone(state.suggestions, field) })),
   }));
 }
 

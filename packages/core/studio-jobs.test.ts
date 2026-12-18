@@ -17,7 +17,7 @@ describe("the Studio's jobs an instance has", () => {
   it("follow its modes and parts: no author mode, no authoring jobs; no reviewer, no review", () => {
     expect(studioJobs({ modes: ["developer", "staff"], voice: false, news: false })).toEqual(["answer"]);
     expect(studioJobs({ modes: ["developer", "author", "reviewer"], voice: true, news: true })).toEqual([...STUDIO_JOBS]);
-    expect(studioJobs({ modes: ["author"], voice: false, news: true })).toEqual(["chat", "story", "arc", "answer", "news"]);
+    expect(studioJobs({ modes: ["author"], voice: false, news: true })).toEqual(["chat", "story", "arc", "suggest", "answer", "news"]);
   });
 
   it("each driver's own modes: Core3 has answering only, SWG Source the authoring and review jobs", () => {

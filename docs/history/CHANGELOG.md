@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Suggest beside a field: one value, shown with Use and Dismiss (#433, step 8)
+
+- On a lore entry's form, a small **Suggest** button beside the title, the summary and the text of
+  every kind, what a character appears as and its bearing, and who an arc is for. The Writer
+  suggests one value for that field; it is shown under the field with **Use** and **Dismiss** and
+  is not in the form until you press Use.
+- A suggested value is held to the form's rules and to what this application would refuse on
+  save, like a value the Writer sets: a creature this game does not have is not shown, and the
+  line under the box says why.
+- **A new job on the Settings page: Suggesting a value for one field.** It has its own model and
+  its line on the Model use page. Recommended with an Anthropic key: `claude-haiku-5-5` at low
+  effort; with only an xAI key: `grok-4.3`. Both were already on the price list; no price changed.
+  With no model chosen for it, it follows Studio chat.
+- One more form tool for the page, on the Studio's fixed list: `suggest_field`. It sets nothing.
+- The service lists the new job among the Studio's (`GET /runner/jobs`), on a server that has an
+  author mode. A Studio beside a service from before this change does not show the row.
+- Not on other fields, an arc's rows, a story's steps or the News page's headline.
+- No store migration, no new tool of the game master's, nothing in the game.
+
 ### The Writer writes a playable story into the form (#433, step 7)
 
 - On a story's form, **Describe what you want** now writes the story itself: its quests with every
