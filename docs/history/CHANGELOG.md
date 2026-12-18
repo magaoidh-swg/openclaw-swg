@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.57.0
+
+**An arc and its stories are tied; the lore has seven kinds.** An arc's phase names its playable stories and may
+count by the ones finished, so a phase ends by what players did with nobody counting by hand (#497); a story's
+scene names a character of the lore in place of a typed creature (#498, #524, #525); and the three template kinds
+are retired, a setting and a theme are told by one rule, and the configuration's one-line setting is only the
+fallback (#482). Store migration 46. Read the note of #482 below before you update a running server.
+
 ### A story's step list names a cast entry, and the picker stays on the step's planet (#524, #525)
 
 - Where a story's steps are listed (the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved), a group that names a cast entry shows the entry's title, and the group's name when it gives one, with the entry's id after the title. A line's speaker shows that name. An entry that is no longer in the lore shows its id and says so. `story action=read` reads the lore again, so a later loss of the entry shows there too; a brief a person rewrote is left as they wrote it.

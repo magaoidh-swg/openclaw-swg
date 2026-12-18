@@ -48,7 +48,7 @@ import { createServer, REQUIRED_KEYS } from "./server.js";
 import { createTools, OPERATOR_BLOCKED, resolveSettings, withDocs } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.56.0";
+export const VERSION = "0.57.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
