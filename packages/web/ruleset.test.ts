@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { serveHttp, type McpOptions } from "../core/mcp.ts";
 import { sharedStore } from "../core/store.ts";
 import { rulesetPlan, rulesetView, saveRuleset, webRuleset, type RulesetSettings } from "../core/ruleset-now.ts";
-import { AS_BEFORE, DEVELOPER, OFFICIAL, RELAXED, RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "../core/ruleset.ts";
-import { grouped, looserLine, loosens, profileLines, rulesSource, upgradeNote, type RulesView } from "../../apps/web/src/lib/rules.ts";
+import { AS_BEFORE, capsHeld, DEVELOPER, OFFICIAL, PRESETS, RELAXED, RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "../core/ruleset.ts";
+import { capsOf, capsOffLine, grouped, looserLine, loosens, profileLines, rulesSource, upgradeNote, type RulesView } from "../../apps/web/src/lib/rules.ts";
+import { budgetLine, creditsWorth } from "../../apps/web/src/lib/payout.ts";
 import { createWeb } from "./api.ts";
 import { saveMode, testCharactersNow, testListChange } from "../core/modes.ts";
 import { MODES } from "../../drivers/swg-source/roles.ts";
@@ -50,7 +51,7 @@ async function start(o: { password?: string; settings?: RulesetSettings; upgrade
   }
   const get = async () => json(await fetch(`${base}/api/ruleset`, { headers: { cookie } }));
   const post = (body: unknown) => fetch(`${base}/api/ruleset`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { store, get, post, base };
+  return { store, get, post, base, cookie };
 }
 
 describe("the ruleset in the data API", () => {
@@ -168,6 +169,33 @@ describe("the ruleset in the data API", () => {
   });
 });
 
+describe("the arc form and the reward caps (#426)", () => {
+  // an arc whose one phase pays a character more than an arc's whole budget
+  const rewards = [{ kind: "credits", count: 600_000 }];
+
+  it.each([
+    ["official", true],
+    ["relaxed", true],
+    ["developer", false],
+  ] as const)("under %s the form says an arc over its budget cannot be approved exactly when the service refuses it", async (ruleset, held) => {
+    const { get, base, cookie, store } = await start({ password: PASSWORD, settings: { ruleset } });
+    const headers = { cookie, "content-type": "application/json" };
+    // what the form reads: the ruleset's view, and the arc's budget
+    const caps = capsOf(await get());
+    expect(caps.held).toBe(held);
+    const budget = (await json(await fetch(`${base}/api/given?days=1`, { headers: { cookie } }))).budgets.arc as number;
+    const said = budgetLine(creditsWorth(rewards), budget, caps.held);
+    // what the service does with the same arc
+    const made = await json(await fetch(`${base}/api/content`, { method: "POST", headers, body: JSON.stringify({ kind: "arc", title: "Too Rich", summary: "S", text: "X", data: { phases: [{ title: "Gold", text: "Gold.", rewards }] } }) }));
+    const approved = await fetch(`${base}/api/content/${made.id}/state`, { method: "POST", headers, body: JSON.stringify({ state: "approved" }) });
+    expect(approved.status).toBe(held ? 400 : 200);
+    expect(said?.over).toBe(approved.status === 400);
+    // the arc's own page is told the same about its budget
+    await store.startArcRun(made.id, "2026-12-17T12:00:00.000Z");
+    expect((await json(await fetch(`${base}/api/arcs/${made.id}`, { headers: { cookie } }))).budget).toMatchObject({ budget, cost: 600_000, capped: held });
+  });
+});
+
 describe("the Rules page's rules", () => {
   const rows = (ruleset: string, switches: Record<string, string> = {}) => ({ ruleset: { value: ruleset, by: "upgrade", updated: "t" }, ...Object.fromEntries(Object.entries(switches).map(([id, value]) => [`ruleset.${id}`, { value, by: "upgrade", updated: "t" }])) });
   // what the service answers, read as the page reads it
@@ -211,6 +239,20 @@ describe("the Rules page's rules", () => {
     for (const id of ["official", "relaxed", "developer", "custom"]) expect(card(id, fewer)).toHaveLength(7);
     // only Developer says what still holds
     expect(v.rulesets.filter((r) => r.holds?.length).map((r) => r.id)).toEqual(["developer"]);
+  });
+
+  it("tells a page whether the reward caps and budgets are held as the service's own question does, and under which profile", () => {
+    for (const id of ["official", "relaxed", "developer"] as const) {
+      const now = { ruleset: id, switches: PRESETS[id], from: "saved" as const };
+      expect(capsOf(webRuleset(now)).held, id).toBe(capsHeld(now));
+    }
+    expect(capsOf(webRuleset({ ruleset: "developer", switches: DEVELOPER, from: "saved" }))).toEqual({ held: false, profile: "Developer" });
+    expect(capsOf(webRuleset({ ruleset: "custom", switches: { ...OFFICIAL, caps: "off" }, from: "saved" }))).toEqual({ held: false, profile: "Custom" });
+    expect(capsOf(webRuleset({ ruleset: "custom", switches: { ...DEVELOPER, caps: "held" }, from: "saved" }))).toEqual({ held: true, profile: "Custom" });
+    // a ruleset that could not be read, or a server with none: held, as capsHeld(undefined)
+    expect([capsOf(undefined), capsHeld(undefined)]).toEqual([{ held: true }, true]);
+    expect(capsOffLine({ held: false, profile: "Developer" })).toBe("Nothing is cut on this server: its Developer profile turns the reward caps and budgets off.");
+    expect(capsOffLine({ held: false })).toBe("Nothing is cut on this server: its rules turn the reward caps and budgets off.");
   });
 
   it("puts the switches under their headings, leaves an empty heading out, and says which values loosen", () => {

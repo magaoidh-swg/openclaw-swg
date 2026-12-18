@@ -6,6 +6,16 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The arc form asks the switch "Reward caps and budgets" (#456)
+
+- On a server whose rules turn the reward caps and budgets off (the Developer profile, or a Custom one with
+  that switch off), the arc form no longer shows cuts the service does not make. Its table of what each level
+  is paid is one line for every level, paid as written; the two "not paid" lines say what is true; an arc
+  over the arc's budget is no longer said to be one that cannot be approved; and the form says once that
+  nothing is cut on this server and under which profile, with a link to the Rules page.
+- The arc's own page words its budget bar the same way: not held while the caps are off, and still counted.
+- With the caps held, nothing changes. No store migration, no tool, nothing in the game.
+
 ### `news action=read` names each headline's source as the News page does (#447)
 
 - A headline made by rule from the resource report was read to an agent as "written by an agent". It now says
