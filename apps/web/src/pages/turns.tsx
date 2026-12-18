@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, type Turn } from "@/lib/api";
+import { GIVEN_SUMMARY, givenAbout, givenShown, givenWasCut } from "@/lib/given";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText, UNKEPT, unkeptTurn } from "@/lib/names";
@@ -26,6 +27,41 @@ const seconds = (t: Turn) => (t.started && t.ended ? Math.max(0, Math.round((Dat
 function TurnCalls({ n }: { n: number }) {
   const detail = useLoad(() => api.turn(n), [n]);
   return <Loading of={detail}>{(d) => <CallsTable calls={d.calls} empty="It made no tool calls." />}</Loading>;
+}
+
+/** What the turn was given for itself (#436): read only when a person opens it, since it can be thousands of characters. */
+function TurnGiven({ turn }: { turn: Turn }) {
+  const detail = useLoad(() => api.turn(turn.n), [turn.n]);
+  return (
+    <Loading of={detail}>
+      {(d) => (
+        <>
+          <p className="text-xs text-muted-foreground">{givenAbout(d.given, turn.prompt)}</p>
+          {d.given !== undefined ? (
+            <pre className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words" aria-label={`What turn ${turn.n} was given`}>
+              {d.given}
+            </pre>
+          ) : null}
+          {d.given !== undefined && givenWasCut(d.given) ? <p className="text-xs text-muted-foreground">It was longer than this application keeps: the end was cut, as the last line says.</p> : null}
+        </>
+      )}
+    </Loading>
+  );
+}
+
+/** Collapsed by default; its content is loaded when it is opened, not with every card. */
+function GivenBox({ turn }: { turn: Turn }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="group" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-muted-foreground marker:text-muted-foreground">{GIVEN_SUMMARY}</summary>
+      {open ? (
+        <div className="mt-2 flex flex-col gap-2">
+          <TurnGiven turn={turn} />
+        </div>
+      ) : null}
+    </details>
+  );
 }
 
 function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; onChanged: () => void }) {
@@ -127,6 +163,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
           .
         </p>
       ) : null}
+      {givenShown(turn) ? <GivenBox turn={turn} /> : null}
       {turn.calls > 0 ? (
         <Expand summary="What it did">
           <TurnCalls n={turn.n} />
