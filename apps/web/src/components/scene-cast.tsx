@@ -3,24 +3,24 @@ import { useEffect, useState } from "react";
 import { CatalogSelect } from "@/components/catalog-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, type Content } from "@/lib/api";
-import { castSide, chooseCast, type CastSide } from "@/lib/cast-pick";
+import { castOffers, castSide, chooseCast, type CastOffer, type CastSide } from "@/lib/cast-pick";
 
 const NONE = "__none";
 
-/** The lore's cast entries, read once for every group on the page. */
-let entriesLoaded: Promise<Array<{ id: string; title: string }>> | undefined;
-function castEntries(): Promise<Array<{ id: string; title: string }>> {
+/** The lore's cast entries, read once for every group on the page. `planets` empty: for every planet. */
+let entriesLoaded: Promise<CastOffer[]> | undefined;
+function castEntries(): Promise<CastOffer[]> {
   entriesLoaded ??= api.get<Content[]>("content?kind=cast").then(
-    (rows) => rows.filter((c) => c.state !== "archived").map((c) => ({ id: c.id, title: c.title })),
+    (rows) => rows.filter((c) => c.state !== "archived").map((c) => ({ id: c.id, title: c.title, planets: c.planets ?? [] })),
     () => [],
   );
   return entriesLoaded;
 }
 
-/** Who a group of a scene is: a creature, picked from the game, or a cast member of the lore. */
-export function SceneCastFields({ id, held, onChange }: { id: string; held: Record<string, unknown>; onChange: (next: Record<string, unknown>) => void }) {
+/** Who a group of a scene is: a creature, picked from the game, or a cast member of the lore. `planet`: the step's, when it has one. */
+export function SceneCastFields({ id, held, onChange, planet }: { id: string; held: Record<string, unknown>; onChange: (next: Record<string, unknown>) => void; planet?: string }) {
   const side = castSide(held);
-  const [entries, setEntries] = useState<Array<{ id: string; title: string }>>([]);
+  const [entries, setEntries] = useState<CastOffer[]>([]);
   useEffect(() => {
     let current = true;
     void castEntries().then((rows) => current && setEntries(rows));
@@ -30,6 +30,7 @@ export function SceneCastFields({ id, held, onChange }: { id: string; held: Reco
   }, []);
   const setSide = (next: CastSide) => onChange(chooseCast(held, next, undefined));
   const castId = typeof held.cast === "string" ? held.cast : "";
+  const offered = castOffers(entries, planet, castId || undefined);
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted-foreground">A creature of the game, or a cast member of the lore. Not both.</p>
@@ -50,9 +51,9 @@ export function SceneCastFields({ id, held, onChange }: { id: string; held: Reco
           <SelectContent>
             <SelectItem value={NONE}>cast member</SelectItem>
             {castId && !entries.some((c) => c.id === castId) ? <SelectItem value={castId}>{castId} (not in the lore)</SelectItem> : null}
-            {entries.map((c) => (
+            {offered.map((c) => (
               <SelectItem key={c.id} value={c.id}>
-                {c.title}
+                {c.fits ? c.title : `${c.title} (not for this planet)`}
               </SelectItem>
             ))}
           </SelectContent>

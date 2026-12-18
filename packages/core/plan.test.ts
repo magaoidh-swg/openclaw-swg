@@ -210,8 +210,18 @@ describe("a playable story", () => {
     const group = step?.kind === "scene" ? step.cast[0] : undefined;
     expect(group).toEqual({ id: "vess", cast: "vess-tarkin-k3f9", count: 1, fights: false, enters: "start" });
     expect(planRefs(plan).creatures).toEqual([]);
+    const titles = new Map([["vess-tarkin-k3f9", "Mara Venn"]]);
+    // the title, and the group's name when it gives one, with the entry's id after; the speaker uses that name (#524)
+    expect(planOutline(plan, titles)).toContain("Cast: Mara Venn [cast vess-tarkin-k3f9]");
+    expect(planOutline(plan, titles)).toContain('Mara Venn: "You came."');
+    const named = planOutline(checkPlan(scene({ id: "vess", cast: "vess-tarkin-k3f9", name: "Vess" })), titles);
+    expect(named).toContain("Cast: Mara Venn (Vess) [cast vess-tarkin-k3f9]");
+    expect(named).toContain('Mara Venn (Vess): "You came."');
+    // looked up and not in the lore: the id, and that it is gone. No lookup: the id, and nothing claimed
+    const gone = planOutline(plan, new Map());
+    expect(gone).toContain("Cast: vess-tarkin-k3f9 (no longer in the lore) [cast vess-tarkin-k3f9]");
+    expect(gone).toContain('vess-tarkin-k3f9 (no longer in the lore): "You came."');
     expect(planOutline(plan)).toContain("Cast: cast vess-tarkin-k3f9 [cast vess-tarkin-k3f9]");
-    expect(planOutline(checkPlan(scene({ id: "vess", cast: "vess-tarkin-k3f9", name: "Vess" })))).toContain("Cast: Vess [cast vess-tarkin-k3f9]");
     expect(() => checkPlan(scene({ id: "vess", creature: "noble", cast: "vess-tarkin-k3f9" }))).toThrow(/give creature .* or cast .* one of them/);
     expect(() => checkPlan(scene({ id: "vess" }))).toThrow(/give creature .* or cast .* one of them/);
     expect(() => checkPlan(scene({ id: "vess", cast: "Vess" }))).toThrow(/cast: the id of a cast entry of the lore/);

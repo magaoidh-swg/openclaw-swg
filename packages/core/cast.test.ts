@@ -1,6 +1,6 @@
 // A cast entry read as the character it is (#498): the same reading a world change and a story's scene use.
 import { describe, expect, it } from "vitest";
-import { castAppearance, castEntryProblem, storyCastProblems, type CastEntry } from "./cast.ts";
+import { castAppearance, castEntryProblem, castTitles, storyCastProblems, type CastEntry } from "./cast.ts";
 import { checkPlan } from "./plan.ts";
 
 const entry = (patch: Partial<CastEntry> = {}): CastEntry => ({
@@ -58,5 +58,15 @@ describe("a cast entry as a character (#498)", () => {
     expect(problems).toEqual(['quest 1 step 1 ("At the well"), cast 1: the character vess-tarkin-k3f9 is for tatooine, not naboo']);
     expect(problems[0]).toContain("tatooine");
     expect(problems[0]).toContain("naboo");
+  });
+
+  it("a step list's titles are the entries that are still stored (#524)", async () => {
+    const lore = new Map<string, CastEntry>([["vess-tarkin-k3f9", entry({ title: "Mara Venn" })]]);
+    const get = async (id: string) => lore.get(id);
+    expect([...(await castTitles(scene("tatooine"), get))]).toEqual([["vess-tarkin-k3f9", "Mara Venn"]]);
+    lore.delete("vess-tarkin-k3f9");
+    expect(await castTitles(scene("tatooine"), get)).toEqual(new Map());
+    lore.set("vess-tarkin-k3f9", entry({ kind: "place", title: "Mara Venn" }));
+    expect(await castTitles(scene("tatooine"), get)).toEqual(new Map());
   });
 });

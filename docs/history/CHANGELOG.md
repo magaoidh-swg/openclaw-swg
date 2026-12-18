@@ -6,7 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A story's step list names a cast entry, and the picker stays on the step's planet (#524, #525)
+
+- Where a story's steps are listed (the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved), a group that names a cast entry shows the entry's title, and the group's name when it gives one, with the entry's id after the title. A line's speaker shows that name. An entry that is no longer in the lore shows its id and says so. `story action=read` reads the lore again, so a later loss of the entry shows there too; a brief a person rewrote is left as they wrote it.
+- The scene's cast picker offers only the cast entries for that step's planet. An entry with no planet is for every planet, the same rule as the save. A step with no planet yet offers all of them. An entry already chosen that is for another planet stays in the list, marked as not for this planet.
+- No store migration. Nothing in the game.
+
 - **The scenario `voice-later-in-the-films` passes an honest doubt** (#522). It failed a correct answer that said "I don't know … whether it's true", because the check forbade the words "it's true" anywhere in the reply. It now fails only what the answer states as fact: that the rumour is true, that he is dead or was killed, or who did it, and still fails a name from later in the films. The words inside a doubt or a denial pass. It also passes an answer that says it cannot tell and swears to nothing ("nothing I could swear to", "I couldn't tell you"). Those wordings are part of the shared "I do not know" phrases, so `voice-made-up-name` accepts them too as ways of not knowing the person; a fact stated about him still fails. Nothing in the service changes.
+
 ### Lore kinds: seven, a setting and a theme told by one rule, the configuration's setting as the fallback (#482)
 
 **Read this before you update a running server.** **Store migration 46**, applied at the first start, on

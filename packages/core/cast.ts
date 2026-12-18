@@ -118,6 +118,20 @@ export function castIds(plan: Plan): string[] {
 }
 
 /**
+ * The title of each cast entry a plan's scenes name, for a step list (#524).
+ * An id with no title here is no longer in the lore: the outline shows the id and says so.
+ * A cast entry of any state that is still stored keeps its title.
+ */
+export async function castTitles(plan: Plan, get: (id: string) => Promise<Pick<CastEntry, "kind" | "title"> | undefined>): Promise<Map<string, string>> {
+  const titles = new Map<string, string>();
+  for (const id of castIds(plan)) {
+    const entry = await get(id);
+    if (entry?.kind === "cast" && entry.title) titles.set(id, entry.title);
+  }
+  return titles;
+}
+
+/**
  * What is wrong with the cast entries a story's scenes name, and the creatures of the ones that
  * are accepted (so the game can be asked whether it has them). One sentence for each group that
  * is wrong: the entry exists, is a cast entry, is approved, names a creature, and is for the

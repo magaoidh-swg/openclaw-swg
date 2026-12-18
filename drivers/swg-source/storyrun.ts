@@ -32,7 +32,7 @@
  *
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
-import { castAppearance, castIds, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
+import { castAppearance, castIds, castTitles, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
 import { branchQuest, choiceOf, everyQuest, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
 import type { Store } from "../../packages/core/store.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
@@ -257,7 +257,7 @@ export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
 const REST =
   "Stage nothing, grant nothing, complete nothing, and do not start another quest for this story. If the player is stuck, say so to the owner; story action=restage places the open step again.";
 
-export function runBrief(title: string, player: string, plan: Plan, voiced = false): string {
+export function runBrief(title: string, player: string, plan: Plan, voiced = false, titles?: ReadonlyMap<string, string>): string {
   const head = [
     `THIS STORY IS RUN BY THE SERVER for ${player}: "${title}". Its quests, creatures, things to find and scenes are placed and completed by rule as the player goes.`,
     voiced
@@ -265,9 +265,20 @@ export function runBrief(title: string, player: string, plan: Plan, voiced = fal
       : `Your part: when the player speaks to one of its characters, answer in that character's voice with actor, in keeping with what follows. ${REST}`,
     "",
   ].join("\n");
-  const outline = planOutline(plan);
+  const outline = planOutline(plan, titles);
   const room = 3900 - head.length;
   return head + (outline.length > room ? `${outline.slice(0, room - 40)}\n… (the rest is in the lore)` : outline);
+}
+
+/** The brief `story action=read` shows. A server-run story's step list is read again, so a cast entry is named as the lore holds it now (#524). A brief a person rewrote is left as they wrote it. */
+export function briefNow(stored: string, live: string | undefined): string {
+  if (!live || !stored.startsWith("THIS STORY IS RUN BY THE SERVER")) return stored;
+  // The outline begins at its first line. A brief a person rewrote does not keep that opening, and is left as they wrote it.
+  const mark = stored.search(/\n(?=Written for |For level |No level named:)/);
+  if (mark < 0) return stored;
+  const head = stored.slice(0, mark + 1);
+  const room = 3900 - head.length;
+  return head + (live.length > room ? `${live.slice(0, room - 40)}\n… (the rest is in the lore)` : live);
 }
 
 export function createStoryRunner(d: StoryRunDeps) {
@@ -854,7 +865,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     const problems = await d.verify(plan);
     if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
     const faces = await facesFor(plan);
-    const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan, d.speak !== undefined));
+    const titles = await castTitles(plan, (id) => store.getContent(id));
+    const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan, d.speak !== undefined, titles));
     const run: RunState = { story, content: content.id, version: content.version, player, plan, ...(faces ? { faces } : {}), quest: 0, task: 0, state: "running" };
     await save(run);
     await setActive(story, true);
@@ -936,6 +948,14 @@ export function createStoryRunner(d: StoryRunDeps) {
         if (scene) out.push(scene.played ? `the scene is played; ${scene.fighters.length} still to defeat` : "the scene is being played");
       }
       return out;
+    },
+
+    /** The brief `story action=read` shows, with a server-run story's cast named from the lore as it is now (#524). */
+    async shownBrief(story: string, stored: string): Promise<string> {
+      const run = await load(story);
+      if (!run) return stored;
+      const store = await d.store();
+      return briefNow(stored, planOutline(run.plan, await castTitles(run.plan, (id) => store.getContent(id))));
     },
 
     /** Every run the server knows that is not over, for the pages. A rehearsal is not one of them: rehearsals() lists those. */

@@ -527,15 +527,31 @@ export function planRefs(plan: Plan): PlanRefs {
 
 const rewardLine = (r: PlanReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
-/** What happens in one step, in a sentence or a few lines a person can read. */
-export function stepOutline(step: PlanStep): string[] {
+/**
+ * How one cast group is named where a story's steps are listed (#524).
+ * `titles` is the lore's title of each entry the caller looked up. An id it does not have is no
+ * longer in the lore. With no lookup, the id is shown as before, and nothing is claimed to be gone.
+ */
+function castWords(c: PlanCast, titles: ReadonlyMap<string, string> | undefined): { who: string; as: string } {
+  if (!c.cast) return { who: c.name ?? c.creature ?? c.id, as: c.creature ?? "?" };
+  const title = titles?.get(c.cast);
+  if (titles && !title) {
+    const gone = `${c.cast} (no longer in the lore)`;
+    return { who: c.name ? `${c.name}, ${gone}` : gone, as: `cast ${c.cast}` };
+  }
+  if (!title) return { who: c.name ?? `cast ${c.cast}`, as: `cast ${c.cast}` };
+  return { who: c.name ? `${title} (${c.name})` : title, as: `cast ${c.cast}` };
+}
+
+/** What happens in one step, in a sentence or a few lines a person can read. `titles`: cast entries named in it (#524). */
+export function stepOutline(step: PlanStep, titles?: ReadonlyMap<string, string>): string[] {
   if (step.kind === "choice") {
     const lines = [`A choice, asked in a window: "${step.question}"`];
     step.options.forEach((option, oi) => {
       const after = option.ends ? "the story ends" : "the story goes on with the next quest";
       lines.push(`  ${String.fromCharCode(97 + oi)}) "${option.label}": ${option.steps.length ? `a quest of its own in the journal, "${option.title ?? option.label.slice(0, TITLE_MAX)}"; then ${after}` : `${after} at once`}`);
       option.steps.forEach((branchStep, si) => {
-        const [first, ...rest] = stepOutline(branchStep);
+        const [first, ...rest] = stepOutline(branchStep, titles);
         lines.push(`     ${si + 1}. [${branchStep.kind}] ${branchStep.title}: ${first ?? ""}`, ...rest.map((l) => `      ${l}`));
       });
       if (option.rewards.length) lines.push(`     Pays: ${option.rewards.map(rewardLine).join(", ")}`);
@@ -554,8 +570,9 @@ export function stepOutline(step: PlanStep): string[] {
       return [`Find "${step.thing.name}"${at}. Opened, it reads: "${step.thing.text}"${step.thing.letter ? `, then a window with: "${step.thing.letter}"` : ""}`];
     case "scene": {
       const lines = [`A scene${at}. The player travels there; then:`];
-      const who = (c: PlanCast) => c.name ?? (c.cast ? `cast ${c.cast}` : (c.creature ?? c.id));
-      const as = (c: PlanCast) => (c.cast ? `cast ${c.cast}` : (c.creature ?? "?"));
+      const named = (c: PlanCast) => castWords(c, titles);
+      const who = (c: PlanCast) => named(c).who;
+      const as = (c: PlanCast) => named(c).as;
       const label = (id: string) => {
         const c = step.cast.find((x) => x.id === id);
         return c ? who(c) : id;
@@ -575,8 +592,8 @@ export function stepOutline(step: PlanStep): string[] {
   }
 }
 
-/** The whole plan as an outline a person can read and approve. */
-export function planOutline(plan: Plan): string {
+/** The whole plan as an outline a person can read and approve. `titles`: cast entries named in it (#524). */
+export function planOutline(plan: Plan, titles?: ReadonlyMap<string, string>): string {
   const out: string[] = [];
   if (plan.for) out.push(`Written for ${plan.for}.`);
   if (plan.level !== undefined) out.push(`For level ${plan.level}: its rewards are inside the reward table there.`);
@@ -584,7 +601,7 @@ export function planOutline(plan: Plan): string {
   plan.quests.forEach((quest, qi) => {
     out.push(`QUEST ${qi + 1} of ${plan.quests.length}: ${quest.title}`, `  ${quest.text}`);
     quest.steps.forEach((step, si) => {
-      const [first, ...rest] = stepOutline(step);
+      const [first, ...rest] = stepOutline(step, titles);
       out.push(`  ${si + 1}. [${step.kind}] ${step.title}: ${first ?? ""}`, ...rest.map((l) => `   ${l}`));
     });
     out.push(quest.rewards.length ? `  Pays: ${quest.rewards.map(rewardLine).join(", ")}` : "  Pays nothing.");
