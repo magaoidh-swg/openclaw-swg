@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Instructions: early development, one user, no backwards compatibility, and the scale to design for** (#534). Documents only; no code and no store migration. AGENTS.md has a section "Where the product stands": nobody but the owner uses the application, the game's database and the game master's store may be reset, the risk is low, anything changed is built with no backwards compatibility, and the scale is about 500 players online and 1,000 to 1,300 logins a day. The rules that asked for an upgrade path that keeps what a running server saved are rewritten: a change that makes stored rows or a setting invalid says so in one line in its changelog entry, and the upgrade step is a reset of the store or a migration that drops what no longer fits. The skills `gm-workflow`, `gm-store`, `gm-web-page`, `gm-in-game-test` and `swg-source-bridge` follow; a backup is not asked for before a deploy or a restart (the game is still restarted only with nobody online). The principles of AGENTS.md section 2, the public-repository rule and the handling of keys do not change.
+
 - A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
 
 ## Server 0.57.0

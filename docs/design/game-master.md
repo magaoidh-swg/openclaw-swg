@@ -94,6 +94,13 @@ flowchart TB
 | **One store, two backends** | PostgreSQL when the server runs as a platform with other readers and a growing log; one SQLite file (Node's built-in SQLite, no service, no extra dependency) when it runs alone. The same statements run on both, and numbered migrations bring either up to date at start. Kept apart from the game's database on purpose |
 | **The game's database is never touched** | It belongs to the game. Reading it live gives stale answers and writing to it corrupts state the engine holds in memory |
 
+**The scale to design for.** One instance serves one game server with about 500 players online and
+1,000 to 1,300 different players logging in a day, and no more: the store, its paged lists, the
+activity log, the clock and the budgets are sized for that. Loads past it wait for a measurement
+([docs/stack.md](../stack.md#the-scale-to-design-for)). The product has no backwards compatibility:
+a change may drop the rows it makes invalid, and the store may be reset
+([AGENTS.md](../../AGENTS.md), "Where the product stands").
+
 ## 4. Who decides what
 
 Three kinds of content, and they must not be confused:
