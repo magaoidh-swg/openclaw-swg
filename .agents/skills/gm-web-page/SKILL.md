@@ -58,10 +58,18 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   child that loads (`useLoad`) loads with every card on the page, opened or not. A block that is large or read
   rarely is loaded when it is opened: render it only while the `<details>` is open (`onToggle`), as `GivenBox` in
   `apps/web/src/pages/turns.tsx` does (#436).
-- **A link to a card on another page** (`/team#support`) lands on it only if the page scrolls there
+- **A link to a card on another page** (`/connect#qa`, a name's row `/agents#name-holocron`) lands on it only if the page scrolls there
   itself: the card is drawn after the data arrives, and the browser scrolls to a hash only when the
   element is already there. A page with such cards calls `useScrollToHash(Boolean(loaded.data))`
   (`apps/web/src/hooks/use-scroll-to-hash.ts`) and gives each card the `id` and `scroll-mt-4`.
+- **A page of tabs keeps the open tab in the address's hash** (the Agents page, #425): the tab is a rule
+  without React (`tabOf` in `apps/web/src/lib/team.ts`: the hash names a tab, or something inside one), the
+  `Tabs` are controlled by it, and choosing a tab navigates to its hash with `replace`. A tab's panel has no
+  `id` of the hash's name: scrolling to it would push the tab list off the page. Only the open tab is drawn, so
+  `useScrollToHash` waits for what the rule needs (the names) before it looks for a row inside one.
+- **A page that moves keeps its address**: `/team` is a route to `Moved`, and `movedTo` carries the hash. The
+  new address may have been an older page's (`/agents`): what its anchors meant then is sent on by the page
+  itself (`agentElsewhere`), tested with the rest of the addresses in `packages/web/team.test.ts`.
 - **A card that opens a page and holds links of its own** (the Tools page) is not one `<Link>`:
   a link inside a link is not valid HTML. The title is the link and covers the card
   (`after:absolute after:inset-0`), and the inner links sit above it (`relative z-10`).
@@ -108,6 +116,14 @@ game:
 5. Say in the pull request what you looked at, and what you could not: with no game no tool call
    succeeds.
 
+- **A control the open deployment refuses** (a policy that lets an agent act alone, a key, a prompt made live)
+  cannot be seen through with `SWG_MCP_WEB=open`: the service answers with what to set instead. To look at what
+  the page shows after it, start the service declared private for your own machine:
+  `SWG_MCP_WEB=private SWG_MCP_WEB_ALLOW=127.0.0.1 SWG_MCP_WEB_PROXIES=none` (it refuses to start with the
+  address list and no word about proxies).
+- **A page's Studio parts without a Studio** (an agent's model, the Writer's prompts): the page reads
+  `/studio/settings` and `/studio/prompts`. A few lines of `node:http` kept outside the repository that answer
+  those two with made-up models, on the port `GM_STUDIO_URL` names, are enough to look at them.
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and

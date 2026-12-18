@@ -146,7 +146,7 @@ Three places, all of which travel with the server to any client:
 
 Skills cover what no single tool can say: the order of work across tools, how the game's data is
 laid out, what to do when something breaks. A persona and an owner's preferences are a name's
-prompt on the Team page; `prompts/` holds a starting point for each kind of server.
+prompt on the Agents page; `prompts/` holds a starting point for each kind of server.
 
 ## Tells
 

@@ -145,7 +145,7 @@ export function ModelUsePage() {
             {u.by_name ? (
               <Section title="By agent answered in game">
                 <p className="text-sm text-muted-foreground">
-                  The runs of &quot;Answering a player in game&quot;, by the agent whose name was told and the model it answered on: each agent runs on its own model when its card on the <Link to="/team">Team page</Link> gives it one, and an agent that changed model in these days has a row for each.
+                  The runs of &quot;Answering a player in game&quot;, by the agent whose name was told and the model it answered on: each agent runs on its own model when its tab on the <Link to="/agents">Agents page</Link> gives it one, and an agent that changed model in these days has a row for each.
                 </p>
                 <Lines
                   what="Agent"

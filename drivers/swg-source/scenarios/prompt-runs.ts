@@ -1,6 +1,6 @@
 /**
  * The scenarios of a name's mode, run on a version of the name's prompt before a person makes it live (issue #144,
- * slice 9). The Team page shows what a run will cost before it starts, starts it, and shows each scenario's result
+ * slice 9). The Agents page shows what a run will cost before it starts, starts it, and shows each scenario's result
  * beside "Make live". Nothing blocks: a person decides, and making live a version whose scenarios failed or never ran
  * asks them once more, saying which.
  *

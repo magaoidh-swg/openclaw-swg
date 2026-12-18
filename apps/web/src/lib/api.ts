@@ -60,7 +60,7 @@ export interface Agent {
   /** What a defined agent is for, and where it runs. */
   about?: string;
   runs?: "here" | "outside";
-  /** It has a connection key made on the Team page. */
+  /** It has a connection key made on the Agents page. */
   keyed: boolean;
   /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
   asksAgain?: boolean;
@@ -738,7 +738,7 @@ export interface ProposalList {
   weekly: boolean;
   runs: ReviewRun[];
   proposals: Proposal[];
-  /** The review job's agent (#327): not on the Team page, its switch beside Review feedback. `off`: since when it is off. */
+  /** The review job's agent (#327): not on the Agents page, its switch beside Review feedback. `off`: since when it is off. */
   reviewer?: { id: string; name: string; off?: string; switchable: boolean };
 }
 
@@ -1126,7 +1126,7 @@ export interface Mode {
   throughTickets?: boolean;
   /** A token is set for it in the server's configuration. */
   token: boolean;
-  /** How many connection keys made on the Team page work in this mode. */
+  /** How many connection keys made on the Agents page work in this mode. */
   agents: number;
   /** The old variable its token was set under. */
   tokenAs?: string;

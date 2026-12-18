@@ -301,7 +301,7 @@ export function ApprovalsPage() {
           </div>
           <p className="text-sm text-muted-foreground">
             Each agent&apos;s approval policy changes what waits. It is on the agent&apos;s card:{" "}
-            <Link className="underline underline-offset-4" to="/team">
+            <Link className="underline underline-offset-4" to="/agents">
               Agents
             </Link>
             .

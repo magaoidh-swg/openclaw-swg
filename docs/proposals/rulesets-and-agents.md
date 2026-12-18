@@ -48,8 +48,8 @@ to confirm are marked **(owner to confirm)**.
 |---|---|---|
 | **Ruleset** | What this server allows at all, for everyone: Official, Relaxed or Custom | The Rules page, the first-run setup, the activity log of a refusal |
 | **Switch** | One rule of a ruleset, set by Official and Relaxed, chosen one by one under Custom | The Rules page |
-| **Agent** | A job, with its tools, its limits, what waits for a person and who it may act on | The Team page |
-| **Name** | What a player types after `/tell` to reach an agent in game | The agent's card on the Team page |
+| **Agent** | A job, with its tools, its limits, what waits for a person and who it may act on | The Agents page |
+| **Name** | What a player types after `/tell` to reach an agent in game | The agent's tab on the Agents page |
 | **Lore** | What this server says is true in its own world: setting, themes, characters, places, stories, arcs. Approved lore is what agents are told; a draft is a draft | The Lore page and every page that cites it (#331) |
 | **Event** | Something run at a place for a time, without an arc, whose attendance is recorded (#325) | Events and arcs |
 | **Rehearsal** | A draft story played for one team or test character, with nothing paid and nothing kept (#334) | A draft's page |
@@ -91,7 +91,7 @@ flowchart TB
     end
     subgraph web["Web application"]
         rules["Rules page<br/>the ruleset and its switches"]
-        team["Team page<br/>four agents, their names, models, prompts"]
+        team["Agents page<br/>four agents, their names, models, prompts"]
         connect["Connect a coding agent<br/>keys"]
         records["Records<br/>given, audit, activity"]
     end
@@ -176,10 +176,10 @@ player in its own words, and the activity log keeps the service's sentence with 
 
 | Switch | Official | Relaxed | Custom | Held where | What a person sees when it refuses |
 |---|---|---|---|---|---|
-| **Who may use the Sandbox** (#324) | Nobody | Everyone | Nobody, the team, or everyone | As built: `checkName` in `packages/core/route.ts` refuses the `staff` role for a name everyone may use (`staffOnly`). After: `checkName` refuses to save a Sandbox name wider than the switch; `routeTell` refuses a tell to a Sandbox name the switch does not allow, with a new reason `ruleset`. The team is the game's admin table, read by `inspect` as today | The player, once in ten minutes (`refusalAnswer`): "GM is not available on this server: its rules let nobody ask for things for themselves." The Team page: the Sandbox card says "Off under the Official ruleset" and offers no name for it. The Tells page: refused, reason `ruleset` |
+| **Who may use the Sandbox** (#324) | Nobody | Everyone | Nobody, the team, or everyone | As built: `checkName` in `packages/core/route.ts` refuses the `staff` role for a name everyone may use (`staffOnly`). After: `checkName` refuses to save a Sandbox name wider than the switch; `routeTell` refuses a tell to a Sandbox name the switch does not allow, with a new reason `ruleset`. The team is the game's admin table, read by `inspect` as today | The player, once in ten minutes (`refusalAnswer`): "GM is not available on this server: its rules let nobody ask for things for themselves." The Agents page: the Sandbox card says "Off under the Official ruleset" and offers no name for it. The Tells page: refused, reason `ruleset` |
 | **Gifts given because someone asked** (#323) | Never | Yes | Never or yes | After: `refusal` in `packages/core/roles.ts`, before the approval policy: a call in a turn (`asker` set) of `grant`, or of a tool that gives skills, a badge, a collection slot or faction standing, is refused unless it is a call of a ticket's approved plan. Under Official the Sandbox is off anyway; the switch matters under Custom, where the Sandbox may move and heal the team but give nothing | The agent's tool result: "this server's ruleset (Official) gives nothing because it was asked: credits, items, experience and skills come from what a player does." Refused, not parked |
 | **A person's grant** in the web application, or a program's with a Developer key (#323) | Held to the reward table and the budgets, and waits on the Approvals page; a character on the test list is exempt | Free, as today | Either | As built: `holdToBudget` in `packages/core/gifts.ts` leaves a person's own call out of the agent's day and lets `needsPerson` pass it (`c.person` set). After: under Official, a person's grant with no route to a character not on the test list is parked like an agent's; when approved, it is held to the table and the budgets again (section 12, conflict 3). The same in `drivers/core3/staff.ts`, which calls the same keeper | The Tools page: "waiting for approval 41: under the Official ruleset a grant by hand to a character who is not on the test list waits like an agent's, and is held to the reward table for their level." The Given page: route "by hand", who approved |
-| **A character's admin level counts** with an agent | No: the team's characters are treated as any player's | Yes | Yes or no | As built: the admin level is read in one place, `routeTell` (access `staff` and a lowest level). After: under "no", `checkName` refuses a name for the team or a list for Support and the Game Master, and `routeTell` refuses a tell to such a name kept from before (reason `ruleset`). So no route is the team's alone (section 12, conflict 4) | The Team page: "Under the Official ruleset every name is for everyone: a name for the team would give the team a way players do not have." |
+| **A character's admin level counts** with an agent | No: the team's characters are treated as any player's | Yes | Yes or no | As built: the admin level is read in one place, `routeTell` (access `staff` and a lowest level). After: under "no", `checkName` refuses a name for the team or a list for Support and the Game Master, and `routeTell` refuses a tell to such a name kept from before (reason `ruleset`). So no route is the team's alone (section 12, conflict 4) | The Agents page: "Under the Official ruleset every name is for everyone: a name for the team would give the team a way players do not have." |
 | **What an agent may give** (#323, #325) | Only what was earned: an event's attendance, an arc's ledger, a quest's own reward, a ticket's one quest item | Anything its tools give | Either | After: `holdToBudget` refuses, for an agent, a gift whose source (`GiftFrom.source`) is none of: a quest reward, a phase's payout, an event's token, the call of a ticket's plan | The agent's tool result, as two rows up. The Given page shows the route of every gift |
 | **Code, SQL and the console over MCP** (#332) | Changes on test characters only | On, as today | Either | After: the developer role is held to the QA rule (`acts: "test"` in `refusal`): a changing call that names a character must name a test character. What names no character (`eval` that changes, `sql` that writes, a console command that changes, `qatool`, `restart`) cannot be held to a character, so it waits for a person: `policyRead` in `packages/core/modes.ts` reads the developer's `none` as `risky` and those calls call `needsPerson` (section 12, conflict 6) | The coding agent's tool result: "this server's ruleset (Official) lets a Developer key change test characters only: kira is not on the test list." Or "waiting for approval n" |
 | **Rehearsing a draft in game** (#334) | Off | On | Off or on | After: the story runner refuses `rehearse` and `try step`; the data API refuses the same; the Sandbox's rehearsal actions are refused | No button on a draft's page; a call says "rehearsals are off under the Official ruleset" |
@@ -260,12 +260,12 @@ what an item is called, the news) or *stories and quests too*.
 
 How the service holds it:
 
-- The setting is a column of the name (`name.starts`: `words` or `stories`), saved on the Team
+- The setting is a column of the name (`name.starts`: `words` or `stories`), saved on the Agents
   page, checked by `checkName`.
 - A turn of a name set to `words` is given the narrator's view: its tools and its `only` (the
   narrator role of `drivers/swg-source/roles.ts`, unchanged in code). A tool outside it does not
   exist for that turn, and a call of one is refused by `refusal`, as for any role. The turn is
-  recorded under the Game Master agent with the name, so the Team card counts it, and its calls
+  recorded under the Game Master agent with the name, so the Game Master's tab of the Agents page counts it, and its calls
   carry the role id `narrator`, which says truthfully which tools it held.
 - **The `narrator` role stays in the code, off every list.** A token set as
   `SWG_MCP_TOKEN_NARRATOR`, or a key of the narrator's agent, keeps opening the words-only view. It
@@ -481,7 +481,7 @@ What the design fixes: the report is read only, for the owner only, and says wha
 
 ## 10. The pages after
 
-### 10.1 The Team page (#328)
+### 10.1 The Agents page (#328)
 
 One card for each of the four agents. On each: its name or names in game and who may write to each
 (with "what a tell may start" on a Game Master name); what it may do, as sentences, from its role
@@ -500,7 +500,7 @@ shows the voice job's model.
 | Canon | **Write**, as **Lore** |
 | Arcs | **In the game**, as Events and arcs |
 | World, News, Resources, Stories in play, Characters | **In the game** |
-| Modes, Agents, Names, Prompts, Memory (lessons) | **Team**; notes about players move to the character's page |
+| Modes, Agents, Names, Prompts, Memory (lessons) | **Agents** (called Team when this was written); notes about players move to the character's page |
 | (new) | **Rules** |
 | Agent activity, Game log, Tells, Turns, Changes, Feedback, Given, Model use | **Records**, one page with a tab for each, and the audit tab |
 | Tools | Under **Connect a coding agent**, as the reference of every tool |
@@ -552,7 +552,7 @@ keeps only the words a page uses.
 | The test list | `setting` `mode.testCharacters`, else the settings file | The Rules page (it is a rule: who is exempt), and named on Connect for the Tester key | No |
 | Protected characters | The settings file | Unchanged | No |
 | Names: mode, access, list, level, greeting, on, limits, events | Table `name` | The card of the name's agent | A narrator name and an author name: 11.3 |
-| Agents: the defined ones, their switch, their keys' hashes, agents made by hand | Table `agent` | Support, Game Master, Sandbox, Writer on Team; QA and Developer on Connect; the reviewer's switch beside Review feedback; the narrator's row kept and hidden | No |
+| Agents: the defined ones, their switch, their keys' hashes, agents made by hand | Table `agent` | Support, Game Master, Sandbox, Writer on Agents; QA and Developer on Connect; the reviewer's switch beside Review feedback; the narrator's row kept and hidden | No |
 | Keys of the configuration | `SWG_MCP_TOKEN`, `SWG_MCP_TOKEN_<ID>` | Unchanged: each still opens its role | No |
 | Prompt versions and which is live | Table of migration 24, `setting` `prompt.live.<slot>`; slots `name:<name>` and `job:*` | A name's on its agent's card; `job:chat`, `job:story`, `job:arc` on the Writer's; `job:review` beside Review feedback | No |
 | Lessons | Table of migration 26, scopes `all`, `job:*`, `names`, `name:<name>` and their tools | The same cards | No |
@@ -614,9 +614,9 @@ At the top of the release's changelog entry, because a default changes what a ru
    Rules page shows each; Official and Relaxed are a choice there.
 2. A name bound to the narrator is the Game Master's, *words only*: the same tools.
 3. A name bound to the Writer in game is switched off; the Writer is in the Studio.
-4. The Agents, Modes and Names pages are the Team page; their addresses open it. QA and the
+4. The Agents, Modes and Names pages are the Agents page; their addresses open it. QA and the
    developer are keys on Connect a coding agent; their keys keep working.
-5. The name "GM" is not moved. To give the Sandbox a name of its own: on the Team page, bind the new
+5. The name "GM" is not moved. To give the Sandbox a name of its own: on the Agents page, bind the new
    name to the Sandbox, then bind "GM" where you want it (section 13, question 1).
 6. The tool `canon` is offered as `lore`; `canon` answers for one more release.
 7. Under Relaxed, or Custom with the Sandbox for everyone, any player may ask for anything for
@@ -633,7 +633,7 @@ flowchart TD
     asbefore --> narr["Names bound to narrator:<br/>Game Master, words only"]
     narr --> auth["Names bound to author:<br/>switched off, kept"]
     auth --> keep["Everything else unchanged:<br/>policies, prompts, lessons, notes,<br/>conversations, keys, approvals"]
-    keep --> pages["Old addresses open the Team page"]
+    keep --> pages["Old addresses open the Agents page"]
     fresh --> pages
 ```
 
@@ -674,7 +674,7 @@ were running end as `interrupted`, as on any restart. The game is not touched.
    from staff only. Official on Core3 means no agent in game, and Relaxed means the team in
    practice. The Rules page says so on a Core3 server. Official there becomes useful once Core3 has
    a Support role.
-8. **Prompts and lessons are kept by name, the Team page shows them by agent.** Slots are
+8. **Prompts and lessons are kept by name, the Agents page shows them by agent.** Slots are
    `name:<name>`, and one agent may have several names. *Resolution:* nothing moves; the card lists
    each name with its prompt and lessons. One name for each agent is what the first-run setup
    makes.
@@ -743,7 +743,7 @@ As #321 lists the issues. "Seen" is the issue's own "done when", on a deployed s
 | 6 | #326 The narrator folded in | Nothing of the ruleset | At once, though listed after | No narrator in the agents list; a words-only Game Master name gets a recap and cannot start a quest, refused in the activity log; set to stories, it can |
 | 7 | #327 One Writer; Review feedback a button | Nothing of the ruleset | At once, though listed after | Support, Game Master, Sandbox and Writer listed; a tell to the old Writer name refused; Review feedback runs from its tab |
 | 8 | #334 A rehearsal | #322, #324, #327 | After #324 | Under Relaxed a scene step is tried and the journal has no quest; a changed line is heard; "again, over here" by tell; a whole rehearsal pays and records nothing; End leaves nothing; others refused; under Official no buttons |
-| 9 | #328 The Team page, a model for each agent | #322, #324, #326, #327 | After those | Four agents on the Team page; the Game Master on a stronger model than Support, each turn on its own on the Model use page; Modes, Agents, Names gone from the navigation |
+| 9 | #328 The Agents page, a model for each agent | #322, #324, #326, #327 | After those | Four agents on the Agents page; the Game Master on a stronger model than Support, each turn on its own on the Model use page; the earlier Modes and Names pages gone from the navigation |
 | 10 | #329 Fewer pages, a first-run setup | #328 | After #328 | The navigation as in 10.2; an old address opens its place; a fresh stack walked from the first page to an agent that answers |
 | 11 | #330 Plain words | #328, #329 | After #329 | Someone new reads each page and says what it is for |
 | 12 | #331 Lore | #330 for the words; the tool alias at once | The tool at once | The page is Lore; a turn calls `lore`; a program calling `canon` is answered |
@@ -766,7 +766,7 @@ flowchart LR
     d321 --> w327["Issue 327, Writer"]
     s324 --> h334["Issue 334, rehearsal"]
     w327 --> h334
-    s324 --> t328["Issue 328, Team page"]
+    s324 --> t328["Issue 328, Agents page"]
     n326 --> t328
     w327 --> t328
     t328 --> p329["Issue 329, pages"]
@@ -786,7 +786,7 @@ flowchart LR
 | #325 An event's attendance and its token | [9](#9-an-events-attendance-and-its-token-325) |
 | #326 The narrator folded into the Game Master | [5.2](#52-the-narrator-folded-into-the-game-master-326) |
 | #327 One Writer; Review feedback a button | [5.3](#53-one-writer-in-the-web-application-only-327), [5.1](#51-each-agent) |
-| #328 The Team page, a model for each agent | [5.5](#55-a-model-for-each-agent-328), [10.1](#101-the-team-page-328) |
+| #328 The Agents page, a model for each agent | [5.5](#55-a-model-for-each-agent-328), [10.1](#101-the-team-page-328) |
 | #329 Fewer pages, a first-run setup | [10.2](#102-the-navigation-329), [10.3](#103-the-first-run-setup-329) |
 | #330 Every page in plain words | [10.4](#104-every-page-in-plain-words-330), [2](#2-the-words) |
 | #331 Canon renamed Lore | [10.5](#105-canon-renamed-lore-331) |

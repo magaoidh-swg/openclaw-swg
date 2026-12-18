@@ -34,7 +34,7 @@ import { AuditPage } from "@/pages/audit";
 import { ConnectPage } from "@/pages/connect";
 import { ModelUsePage } from "@/pages/usage";
 import { TellsPage } from "@/pages/names";
-import { TeamPage } from "@/pages/team";
+import { AgentsPage } from "@/pages/team";
 import { teamAddress } from "@/lib/team";
 import { RoadmapPage } from "@/pages/roadmap";
 import { TurnsPage } from "@/pages/turns";
@@ -87,12 +87,12 @@ function Home() {
   return offered ? <Navigate to="/setup" replace /> : <NowPage />;
 }
 
-/** The Modes, Agents and Names pages' old addresses (#328): the Team page, at the card or the name they pointed at. */
-function ToTeam({ page }: { page: "modes" | "agents" | "names" }) {
+/** The Modes and Names pages' old addresses (#328): the Agents page, at the agent or the name they pointed at. */
+function ToAgents({ page }: { page: "modes" | "names" }) {
   return <Navigate to={teamAddress(page, useLocation().hash)} replace />;
 }
 
-/** An address of a page that became a part of another (#329): Records, Prompts, Memory. */
+/** An address of a page that became a part of another (#329) or moved (#425): Records, Prompts, Memory, Team. */
 function Moved() {
   const { pathname, hash } = useLocation();
   return <Navigate to={movedTo(pathname, hash) ?? "/"} replace />;
@@ -224,11 +224,11 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/characters" element={<CharactersPage />} />
           <Route path="/characters/:name" element={<CharacterPage />} />
           <Route path="/rules" element={<RulesPage />} />
-          <Route path="/team" element={<TeamPage />} />
-          {/* the pages the Team page replaced (#328) */}
-          <Route path="/modes" element={<ToTeam page="modes" />} />
-          <Route path="/agents" element={<ToTeam page="agents" />} />
-          <Route path="/names" element={<ToTeam page="names" />} />
+          <Route path="/agents" element={<AgentsPage />} />
+          {/* its address before (#425), and the pages it replaced (#328) */}
+          <Route path="/team" element={<Moved />} />
+          <Route path="/modes" element={<ToAgents page="modes" />} />
+          <Route path="/names" element={<ToAgents page="names" />} />
           <Route path="/connect" element={<ConnectPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />

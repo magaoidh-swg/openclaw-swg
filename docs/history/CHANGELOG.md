@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Team page is the Agents page: a tab for each agent, a switch that turns it on or off, less text** (#425).
+  One agent is shown at a time, and each tab has a dot that says whether its agent is on. The switch is in the
+  agent's header: on is at once, off is confirmed with what it does (the same call as before, nothing new asked).
+  Under it, short sections: Names in game, What it may do, Limits (a refusal has a red cross), Model, Prompts and
+  lessons. Sentences that said what a control already shows are gone, and what an agent would do alone is shown when
+  that policy is chosen, in the confirm. The address is `/agents`; `/agents#support` opens an agent and
+  `/agents#name-holocron` a name's row. `/team`, `/modes` and `/names` open the same agent or name, and
+  `/agents#qa`, `#developer` and `#reviewer` still open Connect a coding agent and the Feedback page. The
+  application's texts, its refusals and the guides say "Agents page" where they said "Team page". What this
+  application allows is unchanged. Nothing to set.
+
 - **"What the words mean" is the Glossary, and the Approvals page is headed Human approvals and says what waits
   for a person and what does not** (#428). The menu entry, the page's title and every link and document say
   Glossary; its address `/words` stays, and `/glossary` opens it too. The Approvals page (its menu entry keeps

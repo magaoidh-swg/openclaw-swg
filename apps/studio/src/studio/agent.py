@@ -99,7 +99,7 @@ class ChatRunner(Protocol):
     ) -> AsyncIterator[ChatEvent]: ...
 
 
-# Written by the service above the editable text, and not part of it: a version on the Team page changes the
+# Written by the service above the editable text, and not part of it: a version on the Agents page changes the
 # tone and the order of work, not what the agent may do. The author role's tools are the limit whatever it says.
 HEADER = "\n".join(
     [

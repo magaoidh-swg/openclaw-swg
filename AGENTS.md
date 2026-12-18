@@ -41,7 +41,7 @@ One instance of the application serves one game server. A second server gets a s
    approved as a whole: the plan of a ticket is one approval, and only the plan's calls are made.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** The product
    defines one agent for each mode (`DEFINED_AGENTS` in `packages/core/agents.ts`; a new mode gets
-   its agent there): a person never invents one, and switches one off on the Team page, which
+   its agent there): a person never invents one, and switches one off on the Agents page, which
    the service holds for every key it comes with. A key carries one role, and the agent is never
    told about tools outside it. The log, the approvals and the budgets name the agent, also for a
    key of the configuration. The service keeps a key's hash, never the key. Text from a player must never reach an agent that holds
