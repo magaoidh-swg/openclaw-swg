@@ -1,7 +1,7 @@
 # What the game's database says about resources and the market
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [What the game database says about resources and the market](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/game-database-resources-and-market.md). Read it there. This note
+kept in the shared skill: [What the game database says about resources and the market](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/game-database-resources-and-market.md). Read it there. This note
 keeps what is specific to this product.
 
 **Not in the shared note.** Each of the schema files the shared note names

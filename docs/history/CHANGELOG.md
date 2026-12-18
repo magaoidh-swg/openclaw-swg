@@ -6,6 +6,10 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- The shared skills repository is now `magaoidh-swg/swg-agent-skills` (it was `swg-server-skills`): it covers
+  driving game clients as well as the server engines. The settings, the setup script and the links name the new
+  marketplace. A checkout that installed the plugins under the old name runs `bun run agents:setup` again.
+
 ## Server 0.56.0
 
 **The lore says when, and for whom; the Writer is on every page.** A theme has a time and a switch that is not

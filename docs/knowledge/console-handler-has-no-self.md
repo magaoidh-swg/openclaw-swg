@@ -1,7 +1,7 @@
 # A console handler has no self
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [A console handler has no self](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/console-handler-has-no-self.md). Read it there. This note
+kept in the shared skill: [A console handler has no self](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/console-handler-has-no-self.md). Read it there. This note
 keeps what is specific to this product.
 
 **In the bridge.**

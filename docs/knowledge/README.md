@@ -6,7 +6,7 @@ The skills in [`.agents/skills/`](../../.agents/skills/) link here and do not re
 
 **What is true of any server lives in the shared skills.** An engine fact that does not depend on
 this product (what a native does, how the console passes text, what a table holds) is kept in
-[magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): the
+[magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): the
 `swg-source` plugin's skill `swg-source-server` and its `references/`, and the `core3` plugin's
 skills. A note here whose fact is there keeps only what it means for us (and what was seen with
 this product), and links to the shared note for the fact and its source. A new engine fact that

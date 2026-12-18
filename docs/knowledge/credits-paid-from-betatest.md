@@ -3,7 +3,7 @@
 **The fact.** The game pays credits only from a named money account, and its economy log shows
 which account paid; the transfer is answered later by a message. That is true of any SWG-Source
 server and is in the shared skill, with its source:
-[credits come from named accounts](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/credits-come-from-named-accounts.md).
+[credits come from named accounts](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/credits-come-from-named-accounts.md).
 What is ours: the game has 48 such accounts (`script/library/money.java`), and the bridge pays
 every credit from one of them, `betaTest`. A story's reward and a support compensation therefore
 look the same in the game's own log.
