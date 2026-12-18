@@ -13,12 +13,13 @@ export interface AccessWords {
   change: string;
 }
 
-/** The eight controls an open web application refuses and a password asks for again (packages/web/again.ts). */
+/** The nine controls an open web application refuses and a password asks for again (packages/web/again.ts). */
 export const OWNER_CONTROLS = [
   "making a Developer or Tester key",
   "letting an agent act with nobody asked",
   "making a prompt version live",
   "loosening the ruleset",
+  "switching an agent's tool back on",
   "adding a test character the ruleset holds",
   "approving a grant by hand the ruleset held",
   "showing the audit report",

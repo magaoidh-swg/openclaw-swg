@@ -2,6 +2,7 @@
 // the budgets stand. Also the two pieces other pages show: a budget's bar and a table of gifts.
 import { Link, useSearchParams } from "react-router";
 import { DataTable, type Column } from "@/components/data-table";
+import { serveOf, type Serve } from "@/lib/serve";
 import { Empty, Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type BudgetLeft, type Gift, type Given } from "@/lib/api";
 import { giftText, num, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { SERVED } from "@/lib/served";
 import type { TableFilter } from "@/lib/table";
 import { cn } from "@/lib/utils";
 import { roleWord } from "@/lib/team";
@@ -77,9 +79,11 @@ function Source({ g }: { g: Gift }) {
   );
 }
 
-const sourceWord = (g: Gift) => (g.source === "arc" ? "arc payout" : g.source === "quest" ? "quest reward" : g.source === "event" ? "event attendance" : "grant");
+const sourceWordOf = (source: string) => (source === "arc" ? "arc payout" : source === "quest" ? "quest reward" : source === "event" ? "event attendance" : "grant");
+const sourceWord = (g: Gift) => sourceWordOf(g.source);
 
-const stateWord = (g: Gift) => (g.state === "given" ? "given" : g.state === "promised" ? "promised" : "not paid");
+const stateWordOf = (state: string) => (state === "given" ? "given" : state === "promised" ? "promised" : "not paid");
+const stateWord = (g: Gift) => stateWordOf(g.state);
 
 const GIFT_COLUMNS: Column<Gift>[] = [
   { id: "when", head: "When", sort: (g) => g.ts, first: "desc", className: "text-muted-foreground tabular-nums whitespace-nowrap", cell: (g) => <span title={g.ts}>{when(g.ts)}</span> },
@@ -109,20 +113,29 @@ const GIFT_FILTERS: TableFilter<Gift>[] = [
   { id: "is", label: "State", value: stateWord },
 ];
 
-/** Gifts, newest first. `list`: the page's own list, with its state in the address; else a table inside another record. */
-export function GiftsTable({ gifts, empty = "Nothing was given.", character = true, list = false, note }: { gifts: Gift[]; empty?: string; character?: boolean; list?: boolean; note?: string }) {
+/** The gifts' selects as the service takes them (#455): where a gift came from, and how it stands. */
+const GIFT_SERVED_FILTERS: TableFilter<Gift>[] = [
+  { id: "source", label: "From", word: sourceWordOf },
+  { id: "state", label: "State", word: stateWordOf },
+];
+
+const GIFT_FIND = "Character or gift, e.g. credits";
+const dropped = (g: Gift) => (g.state === "dropped" ? "text-muted-foreground line-through decoration-muted-foreground/50" : undefined);
+
+/** Gifts, newest first: `gifts` read whole inside another record, or `serve` for the Given page's own list, which the service pages. */
+export function GiftsTable({ gifts = [], serve, empty = "Nothing was given.", character = true }: { gifts?: Gift[]; serve?: Serve<Gift>; empty?: string; character?: boolean }) {
+  if (serve) return <DataTable serve={serve} rowKey={(g) => g.n} columns={GIFT_COLUMNS} rowClassName={dropped} filters={GIFT_SERVED_FILTERS} text find={GIFT_FIND} empty={empty} />;
   return (
     <DataTable
       rows={gifts}
       rowKey={(g) => g.n}
       columns={character ? GIFT_COLUMNS : GIFT_COLUMNS.filter((c) => c.id !== "to")}
-      rowClassName={(g) => (g.state === "dropped" ? "text-muted-foreground line-through decoration-muted-foreground/50" : undefined)}
+      rowClassName={dropped}
       filters={GIFT_FILTERS}
       text={(g) => `${g.player} ${giftText(g)} ${g.text ?? ""} ${g.agentName ?? ""} ${g.story ?? ""} ${g.arc ?? ""}`}
-      find="Character or what was given, e.g. credits"
+      find={GIFT_FIND}
       empty={empty}
-      inner={!list}
-      {...(note ? { note } : {})}
+      inner
     />
   );
 }
@@ -144,7 +157,8 @@ function Days({ days }: { days: Given["totals"]["byDay"] }) {
 export function GivenPage() {
   const [params, setParams] = useSearchParams();
   const days = ["1", "7", "30", "90"].includes(params.get("days") ?? "") ? (params.get("days") as string) : "7";
-  const given = useLoad(() => api.get<Given>(`given?days=${days}`), [days]);
+  // the sums only: each gift is the list below, which the service pages
+  const given = useLoad(() => api.get<Given>(`given?days=${days}&limit=1`), [days]);
   return (
     <Page
       title="Given"
@@ -281,7 +295,7 @@ export function GivenPage() {
             </div>
 
             <Section title="Each gift">
-              <GiftsTable list gifts={g.gifts} empty="Nothing was given in these days." {...(g.gifts.length < g.totals.count ? { note: `The newest ${g.gifts.length} of ${g.totals.count}` } : {})} />
+              <GiftsTable serve={serveOf(SERVED.gifts, `days=${days}`)} empty="Nothing was given in these days." />
             </Section>
           </>
         )}

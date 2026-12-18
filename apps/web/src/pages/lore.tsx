@@ -1,21 +1,27 @@
 // The lore: what people and the Writer have written about the world, and its state.
-import { useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { useStore } from "zustand";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { DataList } from "@/components/data-table";
 import { Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
-import { outsidePlanets, planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
+import { outsidePlanets, planetsBadge, whereOptions } from "@/lib/scope";
 import { Group, Pairs } from "@/components/schema-form";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
 import { fromTemplate, isTemplate } from "@/lib/kinds";
-import { formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
-import { DescribeBox, FormToolRefusal, type FormToolAnswer } from "@/components/describe-box";
-import { fieldsOf, refusedAnswer, refusedLine, rememberFor, setAnswer, setFields, setLine, undone, type Undo } from "@/lib/form-tools";
+import { CAST_KNOWS, formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
+import { DescribeBox } from "@/components/describe-box";
+import { WriterMark, WriterMarks } from "@/components/writer-mark";
+import { CONTENT_FORM } from "@/lib/content-form.generated";
+import { applied, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
+import { audienceSet, dataOf, detailSet, detailsOf } from "@/lib/form-changes";
+import { EMPTY_DRAFT, entryOf, readBack, toLocal, type LoreDraft } from "@/lib/form-state";
+import { createFormStore } from "@/lib/form-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,8 +34,9 @@ import { WhenItRuns } from "@/components/when-it-runs";
 import { PatternEditor, PhasesEditor, useArcNeeded } from "@/pages/lore-arc";
 import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
-import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
+import { isRecord, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
+import { capsOf } from "@/lib/rules";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { endedLine, endedOf, planSteps, rehearsalLine, rehearsalsOn, type Rehearsal } from "@/lib/rehearsal";
@@ -189,21 +196,6 @@ function StartingSetting() {
   );
 }
 
-interface Draft {
-  kind: ContentKind;
-  title: string;
-  summary: string;
-  text: string;
-  data: string;
-  starts: string;
-  ends: string;
-  /** Where it applies: `on` when the person chose "on these planets"; none ticked is everywhere. */
-  where: { on: boolean; planets: string[] };
-}
-
-const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
-const fromLocal = (local: string) => (local ? new Date(local).toISOString() : undefined);
-
 /** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
 const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string; catalog?: CatalogKind; optional?: boolean }>>> = {
   cast: [
@@ -226,8 +218,8 @@ const LISTS: Partial<Record<ContentKind, Array<{ key: string; label: string; hel
       help: "Short facts, one a row: all it knows of this server when it answers players by itself.",
       add: "Add a fact",
       placeholder: "The well went dry nine days ago.",
-      max: 20,
-      length: 300,
+      max: CAST_KNOWS.rows,
+      length: CAST_KNOWS.length,
     },
   ],
 };
@@ -262,15 +254,6 @@ function Lines({ id, label, value, add, placeholder, max, length, onChange }: { 
   );
 }
 
-function readDetails(data: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(data || "{}");
-    return isRecord(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-
 /** A lore entry's details: fields for what its kind is known to carry, and a name with a value for anything else. */
 /** An event that is one of the game's shipped holidays (#154): started on its start and stopped on its end, when this game has the key. */
 function HolidayPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -278,7 +261,10 @@ function HolidayPicker({ value, onChange }: { value: string; onChange: (value: s
   const row = view.data ? holidayRows(view.data).find((r) => r.key === value) : undefined;
   return (
     <div className="flex flex-col gap-1.5">
-      <Label>One of the game&apos;s holidays</Label>
+      <span className="flex items-baseline gap-2">
+        <Label>One of the game&apos;s holidays</Label>
+        <WriterMark part="data.holiday" />
+      </span>
       <Select value={value || "none"} onValueChange={(v) => onChange(v === "none" ? "" : v)}>
         <SelectTrigger className="w-72" aria-label="The game's holiday">
           <SelectValue />
@@ -313,11 +299,13 @@ function AttendanceEditor({ value, holiday, problems, onChange }: { value: unkno
   const set = (next: Partial<AttendanceFields>) => onChange({ ...a, ...next });
   const tokens = tokensFor(holiday);
   const token = EVENT_TOKEN_OPTIONS.find((t) => t.kind === reward.kind && t.name === reward.name);
+  const caps = capsOf(useLoad(() => api.ruleset().catch(() => undefined), []).data);
   return (
     <div className="flex flex-col gap-3 rounded-md border p-3">
       <label className="flex items-center gap-2 text-sm font-medium">
         <input type="checkbox" aria-label="Count attendance" checked={on} onChange={(e) => onChange(e.target.checked ? newAttendance() : undefined)} />
         Count attendance, and give everyone who came the same token
+        <WriterMark part="data.attendance" />
       </label>
       <p className="max-w-2xl text-xs text-muted-foreground">
         Whoever stays within {HERALD_REACH} m of the herald for the minutes below, or says its word, attended. Each account is paid once, at its next login after the event ends.
@@ -387,9 +375,12 @@ function AttendanceEditor({ value, holiday, problems, onChange }: { value: unkno
               </div>
             ) : null}
           </div>
-          <p className="max-w-2xl text-xs text-muted-foreground">
-            {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets.` : "This token is not one this page offers: saving says whether the ruleset allows it."}
-          </p>
+          {/* a token's worth counts against a budget only while the server holds its budgets (#426, #456) */}
+          {token && !caps.held ? null : (
+            <p className="max-w-2xl text-xs text-muted-foreground">
+              {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets.` : "This token is not one this page offers: saving says whether the ruleset allows it."}
+            </p>
+          )}
         </>
       ) : null}
     </div>
@@ -470,18 +461,13 @@ function EventAttendance({ id }: { id: string }) {
 }
 
 function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; data: string; problems: readonly FieldProblem[]; onChange: (data: string) => void }) {
-  const held = readDetails(data);
+  const held = detailsOf(data);
   const lists = LISTS[kind] ?? [];
   // a list has rows of its own below: it is not one of the "other details"
   const known = [...(DETAILS[kind] ?? []), ...lists.map((list) => ({ ...list, number: false, list: true }))];
   const fields = DETAILS[kind] ?? [];
-  const write = (next: Record<string, unknown>) => onChange(JSON.stringify(next));
-  const set = (key: string, value: unknown) => {
-    const next = { ...held };
-    if (value === undefined || value === "") delete next[key];
-    else next[key] = value;
-    write(next);
-  };
+  const write = (next: Record<string, unknown>) => onChange(dataOf(next));
+  const set = (key: string, value: unknown) => write(detailSet(held, key, value));
   const own = (key: string) => kind === "event" && (key === "holiday" || key === "attendance");
   const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || own(key)));
   // an event's holiday and its attendance have their own fields above
@@ -496,7 +482,10 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
         <div className="flex flex-wrap gap-4">
           {fields.map((field) => (
             <div key={field.key} className="flex min-w-40 flex-col gap-1.5">
-              <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
+              <span className="flex items-baseline gap-2">
+                <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
+                <WriterMark part={`data.${field.key}`} />
+              </span>
               {field.key === "planet" ? (
                 <PlanetSelect id={`detail-${field.key}`} label={field.label} className="w-56" value={typeof held.planet === "string" ? held.planet : undefined} onChange={(planet) => set("planet", planet)} />
               ) : field.catalog ? (
@@ -516,7 +505,10 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
         const lines = Array.isArray(held_) ? held_.filter((line): line is string => typeof line === "string") : [];
         return (
           <div key={list.key} className="flex flex-col gap-1.5">
-            <Label>{list.label} (optional)</Label>
+            <span className="flex items-baseline gap-2">
+              <Label>{list.label} (optional)</Label>
+              <WriterMark part={`data.${list.key}`} />
+            </span>
             <p className="max-w-2xl text-xs text-muted-foreground">{list.help}</p>
             <Lines id={`detail-${list.key}`} label={list.label} value={lines} add={list.add} placeholder={list.placeholder} max={list.max} length={list.length} onChange={(next) => write({ ...held, [list.key]: next })} />
           </div>
@@ -550,7 +542,7 @@ function StoryEditor({ id, data, problem, onChange }: { id?: string; data: strin
         </div>
       ) : null}
       <Problem of={problem} />
-      {open && spec ? <Group id="story" spec={spec} value={readDetails(data)} onChange={(v) => onChange(JSON.stringify(isRecord(v) ? v : {}))} /> : null}
+      {open && spec ? <Group id="story" spec={spec} value={detailsOf(data)} onChange={(v) => onChange(JSON.stringify(isRecord(v) ? v : {}))} /> : null}
     </div>
   );
 }
@@ -587,10 +579,15 @@ function KindCard({ kind }: { kind: ContentKind }) {
   );
 }
 
-function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; own?: string[]; onSaved: (c: Content) => void }) {
-  const [draft, setDraft] = useState(initial);
+function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string; own?: string[]; onSaved: (c: Content) => void }) {
+  // The form is held in a store outside React (lib/form-store.ts): a form tool the Writer calls changes it from there.
+  const [store] = useState(() => createFormStore(initial));
+  const draft = useStore(store, (state) => state.draft);
+  const steps = useStore(store, (state) => state.steps);
+  const turn = useStore(store, (state) => state.turn);
+  const marks = useStore(store, (state) => state.marks);
   const [saving, setSaving] = useState(false);
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const set = store.getState().set;
   const dated = draft.kind === "event";
   const example = KINDS[draft.kind].example;
   // what is wrong as it stands, said on each field while the person types; the service still decides on save
@@ -599,36 +596,29 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
   const arcNeeded = useArcNeeded(draft);
   const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
-  /** The form as a save sends it. Throws when an arc's details cannot be read. */
-  const entryOf = (d: Draft) => {
-    const data = d.kind === "arc" ? (d.data.trim() ? (JSON.parse(d.data) as unknown) : undefined) : tidy(readDetails(d.data));
-    const scope = d.kind === "place" || d.kind === "story" || !d.where.on ? null : scopeFor(d.where.planets);
-    return { id, kind: d.kind, title: d.title, summary: d.summary, text: d.text, data, starts: fromLocal(d.starts), ends: fromLocal(d.ends), scope };
-  };
-  // What the Writer set since the last ask, as it was before: one step back (#433).
-  const [undo, setUndo] = useState<Undo>();
-  const live = useRef(draft);
-  live.current = draft;
-  /** The Writer sets fields of this form (the form tool set_fields): the form's rules, then the service's check that saves nothing. */
-  async function writerSets(args: unknown): Promise<FormToolAnswer> {
-    const before = live.current;
-    const outcome = setFields(before, args);
-    if (!outcome.ok) throw new FormToolRefusal(refusedAnswer(outcome.problems), refusedLine(outcome.problems));
-    const check = await Promise.resolve()
-      .then(() => api.checkContent(entryOf(outcome.draft)))
-      .catch(() => undefined);
-    const changes = fieldsOf(outcome.draft);
-    const set = Object.fromEntries(outcome.set.map((field) => [field, changes[field]]));
-    // only the fields set: what the person typed elsewhere while the check ran stays
-    live.current = { ...live.current, ...set };
-    setDraft((d) => ({ ...d, ...set }));
-    setUndo((kept) => rememberFor(kept, before, outcome.set));
-    return { answer: setAnswer(outcome.draft, outcome.set, check), line: setLine(outcome.set) };
+  // what the Writer may choose from on this server: its planets, when the game listed them
+  const { planets } = usePlanets();
+  const lists = useMemo(() => ({ planets: planets?.map((p) => p.planet) }), [planets]);
+  const tools = useMemo(() => [setFieldsTool(draft.kind, lists)], [draft.kind, lists]);
+  /** The Writer calls a form tool: the form's rules, then the service's check that saves nothing (lib/form-tools.ts). */
+  async function writerRuns(_tool: string, args: unknown): Promise<string> {
+    const done = await applied({
+      now: () => store.getState().draft,
+      build: (form) => setFields(form, args, lists),
+      check: (form) => api.checkContent(standIn(entryOf(form, id))),
+    });
+    if (!done.ok) {
+      store.getState().refuse(refusedLine(done.problems));
+      throw new Error(refusedAnswer(done.problems));
+    }
+    store.getState().write(done.draft, setLine(done.set));
+    return setAnswer(done.draft, done.set, done.check);
   }
   async function save() {
     setSaving(true);
     try {
-      const saved = await api.saveContent(entryOf(draft));
+      const saved = await api.saveContent(entryOf(draft, id));
+      store.getState().saved();
       toast.success(id ? "Saved as a new version" : "Draft created");
       onSaved(saved);
     } catch (e) {
@@ -638,26 +628,24 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
     }
   }
   return (
+    <WriterMarks marks={marks}>
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <KindCard kind={draft.kind} />
       <Card>
         <CardContent className="flex flex-col gap-4">
-          {id ? null : (
-            <DescribeBox
-              kind={draft.kind}
-              fields={() => fieldsOf(live.current)}
-              apply={writerSets}
-              onAsk={() => setUndo(undefined)}
-              undo={
-                undo
-                  ? () => {
-                      setDraft((d) => undone(d, undo));
-                      setUndo(undefined);
-                    }
-                  : undefined
-              }
-            />
-          )}
+          <DescribeBox
+            form={() => ({ kind: store.getState().draft.kind, entry: id, fields: readBack(store.getState().draft) })}
+            job={draft.kind === "story" ? "story" : draft.kind === "arc" ? "arc" : "chat"}
+            tools={tools}
+            run={writerRuns}
+            steps={steps.filter((step) => step.turn === turn)}
+            onAsk={() => store.getState().ask()}
+            onUndo={(step) => store.getState().undo(step)}
+            onUndoAll={() => store.getState().undoTurn()}
+            placeholder={id ? "What should change. For example: shorten the summary, and say the Hutts already know." : "What the entry is about, in a sentence or two. For example: a spice shortage on Tatooine, smugglers profit, the Hutts are nervous."}
+            after="save it yourself"
+            title={id ? "Changing a lore entry" : "Filling in a lore entry"}
+          />
           {id ? null : (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="kind">Kind</Label>
@@ -682,7 +670,10 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           )}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor="title">Title</Label>
+              <span className="flex items-baseline gap-2">
+                <Label htmlFor="title">Title</Label>
+                <WriterMark part="title" />
+              </span>
               <span className="text-xs text-muted-foreground tabular-nums">{used(draft.title, "title")}</span>
             </div>
             <Input id="title" placeholder={example.title} aria-invalid={wrong("title")} value={draft.title} onChange={(e) => set("title", e.target.value)} />
@@ -690,7 +681,10 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor="summary">Summary</Label>
+              <span className="flex items-baseline gap-2">
+                <Label htmlFor="summary">Summary</Label>
+                <WriterMark part="summary" />
+              </span>
               <span className="text-xs text-muted-foreground tabular-nums">{used(draft.summary, "summary")}</span>
             </div>
             <Input id="summary" placeholder={example.summary} aria-invalid={wrong("summary")} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
@@ -704,7 +698,10 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           ) : null}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor="text">Text</Label>
+              <span className="flex items-baseline gap-2">
+                <Label htmlFor="text">Text</Label>
+                <WriterMark part="text" />
+              </span>
               <span className="text-xs text-muted-foreground tabular-nums">{used(draft.text, "text")}</span>
             </div>
             <Textarea id="text" rows={12} placeholder={example.text} aria-invalid={wrong("text")} value={draft.text} onChange={(e) => set("text", e.target.value)} />
@@ -713,12 +710,18 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           {dated ? (
             <div className="grid gap-4 md:grid-cols-2">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="starts">Starts</Label>
+                <span className="flex items-baseline gap-2">
+                  <Label htmlFor="starts">Starts</Label>
+                  <WriterMark part="starts" />
+                </span>
                 <Input id="starts" type="datetime-local" value={draft.starts} onChange={(e) => set("starts", e.target.value)} />
                 <Problem of={problemOf(problems, "starts")} />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="ends">Ends</Label>
+                <span className="flex items-baseline gap-2">
+                  <Label htmlFor="ends">Ends</Label>
+                  <WriterMark part="ends" />
+                </span>
                 <Input id="ends" type="datetime-local" aria-invalid={wrong("ends")} value={draft.ends} onChange={(e) => set("ends", e.target.value)} />
                 <Problem of={problemOf(problems, "ends")} />
               </div>
@@ -727,22 +730,22 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           {draft.kind === "arc" ? (
             <>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="audience">Who it is for (optional)</Label>
+                <span className="flex items-baseline gap-2">
+                  <Label htmlFor="audience">Who it is for (optional)</Label>
+                  <WriterMark part="data.audience" />
+                </span>
                 <Input
                   id="audience"
-                  maxLength={200}
+                  maxLength={CONTENT_FORM.limits.audience}
                   placeholder="Rebel characters on Tatooine"
-                  value={typeof readDetails(draft.data).audience === "string" ? (readDetails(draft.data).audience as string) : ""}
-                  onChange={(e) => {
-                    const { audience: _, ...rest } = readDetails(draft.data);
-                    set("data", JSON.stringify(e.target.value ? { ...rest, audience: e.target.value } : rest));
-                  }}
+                  value={typeof detailsOf(draft.data).audience === "string" ? (detailsOf(draft.data).audience as string) : ""}
+                  onChange={(e) => set("data", dataOf(audienceSet(detailsOf(draft.data), e.target.value)))}
                 />
                 <p className="text-xs text-muted-foreground">Empty: everyone. Agents are told it; this application does not check it.</p>
               </div>
               <PatternEditor data={draft.data} title={draft.title} summary={draft.summary} onChange={(data) => set("data", data)} />
               <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
-              {isRecord(readDetails(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
+              {isRecord(detailsOf(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
             </>
           ) : draft.kind === "story" ? (
             <StoryEditor id={id} data={draft.data} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
@@ -769,10 +772,9 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
         </CardContent>
       </Card>
     </div>
+    </WriterMarks>
   );
 }
-
-const EMPTY_DRAFT: Draft = { kind: "theme", title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } };
 
 /** The new-entry form as "Use this template" opens it: a playable story that starts with the template's summary and text. */
 function FromTemplate({ id, onSaved }: { id: string; onSaved: (c: Content) => void }) {

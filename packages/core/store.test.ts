@@ -27,6 +27,164 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     const id = `the-well-${run}`;
     const player = `kira${run}`;
 
+    it("pages the calls in the service (#455): rows of one moment are neither repeated nor skipped, and the filters and sorts reach the whole record", async () => {
+      const s = await get();
+      const who = `page${run}`;
+      const scope = { player: who };
+      const ts = "2026-12-17T09:00:00.000Z";
+      const agent = `a-${run.slice(-8).padStart(8, "0")}`;
+      await s.addAgent({ id: agent, name: `Scribe ${run}`, role: "support", tokenHash: `none:${agent}` }, ts);
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 25 })).toEqual({ rows: [], offset: 0, matched: 0, total: 0 });
+      // 53 calls of one moment: the time ties, the number does not
+      for (let i = 0; i < 53; i++) {
+        await s.recordCall({
+          ts,
+          role: i % 2 ? "support" : "operator",
+          client: "c",
+          tool: i % 5 === 0 ? "grant" : "status",
+          args: JSON.stringify({ item: `item_${i}`, note: i === 7 ? "50%_off" : i === 8 ? "50 percent off" : "plain" }),
+          result: "ok",
+          isError: i % 10 === 3,
+          ms: i % 4 === 0 ? 0 : 100 - i,
+          player: who,
+          ...(i % 3 === 0 ? { story: `tale-${i}` } : {}),
+          ...(i === 1 || i === 2 ? { agent } : {}),
+        });
+      }
+      const walk = async (limit: number, sort?: { by: string; dir: "asc" | "desc" }) => {
+        const rows = [];
+        for (let offset = 0; offset < 53; offset += limit) {
+          const page = await s.callsPage(scope, {}, { offset, limit, ...(sort ? { sort } : {}) });
+          expect(page).toMatchObject({ offset, matched: 53, total: 53 });
+          rows.push(...page.rows);
+        }
+        return rows;
+      };
+      // newest first, every call once
+      const newest = await walk(20);
+      expect(new Set(newest.map((c) => c.n)).size).toBe(53);
+      expect(newest.map((c) => c.n)).toEqual([...newest.map((c) => c.n as number)].sort((a, b) => b - a));
+      // a sort whose values tie (14 calls took 0 ms): still every call once, in the order asked
+      for (const dir of ["asc", "desc"] as const) {
+        const took = await walk(10, { by: "took", dir });
+        expect(new Set(took.map((c) => c.n)).size).toBe(53);
+        expect(took.map((c) => c.ms)).toEqual([...took.map((c) => c.ms)].sort((a, b) => (dir === "asc" ? a - b : b - a)));
+      }
+      // past the end: the last page, and where it starts
+      expect(await s.callsPage(scope, {}, { offset: 1000, limit: 20 })).toMatchObject({ offset: 40, matched: 53, rows: { length: 13 } });
+      // the text is looked for in the whole record, whatever its case, every word of it
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 5, q: "GRANT" })).toMatchObject({ matched: 11, total: 53, rows: { length: 5 } });
+      expect((await s.callsPage(scope, {}, { offset: 0, limit: 25, q: "grant  tale" })).rows.map((c) => c.story).sort()).toEqual(["tale-0", "tale-15", "tale-30", "tale-45"]);
+      // a % or _ typed is itself, never a pattern
+      expect((await s.callsPage(scope, {}, { offset: 0, limit: 25, q: "50%_off" })).rows.map((c) => c.args)).toEqual([JSON.stringify({ item: "item_7", note: "50%_off" })]);
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 25, q: "item_5 status" })).toMatchObject({ matched: 2 });
+      // an agent's name is looked in too
+      expect(await s.callsPage(scope, {}, { offset: 0, limit: 25, q: `scribe ${run}` })).toMatchObject({ matched: 2 });
+      // the selects: who (an agent, or the role of a call with no agent's key), the tool, how it ended
+      expect(await s.callsPage(scope, { tool: "grant" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 11, total: 53 });
+      expect(await s.callsPage(scope, { result: "failed" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 5 });
+      expect(await s.callsPage(scope, { result: "ok", tool: "grant" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 11 });
+      expect(await s.callsPage(scope, { who: agent }, { offset: 0, limit: 25 })).toMatchObject({ matched: 2 });
+      expect(await s.callsPage(scope, { who: "operator" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 26 });
+      expect(await s.callsPage(scope, { who: "support" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 25 });
+      // their choices, counted over every call of the scope
+      expect(await s.callChoices(scope)).toEqual({
+        who: [
+          { value: "operator", count: 26 },
+          { value: "support", count: 25 },
+          { value: agent, count: 2, word: `Scribe ${run}` },
+        ],
+        tool: [
+          { value: "status", count: 42 },
+          { value: "grant", count: 11 },
+        ],
+        result: [
+          { value: "ok", count: 48 },
+          { value: "failed", count: 5 },
+        ],
+      });
+      // what the tools read is as it was: the newest, by `limit`
+      expect((await s.calls({ player: who, limit: 3 })).map((c) => c.n)).toEqual(newest.slice(0, 3).map((c) => c.n));
+      expect(await s.calls({ player: who, turns: [] })).toEqual([]);
+    });
+
+    it("pages events, turns, tells and gifts in the service (#455): no value sorts last, a row is found by its number, and each list counts its own choices", async () => {
+      const s = await get();
+      const ts = "2026-12-17T10:00:00.000Z";
+      // events: one scene's, some with no character
+      const scene = `yard${run}`.slice(0, 32);
+      await s.addEvents(Array.from({ length: 12 }, (_, i) => ({ ts, type: i % 3 === 0 ? "login" : "scene", scene, ...(i % 4 === 0 ? {} : { player: `p${String(i).padStart(2, "0")}` }), raw: JSON.stringify({ text: i === 5 ? "Who Sent You" : "nothing" }) })));
+      for (const dir of ["asc", "desc"] as const) {
+        const first = await s.eventsPage({ scene }, {}, { offset: 0, limit: 9, sort: { by: "character", dir } });
+        const last = await s.eventsPage({ scene }, {}, { offset: 9, limit: 9, sort: { by: "character", dir } });
+        const players = [...first.rows, ...last.rows].map((e) => e.player);
+        // the three with no character are last in either direction
+        expect(players.slice(9)).toEqual([undefined, undefined, undefined]);
+        expect(players.slice(0, 9)).toEqual([...(players.slice(0, 9) as string[])].sort((a, b) => (dir === "asc" ? a.localeCompare(b) : b.localeCompare(a))));
+        expect(new Set([...first.rows, ...last.rows].map((e) => e.n)).size).toBe(12);
+      }
+      expect(await s.eventsPage({ scene }, { type: "login" }, { offset: 0, limit: 25, q: "who sent" })).toMatchObject({ matched: 0, total: 12 });
+      expect(await s.eventsPage({ scene }, { type: "scene" }, { offset: 0, limit: 25, q: "who sent" })).toMatchObject({ matched: 1, total: 12 });
+      expect(await s.eventChoices({ scene })).toEqual({
+        type: [
+          { value: "scene", count: 8 },
+          { value: "login", count: 4 },
+        ],
+      });
+
+      // turns: 23 of one name; the page a turn is on, newest first and oldest first
+      const name = `Pager${run}`;
+      const turns = [];
+      for (let i = 0; i < 23; i++) turns.push((await s.queueTurn({ kind: i % 2 ? ("tell" as const) : ("scene" as const), name, mode: "support", player: `asker${i}`, lane: laneOf(name, `asker${i}`), text: i === 4 ? "Where is my Speeder" : "hello", ...(i % 2 ? { tell: i } : { source: `scene:${run}:${i}`, merge: false }) }, ts)).turn.n);
+      const oldest = turns[0] as number;
+      expect(await s.turnsPage({ name }, {}, { offset: 0, limit: 10, at: oldest })).toMatchObject({ offset: 20, matched: 23, rows: { length: 3 } });
+      expect(await s.turnsPage({ name }, {}, { offset: 0, limit: 10, at: oldest, sort: { by: "when", dir: "asc" } })).toMatchObject({ offset: 0, rows: { length: 10 } });
+      expect(await s.turnsPage({ name }, {}, { offset: 0, limit: 10, at: turns[12] as number })).toMatchObject({ offset: 10 });
+      // a turn the filters leave out is on no page: the page asked for is given
+      expect(await s.turnsPage({ name }, { kind: "tell" }, { offset: 0, limit: 10, at: oldest })).toMatchObject({ offset: 0, matched: 11, total: 23 });
+      expect((await s.turnsPage({ name }, {}, { offset: 0, limit: 10, q: "speeder" })).rows.map((t) => t.n)).toEqual([turns[4]]);
+      // a turn is found by its number as well
+      expect((await s.turnsPage({ name }, {}, { offset: 0, limit: 50, q: String(oldest) })).rows.map((t) => t.n)).toContain(oldest);
+      expect(await s.turnChoices({ name })).toEqual({
+        kind: [
+          { value: "scene", count: 12 },
+          { value: "tell", count: 11 },
+        ],
+      });
+      // the calls of a page's turns, however old
+      await s.recordCall({ ts, role: "support", client: "c", tool: "story", args: '{"action":"rehearsal"}', result: "ok", isError: false, ms: 1, turn: oldest });
+      expect((await s.calls({ tool: "story", turns: [oldest, turns[1] as number] })).map((c) => c.turn)).toEqual([oldest]);
+
+      // tells: sorted by who wrote, found by their words
+      const told = `Teller${run}`;
+      for (let i = 0; i < 7; i++) await s.addTell({ key: `page-${run}-${i}`, ts, from: `writer${6 - i}`, to: told, name: told, mode: "support", text: i === 2 ? "I am STUCK in a wall" : "hi", decision: i % 2 ? ("refused" as const) : ("routed" as const), reason: i % 2 ? ("no_name" as const) : ("" as const), note: "" });
+      expect((await s.tellsPage({ name: told }, { offset: 0, limit: 4, sort: { by: "from", dir: "asc" } })).rows.map((t) => t.from)).toEqual(["writer0", "writer1", "writer2", "writer3"]);
+      expect((await s.tellsPage({ name: told }, { offset: 4, limit: 4, sort: { by: "from", dir: "asc" } })).rows.map((t) => t.from)).toEqual(["writer4", "writer5", "writer6"]);
+      expect(await s.tellsPage({ name: told, decision: "routed" }, { offset: 0, limit: 25, q: "stuck wall" })).toMatchObject({ matched: 1, total: 4 });
+
+      // gifts: twelve of one worth and one moment, read five at a time by worth
+      const to = `gifted${run}`;
+      for (let i = 0; i < 12; i++) await s.addGift({ ts, role: "service", client: "", player: to, kind: i === 3 ? "static_item" : "credits", ...(i === 3 ? { name: "item_medal_s01" } : {}), amount: 500, value: 500, source: i % 2 ? ("quest" as const) : ("tool" as const), state: i % 3 === 0 ? ("promised" as const) : ("given" as const), text: `gift ${i}` });
+      const worth = [];
+      for (let offset = 0; offset < 12; offset += 5) worth.push(...(await s.giftsPage({ player: to }, {}, { offset, limit: 5, sort: { by: "worth", dir: "desc" } })).rows);
+      expect(new Set(worth.map((g) => g.n)).size).toBe(12);
+      // newest first when no sort is chosen: the time, then the number
+      const plain = (await s.giftsPage({ player: to }, {}, { offset: 0, limit: 12 })).rows.map((g) => g.n);
+      expect(plain).toEqual([...plain].sort((a, b) => b - a));
+      expect(await s.giftsPage({ player: to }, { source: "quest", state: "given" }, { offset: 0, limit: 25 })).toMatchObject({ matched: 4, total: 12 });
+      expect((await s.giftsPage({ player: to }, {}, { offset: 0, limit: 25, q: "medal" })).rows.map((g) => g.text)).toEqual(["gift 3"]);
+      expect(await s.giftChoices({ player: to })).toEqual({
+        source: [
+          { value: "quest", count: 6 },
+          { value: "tool", count: 6 },
+        ],
+        state: [
+          { value: "given", count: 8 },
+          { value: "promised", count: 4 },
+        ],
+      });
+    });
+
     it("keeps the runner's turns: queued in lanes, claimed once, counted, ended once, and read back as a session", async () => {
       const s = await get();
       const name = `Support${run}`;

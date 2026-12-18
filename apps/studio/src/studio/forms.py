@@ -34,6 +34,8 @@ from strands.types.tools import ToolResult, ToolUse
 FORM_TOOLS = frozenset({"set_fields"})
 # The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.
 WITHHELD = frozenset({"draft"})
+# The kind a form names when it holds a headline of the news, not a lore entry.
+NEWS_FORM = "news"
 # How long a parked turn waits for the page's answer before it is ended and stored.
 FORM_WAIT_S = 120.0
 # The most of one field of the form the Writer is shown.
@@ -51,8 +53,31 @@ class OfferedTool(BaseModel):
 class FormState(BaseModel):
     """The form a turn comes from: what kind of entry it holds, and its fields as they are now."""
 
-    kind: str = Field(pattern=r"^[a-z_]{2,40}$", description="The kind of entry the form holds, such as theme.")
+    kind: str = Field(
+        pattern=r"^[a-z_]{2,40}$",
+        description="The kind of entry the form holds: a kind of lore entry such as theme, or news for a headline.",
+    )
+    entry: str | None = Field(
+        default=None,
+        pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$",
+        description="The id of the entry the form changes, when it is a saved one. Without it: a new entry.",
+    )
     fields: dict[str, str] = Field(default_factory=dict[str, str], description="The fields the form tools can set.")
+
+    def what(self) -> str:
+        """What the form is for, in words: the person's side of the turn."""
+        if self.kind == NEWS_FORM:
+            return (
+                "The person has the News page's form for a headline open and describes what the headline should"
+                " say. Nothing is published by you: they read the headline and publish it"
+            )
+        if self.entry:
+            return (
+                f"The person has the form of the lore entry {self.entry} open, of kind {self.kind}, and describes"
+                " what should change in it. It is a saved entry: change only what they ask for, and leave the rest"
+                " as it is. A save of theirs makes a new version"
+            )
+        return f"The person has a form open for a new lore entry of kind {self.kind} and describes what they want in it"
 
     def lines(self) -> list[str]:
         """The fields as the Writer reads them: one line each, cut where a text runs long."""
@@ -258,8 +283,7 @@ def form_rules(page: PageTools) -> str:
         [
             "THIS TURN COMES FROM A FORM (written by the service; where the instructions above say to save a draft,"
             " this comes first)",
-            f"- The person has a form open for a lore entry of kind {page.form.kind} and describes what they want in"
-            " it. Fill the form in for them with the form tools: "
+            f"- {page.form.what()}. Fill the form in for them with the form tools: "
             + ", ".join(sorted(page.names))
             + ". You hold no tool that saves on this turn: the person reads the form, edits it and saves it.",
             "- Look up what you need in the game and the lore first, as always. Never invent a name.",

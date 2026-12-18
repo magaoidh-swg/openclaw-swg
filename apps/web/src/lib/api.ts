@@ -1,8 +1,10 @@
+import type { ArcOutcome, ArcPhase, ArcReward } from "./arc-fields";
 import type { Reach } from "./access";
 import type { Runs, Waits } from "./approvals";
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { CatalogKind, CatalogRow, CatalogState } from "@/lib/catalog";
 import type { RulesView } from "@/lib/rules";
+import type { AgentToolsView, ToolsChange } from "@/lib/agent-tools";
 import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
@@ -47,7 +49,20 @@ export interface ToolCall {
   agentName?: string;
   /** The support ticket it belongs to. */
   ticket?: number;
+  /** Its number in the activity log. */
+  n?: number;
 }
+
+/** One page of a list the service pages (issue #455): its rows, where they start, how many rows the filters leave, how many there are without them. */
+export interface Paged<T> {
+  rows: T[];
+  offset: number;
+  matched: number;
+  total: number;
+}
+
+/** The choices of a served list's selects, by the select's id, counted over the whole record. */
+export type Choices = Record<string, Array<{ value: string; count: number; word?: string }>>;
 
 /** An agent: a name, a mode, a switch, and whether it has a connection key. The key is never in this. */
 export interface Agent {
@@ -323,6 +338,9 @@ export interface Character {
   lastSeen: string;
 }
 
+// An arc's fields are described in a file of their own, which the form's change functions read too.
+export { REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPhase, type ArcReward, type WorldSpec } from "./arc-fields";
+
 export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
 
 /** Where a story the server runs stands. */
@@ -427,52 +445,8 @@ export interface StudioInfo {
   problem?: string;
 }
 
-export const REWARD_KINDS = ["credits", "static_item", "xp", "buff"] as const;
-
-/** What a phase pays everyone who took part in it. */
-export interface ArcReward {
-  kind: (typeof REWARD_KINDS)[number];
-  name?: string;
-  count?: number;
-}
-
 /** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
 export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
-
-export const WORLD_KINDS = ["npc", "object", "gcw", "weather", "lair"] as const;
-/** The game's four weathers, by name (a world change of kind weather). */
-export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
-
-/** Something a phase puts into the world while it runs. Fields by kind: see world. */
-export interface WorldSpec {
-  kind: (typeof WORLD_KINDS)[number];
-  planet?: string;
-  /** lair: a lair type, a table of the game's datatables/npc_lair/; its creatures spawn at `level`. */
-  lair?: string;
-  /** weather: the planet's weather while the change stands. */
-  weather?: (typeof WORLD_WEATHERS)[number];
-  x?: number;
-  z?: number;
-  yaw?: number;
-  name?: string;
-  mobile?: string;
-  cast?: string;
-  count?: number;
-  radius?: number;
-  level?: number;
-  attackable?: boolean;
-  respawn?: number;
-  wander?: boolean;
-  listens?: boolean;
-  /** Answers players by itself, with the model chosen under Settings. */
-  answers?: boolean;
-  about?: string;
-  mood?: string;
-  template?: string;
-  region?: string;
-  side?: "imperial" | "rebel";
-  points?: number;
-}
 
 /** A place on a planet's own map, as a player sees it in game. */
 export interface MapPlace {
@@ -602,31 +576,6 @@ export interface News {
   bridge?: { bridge: number; hello: boolean; news: boolean };
   /** The switch "A model writes the news": since when it is on, null when off. Left out on a server with no model for it. */
   model?: { since: string | null };
-}
-
-export interface ArcPhase {
-  title: string;
-  text: string;
-  days?: number;
-  count?: number;
-  counts?: string;
-  rewards?: ArcReward[];
-  world?: WorldSpec[];
-  /** The phase does not end on its count before this many days. */
-  atLeastDays?: number;
-  /** The last phase of an arc that names outcomes: the outcome it gives when its days run out, and when its count is reached. */
-  onTime?: string;
-  onCount?: string;
-  /** The phase ends when a resource type is gone, or has days left or fewer (#172). */
-  until?: { kind: "resource"; type: string; planet?: string; days?: number };
-  /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its until. */
-  onFact?: string;
-}
-
-/** One way an arc can end. */
-export interface ArcOutcome {
-  id: string;
-  label: string;
 }
 
 /** One line of an arc's ledger: a player took part in a phase. */
@@ -982,6 +931,8 @@ export interface BudgetLeft {
   left: number;
   /** An arc: what one character who takes part in every phase is paid. */
   cost?: number;
+  /** An arc: false while the ruleset's reward caps and budgets are off, and this budget stops no payout. */
+  capped?: boolean;
 }
 
 /** What was given in the last days, with totals, and how today's budgets stand. */
@@ -1124,6 +1075,8 @@ export interface Mode {
   summary: string;
   purpose: string;
   tools: string[];
+  /** Of `tools`, the ones a person switched off for this agent, as held now: empty under every profile but Custom (#427). */
+  toolsOff?: string[];
   everyTool: boolean;
   /** Of a tool, the values of one argument it may use. */
   only: Array<{ tool: string; arg: string; values: string[] }>;
@@ -1233,6 +1186,10 @@ export const api = {
   places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
   placeCheck: (planet: string, x: number, z: number) => request<PlaceCheck>(`/api/places/check?planet=${encodeURIComponent(planet)}&x=${x}&z=${z}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
+  /** One page of a list the service pages: `scope` is the page's own parameters, `ask` what the table asks (offset, limit, q, sort, the selects). */
+  paged: <T, More = unknown>(route: string, scope: string, ask: URLSearchParams) => request<Paged<T> & More>(`/api/${route}?${[scope, ask.toString()].filter(Boolean).join("&")}`),
+  /** The choices of that list's selects. */
+  choices: (route: string, scope: string) => request<Choices>(`/api/${route}?${[scope, "choices=1"].filter(Boolean).join("&")}`),
   /** The game's names of one kind that hold a text, for a form's select (#432); `problem` when the game is not answering. */
   catalog: (kind: CatalogKind, text: string, limit?: number) => request<CatalogAnswer>(`/api/catalog?kind=${kind}${text ? `&q=${encodeURIComponent(text)}` : ""}${limit ? `&limit=${limit}` : ""}`),
   /** Whether the game has one name, with its row when it does. Saves nothing. */
@@ -1240,7 +1197,7 @@ export const api = {
   /** The classes the game makes resource types of, by the name players see; `problem` when there is no list. */
   resourceClasses: () => request<{ classes: Array<{ name: string; label: string; planets: string[] }>; problem?: string }>("/api/resources/classes"),
   /** The game's war score categories, each with its planet; `problem` when there is no list. */
-  warRegions: () => request<{ regions: Array<{ name: string; planet?: string; region: boolean }>; problem?: string }>("/api/war-regions"),
+  warRegions: () => request<{ regions: Array<{ name: string; planet?: string; region: boolean; label?: string }>; problem?: string }>("/api/war-regions"),
   /** The first-run setup finished or skipped (true), or offered again (false) (#329). */
   setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
@@ -1299,6 +1256,8 @@ export const api = {
   runPromptScenarios: (slot: string, version: number) => post<PromptScenarios>(`/api/prompts/${slot.replace(":", "/")}/scenarios`, { version }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
+  /** Would this headline be published? The save's own check; nothing is written (#433). */
+  checkNews: (headline: { text: string; planet: string; days: number }) => post<{ ok: boolean; saved: false; problems: string[] }>("/api/news/check", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
   keepSpot: (change: string, title?: string) => post<unknown>(`/api/world/${change}/spot`, title ? { title } : {}),
@@ -1322,6 +1281,10 @@ export const api = {
   ruleset: () => request<RulesView>("/api/ruleset"),
   /** Change the ruleset, or under Custom some switches. ruleset null: back to the configuration's. A change that loosens it carries the password. */
   saveRuleset: (change: { ruleset?: string | null; switches?: Record<string, string>; password?: string }) => post<RulesView>("/api/ruleset", change),
+  /** Each agent's tools under the service's headings, and which a person switched off (#427). Not there on a server from before it. */
+  agentTools: () => request<AgentToolsView>("/api/agent-tools"),
+  /** Switch tools of one agent off or back on. Switching one back on carries the password. */
+  saveAgentTools: (mode: string, change: ToolsChange & { password?: string }) => post<AgentToolsView>(`/api/agent-tools/${mode}`, change),
   /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
   modes: () => request<ModeList>("/api/modes"),
   /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */

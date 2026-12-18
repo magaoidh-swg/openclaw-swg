@@ -28,6 +28,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`); who may reach it is `reach` on `/api/me` and
   `/api/setup` (the address list, the address seen), worded by `reachWords` (#419). A test stack with
   `SWG_MCP_WEB_ALLOW` set must list the address your browser is seen from (Settings shows it).
+  A new such control is counted and named in each of these, which say how many there are (nine since #427):
+  the header of `packages/web/again.ts` with its refusal for an open deployment and `openWebLine`,
+  `OWNER_CONTROLS` in `apps/web/src/lib/access.ts` (`packages/web/access.test.ts` counts them), the Glossary
+  words "Password, asked again" and "Declared private" in `words.ts`, the list `controls` in
+  `packages/web/again.test.ts` (one request for each, tried open, private and behind a password), the table
+  "What asks for the password again" in `docs/stack.md`, `SWG_MCP_WEB_ACTIONS` in `docs/mcp-server.md`, and
+  "Who can reach the web application" in `docs/design/game-master.md`.
 - **Every request that changes something is JSON from the page's own origin**, or the router refuses it
   before any route runs, in every access state (#415, `packages/core/same-origin.ts`; the Studio's
   `same_origin.py`). The page's `post` and `send` (`apps/web/src/lib/api.ts`) send the header; a request
@@ -35,6 +42,12 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   (Node's `fetch` sends `text/plain` for a string body). A new route needs nothing more:
   `packages/web/cross-site.test.ts` reads every route of `api.ts` from its source and sends each the
   requests another site could.
+- **A page that words a cap or a budget asks the switch first** (#456): `capsOf(await api.ruleset())`
+  (`apps/web/src/lib/rules.ts`) says whether this server holds gifts to the reward caps and the budgets, as the
+  service's `capsHeld` does, and under which profile. A sentence, a table or a tick and cross that says something
+  is cut, parked or refused for its size has a second wording for a server where it is not, in a rule file with a
+  test for both states (`rewardRules`, `budgetLine`, `payoutLevels` in `apps/web/src/lib/payout.ts`); it says why
+  once (`capsOffLine`) with a link to `/rules`. A ruleset that could not be read is taken as held.
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
 - **What is allowed and refused is a list of ticks and crosses whose lines come from the service**, not a
@@ -110,11 +123,31 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   whole `<TableRow>`; the columns then only give the headers and what sorts.
 - **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
   keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
-- **The service pages nothing**: its routes take `limit` and give the newest rows. Ask for the most the
-  route gives, and pass `note` ("The newest 500") when that many came back, so nobody takes the list for
-  the whole record. A list that outgrows this needs `offset` in the route, and then the paging moves there.
+- **A list that can outgrow its limit is paged by the service** (#455): Activity, the Game log, Turns, Tells
+  and each gift on Given. The table is given `serve` in place of `rows` (`serveOf(SERVED.calls, scope)`,
+  `apps/web/src/lib/serve.ts`) and asks the route itself: `offset`, `limit`, `q`, `sort` and each select,
+  answered with `rows`, `offset`, `matched` and `total`. The address is the same (`q`, the filters, `sort`,
+  `page`, `size`). `text` is `true` (the service looks), a column's `sort` and a filter's `value` are not
+  needed, and the table offers **only the sorts and selects listed for the list in
+  `apps/web/src/lib/served.ts`**: a column the route cannot sort over the whole record gets no button.
+  `packages/web/served.test.ts` holds that list to the routes. To add one: `…Page` and `…Choices` in the
+  store on `pageOf` (skill `gm-store`), `paging(…)` in the route, an entry in `SERVED`, and its sorts and
+  filters in that test's loop come by themselves.
+  - **`scope`** is what the page's own address asks for beside the table (a character from a link, a name,
+    a span of days): `scopeOf(params, ["player", "story"])`. The route counts `total` within it and
+    `matched` within the table's own filters, which is how "Nothing matches" differs from `empty`. A scope
+    with no control of its own is shown by `<Only names={{ player: "character" }} />` in `before`.
+  - **A list read whole stays in the browser**: one whose route gives every row (Characters, the Lore), or
+    whose record is short by its nature (Changes: the journal keeps 500 lines). There, ask for the most the
+    route gives and pass `note` ("The newest 500") when that many came back. Never a sentence that says
+    what the pager already shows.
+  - Typing waits 250 ms before it asks; a step of the pager asks at once. `useLoad` keeps the page shown
+    while the next one loads. A request the service refuses is said in the table ("Could not load: …"),
+    never drawn over the rows of an earlier answer.
 - The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
-  `packages/web/table.test.ts`. To try a list with many rows and no game, answer its route in the browser:
+  `packages/web/table.test.ts`. To try a list with many rows and no game, put made-up rows into a SQLite file
+  of your own with the store's own methods before the service starts (a few lines of Bun that `openStore({ file })`
+  and call `recordCall`, `addEvents`, `queueTurn`, `addTell`, `addGift`), or answer its route in the browser:
   Playwright's `page.route("**/api/**", …)` with made-up rows, and let every other request reach the service.
   A page whose feature a server without a game lacks (Resources) needs `features` added to the answer of
   `/api/tools` the same way.
@@ -170,8 +203,46 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 - **A value an agent sets in a form** goes through the form's rules like a typed one
   (`apps/web/src/lib/form-tools.ts`), with one difference: a typed value that breaks a rule stays
   with its reason beside it, a set value that breaks one is refused whole and the form left as it
-  was. What it replaced is kept for one step back. How the Writer reaches the form is in the skill
-  `gm-studio` ("Form tools").
+  was. How the Writer reaches the form is in the skill `gm-studio` ("Form tools").
+- **Every form tool goes through `applied`** in `form-tools.ts`: build the form that would result
+  (your function, no React), the form's rules on what was set, the service's check that saves
+  nothing, then refused (form untouched) or taken (form set, read back). Two things it does that a
+  new tool must not do again by hand:
+  - **It refuses a call only for what the call made wrong.** A form that is not finished fails the
+    check before the call too, so the check is asked about the form as it is as well, and only a
+    problem that was not there before refuses. Without this no tool could set anything in a new
+    arc: "an arc needs phases" would refuse a title.
+  - **It asks the check with stand-ins** (`standIn`) for an empty title, summary or text:
+    `checkContent` throws on the first thing wrong, an empty title is the first, and the check
+    would never reach what the tool set.
+- **A rule the form enforces by not letting a person type further** (a `maxLength`, a list's row
+  count) does not hold for a value a tool sets. Write it into the rules file as well
+  (`CAST_KNOWS` in `lore-form.ts`), and read the same constant in the field.
+- **The mark "Set by the Writer"** is `<WriterMark part="…" />` beside a field's label, with the
+  name of the part of the entry the field shows: `title`, `where`, `data.mobile`. The form that
+  holds the store wraps its fields in `<WriterMarks marks={…}>` once; an editor far down needs no
+  new argument. The store sets and clears the marks (`marks` in `form-state.ts`): a person's
+  change of that part, an undo and a save clear it.
+- **Another form with the box** (the News page's headline form is the example): its entry, rules
+  and tool in a file without React (`news-form.ts`), its moves from `formOf(flatShape())` when each
+  field is a part, its store from `createStoreOf`, and a check that saves nothing on the service
+  that runs the save's own function and stops (`POST /api/news/check`).
+- **The lore form is held in a store outside React** (`apps/web/src/lib/form-store.ts`, zustand's
+  `createStore` from `zustand/vanilla`; the `Editor` of `pages/lore.tsx` makes one for each form and reads
+  it with `useStore`). The store only keeps the state: every change is a function without React and
+  without the store, so a test can call it. `form-changes.ts` is what a control does to the entry's
+  details (a phase changed, a reward's kind, a world change's kind, the outcomes): a button of the form
+  and a form tool call the same function, so write a new change there and not in a component.
+  `form-state.ts` is the entry with the steps the Writer made, each keeping the parts it changed
+  (`title`, `where`, `data.phases`) for an undo, the marks, the form as a save is sent it (`entryOf`)
+  and the form read back for the Writer (`readBack`).
+- **A test in `packages/web/` cannot import `zustand`**, nor anything else of `apps/web/package.json`:
+  the root's checks install the root's packages only, so the import fails in CI's `check` job while it
+  works on a machine where `apps/web` was installed. That is why the store is a file of its own that no
+  test imports, and holds no rule.
+- **A type a rules file needs from `apps/web/src/lib/api.ts`** is moved into a file with no `@/` import
+  and exported from `api.ts` again (`arc-fields.ts` holds an arc's phase, reward, world change and
+  outcome): the pages' imports stay as they were.
 - **`ref.current.x = await …` writes to the object the ref held before the wait.** A ref that a
   render replaces with a new object (`ref.current = {...}`) loses that write. Keep what outlives a
   render in a ref of its own.
@@ -184,6 +255,10 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `preventDefault` keeps the field's focus and cursor.
 - The web application's type check is `bun x tsc -b` in `apps/web`. `npx tsc` there installs a
   package of that name that is not the compiler.
+- **Two things in one list never share an id.** An id made from two kinds of name (`<prefix>-<heading>` and
+  `<prefix>-<tool>`) collides when a tool is named like its heading (the tool `world` under the heading
+  `world`): the label then points at the wrong element, and a browser test finds two. Put the kind into the id
+  (`…-heading-<id>`, `…-tool-<name>`), as `apps/web/src/pages/rules-tools.tsx` does (#427).
 
 ## Trying it in a browser
 

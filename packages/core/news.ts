@@ -68,6 +68,21 @@ export function checkDays(value: unknown): number {
   return days;
 }
 
+/** A headline as a person writes one: its text, its planet ("" for everywhere) and how many days it is news. */
+export interface NewsDraft {
+  text: string;
+  planet: string;
+  days: number;
+}
+
+/**
+ * A headline a person wrote, as it would be kept. Throws NewsProblem for the first thing wrong. The News page's save
+ * runs this and then stores; its check that saves nothing (POST /api/news/check) runs this and stops (#433).
+ */
+export function checkNewsDraft(body: Record<string, unknown>): NewsDraft {
+  return { text: checkHeadline(body.text), planet: checkPlanet(body.planet), days: checkDays(body.days) };
+}
+
 /** When a headline written at `now` stops being news. */
 export function expiresFrom(now: string, days: number = NEWS_DAYS): string {
   return new Date(Date.parse(now) + days * DAY_MS).toISOString();
@@ -337,6 +352,18 @@ export async function setNewsModel(store: Store, on: boolean, now: string): Prom
 /** A model's headline carries the key of the rule-made one it rewrites, with this after it. */
 export const BY_MODEL = ":model";
 export const byModel = (h: Pick<Headline, "key">): boolean => h.key.endsWith(BY_MODEL);
+/**
+ * Where a headline came from, as `news action=read` says it: the News page's words (`writtenBy` in
+ * apps/web/src/lib/news.ts; packages/web/news.test.ts holds them equal), with the id an agent reads it by (#447).
+ */
+export function newsFrom(h: Pick<Headline, "sourceKind" | "sourceId" | "key">): string {
+  const what = h.sourceKind === "arc" ? `the arc ${h.sourceId}` : h.sourceKind === "story" ? `the story ${h.sourceId}` : h.sourceId;
+  if (byModel(h)) return `written again by a model, from the rule-made headline of ${what}`;
+  if (h.sourceKind === "operator") return "written here by a person";
+  if (h.sourceKind === "agent") return "written by an agent";
+  if (h.sourceKind === "resources") return `made by rule from the resource report, about ${h.sourceId}`;
+  return `made by rule from ${what}`;
+}
 /** A headline the rules made: it has a key, and is not a model's. */
 const byRule = (h: Pick<Headline, "key" | "sourceKind">): boolean => !!h.key && !byModel(h) && (h.sourceKind === "arc" || h.sourceKind === "story");
 

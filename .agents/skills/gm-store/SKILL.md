@@ -27,6 +27,16 @@ server. The game's own database is read on request and never written.
   one ticket both read it, and the later write left it "verified" and "closed" at once (#410). Read, check, write
   with no check in the write is that race.
 - Queries are written once with `?` placeholders; `numbered` turns them into PostgreSQL's `$1`.
+- **A list the pages read to its end is paged here** (#455): `callsPage`, `eventsPage`, `turnsPage`, `tellsPage`,
+  `giftsPage`, each on `pageOf`, with `…Choices` for the selects. The row's own number is the last key of every
+  order, so rows that sort alike are never repeated or skipped between pages; a row with no value sorts last in
+  both directions (`(expr is null), expr, n desc`), the same on both backends. `scope` is what the page asked
+  for, `narrow` the table's own filters: `total` counts the first, `matched` both. The text filter is
+  `lower(coalesce(col, '')) like ? escape '!'` for each word (`lower` folds only a to z on SQLite). None of it
+  has an index of its own: a text filter, a count and a sort other than by number read the table. An index is
+  a migration; take a number for it only with a measurement from a store with real volume.
+  The methods the tools read (`calls`, `events`, `tells`, `turns`, `gifts`) are built from the same conditions
+  and answer as they did: never change one to suit a page.
 - Small, loose state goes in the key-value table (`kvGet`, `kvSet`): a story's run, a planet's
   map. A thing people list, filter or count gets a table.
 - **The Studio has its own schema**, `studio`, in the same PostgreSQL, with its own numbered

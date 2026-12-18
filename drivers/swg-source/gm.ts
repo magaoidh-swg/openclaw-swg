@@ -149,6 +149,7 @@ import {
   expiresFrom,
   headlineFrom,
   NEWS_ID,
+  newsFrom,
   newsId,
   newsNames,
   newsPeople,
@@ -2440,7 +2441,7 @@ export function createGm(d: GmDeps) {
           "PHASES",
           ...phases.map(
             (ph, i) =>
-              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map(worldText).join("; ")}` : ""}`,
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map((w) => worldText(w)).join("; ")}` : ""}`,
           ),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
@@ -2948,8 +2949,7 @@ export function createGm(d: GmDeps) {
       try {
         if (action === "read") {
           const all = await store.listNews({ states: ["published"] });
-          const from = (h: Headline) => (h.sourceKind === "arc" ? `arc ${h.sourceId}` : h.sourceKind === "story" ? `story ${h.sourceId}` : h.sourceKind === "operator" ? "written by the operator" : "written by an agent");
-          const line = (h: Headline) => `${h.id}  ${h.text}  (${from(h)}; news until ${h.expires.slice(0, 10)})`;
+          const line = (h: Headline) => `${h.id}  ${h.text}  (${newsFrom(h)}; news until ${h.expires.slice(0, 10)})`;
           if (p.planet !== undefined && p.planet !== null && checkPlanet(p.planet)) {
             const planet = checkPlanet(p.planet);
             const lines = edition(all, planet, now).map(line);

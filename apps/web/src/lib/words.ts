@@ -264,7 +264,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "The secret a program outside this application uses to act as one of its agents over MCP: your coding agent, or a test runner. Make one on Connect a coding agent and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you make a Tester key, paste the configuration into your test runner, and hide the key. If it is lost or leaked, make a new one: the old one stops working. The server's configuration calls it a token.",
       },
       {
-        word: "Switched off",
+        word: "Tool (of an agent)",
+        means:
+          "One thing an agent can do through this application: read a character, send a tell, give an item, place something in the world. Each agent has its own fixed list, shown on the Agents page; nothing a player or an agent says adds one to it. Under the Custom profile you can take single tools away on the Rules page. Example: Support has the tool that gives an item, held to quest items.",
+      },
+      {
+        word: "Switched off (a tool)",
+        means:
+          "A tool taken away from one agent on the Rules page, under the Custom profile. The agent is no longer told about the tool, and a call to it is refused with a sentence. Switching it back on asks for the web application's password again. Official, Relaxed and Developer give every agent all its tools; the choice is kept and holds again when Custom is chosen. A few tools cannot be switched off, and the list says why. Example: switch the logs off for Support, and it no longer reads this server's logs.",
+      },
+      {
+        word: "Switched off (an agent)",
         means: "An agent that may not act. Every request it makes is refused with a sentence, whatever key it connects with, until a person switches it on again on the Agents page. Nothing else is touched. Example: switch the Game master off while you change its instructions.",
       },
       {
@@ -280,12 +290,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Password, asked again",
         means:
-          "Eight things could open the server to whoever reaches this page, so behind a password the web application asks for it every time you do one, whatever your session: a Tester or a Developer key, an agent that acts with nobody asked, a prompt version made live, a looser ruleset, a test character added while the ruleset holds the list, a grant by hand the ruleset held, the audit report, and a provider's key or address. An open web application, with no password, never does them: its answer says what the person who runs this application sets instead. One declared private does them without asking. Example: with no password and open, Make a Developer key says to set SWG_MCP_TOKEN in the configuration.",
+          "Nine things could open the server to whoever reaches this page, so behind a password the web application asks for it every time you do one, whatever your session: a Tester or a Developer key, an agent that acts with nobody asked, a prompt version made live, a looser ruleset, a tool switched back on for an agent, a test character added while the ruleset holds the list, a grant by hand the ruleset held, the audit report, and a provider's key or address. An open web application, with no password, never does them: its answer says what the person who runs this application sets instead. One declared private does them without asking. Example: with no password and open, Make a Developer key says to set SWG_MCP_TOKEN in the configuration.",
       },
       {
         word: "Declared private",
         means:
-          "The person who runs the server set SWG_MCP_WEB=private in this application's configuration: this web application has no password, and only the owner can reach it, for example on a home network nobody else uses. Then the eight things a password is asked for again work without one, from this page only (a request another web site makes in your browser is refused). It is set only in this application's configuration, never on a page; Settings shows it. Where anyone else can reach the address, it must not be set: use a password. This application cannot know who reaches it: with no list of allowed addresses, every machine and container that can connect to the port is treated as the owner, and Settings says so. Example: declared private, Make live on an agent's prompt version makes it live at once.",
+          "The person who runs the server set SWG_MCP_WEB=private in this application's configuration: this web application has no password, and only the owner can reach it, for example on a home network nobody else uses. Then the nine things a password is asked for again work without one, from this page only (a request another web site makes in your browser is refused). It is set only in this application's configuration, never on a page; Settings shows it. Where anyone else can reach the address, it must not be set: use a password. This application cannot know who reaches it: with no list of allowed addresses, every machine and container that can connect to the port is treated as the owner, and Settings says so. Example: declared private, Make live on an agent's prompt version makes it live at once.",
       },
       {
         word: "Allowed addresses",
@@ -482,7 +492,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Describe what you want",
         means:
-          "A box on top of the new lore entry form, on a server that has the Studio. You say what you want and the Writer fills in the title, the summary and the text of the form in front of you. It saves nothing and approves nothing: you read what it wrote, change it and save it yourself. A value the form's own rules refuse is not put in, and the box says why. Undo what the Writer set puts those fields back as they were before your last request. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
+          "A box on top of a lore entry's form, new or saved, and of the News page's headline form, on a server that has the Studio. You say what you want and the Writer fills in the form in front of you: the title, the summary and the text, where it applies, an event's dates, a place's planet and point, what a character appears as and knows. It saves nothing, approves nothing and publishes nothing: you read what it wrote, change it and save it yourself. Each thing it did is one line under the box with its own Undo, and Undo all takes back the whole request. A value the form's rules refuse, or one this application would refuse on save, is not put in, and the line says why. A field it set carries the mark Set by the Writer until you change it or save. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
       },
       { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
       { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
@@ -540,7 +550,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Brief", means: "The game master's plan for one story in play, as the agent that plays it is told it: shown on the story's page. For a story the server runs, it says what is placed and completed by rule." },
       { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system (a chronicle is such a quest). The game runs it and counts its tasks. A character's page lists them under \"Its quests from the game master\"." },
       { word: "World change", means: "Something put into the world for everyone, not for one player: a character in a town, a camp, a tent, a push on the war. It is put back after a restart, and taken out when its phase ends." },
-      { word: "War score", means: "The game's own count of which side of the Galactic Civil War is winning, kept for each region of a planet and for the galaxy. A world change can give a side points in one region while its phase runs: a region picked from the game's own list for the planet, shown by the name the game's table gives it, or the region around a place. Example: 5,000 points for the Empire in tatooine_12 while \"The Reprisal\" runs." },
+      { word: "War score", means: "The game's own count of which side of the Galactic Civil War is winning, kept for each region of a planet and for the galaxy. A world change can give a side points in one region while its phase runs: a region picked from the game's own list for the planet, shown by the name the game gives it, or the region around a place. Example: 5,000 points for the Empire in Tatooine Bestine while \"The Reprisal\" runs." },
       {
         word: "On the map",
         means: "A world change can list its place on the planetary map of every player on that planet, under one of the game's own map categories, for as long as it is in the game. The game keeps such a place in memory only: it is added again after a restart, and taken off when the change is removed. For example: The raiders' camp, under Camp, on Tatooine's map while the phase runs.",
@@ -562,7 +572,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Starting setting", means: "A draft the Lore page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
       { word: "Eight questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts and a setting is asked eight questions: four it can answer (three from its facts, who rules the galaxy from the setting) and four it cannot (three about its own place, one from later in the films). A reply passes when it gives the fact, or says it does not know without making up a name, a number, a place or an event still to come." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
-      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
+      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so. While the Rules page's switch \"Reward caps and budgets\" is off, nothing is cut and no budget stops a payout." },
       {
         word: "Budget",
         means:

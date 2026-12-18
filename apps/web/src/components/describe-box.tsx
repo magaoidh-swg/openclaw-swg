@@ -1,7 +1,8 @@
 // "Describe what you want": the Writer fills in the form a person has open (#433). The box is a small chat with
-// the Studio in which the Writer holds one tool more, set_fields, which runs here in the page on the form's own
-// state. It saves nothing and approves nothing: the person reads the form, edits it and saves it. The rules of a
-// value the Writer sets are in lib/form-tools.ts; how the turn spans two requests is in the gm-studio skill.
+// the Studio in which the Writer holds the form's tools, which run here in the page on the form's own state. It
+// saves nothing and approves nothing: the person reads the form, edits it and saves it. What a tool does to a
+// value is lib/form-tools.ts; what the form remembers of it is lib/form-state.ts; how the turn spans two requests
+// is in the gm-studio skill.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
@@ -9,28 +10,43 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { studio } from "@/lib/api";
-import { FORM_STEPS, problemWords, SET_FIELDS } from "@/lib/form-tools";
+import { canUndo, type Step } from "@/lib/form-state";
+import { FORM_STEPS, problemWords, type FormTool } from "@/lib/form-tools";
 import { useHas } from "@/lib/server";
 
-/** What the form answers when the Writer sets values in it. */
-export interface FormToolAnswer {
-  /** For the Writer: the form read back. */
-  answer: string;
-  /** For the person: what was set, in words. */
-  line: string;
+/** What the Studio is told of the form a turn comes from. */
+export interface FormShown {
+  /** The kind of entry the form holds: a kind of lore entry, or `news` for a headline. */
+  kind: string;
+  /** The entry's id, when the form changes one that is saved. */
+  entry?: string;
+  /** The form's fields, as they are now. */
+  fields: Record<string, string>;
 }
 
 export interface DescribeBoxProps {
-  /** The kind of entry the form holds. */
-  kind: string;
-  /** The form's fields the Writer is shown, as they are now. */
-  fields: () => Record<string, string>;
-  /** Sets values in the form. Rejects with the reason, as the person reads it, when they are refused. */
-  apply: (args: unknown) => Promise<FormToolAnswer>;
-  /** A new ask begins: what the last one set can no longer be taken back. */
+  /** The form as it is when a request is sent. */
+  form: () => FormShown;
+  /** The model job the turn runs as (Settings): a story's and an arc's have their own. */
+  job: "chat" | "story" | "arc";
+  /** The form tools the Writer holds on this form. */
+  tools: readonly FormTool[];
+  /** Runs one on the form: answers what the Writer reads. Rejects with what the Writer reads when it is refused. */
+  run: (tool: string, args: unknown) => Promise<string>;
+  /** What the Writer did in the newest request, oldest first: a line each. */
+  steps: readonly Step[];
+  /** A new request begins. */
   onAsk: () => void;
-  /** Takes back what the Writer set since the last ask. Undefined: nothing to take back. */
-  undo?: () => void;
+  /** Takes one of the Writer's changes back. */
+  onUndo: (id: number) => void;
+  /** Takes back everything of the newest request. */
+  onUndoAll: () => void;
+  /** An example of what to type, as the field's placeholder. */
+  placeholder: string;
+  /** What the person does with the form after: "save it yourself", "publish it yourself". */
+  after: string;
+  /** The name of the Studio's conversation the box talks in. */
+  title: string;
 }
 
 /** The box, on a server that has the Studio and where it answers. Otherwise nothing. */
@@ -52,14 +68,7 @@ export function DescribeBox(props: DescribeBoxProps) {
   return has && ready ? <Box {...props} /> : null;
 }
 
-interface Line {
-  text: string;
-  refused: boolean;
-}
-
 function Box(props: DescribeBoxProps) {
-  const { onAsk, undo } = props;
-  const [lines, setLines] = useState<Line[]>([]);
   const [problem, setProblem] = useState("");
   // Read when a request is sent, so that typing in the form does not start the thread again.
   const now = useRef(props);
@@ -68,12 +77,14 @@ function Box(props: DescribeBoxProps) {
   const conversation = useRef("");
   const body = useMemo(
     () => ({
-      job: "chat",
+      get job() {
+        return now.current.job;
+      },
       get conversation() {
         return conversation.current;
       },
       get form() {
-        return { kind: now.current.kind, fields: now.current.fields() };
+        return now.current.form();
       },
     }),
     [],
@@ -90,56 +101,38 @@ function Box(props: DescribeBoxProps) {
   useEffect(
     () =>
       runtime.registerModelContextProvider({
+        // read at each request: the tools follow the form's kind and the lists this server gave
         getModelContext: () => ({
-          tools: {
-            [SET_FIELDS.name]: {
-              type: "frontend",
-              description: SET_FIELDS.description,
-              parameters: SET_FIELDS.parameters,
-              execute: async (args: unknown) => {
-                try {
-                  const done = await now.current.apply(args);
-                  setLines((all) => [...all, { text: done.line, refused: false }]);
-                  return done.answer;
-                } catch (e) {
-                  const refusal = e instanceof FormToolRefusal ? e : new FormToolRefusal(String(e), String(e));
-                  setLines((all) => [...all, { text: refusal.line, refused: true }]);
-                  // thrown: the Writer reads it as the tool's error, and sets the value again
-                  throw new Error(refusal.answer);
-                }
+          tools: Object.fromEntries(
+            now.current.tools.map((tool) => [
+              tool.name,
+              {
+                type: "frontend" as const,
+                description: tool.description,
+                parameters: tool.parameters,
+                // a refusal is thrown: the Writer reads it as the tool's error, and sets the value again
+                execute: (args: unknown) => now.current.run(tool.name, args),
               },
-            },
-          },
+            ]),
+          ),
         }),
       }),
     [runtime],
   );
   async function ask(text: string) {
     setProblem("");
-    setLines([]);
-    onAsk();
-    if (!conversation.current) conversation.current = (await studio.create("Filling in a lore entry")).id;
+    now.current.onAsk();
+    if (!conversation.current) conversation.current = (await studio.create(now.current.title)).id;
     runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
   }
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <Asking lines={lines} problem={problem} onProblem={setProblem} ask={ask} stop={() => runtime.thread.cancelRun()} undo={undo} />
+      <Asking {...props} problem={problem} onProblem={setProblem} ask={ask} stop={() => runtime.thread.cancelRun()} />
     </AssistantRuntimeProvider>
   );
 }
 
-/** A refusal of the form, said twice: to the Writer, and to the person. */
-export class FormToolRefusal extends Error {
-  readonly answer: string;
-  readonly line: string;
-  constructor(answer: string, line: string) {
-    super(answer);
-    this.answer = answer;
-    this.line = line;
-  }
-}
-
-function Asking({ lines, problem, onProblem, ask, stop, undo }: { lines: Line[]; problem: string; onProblem: (problem: string) => void; ask: (text: string) => Promise<void>; stop: () => void; undo?: () => void }) {
+function Asking({ steps, placeholder, after, onUndo, onUndoAll, problem, onProblem, ask, stop }: DescribeBoxProps & { problem: string; onProblem: (problem: string) => void; ask: (text: string) => Promise<void>; stop: () => void }) {
   const [text, setText] = useState("");
   const [starting, setStarting] = useState(false);
   const running = useAuiState((s) => s.thread.isRunning);
@@ -147,7 +140,10 @@ function Asking({ lines, problem, onProblem, ask, stop, undo }: { lines: Line[];
   const said = useAuiState((s) => {
     const last = s.thread.messages.at(-1);
     if (!last || last.role !== "assistant") return "";
-    return last.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim();
+    return last.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("")
+      .trim();
   });
   const busy = starting || running;
   async function send() {
@@ -163,11 +159,12 @@ function Asking({ lines, problem, onProblem, ask, stop, undo }: { lines: Line[];
       setStarting(false);
     }
   }
+  const open = steps.filter(canUndo);
   return (
     <section aria-label="Describe what you want" className="flex flex-col gap-2 rounded-lg border border-dashed p-3">
       <Label htmlFor="describe">Describe what you want</Label>
-      <Textarea id="describe" rows={2} maxLength={2000} placeholder="What the entry is about, in a sentence or two. For example: a spice shortage on Tatooine, smugglers profit, the Hutts are nervous." value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
-      <p className="text-xs text-muted-foreground">The Writer fills in the title, the summary and the text below. It saves nothing: read what it wrote, change it, then save it yourself.</p>
+      <Textarea id="describe" rows={2} maxLength={2000} placeholder={placeholder} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+      <p className="text-xs text-muted-foreground">The Writer fills in the form below. It saves nothing: read what it wrote, change it, then {after}.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={() => void send()} disabled={busy || !text.trim()}>
           {busy ? "The Writer is working…" : "Fill in the form"}
@@ -177,18 +174,28 @@ function Asking({ lines, problem, onProblem, ask, stop, undo }: { lines: Line[];
             Stop
           </Button>
         ) : null}
-        {undo && !busy ? (
-          <Button type="button" variant="outline" size="sm" onClick={undo}>
-            Undo what the Writer set
+        {open.length > 1 && !busy ? (
+          <Button type="button" variant="outline" size="sm" onClick={onUndoAll}>
+            Undo all
           </Button>
         ) : null}
       </div>
       <div aria-live="polite" className="flex flex-col gap-1 text-xs">
-        {lines.map((line, i) => (
-          <p key={i} className={line.refused ? "text-destructive" : "text-muted-foreground"}>
-            {line.text}
-          </p>
-        ))}
+        {steps.length ? (
+          <ul aria-label="What the Writer did" className="flex flex-col gap-1">
+            {steps.map((step) => (
+              <li key={step.id} className="flex flex-wrap items-center gap-2">
+                <span className={step.refused ? "text-destructive" : step.undone ? "text-muted-foreground line-through" : "text-muted-foreground"}>{step.line}</span>
+                {step.undone ? <span className="text-muted-foreground">Taken back.</span> : null}
+                {canUndo(step) && !busy ? (
+                  <Button type="button" variant="outline" size="xs" aria-label={`Undo: ${step.line}`} onClick={() => onUndo(step.id)}>
+                    Undo
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {said && !running ? <p>The Writer: {said}</p> : null}
         {problem ? (
           <p role="alert" className="text-destructive">

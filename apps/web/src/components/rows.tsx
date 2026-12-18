@@ -1,7 +1,10 @@
+import { XIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/data-table";
+import type { Serve } from "@/lib/serve";
 import type { GameEvent, Story, ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import type { Loaded } from "@/lib/live";
@@ -81,7 +84,7 @@ export const Who = ({ of }: { of: { role: string; client?: string; agent?: strin
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {of.agent ? (
-        <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?agent=${of.agent}`} title="Everything it did">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?who=${of.agent}`} title="Everything it did">
           {of.agentName ?? of.agent}
         </Link>
       ) : null}
@@ -127,6 +130,38 @@ interface ListProps {
 }
 
 const listProps = (p: ListProps) => ({ inner: !p.list, ...(p.prefix ? { prefix: p.prefix } : {}), ...(p.before ? { before: p.before } : {}), ...(p.note ? { note: p.note } : {}) });
+
+/**
+ * What a link from another page narrowed a list to (a character, a story, a scene): a button for each, which
+ * removes it. `names` gives each parameter its word.
+ */
+export function Only({ names }: { names: Readonly<Record<string, string>> }) {
+  const [params, setParams] = useSearchParams();
+  return (
+    <>
+      {Object.entries(names).map(([name, word]) => {
+        const value = params.get(name);
+        return value ? (
+          <Button
+            key={name}
+            size="sm"
+            variant="outline"
+            aria-label={`Only ${word} ${value}: show every ${word}`}
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              next.delete(name);
+              next.delete("page");
+              setParams(next);
+            }}
+          >
+            Only {word} {value}
+            <XIcon data-icon="inline-end" />
+          </Button>
+        ) : null;
+      })}
+    </>
+  );
+}
 
 const STORY_COLUMNS: Column<Story>[] = [
   {
@@ -218,7 +253,18 @@ const CALL_FILTERS: TableFilter<ToolCall>[] = [
   { id: "result", label: "Result", value: (c) => (c.isError ? "failed" : "ok") },
 ];
 
-export function CallsTable({ calls, empty = "No tool calls yet.", ...list }: { calls: ToolCall[]; empty?: string } & ListProps) {
+/** The calls' selects as the service takes them (#455): who by an agent's id or the role of a call no agent's key came with, the tool, how it ended. */
+const CALL_SERVED_FILTERS: TableFilter<ToolCall>[] = [
+  { id: "who", label: "Who", word: whoWord },
+  { id: "tool", label: "Tool" },
+  { id: "result", label: "Result" },
+];
+
+const CALL_FIND = "Tool or character, e.g. grant";
+
+/** The calls: `calls` read whole inside another record, or `serve` for the activity log itself, which the service pages. */
+export function CallsTable({ calls = [], serve, empty = "No tool calls yet.", ...list }: { calls?: ToolCall[]; serve?: Serve<ToolCall>; empty?: string } & ListProps) {
+  if (serve) return <DataTable serve={serve} rowKey={(c) => c.n ?? `${c.ts}-${c.tool}`} columns={CALL_COLUMNS} filters={CALL_SERVED_FILTERS} text find={CALL_FIND} empty={empty} {...listProps({ ...list, list: true })} />;
   return (
     <DataTable<ToolCall & { i: number }>
       // two calls can carry the same moment: the row's place in what was read tells them apart
@@ -227,7 +273,7 @@ export function CallsTable({ calls, empty = "No tool calls yet.", ...list }: { c
       columns={CALL_COLUMNS}
       filters={CALL_FILTERS}
       text={(c) => `${c.tool} ${c.player ?? ""} ${c.story ?? ""} ${c.agentName ?? ""} ${argSummary(c.args, 400)}`}
-      find="Tool, character or what was asked, e.g. grant"
+      find={CALL_FIND}
       empty={empty}
       {...listProps(list)}
     />
@@ -252,7 +298,11 @@ const EVENT_COLUMNS: Column<GameEvent>[] = [
   },
 ];
 
-export function EventsTable({ events, empty = "No game events yet.", ...list }: { events: GameEvent[]; empty?: string } & ListProps) {
+const EVENT_FIND = "Character or event, e.g. login";
+
+/** The game's events: `events` read whole inside another record, or `serve` for the game log itself, which the service pages. */
+export function EventsTable({ events = [], serve, empty = "No game events yet.", ...list }: { events?: GameEvent[]; serve?: Serve<GameEvent>; empty?: string } & ListProps) {
+  if (serve) return <DataTable serve={serve} rowKey={(e) => e.n} columns={EVENT_COLUMNS} filters={[{ id: "type", label: "Type" }]} text find={EVENT_FIND} empty={empty} {...listProps({ ...list, list: true })} />;
   return (
     <DataTable
       rows={events}
@@ -260,7 +310,7 @@ export function EventsTable({ events, empty = "No game events yet.", ...list }: 
       columns={EVENT_COLUMNS}
       filters={[{ id: "kind", label: "Type", value: (e) => e.type }]}
       text={(e) => `${e.type} ${e.player ?? ""} ${e.scene ?? ""} ${eventText(e.raw, Boolean(e.scene))}`}
-      find="Character or what happened, e.g. login"
+      find={EVENT_FIND}
       empty={empty}
       {...listProps(list)}
     />

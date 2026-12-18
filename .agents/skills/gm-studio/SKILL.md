@@ -124,16 +124,20 @@ source for how Strands is used, and this skill does not repeat it.
 
 ## Form tools: a turn that spans two requests
 
-The Lore page's new-entry form has a box, **Describe what you want**: the Writer fills in the form,
-the person reads it, edits it and saves it (issue #433). The Writer does that with a form tool,
+Every form of the Lore, for a new entry and a saved one, and the News page's headline form have a
+box, **Describe what you want**: the Writer fills in the form, the person reads it, edits it and
+saves it (issue #433). The Writer does that with a form tool,
 `set_fields`, which is not the game master's: assistant-ui runs it in the page, on the form's state.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
 Studio's side, headless Edge on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
-  `type: "frontend"` with an `execute`), and the box adds `form: {kind, fields}`. `offered()` refuses
-  (422) a name not in `FORM_TOOLS`, and tools with no form.
+  `type: "frontend"` with an `execute`), and the box adds `form: {kind, entry, fields}` and the `job`
+  the form is for (`story`, `arc`, else `chat`). `kind` is a kind of lore entry, or `news` for a
+  headline; `entry` is the id of a saved entry, and is held to the shape of an id because it is
+  written into the prompt. `offered()` refuses (422) a name not in `FORM_TOOLS`, and tools with no
+  form.
 - **How the Strands tool waits for the page.** A form tool is a `PythonAgentTool` whose function is
   `async` and awaits an `asyncio.Future` (`PageTools.ask`). Strands awaits an async tool function in
   the agent's own loop, so the turn simply stops there. For that the turn cannot belong to the
@@ -162,7 +166,8 @@ Studio's side, headless Edge on the page's).
   with a sentence. A person who asks again ends the turn that waits. A restart of the Studio loses a
   parked turn and nothing else: the form is in the browser.
 - **The prompt** of such a turn ends with a section the service writes (`form_rules`): what the turn
-  is for, and the form as it is now. It comes after the job's instructions and the lessons, and no
+  is for (`FormState.what`: a new entry, a saved one of which only what was asked for is changed, or
+  a headline that the person publishes), and the form as it is now. It comes after the job's instructions and the lessons, and no
   person edits it.
 - **A new form tool** (issue #433's later steps): its name in `FORM_TOOLS`, its rules in a file
   without React under `apps/web/src/lib/` held to the service's check by a test, its arguments taken
@@ -192,7 +197,9 @@ No test calls a real model, and none needs a key.
   from its installer holds the service, the Studio and the database for one trial.
 - `apps/studio/tests/form_trial.py` is the Studio with a scripted model in place of a real one, not
   collected by pytest: everything else is real (the database, the service's tools over MCP, the
-  stream). Start it beside the service to try a form's turn in a browser; its head says how. The
+  stream). It sets every field the form's tool offers, read from the tool's own schema, so a new
+  field of a form needs a value in its `wanted`; words in the request choose what is shown ("too
+  long", "two steps", "only the summary"). Start it beside the service to try a form's turn in a browser; its head says how. The
   service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
   `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
 - `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn

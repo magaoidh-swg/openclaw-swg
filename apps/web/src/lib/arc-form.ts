@@ -473,9 +473,12 @@ export function previewSample(pattern: PatternFields, live: readonly LiveType[])
 // ---------------------------------------------------------------- war regions
 
 export interface WarRegion {
+  /** The id the game knows it by, which is what an arc saves: gcw_region_tatooine_9. */
   name: string;
   planet?: string;
   region: boolean;
+  /** The game's own name for it, when the server could read it: "Tatooine Bestine". */
+  label?: string;
 }
 
 /** The regions of one planet that a side can hold, in the game's own order of their numbers. */
@@ -486,3 +489,12 @@ export function regionsOf(regions: readonly WarRegion[], planet: string | undefi
 
 /** The planet a region belongs to, by the game's table; undefined for one the table does not list. */
 export const regionPlanet = (regions: readonly WarRegion[], name: string | undefined): string | undefined => regions.find((r) => r.name === name)?.planet;
+
+/** The game's name for a region, by its id; undefined when the game's names could not be read or it has none. */
+export const regionLabel = (regions: readonly WarRegion[], name: string | undefined): string | undefined => regions.find((r) => r.name === name)?.label;
+
+/** A region for a sentence, as the service words it (packages/core/world.ts, regionWords): the game's name with the id after it, or the id alone. */
+export function regionWords(regions: readonly WarRegion[], name: string): string {
+  const label = regionLabel(regions, name);
+  return label ? `${label} (${name})` : name;
+}

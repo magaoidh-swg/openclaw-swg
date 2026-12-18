@@ -28,6 +28,7 @@ import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { createResources, type Resources } from "./resources.js";
 import { parseWarRegions, type WarRegion } from "../../packages/core/world.js";
+import { parseStf } from "./quest-items.js";
 import { askOver, newsUrlOf, writeOver } from "./voice.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
@@ -364,20 +365,26 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
 
   /** The game's war score categories: every row is one a push on the war score may name (the bridge's gcw verb). */
   const WAR_SCORE_TABLE = "dsrc/sku.0/sys.server/compiled/game/datatables/gcw/gcw_score_category.tab";
-  /** The war score table is the game's own file: read once a day, and again after five minutes when it could not be read. */
-  let warKept: { at: number; rows: WarRegion[] } | undefined;
+  /** The game's own names for those categories: the string file its scripts read a region's name from (`string_id("gcw_regions", <category>)`). */
+  const WAR_NAMES_FILE = "serverdata/string/en/gcw_regions.stf";
+  /** Both are the game's own files: read once a day, and again after five minutes when the table or the names could not be read. */
+  let warKept: { at: number; rows: WarRegion[]; whole: boolean } | undefined;
   async function warRegions(signal?: AbortSignal): Promise<WarRegion[]> {
-    if (warKept && clock.now() - warKept.at < (warKept.rows.length ? 24 * 60 * 60_000 : 5 * 60_000)) return warKept.rows;
+    if (warKept && clock.now() - warKept.at < (warKept.whole ? 24 * 60 * 60_000 : 5 * 60_000)) return warKept.rows;
     let rows: WarRegion[] = [];
     try {
       if (settings.serverContainer !== undefined) {
         const r = await run(settings.serverContainer, ["cat", "--", inMain(WAR_SCORE_TABLE)], { signal, allowFail: true });
-        if (r.code === 0) rows = parseWarRegions(r.stdout);
+        if (r.code === 0) {
+          // a string file is binary: read as base64, like a quest's title (quest-items.ts). Without it the list stands, by id
+          const names = await run(settings.serverContainer, ["base64", "-w0", "--", inMain(WAR_NAMES_FILE)], { signal, allowFail: true }).catch(() => undefined);
+          rows = parseWarRegions(r.stdout, names?.code === 0 ? parseStf(Uint8Array.from(Buffer.from(names.stdout.trim(), "base64"))) : undefined);
+        }
       }
     } catch {
       // the cluster container is not there: no list, and the form says so
     }
-    warKept = { at: clock.now(), rows };
+    warKept = { at: clock.now(), rows, whole: rows.some((r) => r.label !== undefined) };
     return rows;
   }
 

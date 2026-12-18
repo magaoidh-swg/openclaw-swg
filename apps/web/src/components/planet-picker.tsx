@@ -1,6 +1,7 @@
 // The planets of this game, picked and never typed: "where it applies" on a lore entry, and every planet of the forms. The list is the
 // game's ground planets as the data API's zones list them, each marked running, not running or switched
 // off. The service checks the same names again on save (packages/core/scope.ts).
+import { WriterMark } from "@/components/writer-mark";
 import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -53,7 +54,10 @@ export function WhereItApplies({ kind, data, value, onChange, own }: { kind: Con
   const toggle = (planet: string, ticked: boolean) => onChange({ on: true, planets: ticked ? [...value.planets.filter((p) => p !== planet), planet] : value.planets.filter((p) => p !== planet) });
   return (
     <fieldset className="flex flex-col gap-1.5" aria-label="Where it applies">
-      <legend className="mb-1 text-sm leading-none font-medium">Where it applies</legend>
+      <legend className="mb-1 flex items-baseline gap-2 text-sm leading-none font-medium">
+        Where it applies
+        <WriterMark part="where" />
+      </legend>
       <label className="flex items-center gap-2 text-sm">
         <input type="radio" name="where" checked={!on} onChange={() => onChange({ on: false, planets: value.planets })} /> Everywhere
       </label>

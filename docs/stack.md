@@ -105,8 +105,8 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Agents | A tab for each agent this server has (Support, Game Master, Sandbox, Writer; on a Core3 server the Sandbox), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, its limits and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools, and how a program could still connect as it when one can); its limits, the refusals marked with a cross, and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents`, and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row; `/team`, `/modes` and `/names` open it at the same agent or name | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
-| Rules | The server's ruleset: four profiles (Official, Relaxed, Developer, Custom), each a card with a tick for what it allows and a cross for what it refuses, and on Developer what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; the test list | Choose a profile; under Custom, choose each switch; "Use the configuration". Loosening asks for the password again. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database; held from the next call on |
+| Agents | A tab for each agent this server has (Support, Game Master, Sandbox, Writer; on a Core3 server the Sandbox), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, its limits and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools with how many of them it has and the ones switched off for it struck through, linked to their list on the Rules page under Custom, and how a program could still connect as it when one can); its limits, the refusals marked with a cross, and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents`, and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row; `/team`, `/modes` and `/names` open it at the same agent or name | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
+| Rules | The server's ruleset: four profiles (Official, Relaxed, Developer, Custom), each a card with a tick for what it allows and a cross for what it refuses, and on Developer what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; under Custom, **Agents' tools**: each agent with how many of its tools it has ("23 of 26 tools") and its list, a checkbox for each tool under the headings the service names, with a filter and all or none of a heading (issue #427); under another profile, one line when a choice is kept; the test list | Choose a profile; under Custom, choose each switch, and switch single tools of an agent off or back on; "Use the configuration". Loosening asks for the password again, and so does switching a tool back on. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database; held from the next call on |
 
 **Records**: who did what, for looking back. Nothing here is written by a person. One page, **Records**, with a tab for each; every tab keeps its own address (`/activity`, `/tells`, `/turns`, `/changes`, `/given`, `/feedback`, `/usage`, `/events`, `/audit`), and `/records` opens the first.
 
@@ -385,7 +385,7 @@ list, is for.
 
 ### What asks for the password again
 
-Eight controls could open the server to whoever reaches the page, so behind a password the
+Nine controls could open the server to whoever reaches the page, so behind a password the
 service asks for it with each of them, every time, whatever the session (a dialog on the page); an
 open web application refuses them with a sentence that says what to set instead; one declared
 private (above) does them, taken from its own page only:
@@ -394,6 +394,7 @@ private (above) does them, taken from its own page only:
 |---|---|---|
 | Under a ruleset that holds them: a test character added, and a grant by hand approved | Rules, Approvals | `testCharacters` in the settings file, then "Back to the settings file's list" on the Rules page. A grant by hand that the ruleset held cannot be approved without a password: refuse it, or make the gift with the game's own commands |
 | The ruleset loosened: a looser profile chosen (Relaxed, Developer), or a switch of Custom moved toward Developer's value | Rules | `SWG_MCP_RULESET` on `core` (`official`, `relaxed`, `developer` or `custom`) and, under `custom`, `rules` in the service's settings file ([mcp-server.md](mcp-server.md#the-ruleset)); then "Use the configuration" on the Rules page, which takes back what was saved there (an upgraded server has its ruleset saved by the upgrade) and is never asked. Making the rules stricter asks nothing |
+| A tool switched back on for an agent, under Custom; and a profile chosen that gives switched-off tools back (issue #427) | Rules | `SWG_MCP_RULESET` on `core` set to a profile other than `custom` (every agent then has its role's whole list), then "Use the configuration" on the Rules page. Switching a tool off is never asked |
 | A Developer key or a Tester key | Connect a coding agent | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
 | A mode's approval policy set to "nobody is asked" or "acts alone" | Modes | `approvalPolicy` in the service's settings file ([mcp-server.md](mcp-server.md)); take back any choice saved on the page, which wins over the file |
 | A prompt version made live | Prompts | Nothing: set a password, or declare it private |
@@ -463,10 +464,12 @@ the Now page say so. Two things must be true for a turn to run:
   needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
-**The Writer filling in a form** (issue #433): the box **Describe what you want** on the Lore page's
-new-entry form is a turn of the Studio chat with the model of the job **Studio chat**. The turn waits
-for the page while it sets the fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the
-Studio ends a turn whose page never answered.
+**The Writer filling in a form** (issue #433): the box **Describe what you want** on a lore entry's
+form and on the News page's headline form is a turn of the Studio chat. It runs with the model of the
+job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
+**Studio chat** on every other and on the News page. The turn waits for the page while it sets the
+fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
+never answered.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the
