@@ -2823,6 +2823,23 @@ describe("approvals: a risky action waits for a person", () => {
     });
   });
 
+  it("a call parked before its tool was switched off for the agent (#427) is refused when a person approves it, and nothing reaches the game", async () => {
+    const { agent, approvals, store, calls, id } = await service();
+    const tent = { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x: 1, z: 2 };
+    const parked = id((await agent("world", tent, "gamemaster")).text);
+    expect(parked).toBeGreaterThan(0);
+    await store.setSetting("agent.tools.off.gamemaster", JSON.stringify(["world"]), "operator", new Date(NOW).toISOString());
+    const decided = await approvals.approve(parked, "operator");
+    expect(decided.state).toBe("failed");
+    expect(decided.result).toContain("the tool world is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for approval");
+    expect(calls).toEqual([]);
+    // and a new call is not parked: it is refused
+    expect((await agent("world", tent, "gamemaster")).text).toMatch(/^error: the tool world is switched off/);
+    expect(await store.approvals({ states: ["waiting"] })).toEqual([]);
+    // the Developer key's own world is not the Game Master's
+    expect((await agent("world", tent)).text).toMatch(/^waiting for approval \d+/);
+  });
+
   it("parks every other risky action too, each with its reason", async () => {
     const { agent, operator, server, calls, store } = await service();
     const arc = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come." }] } }))?.[1] ?? "";
@@ -3489,6 +3506,33 @@ describe("approvals: a risky action waits for a person", () => {
       const wakes = createWakeIntake({ lookups: storeLookups(async () => store), wake: (w) => desk.wake(w) });
       return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes, reviews };
     }
+
+    it("a tool switched off for Support (#427) is in nothing its turn is told, and a call to it from the turn is refused with the sentence", async () => {
+      const { tell, claim, connect, end, store } = await inside();
+      const off = (names: string[]) => store.setSetting("agent.tools.off.support", names.length ? JSON.stringify(names) : undefined, "operator", new Date().toISOString());
+      await off(["grant", "logs"]);
+      await tell("kira", "My datapad is gone.");
+      const t = (await claim()) as ClaimedTurn;
+      const told = /Your tools are ([^.]*)\./.exec(t.system)?.[1]?.split(", ") ?? [];
+      expect(told).toEqual(expect.arrayContaining(["ticket", "tell", "inspect", "player"]));
+      expect(told).not.toContain("grant");
+      expect(told).not.toContain("logs");
+      const c = await connect(t);
+      // the list the model is given is the list it was told
+      expect((await c.client.listTools()).tools.map((x) => x.name)).toEqual(told);
+      expect(c.client.getInstructions()).toContain(`Your tools are ${told.join(", ")}.`);
+      // a model that names the tool anyway is answered the sentence, and the call is in the activity log as refused
+      expect(await c.call("logs", { lines: 5 })).toBe("error: the tool logs is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for approval");
+      expect((await store.calls({ tool: "logs" })).at(0)).toMatchObject({ role: "support", isError: true });
+      await end(t.n, { state: "done", reply: "I am looking." });
+
+      // switched back on: the next turn is told of it again
+      await off([]);
+      await tell("kira", "Any news?");
+      const next = (await claim()) as ClaimedTurn;
+      expect(/Your tools are ([^.]*)\./.exec(next.system)?.[1]?.split(", ")).toEqual(expect.arrayContaining(["grant", "logs"]));
+      await end(next.n, { state: "done", reply: "Not yet." });
+    });
 
     it("a Game Master name set to words only (#326) runs with the narrator's tools as the Game Master's agent, wakes on no event, and set to stories starts quests", async () => {
       const { tell, claim, connect, end, store, desk, agents } = await inside();
@@ -4396,6 +4440,39 @@ describe("approvals: a risky action waits for a person", () => {
       };
       return { ...s, support, ticket, verified };
     }
+
+    it("a tool switched off for Support (#427): a plan that names it is refused when it is written, and a plan written before stops at that call", async () => {
+      const { ticket, support, verified, approvals, store, sent } = await desk();
+      const off = (names: string[]) => store.setSetting("agent.tools.off.support", names.length ? JSON.stringify(names) : undefined, "operator", new Date().toISOString());
+      const n = await verified();
+      await off(["grant"]);
+      const refused = "the tool grant is switched off for this agent on this server (Rules). Nothing was done, and it is not kept for approval";
+      expect(await ticket({ action: "plan", ticket: n, text: "Give it back.", calls: [GRANT] })).toBe(`error: the plan was not saved and nobody was asked. Call 1 (grant player=kira kind=static_item name=item_quest_datapad): ${refused}`);
+      expect(await store.approvals({})).toEqual([]);
+      expect((await store.getTicket(n))?.state).toBe("verified");
+      // what stays on is as before: a read, and the ticket itself
+      expect((await support("inspect", { player: "kira" })).isError).toBe(false);
+
+      // switched back on, the plan is written and a person approves it
+      await off([]);
+      const waits = await ticket({ action: "plan", ticket: n, text: "Give the quest's datapad back, once.", calls: [GRANT] });
+      const approval = Number(/approval (\d+)/.exec(waits)?.[1]);
+      expect((await approvals.approve(approval, "operator")).state).toBe("done");
+      expect((await store.getTicket(n))?.state).toBe("approved");
+
+      // switched off after the approval: the approved plan stops at that call, and nothing reaches the game
+      await off(["grant"]);
+      const stopped = await ticket({ action: "act", ticket: n });
+      expect(stopped).toContain(`call 1 of 1 (grant player=kira kind=static_item name=item_quest_datapad) failed, and the plan stops here. It answered: ${refused}`);
+      expect(sent("grant")).toEqual([]);
+      const entry = (await store.ticketEntries(n)).filter((e) => e.kind === "call").at(-1);
+      expect(JSON.parse(entry?.data ?? "{}")).toMatchObject({ tool: "grant", ok: false, result: `error: ${refused}` });
+
+      // back on: act makes the same call once more
+      await off([]);
+      expect(await ticket({ action: "act", ticket: n })).toMatch(/call 1 of 1 ran: grant player=kira kind=static_item name=item_quest_datapad/);
+      expect(sent("grant")).toHaveLength(1);
+    });
 
     it("a report of a lost quest item becomes a ticket, is fixed after a person's approval, and reads as a complete record", async () => {
       const { ticket, support, approvals, store, sent, log } = await desk();

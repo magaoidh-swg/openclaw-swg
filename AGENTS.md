@@ -62,7 +62,11 @@ One instance of the application serves one game server. A second server gets a s
    of the server, its settings and approvals, the turns) is `packages/core` (`roles.ts`,
    `modes.ts`, `mode-approvals.ts`, `desk.ts`), never copied into a driver. What a role may never
    do goes into `refusal` (`packages/core/roles.ts`) or the driver's `more` (it is asked before the
-   approval policy, so it is refused and not parked), never into the role's prompt.
+   approval policy, so it is refused and not parked), never into the role's prompt. Which of its
+   role's tools an agent has is a person's choice under the Custom profile, kept as what is taken
+   away (`packages/core/agent-tools.ts`, #427) and held in the same place, `roleView`: a tool that is
+   off is not offered, and a call to it is refused there. Anything that hands a role's tools to an
+   agent or runs a call for one goes through the role's view, or the choice does not hold for it.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
    map. A reward is the game's item, a creature the game's creature. Before building something
    new, find what the game already has (section 7) and drive that. Nothing is added to the

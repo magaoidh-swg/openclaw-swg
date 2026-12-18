@@ -28,6 +28,13 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`); who may reach it is `reach` on `/api/me` and
   `/api/setup` (the address list, the address seen), worded by `reachWords` (#419). A test stack with
   `SWG_MCP_WEB_ALLOW` set must list the address your browser is seen from (Settings shows it).
+  A new such control is counted and named in each of these, which say how many there are (nine since #427):
+  the header of `packages/web/again.ts` with its refusal for an open deployment and `openWebLine`,
+  `OWNER_CONTROLS` in `apps/web/src/lib/access.ts` (`packages/web/access.test.ts` counts them), the Glossary
+  words "Password, asked again" and "Declared private" in `words.ts`, the list `controls` in
+  `packages/web/again.test.ts` (one request for each, tried open, private and behind a password), the table
+  "What asks for the password again" in `docs/stack.md`, `SWG_MCP_WEB_ACTIONS` in `docs/mcp-server.md`, and
+  "Who can reach the web application" in `docs/design/game-master.md`.
 - **Every request that changes something is JSON from the page's own origin**, or the router refuses it
   before any route runs, in every access state (#415, `packages/core/same-origin.ts`; the Studio's
   `same_origin.py`). The page's `post` and `send` (`apps/web/src/lib/api.ts`) send the header; a request
