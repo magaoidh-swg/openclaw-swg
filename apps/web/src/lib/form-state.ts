@@ -1,0 +1,218 @@
+// A lore entry's form as it is held outside React (#433): the entry as the fields show it, and what the Writer
+// changed in it, newest last, so that each change can be taken back.
+//
+//   a person types          → typed    → the entry changes; nothing is remembered
+//   the Writer sets a value → written  → the entry changes; what it replaced is kept as a step
+//   Undo on a step          → undone   → what that step set is as it was before; what else was typed stays
+//   the entry is saved      → saved    → the steps are forgotten
+//
+// A step keeps only the parts of the entry it changed (a part is one field of the form, or one of the entry's
+// details by its name: `title`, `where`, `data.phases`). Taking a step back puts those parts back and leaves the
+// rest, so what a person typed elsewhere meanwhile is kept. A later step that set the same part is taken back with
+// it: its value was built on the one that goes.
+//
+// No React, no store and nothing that reads or writes: the store is form-store.ts. Tested in
+// packages/web/form-state.test.ts.
+import type { ArcOutcome, ArcPhase } from "./arc-fields";
+import { dataOf, detailsOf, type Details } from "./form-changes";
+import type { FormDraft } from "./lore-form";
+import { isRecord, tidy } from "./schema";
+import { scopeFor, takesScope } from "./scope";
+
+/** Where an entry applies, as the form holds it: `on` when the person chose "on these planets"; none ticked is everywhere. */
+export interface Where {
+  on: boolean;
+  planets: string[];
+}
+
+/** A lore entry as its form holds it. */
+export interface LoreDraft extends FormDraft {
+  where: Where;
+}
+
+export const EMPTY_DRAFT: LoreDraft = { kind: "theme", title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } };
+
+/** A date and time of the service's, as a datetime-local field holds it in the browser's own time. */
+export const toLocal = (iso?: string): string => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+/** A datetime-local field's value as the service takes it; nothing for an empty field. */
+export const fromLocal = (local: string): string | undefined => (local ? new Date(local).toISOString() : undefined);
+
+/** The form as a save, or the check that saves nothing, is sent it. Throws when an arc's details cannot be read. */
+export function entryOf(draft: LoreDraft, id?: string) {
+  const data = draft.kind === "arc" ? (draft.data.trim() ? (JSON.parse(draft.data) as unknown) : undefined) : tidy(detailsOf(draft.data));
+  const scope = draft.kind === "place" || draft.kind === "story" || !draft.where.on ? null : scopeFor(draft.where.planets);
+  return { id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends), scope };
+}
+
+// ---------------------------------------------------------------- the parts of an entry
+
+/** The fields of the form that are a part each. The entry's details are a part for each name they hold. */
+const FIELDS = ["title", "summary", "text", "starts", "ends", "where"] as const;
+
+/** Each part of the entry, as JSON text: two entries hold the same in a part when the texts are equal. */
+export function partsOf(draft: LoreDraft): Record<string, string> {
+  const parts: Record<string, string> = {};
+  for (const field of FIELDS) parts[field] = JSON.stringify(draft[field]);
+  for (const [key, value] of Object.entries(detailsOf(draft.data))) parts[`data.${key}`] = JSON.stringify(value);
+  return parts;
+}
+
+/** What a step keeps: each part it changed, as it was before. `null`: the entry's details did not hold it. */
+export type Kept = Record<string, string | null>;
+
+/** The parts in which `after` differs from `before`, as `before` holds them. */
+export function changedParts(before: LoreDraft, after: LoreDraft): Kept {
+  const was = partsOf(before);
+  const is = partsOf(after);
+  const kept: Kept = {};
+  for (const part of new Set([...Object.keys(was), ...Object.keys(is)])) {
+    if (was[part] !== is[part]) kept[part] = was[part] ?? null;
+  }
+  return kept;
+}
+
+/** The entry with these parts as they are kept; every other part as it is. */
+export function restored(draft: LoreDraft, kept: Kept): LoreDraft {
+  const next: Record<string, unknown> = { ...draft };
+  let details: Details | undefined;
+  for (const [part, value] of Object.entries(kept)) {
+    if (part.startsWith("data.")) {
+      details ??= { ...detailsOf(draft.data) };
+      if (value === null) delete details[part.slice(5)];
+      else details[part.slice(5)] = JSON.parse(value) as unknown;
+    } else if (value !== null) next[part] = JSON.parse(value) as unknown;
+  }
+  if (details) next.data = Object.keys(details).length ? dataOf(details) : "";
+  return next as unknown as LoreDraft;
+}
+
+// ---------------------------------------------------------------- the form, and what the Writer did in it
+
+/** One change the Writer made, or one it was refused. */
+export interface Step {
+  id: number;
+  /** The request of the person it belongs to: 1 for the first time they asked. */
+  turn: number;
+  /** What happened, in words for the person. */
+  line: string;
+  /** The parts it changed, as they were before. Empty for a change that was refused. */
+  kept: Kept;
+  refused: boolean;
+  undone: boolean;
+}
+
+export interface FormState {
+  draft: LoreDraft;
+  /** What the Writer did since the form was opened or saved, oldest first. */
+  steps: readonly Step[];
+  /** How many times the person asked the Writer. */
+  turn: number;
+}
+
+export const started = (draft: LoreDraft): FormState => ({ draft, steps: [], turn: 0 });
+
+/** A person changed fields of the form. */
+export const typed = (state: FormState, patch: Partial<LoreDraft>): FormState => ({ ...state, draft: { ...state.draft, ...patch } });
+
+/** The person asks the Writer: what it does from here on belongs to a new request. */
+export const asked = (state: FormState): FormState => ({ ...state, turn: state.turn + 1 });
+
+const nextId = (state: FormState): number => state.steps.reduce((most, step) => Math.max(most, step.id), 0) + 1;
+
+/** The Writer set values: the form is `next`, and what it replaced is kept. A call that changed nothing is still a step. */
+export function written(state: FormState, next: LoreDraft, line: string): FormState {
+  return { ...state, draft: next, steps: [...state.steps, { id: nextId(state), turn: state.turn, line, kept: changedParts(state.draft, next), refused: false, undone: false }] };
+}
+
+/** The Writer wanted to set values and was refused: the form is as it was, and the line says why. */
+export function refusedStep(state: FormState, line: string): FormState {
+  return { ...state, steps: [...state.steps, { id: nextId(state), turn: state.turn, line, kept: {}, refused: true, undone: false }] };
+}
+
+/** Can this step be taken back? */
+export const canUndo = (step: Step): boolean => !step.refused && !step.undone;
+
+/**
+ * The form with one step taken back: each part it changed is as it was before it. A later step that changed one of
+ * the same parts is taken back with it, and so on from that one. Everything else stays as it is now.
+ */
+export function undone(state: FormState, id: number): FormState {
+  const from = state.steps.findIndex((step) => step.id === id && canUndo(step));
+  if (from < 0) return state;
+  const kept: Kept = {};
+  const taken = new Set<number>();
+  for (const step of state.steps.slice(from)) {
+    if (!canUndo(step)) continue;
+    if (step.id !== id && !Object.keys(step.kept).some((part) => part in kept)) continue;
+    taken.add(step.id);
+    // the oldest of the steps taken back says what the part held before all of them
+    for (const [part, value] of Object.entries(step.kept)) if (!(part in kept)) kept[part] = value;
+  }
+  return { ...state, draft: restored(state.draft, kept), steps: state.steps.map((step) => (taken.has(step.id) ? { ...step, undone: true } : step)) };
+}
+
+/** The form with everything the Writer set in one request taken back (the newest request unless one is named). */
+export function undoneTurn(state: FormState, turn: number = state.turn): FormState {
+  let next = state;
+  // newest first: each takes back only what is still its own
+  for (const step of [...state.steps].reverse()) if (step.turn === turn && canUndo(step)) next = undone(next, step.id);
+  return next;
+}
+
+/** Is there anything of this request to take back? */
+export const canUndoTurn = (state: FormState, turn: number = state.turn): boolean => state.steps.some((step) => step.turn === turn && canUndo(step));
+
+/** The entry was saved: what the Writer did before is no longer taken back. */
+export const saved = (state: FormState): FormState => ({ ...state, steps: [] });
+
+// ---------------------------------------------------------------- the form read back
+
+const SHOWN = 600;
+const BRIEF = 240;
+const cut = (value: string, most: number): string => (value.length > most ? `${value.slice(0, most)}… (${value.length} characters)` : value);
+const words = (value: string, most: number = SHOWN): string => (value.trim() ? cut(value, most) : "(empty)");
+
+/** A value of the entry's details as the Writer reads it: exact, on one line, a long text cut. */
+function exact(value: unknown): string {
+  return JSON.stringify(value, (_key, held: unknown) => (typeof held === "string" ? cut(held, BRIEF) : held)) ?? "";
+}
+
+function phaseLines(phase: ArcPhase, i: number): string[] {
+  const { title, text, world, rewards, ...rules } = phase;
+  const lines = [`phase ${i + 1}: ${words(typeof title === "string" ? title : "", BRIEF)}`, `  text: ${words(typeof text === "string" ? text : "", BRIEF)}`];
+  if (Object.keys(rules).length) lines.push(`  ends and gives: ${exact(rules)}`);
+  lines.push(`  rewards: ${Array.isArray(rewards) && rewards.length ? exact(rewards) : "(none)"}`);
+  (Array.isArray(world) ? world : []).forEach((change, n) => lines.push(`  world change ${n + 1}: ${exact(change)}`));
+  if (!Array.isArray(world) || !world.length) lines.push("  world changes: (none)");
+  return lines;
+}
+
+/**
+ * The form as the Writer reads it: each field by its name with what it holds now, in the order of the form. A list
+ * is numbered from 1, as the form tools name its rows. A long text is cut: the Writer is shown the form, not sent it.
+ */
+export function readBack(draft: LoreDraft): Record<string, string> {
+  const out: Record<string, string> = { title: words(draft.title), summary: words(draft.summary), text: words(draft.text) };
+  if (takesScope(draft.kind)) out.planets = draft.where.on && draft.where.planets.length ? draft.where.planets.join(", ") : "(everywhere)";
+  const details = detailsOf(draft.data);
+  if (draft.kind === "event" || (draft.kind === "arc" && !isRecord(details.pattern))) {
+    out.starts = fromLocal(draft.starts) ?? "(none)";
+    out.ends = fromLocal(draft.ends) ?? "(none)";
+  }
+  const { phases, outcomes, quests, ...rest } = details;
+  if (draft.kind === "arc") {
+    out.phases = Array.isArray(phases) && phases.length ? (phases as ArcPhase[]).flatMap((phase, i) => phaseLines(isRecord(phase) ? (phase as unknown as ArcPhase) : { title: "", text: "" }, i)).join("\n") : "(none yet)";
+    out.outcomes = Array.isArray(outcomes) && outcomes.length ? (outcomes as ArcOutcome[]).map((o) => `${o.id}: ${o.label}`).join("; ") : "(none)";
+  } else {
+    if (phases !== undefined) rest.phases = phases;
+    if (outcomes !== undefined) rest.outcomes = outcomes;
+  }
+  if (draft.kind === "story") out.quests = Array.isArray(quests) && quests.length ? exact(quests) : "(none yet)";
+  else if (quests !== undefined) rest.quests = quests;
+  // a detail that carries the name of one of the form's fields is read back under a name of its own
+  for (const [key, value] of Object.entries(rest)) out[key in out ? `details.${key}` : key] = typeof value === "string" ? words(value) : exact(value);
+  return out;
+}
+
+/** The read-back as lines: "- title: The raids". */
+export const readBackLines = (draft: LoreDraft): string[] => Object.entries(readBack(draft)).map(([name, value]) => `- ${name}: ${value}`);

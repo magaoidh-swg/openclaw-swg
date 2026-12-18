@@ -18,6 +18,15 @@ a release gives that heading its version and starts an empty one.
   regions by id, as before.
 - Nothing changes in the game: no bridge verb, no script. No store migration.
 
+### The lore form's state is held in one place (#433, step 4)
+
+Nothing a person sees changes. The lore form's fields were the state of one component, and an arc's
+phases, rewards and world changes were rewritten inside each editor. They are now held in a store
+outside React (`apps/web/src/lib/form-store.ts`), and every change is a function that a test calls
+(`form-changes.ts`, `form-state.ts`): a button of the form and a form tool of the Writer's go through
+the same one. What the Writer set is kept as steps, each with the parts of the entry it changed, so
+one can be taken back without losing what was typed elsewhere. No store migration, no game change.
+
 ### The arc form asks the switch "Reward caps and budgets" (#456)
 
 - On a server whose rules turn the reward caps and budgets off (the Developer profile, or a Custom one with
