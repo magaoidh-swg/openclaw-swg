@@ -50,7 +50,10 @@ ratio (`newsnet_terminal.java:21-44, 64-81`). The ratio comes from two objvars o
 
 It reads **no datatable**. `dsrc/script/systems/news_net/` holds only a `read.me`. The terminal's
 "bark" never fires in this code base: it sends itself `barkForAttention`, but the handler is named
-`factionBaseUnitRefund` (`newsnet_terminal.java:125-136`).
+`factionBaseUnitRefund` (`newsnet_terminal.java:125-136`). Its `chat.chat` would likely be dropped
+too: only a creature has a command queue (`src/engine/server/library/serverGame/src/shared/object/CreatureObject.cpp:767`;
+*unverified* that nothing else adds one to a terminal). Where a call-out would sit in the domain
+model is [D6](../design/domain.md#d6-the-games-own-systems-that-the-content-does-not-drive-yet-where-each-sits-in-the-model) (#395).
 
 **How much it holds.** 27 headlines (3 planet sets x 9 ratings) and 3 window titles, one shown at a
 time, chosen by the war score. They live in the compiled string file `gcw`. There is no list, no
@@ -75,6 +78,11 @@ headline shows as before (`gm_news.java:26-36`). The bridge verb `news` sets or 
 | Storage in the game | script variables `gm_news.text`, `gm_news.title` on the planet object: memory only, gone with a restart | `gm_news.java:22-24` |
 | Storage with us | the headlines table of the game master's database | `packages/core/news.ts`, `packages/core/store.ts` |
 | Resend | when the edition changed, after a game restart, and every ten minutes | `drivers/swg-source/gm.ts:406, 2987-3040` |
+
+**Not saved, by decision** (#394, the owner's direction of 2026-12-17): the edition stays in memory
+and is sent again. With the game master off the terminals show the game's own headline: the
+service is to clear the edition by each planet's state when it stops, when a planet is switched
+off and once when it starts (domain model, D6). A saved objvar would outlive the game master.
 
 The `news` tool (`drivers/swg-source/tools.ts:1430`) reads editions, adds a headline (waits for
 a person's approval), removes one, and sets the login message, which is a different game mechanism:
@@ -310,6 +318,18 @@ they were.
 | `domain_in_game` | Which bridge verb and which game system each entity drives, and what the game reports back |
 | `domain_told` | Which of the three reads (`lore`, `situation`, a character that answers by itself) tells an agent of each entity, and how much of it |
 | `domain_loop` | One arc from a draft to what players did and round again, each step marked a rule, a model or a person |
+| `domain_game_systems` | Six game systems the content does not drive yet, and the entity each would belong to (grey dashed: proposed, not built) |
+
+**Where six systems not used yet would sit** (proposed, [D6](../design/domain.md#d6-the-games-own-systems-that-the-content-does-not-drive-yet-where-each-sits-in-the-model); nothing of it is built):
+
+| Game system | Entity of the model | Issue |
+|---|---|---|
+| Theaters (engine set pieces) | A world change of kind `theater` | #398 |
+| Treasure maps | A reward of kind `treasure_map` (a phase's, a story quest's) | #400 |
+| NPC conversation window | A cast entry's greeting and topics | #397 |
+| Countdown bar | The last hour of a phase that ends by `days` | #396 |
+| NewsNet call-out | A headline's edition: a new headline | #395 |
+| NewsNet fallback | A headline's edition: cleared when the game master is off | #394 |
 
 **What the lore drives for everyone** (the element `game.zone.world`, added for these views):
 
@@ -333,9 +353,9 @@ running arc, write a line of its ledger.
 | System | What it would give | Proof it exists |
 |---|---|---|
 | **Storyteller** | The game's own event kit: tokens that place props, NPCs (with difficulty), visual effects and whole theaters, with an invitation terminal. 1,737 tokens | `dsrc/script/systems/storyteller/` (20 scripts), `dsrc/script/library/storyteller.java`, `dsrc/datatables/item/master_item/storyteller_item.tab` |
-| **Theaters** | A table of objects placed as one set piece, instead of placing objects one by one with `world` | `dsrc/script/library/theater.java`, `dsrc/datatables/theater/` |
-| **NPC conversation windows** | A proper dialogue with answer buttons on a scene's NPC, instead of spatial chat and `ask` windows | `dsrc/script/base_class.java:13346-13402`, `dsrc/script/library/conversation.java`, 1,397 scripts in `dsrc/script/conversation/` |
-| **SUI table, transfer, countdown bar** | A ledger or scoreboard window; a "how many" slider; a visible timer on a timed step | `dsrc/script/library/sui.java:58, 104, 165`; a countdown is used at `dsrc/script/player/player_saga_quest.java:239` |
+| **Theaters** | A table of objects placed as one set piece, instead of placing objects one by one with `world`: a world change of kind `theater` in the domain model (D6, #398). The engine's theaters (`createTheater`) are meant; the script-side camps of `library/theater.java` are reached already through a lair type | `dsrc/script/base_class.java:6816-6817`, `dsrc/datatables/theater/event_perk/`, `dsrc/datatables/event_perk/perk_data.tab:36-96` |
+| **NPC conversation windows** | A proper dialogue with answer buttons on a scene's NPC, instead of spatial chat and `ask` windows: a cast entry's greeting and topics in the domain model (D6, #397) | `dsrc/script/base_class.java:13346-13402`, `dsrc/script/library/conversation.java`, 1,397 scripts in `dsrc/script/conversation/` |
+| **SUI table, transfer, countdown bar** | A ledger or scoreboard window; a "how many" slider; a visible timer: the last hour of a phase that ends by `days` in the domain model (D6, #396) | `dsrc/script/library/sui.java:58, 104, 165`; a countdown is used at `dsrc/script/player/player_saga_quest.java:239` |
 | **Ground quest engine as a target** | Signals: an agent could wake a `wait_for_signal` task of a shipped quest (`groundquests.sendSignal`) and so steer the 1,699 shipped quests, not only grant and complete them | `dsrc/script/library/groundquests.java:464-482` |
 | **Quest task types Chronicles lacks** | Escort, timer, wave events, encounter, give item, talk to NPC exist only for ground quests | `dsrc/script/quest/task/ground/` (41 scripts) |
 | **Chronicles perform and retrieve relics** | Two relic kinds the `chronicle` verb refuses today | `pgc_quests.java:47, 51`; refusal at `gm_bridge_player.java:1783-1785` |
@@ -343,8 +363,7 @@ running arc, write a line of its ledger.
 | **Loot tables** | A reward rolled from the game's own loot, instead of a named item | `dsrc/datatables/loot/` (538 tables), `dsrc/script/library/loot.java` |
 | **Quest reward window with a choice** | "Pick one of these" rewards (the `QUEST_REWARD_EXCLUSIVE_LOOT_NAME` columns) | `dsrc/script/library/groundquests.java:113-121` |
 | **Space quests** | 1,013 quest tables no tool reads or grants | `shared/datatables/questlist/spacequest/` |
-| **NewsNet barker** | The terminal calling out "extra, extra" when there is news; the game's handler is misnamed and never runs, so `gm_news` could do it | `newsnet_terminal.java:125-136` |
-| **A saved edition** | The edition is in memory and resent; the login message shows a saved objvar on a planet object works | `gm_bridge.java:299-339` against `gm_news.java:22-24` |
+| **NewsNet barker** | The terminal calling out "extra, extra" when there is news; the game's handler is misnamed and never runs, so `gm_news` could do it, once for each new headline (D6, #395) | `newsnet_terminal.java:125-136` |
 
 ## Not verified
 
