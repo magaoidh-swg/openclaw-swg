@@ -1,5 +1,16 @@
 // The Model use page's words about prices, from the price list it is given: nothing here is
 // written for one release of the list (issue #303).
+import { effortWord } from "./composer-choice";
+
+/**
+ * The lines of "By model" as the page draws them (#505): a row for each model and effort that was used, with the
+ * effort beside the model as the Studio's composer writes it ("anthropic claude-sonnet-5-5 · High"). The provider's
+ * own effort reads as "Default". A line from a Studio that names no effort keeps its label.
+ */
+export function byModelAndEffort<L extends { label: string }>(lines: ReadonlyArray<L & { provider?: string; model?: string; effort?: string }>): Array<Omit<L, "provider" | "model" | "effort">> {
+  // no import of the page's types: this file is tested as it is, outside the web application's own paths
+  return lines.map(({ provider: _provider, model: _model, effort, ...line }) => (effort ? { ...line, label: `${line.label} · ${effortWord(effort)}` } : line));
+}
 
 /** Providers that bill by the token. A model on your own machine costs nothing per token; an OpenAI-compatible server's price is not known. */
 export const BILLED: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI" };

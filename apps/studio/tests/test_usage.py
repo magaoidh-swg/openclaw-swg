@@ -155,9 +155,62 @@ def test_a_model_is_priced_by_its_family_and_an_unknown_one_is_not_guessed() -> 
     assert price_of("ollama", "qwen3:14b") == FREE
 
 
-def row(day: date, job: str, provider: str, model: str, name: str | None = None, **numbers: int) -> Sum:
+def row(
+    day: date, job: str, provider: str, model: str, name: str | None = None, effort: str = "default", **numbers: int
+) -> Sum:
     base = {"calls": 1, "failures": 0, "requests": 1, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
-    return Sum(day=day, job=job, provider=provider, model=model, name=name, seconds=1.0, **{**base, **numbers})
+    return Sum(
+        day=day, job=job, provider=provider, model=model, name=name, effort=effort, seconds=1.0, **{**base, **numbers}
+    )
+
+
+def test_a_model_has_a_line_for_each_effort_it_ran_at() -> None:
+    """#505: effort changes what a call costs, so the page can say which effort the calls were made at."""
+    day = date(2026, 12, 18)
+    sonnet = ("anthropic", "claude-sonnet-5-5")
+    low = row(day, "chat", *sonnet, effort="low", calls=3, requests=4, input=30_000, output=900)
+    high = row(day, "chat", *sonnet, effort="high", calls=1, failures=1, requests=2, input=10_000, output=4_000)
+    # a job at the provider's own effort, and a second job at an effort the chat also ran at
+    rest = [
+        row(day, "voice", "anthropic", "claude-haiku-5-5", calls=7, input=700, output=70),
+        row(day, "story", *sonnet, effort="high", calls=2, requests=6, input=40_000, output=8_000),
+    ]
+    use = summarise([low, high, *rest], [day], [], {})
+    lines = {line.key: line for line in use.by_model}
+    assert set(lines) == {
+        "anthropic/claude-sonnet-5-5@low",
+        "anthropic/claude-sonnet-5-5@high",
+        "anthropic/claude-haiku-5-5@default",
+    }
+    at_low, at_high = lines["anthropic/claude-sonnet-5-5@low"], lines["anthropic/claude-sonnet-5-5@high"]
+    assert (at_low.provider, at_low.model, at_low.effort, at_low.label) == (
+        *sonnet,
+        "low",
+        "anthropic claude-sonnet-5-5",
+    )
+    assert (at_low.calls, at_low.requests, at_low.input, at_low.output) == (3, 4, 30_000, 900)
+    # the two jobs that ran at high are one line
+    assert (at_high.calls, at_high.failures, at_high.requests, at_high.input, at_high.output) == (
+        3,
+        1,
+        8,
+        50_000,
+        12_000,
+    )
+    assert lines["anthropic/claude-haiku-5-5@default"].effort == "default"
+
+    # the lines of one model add up to the line it had before efforts were told apart
+    one = summarise([r.model_copy(update={"effort": "default"}) for r in (low, high, *rest)], [day], [], {})
+    old = next(line for line in one.by_model if line.model == "claude-sonnet-5-5")
+    assert old.key == "anthropic/claude-sonnet-5-5@default"
+    for field in ("calls", "failures", "requests", "input", "output", "cache_read", "cache_write", "seconds"):
+        assert getattr(at_low, field) + getattr(at_high, field) == getattr(old, field), field
+    assert at_low.cost is not None and at_high.cost is not None
+    assert at_low.cost + at_high.cost == pytest.approx(old.cost)
+    # and nothing else of the page counts a call twice for it
+    assert (use.total.calls, one.total.calls) == (13, 13)
+    assert use.total.cost == pytest.approx(one.total.cost)
+    assert [(line.key, line.calls) for line in use.by_job] == [(line.key, line.calls) for line in one.by_job]
 
 
 def test_the_runners_turns_are_added_up_by_the_name_they_answered_for() -> None:
@@ -222,7 +275,7 @@ def test_use_is_added_up_by_day_by_job_and_by_model() -> None:
     assert (voice.calls, voice.cost, voice.priced) == (43, 0, "part")
 
     by_model = {line.key: line for line in use.by_model}
-    assert by_model["ollama/qwen3:14b"].priced == "free"
+    assert by_model["ollama/qwen3:14b@default"].priced == "free"
     # a job that ran only on the owner's machine is free too, and a day with both kinds is not
     only_local = summarise(rows[1:2], days, [], {})
     assert (only_local.by_job[0].priced, only_local.by_day[1].priced, only_local.total.priced) == (
@@ -231,9 +284,9 @@ def test_use_is_added_up_by_day_by_job_and_by_model() -> None:
         "free",
     )
     assert use.by_day[1].priced == "known"
-    assert by_model["ollama/qwen3:14b"].cost == 0
-    assert by_model["openai/gpt-anything"].priced == "unknown"
-    assert by_model["openai/gpt-anything"].cost is None
+    assert by_model["ollama/qwen3:14b@default"].cost == 0
+    assert by_model["openai/gpt-anything@default"].priced == "unknown"
+    assert by_model["openai/gpt-anything@default"].cost is None
     assert [(u.provider, u.model, u.calls) for u in use.unknown] == [("openai", "gpt-anything", 3)]
     assert "OpenAI" in use.unknown[0].why
     # the day with only an unpriced model shows no cost, not a zero
@@ -391,7 +444,13 @@ async def test_every_run_is_kept_with_its_tokens_and_never_its_words(
         at=datetime.now(UTC) - timedelta(days=40),
     )
     assert "arc" not in [line["key"] for line in (await client.get("/studio/usage?days=30")).json()["by_job"]]
-    assert "arc" in [line["key"] for line in (await client.get("/studio/usage?days=90")).json()["by_job"]]
+    wide = (await client.get("/studio/usage?days=90")).json()
+    assert "arc" in [line["key"] for line in wide["by_job"]]
+    # by model and effort, as the database adds them up (#505): the arc ran at high, everything else at the default
+    assert {(line["key"], line["effort"]) for line in wide["by_model"]} == {
+        ("ollama/qwen3:14b@default", "default"),
+        ("anthropic/claude-opus-5-5@high", "high"),
+    }
 
 
 @needs_database

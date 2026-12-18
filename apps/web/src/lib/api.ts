@@ -290,6 +290,9 @@ export interface UseLine {
   unpriced_calls: number;
 }
 
+/** The runs of one model at one effort (#505). `effort` is as the Studio stored it: "default" is the provider's own. */
+export type ModelUseLine = UseLine & { provider?: string; model?: string; effort?: string };
+
 /** A job whose newest runs all failed. */
 export interface FailingJob {
   job: string;
@@ -305,7 +308,8 @@ export interface ModelUse {
   total: UseLine;
   by_day: UseLine[];
   by_job: UseLine[];
-  by_model: UseLine[];
+  /** A line for each model and effort that was used (#505). A Studio before 0.55 has one line a model, with no effort. */
+  by_model: ModelUseLine[];
   /** The runner's turns by the in-game name they answered for: the page adds them up by agent (#328). Absent from an older Studio. */
   by_name?: UseLine[];
   /** The same by name and model (#363): which model each agent answered on. Absent from a Studio before 0.45. */
