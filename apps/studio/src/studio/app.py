@@ -39,7 +39,7 @@ from studio.agent import (
 )
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import RUNNER_KEY_SHARED, Settings, runner_key_shared, runner_secret
-from studio.db import FORM_PART, Conversation, Database, Message
+from studio.db import Conversation, Database, Message
 from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
 from studio.forms import (
     FORM_ASK_KEPT,
@@ -1241,7 +1241,12 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
                 choice = picked(settings, vault, body.choice, (await stored(db))[1])
             except ValueError as error:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-            await db.choose_for_conversation(conversation.id, body.choice.model_dump(mode="json"))
+            # The conversation keeps what the person chose in the composer. A form of something else (a story's, an
+            # arc's) says what is made only while it is open: its turn runs on that choice and the conversation still
+            # holds the person's, which the composer goes back to when the form has gone (#481).
+            making = (conversation.choice or {}).get("job", "chat")
+            if body.form is None or body.choice.job == making:
+                await db.choose_for_conversation(conversation.id, body.choice.model_dump(mode="json"))
         # The stored conversation is the history the agent reads, not what the browser sent.
         earlier = await db.messages(conversation.id, settings.history_limit)
         history = [
@@ -1251,13 +1256,11 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             )
             for message in earlier
         ]
-        # an ask from a form's box is marked as one: a conversation of such asks only is not listed (#480)
-        from_form: list[JsonValue] = (
-            [FORM_PART | {"kind": body.form.kind}] if page_tools and body.form is not None else []
-        )
-        await db.add_message(conversation.id, "user", prompt, from_form)
-        if from_form:
-            # the forms' own housekeeping: nobody sees these conversations, so nobody would ever delete one
+        # An ask that comes with a form is a turn of the person's one conversation, like any other (#481): it is
+        # stored as theirs. The conversations a form's box made for itself before that are marked (FORM_PART, #480),
+        # nobody sees them and so nobody would delete one: the next ask from a form removes those a day old.
+        await db.add_message(conversation.id, "user", prompt, [])
+        if page_tools and body.form is not None:
             await db.forget_form_asks(datetime.now(UTC) - FORM_ASK_KEPT)
         if not earlier:
             await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])

@@ -172,7 +172,7 @@ export function SetupPage() {
             settings && !studioDown ? (
               <>
                 <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Agents page.</p>
-                <div className="grid gap-3 lg:grid-cols-2">
+                <div className="grid gap-3 @min-[49rem]/main:grid-cols-2">
                   {settings.providers
                     .filter((p) => p.id === "anthropic" || p.id === "xai")
                     .map((p) => (
