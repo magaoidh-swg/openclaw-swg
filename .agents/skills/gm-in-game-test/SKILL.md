@@ -52,8 +52,17 @@ evidence.
   restart" restarted a live galaxy: a backup had just finished and nobody was online, which were
   the tool's only two conditions ([changelog](../../../docs/history/CHANGELOG.md), server 0.5.2).
   A guard is tested in code.
-- **The game is restarted only with nobody online and after a backup**, by the owner or at the
-  owner's word. A test never needs a restart of a game with players.
+- **The game is restarted only with nobody online and after a backup**, and only when a release
+  needs it. A test never needs a restart of a game with players.
+- **What a check makes on a deployed server is removed by its own id, and nothing else is
+  touched.** When an issue's "done when" asks for a sight on the deployed server that leaves a
+  record (one Studio conversation, for the Writer's thinking), count what is there before, make
+  the one thing, and remove it through the page by its full name (`Delete <its title>`), then
+  count again. A script that pressed "the delete button" a second time, taking it for a
+  confirmation, deleted the only other conversation on a deployed Studio; it was put back from
+  the backup taken before the deploy. The page's `DELETE` route answers 403 to a request that
+  is not the page's own, so a script cannot use it. Take the backup before the first check, not
+  only before the deploy.
 - **Do not explore with `eval`.** A datatable call on the wrong file stopped a planet's game
   server ([why](../../../docs/knowledge/bad-input-stops-the-process.md)). Read files.
 - **Nothing that names a real server or player leaves the test**: no address, no server name, no
