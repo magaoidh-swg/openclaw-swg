@@ -24,6 +24,7 @@ import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type Tool
 import { TURN_TOKEN_PREFIX } from "./turns.js";
 import { REVIEW_TOKEN_PREFIX, REVIEWER } from "./review.js";
 import { crossSite, keyedPath } from "./same-origin.js";
+import { NOT_A_PROXY, NOT_SERVED, seenFrom, type Reach } from "./reach.js";
 
 export interface McpOptions {
   name: string;
@@ -85,6 +86,11 @@ export interface HttpOptions {
    * from this web application's own page as JSON (same-origin.ts, #415). Every other path is held to it.
    */
   keyed?: readonly string[];
+  /**
+   * Who may reach the web application (reach.ts, #419): asked before any route of `web` but `keyed`,
+   * with the TCP peer and the forwarded address. A client outside SWG_MCP_WEB_ALLOW gets 403.
+   */
+  reach?: Reach;
   /** Further tokens, each with its own view of the server (fewer tools, its own instructions and prompt). */
   roles?: ReadonlyArray<{ name: string; token: string; options: McpOptions }>;
   /**
@@ -353,8 +359,15 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     const path = (req.url ?? "").split("?")[0];
     if (path === HEALTH_PATH) return plain(res, 200, "ok\n");
     if (path !== MCP_PATH) {
+      const own = keyedPath(path ?? "", http.keyed ?? []);
+      // Before any route: who may reach the web application at all (#419), and the address judged.
+      if (http.reach && !own) {
+        const verdict = await http.reach(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
+        if (!verdict.ok) return plain(res, 403, verdict.forged ? NOT_A_PROXY(verdict.client) : NOT_SERVED(verdict.client), { "cache-control": "no-store" });
+        seenFrom.set(req, verdict);
+      }
       // Before any route: a request that changes something comes from the web application's own page (#415).
-      const refused = keyedPath(path ?? "", http.keyed ?? []) ? undefined : crossSite({ method: req.method, host: req.headers.host, origin: req.headers.origin, "sec-fetch-site": header(req, "sec-fetch-site"), "content-type": req.headers["content-type"] });
+      const refused = own ? undefined : crossSite({ method: req.method, host: req.headers.host, origin: req.headers.origin, "sec-fetch-site": header(req, "sec-fetch-site"), "content-type": req.headers["content-type"] });
       if (refused) return void res.writeHead(403, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify({ error: refused, crossSite: true }));
       if (http.web && (await http.web(req, res, path ?? ""))) return;
       return plain(res, 404, "not found\n");

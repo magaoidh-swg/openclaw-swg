@@ -82,8 +82,23 @@ export const openWebLine =
 export const privateWebLine =
   "the web application is declared PRIVATE (SWG_MCP_WEB=private): it has no password, and whoever reaches its port can do everything the owner can there, a Developer key, a looser ruleset, a prompt version made live and a provider's key included. Set it only when nobody but the owner can reach that port; otherwise set SWG_MCP_WEB_PASSWORD instead";
 
+/** The warning at start when a private web application has no allow list (#419): the declaration is then held by nothing. */
+export const privateNoAllowLine =
+  "WARNING: the web application is declared PRIVATE with no SWG_MCP_WEB_ALLOW: every machine and container that can connect to its port is treated as the owner, a Developer key included. Set SWG_MCP_WEB_ALLOW to the addresses the owner uses (for example 192.168.1.0/24), with SWG_MCP_WEB_PROXIES naming this stack's web and studio containers";
+
+/** The line at start when the web application is served to listed addresses only (#419). */
+export const allowLine = (allow: readonly string[], proxies: readonly string[]): string =>
+  `the web application (its pages, /api and /studio) is served only to SWG_MCP_WEB_ALLOW: ${allow.join(", ")}; the address forwarded is read from ${proxies.length ? proxies.join(", ") : "no proxy (SWG_MCP_WEB_PROXIES=none)"} and from nobody else. /mcp, /healthz and /runner are not covered`;
+
 /** The service's lines at start about its web application, the same for every driver. */
-export function webStartLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean }): string[] {
+export function webStartLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean; allow?: readonly string[]; proxies?: readonly string[] }): string[] {
+  const lines = webLines(web);
+  if (!web.on) return lines;
+  if (web.allow?.length) return [...lines, allowLine(web.allow, web.proxies ?? [])];
+  return web.declaredPrivate && !web.password ? [...lines, privateNoAllowLine] : lines;
+}
+
+function webLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean }): string[] {
   if (!web.on) return ["data API (/api): off (set SWG_MCP_WEB_PASSWORD; SWG_MCP_WEB=private when only the owner can reach it; or SWG_MCP_WEB=open on a trusted network)"];
   const how = web.password ? "on, behind the operator password" : web.declaredPrivate ? "on, declared PRIVATE: no sign-in, only the owner can reach it" : "on, OPEN: no sign-in";
   const first = `data API (/api): ${how}; the operator's actions (running tools from the web application): ${web.actions ? "on" : "off"}`;

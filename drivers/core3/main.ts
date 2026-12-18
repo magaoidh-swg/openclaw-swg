@@ -25,6 +25,8 @@ import { withModeApprovals } from "../../packages/core/mode-approvals.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "../../packages/core/modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { webStartLines } from "../../packages/web/again.js";
+import { createReach } from "../../packages/core/reach.js";
+import { lookup } from "node:dns/promises";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
 import { createTurnDesk, RUNNER_PATH, runnerRoutes, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
@@ -215,7 +217,7 @@ async function main(): Promise<void> {
     void desk.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] turns: ${e instanceof Error ? e.message : String(e)}`));
   }, 60_000).unref();
   // The web application: the same data API as every driver. What it shows is what these tools make possible.
-  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
+  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions, allow: webAllow, proxies: webProxies } = webEnv(env, (file) => readFileSync(file, "utf8"));
   const game = createServer(settings, docker);
   let runs = 0;
   const web = webOn
@@ -223,6 +225,7 @@ async function main(): Promise<void> {
         driver: "core3",
         password: webPassword,
         declaredPrivate: webPrivate,
+        ...(webAllow ? { allow: webAllow.entries } : {}),
         store,
         info: async () => ({
           version: VERSION,
@@ -270,7 +273,7 @@ async function main(): Promise<void> {
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes, keyed: [RUNNER_PATH] });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes, keyed: [RUNNER_PATH], ...(web ? { reach: createReach({ allow: webAllow, proxies: webProxies, resolve: async (name) => (await lookup(name, { all: true })).map((a) => a.address), warn: (line) => console.error(`[swg-gamemaster] ${line}`) }) } : {}) });
   // The staff's tells and mail to the agent's name: kept, routed by the names table, and answered here when the name is.
   if (settings.tellIntake !== "off") {
     if (!chat) console.error("[swg-gamemaster] tellIntake is on, but the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN): the inbox is not read");
@@ -288,7 +291,7 @@ async function main(): Promise<void> {
       console.error(`[swg-gamemaster] reading the game's agent inbox (${settings.tellIntake}): another reader of the same inbox would lose messages`);
     }
   }
-  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions })) console.error(`[swg-gamemaster] ${line}`);
+  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions, ...(webAllow ? { allow: webAllow.entries } : {}), proxies: webProxies })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

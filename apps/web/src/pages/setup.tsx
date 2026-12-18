@@ -17,7 +17,8 @@ import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup"
 import { cn } from "@/lib/utils";
 import { teamTitle } from "@/lib/team";
 import { NameForm } from "@/pages/names";
-import { ACCESS_WORDS, accessOf, type WebAccess } from "@/lib/access";
+import { ACCESS_WORDS, accessOf, reachWords, type Reach, type WebAccess } from "@/lib/access";
+import { ReachNotes } from "@/components/reach-notes";
 import { Choice } from "@/pages/rules";
 import { ProviderCard } from "@/pages/settings";
 
@@ -29,6 +30,8 @@ interface SetupView {
   open: boolean;
   /** How this web application is reached (#386). */
   access?: WebAccess;
+  /** Who may reach it (#419): the address list and the address this page was seen from. */
+  reach?: Reach;
 }
 
 /** Whether the first page opens the setup: undefined until the service has said. */
@@ -64,7 +67,7 @@ function StepCard({ n, title, done, now, open, onOpen, children }: { n: number; 
 }
 
 /** Who can reach this web application (#386), before the steps: what it lets this page do, and the three ways it can be set. */
-function AccessCard({ access }: { access: WebAccess | undefined }) {
+function AccessCard({ access, reach }: { access: WebAccess | undefined; reach?: Reach }) {
   if (!access) return null;
   const now = ACCESS_WORDS[access];
   return (
@@ -76,6 +79,7 @@ function AccessCard({ access }: { access: WebAccess | undefined }) {
         <CardDescription>{now.means}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-1 text-sm text-muted-foreground">
+        <ReachNotes words={reachWords(access, reach)} />
         <p>The person who runs this application chooses one of three in its configuration; no page changes it:</p>
         <ul className="list-disc pl-5">
           <li>
@@ -133,7 +137,7 @@ export function SetupPage() {
       title="Set this server up"
       hint="Five steps from a new installation to an agent that answers a player in game. Each says what is true on this server now; a step that is done is marked so, and every one of them can be changed later on its own page."
     >
-      <AccessCard access={accessOf(view.data)} />
+      <AccessCard access={accessOf(view.data)} reach={view.data?.reach} />
       {steps.map((s, i) => (
         <StepCard key={s.id} n={i + 1} title={s.title} done={s.done} now={s.now} open={open === s.id} onOpen={() => setOpened(s.id)}>
           {s.id === "game" ? (

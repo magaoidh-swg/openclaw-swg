@@ -47,6 +47,8 @@ import { onlyLooks } from "./changes.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { webStartLines } from "../../packages/web/again.js";
+import { createReach } from "../../packages/core/reach.js";
+import { lookup } from "node:dns/promises";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
@@ -292,13 +294,14 @@ async function main(): Promise<void> {
   // Made at the start, so the Team page and the log have them from the first request.
   void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // The web application: the same store, read by a signed-in operator.
-  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
+  const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions, allow: webAllow, proxies: webProxies } = webEnv(env, (file) => readFileSync(file, "utf8"));
   let runs = 0;
   const web = webOn
     ? createWeb({
         driver: "swg-source",
         password: webPassword || undefined,
         declaredPrivate: webPrivate,
+        ...(webAllow ? { allow: webAllow.entries } : {}),
         store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
         info: async () => ({
           version: VERSION,
@@ -412,7 +415,7 @@ async function main(): Promise<void> {
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes, keyed: [RUNNER_PATH] });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes, keyed: [RUNNER_PATH], ...(web ? { reach: createReach({ allow: webAllow, proxies: webProxies, resolve: async (name) => (await lookup(name, { all: true })).map((a) => a.address), warn: (line) => console.error(`[swg-gamemaster] ${line}`) }) } : {}) });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.
@@ -494,7 +497,7 @@ async function main(): Promise<void> {
       .catch(() => undefined);
   void tick();
   setInterval(() => void tick(), 60_000).unref();
-  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions })) console.error(`[swg-gamemaster] ${line}`);
+  for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions, ...(webAllow ? { allow: webAllow.entries } : {}), proxies: webProxies })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp; developer (the main token, ${options.tools.length} tools)${roles.length ? `; other roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

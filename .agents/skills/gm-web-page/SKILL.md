@@ -25,7 +25,9 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   `asked` lets it go on with no password only when the request is JSON (`content-type: application/json`, which
   the page sends): a test of such a control sends that header, and one without it is refused (#386). A page
   that says what the web application does without a password reads `access` (`password`, `private`, `open`)
-  and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`).
+  and words it with `ACCESS_WORDS` (`apps/web/src/lib/access.ts`); who may reach it is `reach` on `/api/me` and
+  `/api/setup` (the address list, the address seen), worded by `reachWords` (#419). A test stack with
+  `SWG_MCP_WEB_ALLOW` set must list the address your browser is seen from (Settings shows it).
 - **Every request that changes something is JSON from the page's own origin**, or the router refuses it
   before any route runs, in every access state (#415, `packages/core/same-origin.ts`; the Studio's
   `same_origin.py`). The page's `post` and `send` (`apps/web/src/lib/api.ts`) send the header; a request

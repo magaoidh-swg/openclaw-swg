@@ -49,6 +49,7 @@ import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, 
 import { TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
 import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "../core/setup.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
+import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
@@ -173,9 +174,11 @@ export const WEB_PASSWORD_MIN = 12;
  * driver: SWG_MCP_WEB_PASSWORD (or _FILE) for the operator's sign-in, SWG_MCP_WEB=open for none,
  * SWG_MCP_WEB=private for none on a web application only the owner can reach (#386: the controls an
  * open one refuses go on), SWG_MCP_WEB_ACTIONS=on|off for running tools from the pages (on with a
- * password or private unless set). `on` false: the data API is not served. Throws with what is wrong.
+ * password or private unless set). `on` false: the data API is not served. SWG_MCP_WEB_ALLOW: the client
+ * addresses the web application is served to (#419, packages/core/reach.ts), with SWG_MCP_WEB_PROXIES, the
+ * stack's own containers whose forwarded address is read (`none`: no proxy). Throws with what is wrong.
  */
-export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; declaredPrivate: boolean; actions: boolean } {
+export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; declaredPrivate: boolean; actions: boolean; allow?: AllowList; proxies: string[] } {
   const password = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFile(env.SWG_MCP_WEB_PASSWORD_FILE).trim() : undefined);
   if (password !== undefined && password.length < WEB_PASSWORD_MIN) throw new Error(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
   const web = env.SWG_MCP_WEB?.trim().toLowerCase();
@@ -185,7 +188,13 @@ export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => strin
     throw new Error("SWG_MCP_WEB=private and SWG_MCP_WEB_PASSWORD are both set: choose one. With a password the owner already has every control, asked for it again; private is for a web application with no password that only the owner can reach");
   const setting = env.SWG_MCP_WEB_ACTIONS?.trim().toLowerCase();
   if (setting && setting !== "on" && setting !== "off") throw new Error("SWG_MCP_WEB_ACTIONS must be on or off");
-  return { on: !!password || open || declaredPrivate, ...(password ? { password } : {}), declaredPrivate, actions: setting ? setting === "on" : !!password || declaredPrivate };
+  const allow = parseAllow(env.SWG_MCP_WEB_ALLOW);
+  const proxies = parseProxies(env.SWG_MCP_WEB_PROXIES);
+  if (allow && proxies === undefined)
+    throw new Error(
+      "SWG_MCP_WEB_ALLOW is set without SWG_MCP_WEB_PROXIES: name this stack's own containers that pass a person's request on (the web container and the Studio, web,studio in the compose example), so that the address they forward is read from them and from nobody else; or none when people reach this service's port directly",
+    );
+  return { on: !!password || open || declaredPrivate, ...(password ? { password } : {}), declaredPrivate, actions: setting ? setting === "on" : !!password || declaredPrivate, ...(allow ? { allow } : {}), proxies: proxies ?? [] };
 }
 const SESSION_COOKIE = "gm_session";
 const SESSION_MS = 12 * 60 * 60 * 1000;
@@ -288,6 +297,8 @@ export interface WebOptions {
    * (`SWG_MCP_WEB=private`, #386): the controls an open one refuses go on, sent as JSON. Read from the environment only.
    */
   declaredPrivate?: boolean;
+  /** The client addresses this web application is served to (SWG_MCP_WEB_ALLOW, #419), as written; the router holds them. Undefined: every address that reaches the port. */
+  allow?: readonly string[];
   store: () => Promise<Store>;
   /** What the overview shows about this server besides the store: version, world, who is online. */
   info: () => Promise<Record<string, unknown>>;
@@ -619,7 +630,14 @@ export function createWeb(o: WebOptions): WebHandler {
       if (token) sessions.delete(token);
       return json(res, 200, { signedIn: false }, { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
-    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined, access });
+    // The web container asks here before it serves a page or a Studio route (#419): the router has already judged the address.
+    if (path === "/api/reach") {
+      res.writeHead(204, { "cache-control": "no-store" }).end();
+      return true;
+    }
+    // reach: the addresses it is served to (null: any that reaches the port) and the one this request was judged by
+    const reach = { allow: o.allow ? [...o.allow] : null, ...(seenFrom.get(req) ? { from: seenFrom.get(req)?.client } : {}) };
+    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined, access, reach });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
     // The Studio asks here before it saves a provider's key or address: the password again, from a signed-in browser.
     if (path === "/api/again" && req.method === "POST") {
@@ -640,7 +658,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.done !== "boolean") return json(res, 400, { error: "done: true when the setup is finished or skipped, false to offer it again" });
       await store.setSetting(SETUP_DONE_KEY, body.done ? "done" : undefined, "operator", new Date(now()).toISOString());
       const s = await setupState();
-      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access });
+      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access, reach });
     }
 
     // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
@@ -1730,7 +1748,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
     if (path === "/api/setup") {
       const s = await setupState();
-      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access });
+      return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access, reach });
     }
     if (path === "/api/roadmap") {
       const thisYear = new Date(now()).getUTCFullYear();
