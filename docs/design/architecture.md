@@ -121,7 +121,7 @@ written per driver (`packages/web/features.ts`):
 | `modes`, `agents`, `map` | The service was given that part (roles, agents with tokens, the planets' maps) |
 
 Each page of the navigation says which feature it needs (`apps/web/src/lib/nav.ts`); a page that
-needs nothing (Now, Agent activity, Tools, Settings, What the words mean) is on every server.
+needs nothing (Now, Agent activity, Tools, Settings, Glossary) is on every server.
 
 ## Safety
 
@@ -146,7 +146,7 @@ Three places, all of which travel with the server to any client:
 
 Skills cover what no single tool can say: the order of work across tools, how the game's data is
 laid out, what to do when something breaks. A persona and an owner's preferences are a name's
-prompt on the Team page; `prompts/` holds a starting point for each kind of server.
+prompt on the Agents page; `prompts/` holds a starting point for each kind of server.
 
 ## Tells
 

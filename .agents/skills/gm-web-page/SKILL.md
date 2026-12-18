@@ -14,7 +14,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 - **No page asks a person for JSON**, and none shows it ([AGENTS.md](../../../AGENTS.md),
   principle 10). A call's arguments are shown as lines to read (`apps/web/src/lib/readable.ts`,
   tested in `packages/web/readable.test.ts`); structured content is a form.
-- **Every term a page uses is on "What the words mean"**, with an example.
+- **Every term a page uses is in the Glossary** (the page at `/words`), with an example.
 - **A page shows only what this server has** (principle 8): the API says what is switched on
   (`actions`, a missing part) and the page hides the rest.
 - **A control that could open the server asks for the password again**, in the service: the route
@@ -47,9 +47,9 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 
 | # | Place | What to do |
 |---|---|---|
-| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Write, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and on the words page), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
+| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Write, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and in the Glossary), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
 | 1a | `packages/web/features.ts` and `apps/web/src/lib/features.ts` | Only for a new feature: add it to `FEATURES` in both (a test holds them equal), derive it in `featuresOf` from the tools or the parts the service has, never from the driver's name, and give it its words in `FEATURE_WORDS`. Need the feature of what the page shows, not of a part that happens to serve it: Model use needed `studio` (the writing tools) and so was hidden on a Core3 server whose agents answer on a model; it needs `usage`, the writing tools or the runner's turns (#370). A section of a page that needs a feature asks `useHas()` (`apps/web/src/lib/server.tsx`) |
-| 1b | `aboutFor` in `apps/web/src/lib/nav.ts` | Only when a page's `about` lists what it holds (Records' tabs, Connect's keys, the Rules page's test list): the sentence for a server that lacks some of it is made there, from the features and whether a Tester key can be made (`useTester`), and the menu and "What the words mean" read it (#388). Tested in `packages/web/glossary.test.ts` |
+| 1b | `aboutFor` in `apps/web/src/lib/nav.ts` | Only when a page's `about` lists what it holds (Records' tabs, Connect's keys, the Rules page's test list): the sentence for a server that lacks some of it is made there, from the features and whether a Tester key can be made (`useTester`), and the menu and the Glossary read it (#388). Tested in `packages/web/glossary.test.ts` |
 | 2 | `apps/web/src/lib/words.ts`, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of lore entry |
 | 3 | `apps/web/src/pages/<name>.tsx` | The page. Load with `useLoad` from `apps/web/src/lib/live.tsx`, so that it reads again when the live tick moves |
 | 4 | `apps/web/src/App.tsx` | The `<Route>` |
@@ -63,10 +63,18 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   child that loads (`useLoad`) loads with every card on the page, opened or not. A block that is large or read
   rarely is loaded when it is opened: render it only while the `<details>` is open (`onToggle`), as `GivenBox` in
   `apps/web/src/pages/turns.tsx` does (#436).
-- **A link to a card on another page** (`/team#support`) lands on it only if the page scrolls there
+- **A link to a card on another page** (`/connect#qa`, a name's row `/agents#name-holocron`) lands on it only if the page scrolls there
   itself: the card is drawn after the data arrives, and the browser scrolls to a hash only when the
   element is already there. A page with such cards calls `useScrollToHash(Boolean(loaded.data))`
   (`apps/web/src/hooks/use-scroll-to-hash.ts`) and gives each card the `id` and `scroll-mt-4`.
+- **A page of tabs keeps the open tab in the address's hash** (the Agents page, #425): the tab is a rule
+  without React (`tabOf` in `apps/web/src/lib/team.ts`: the hash names a tab, or something inside one), the
+  `Tabs` are controlled by it, and choosing a tab navigates to its hash with `replace`. A tab's panel has no
+  `id` of the hash's name: scrolling to it would push the tab list off the page. Only the open tab is drawn, so
+  `useScrollToHash` waits for what the rule needs (the names) before it looks for a row inside one.
+- **A page that moves keeps its address**: `/team` is a route to `Moved`, and `movedTo` carries the hash. The
+  new address may have been an older page's (`/agents`): what its anchors meant then is sent on by the page
+  itself (`agentElsewhere`), tested with the rest of the addresses in `packages/web/team.test.ts`.
 - **A card that opens a page and holds links of its own** (the Tools page) is not one `<Link>`:
   a link inside a link is not valid HTML. The title is the link and covers the card
   (`after:absolute after:inset-0`), and the inner links sit above it (`relative z-10`).
@@ -118,6 +126,14 @@ game:
   `page.evaluate` after loading `/`, and puts state in the same way through the page's own `POST`s. Several
   trials on one machine each take their own ports: `SWG_MCP_PORT`, `SWG_MCP_HOST=127.0.0.1`, and
   `bun dev --port <n> --strictPort` with `GM_CORE_URL`.
+- **A control the open deployment refuses** (a policy that lets an agent act alone, a key, a prompt made live)
+  cannot be seen through with `SWG_MCP_WEB=open`: the service answers with what to set instead. To look at what
+  the page shows after it, start the service declared private for your own machine:
+  `SWG_MCP_WEB=private SWG_MCP_WEB_ALLOW=127.0.0.1 SWG_MCP_WEB_PROXIES=none` (it refuses to start with the
+  address list and no word about proxies).
+- **A page's Studio parts without a Studio** (an agent's model, the Writer's prompts): the page reads
+  `/studio/settings` and `/studio/prompts`. A few lines of `node:http` kept outside the repository that answer
+  those two with made-up models, on the port `GM_STUDIO_URL` names, are enough to look at them.
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and

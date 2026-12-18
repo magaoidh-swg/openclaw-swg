@@ -40,6 +40,29 @@ What changed for a person:
 - `/api/ruleset` answers each profile's `lines` (and Developer's `holds`), the switches' `group`, `whenRefused` and
   `sets`, and each value's `allowed` and `line`; a switch's `refuses`, `official` and `relaxed` are gone.
 
+- **The Team page is the Agents page: a tab for each agent, a switch that turns it on or off, less text** (#425).
+  One agent is shown at a time, and each tab has a dot that says whether its agent is on. The switch is in the
+  agent's header: on is at once, off is confirmed with what it does (the same call as before, nothing new asked).
+  Under it, short sections: Names in game, What it may do, Limits (a refusal has a red cross), Model, Prompts and
+  lessons. Sentences that said what a control already shows are gone, and what an agent would do alone is shown when
+  that policy is chosen, in the confirm. The address is `/agents`; `/agents#support` opens an agent and
+  `/agents#name-holocron` a name's row. `/team`, `/modes` and `/names` open the same agent or name, and
+  `/agents#qa`, `#developer` and `#reviewer` still open Connect a coding agent and the Feedback page. The
+  application's texts, its refusals and the guides say "Agents page" where they said "Team page". What this
+  application allows is unchanged. Nothing to set.
+
+- **"What the words mean" is the Glossary, and the Approvals page is headed Human approvals and says what waits
+  for a person and what does not** (#428). The menu entry, the page's title and every link and document say
+  Glossary; its address `/words` stays, and `/glossary` opens it too. The Approvals page (its menu entry keeps
+  the name) lost the card "An agent cannot say yes for you" and its paragraphs: it now has how an approval goes in
+  four steps, the list **Waits for a person** (from every agent; unless its agent acts alone inside its list; only
+  while a setting says so) with this server's caps and budgets in it, and the list **Runs without asking** with
+  examples. Both lists are the service's, on `GET /api/approvals` (`waits`, `runs`): they are declared beside
+  the reasons in code (`packages/core/held.ts`, `drivers/<driver>/held.ts`), only what this server's tools can
+  raise is listed, and `tests/held.test.ts` reads every `needsPerson`, `needsApproval` and `NeedsApproval` in
+  the sources, so a new reason without its line fails the tests. Four terms are new in the Glossary: Protected
+  character, Cap (of a grant), Stop everything (the stop switch), Broadcast. Nothing to set.
+
 ## Server 0.49.0
 
 A turn keeps what it was given for itself, and the Turns page shows it (#436). No game change: any GM bridge from 8

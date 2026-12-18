@@ -69,9 +69,9 @@ demand, not always.
 
 ## The pages
 
-The pages are grouped by what a person came to do. The page "What the words mean" explains every term the
+The pages are grouped by what a person came to do. The Glossary explains every term the
 application uses, with an example for each. Every old address opens the page that holds what it held
-(`/modes`, `/agents`, `/names` the Team page; `/prompts` and `/memory` the Team page, the review job's prompt and
+(`/modes`, `/agents`, `/names` the Agents page; `/prompts` and `/memory` the Agents page, the review job's prompt and
 lessons beside Review feedback, notes about players on the Characters page; `/records` Records).
 
 **Home**: what happens now, and what waits for you.
@@ -79,7 +79,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 | Page | Shows | Can do |
 |---|---|---|
 | Home | What waits for you (approvals waiting, open tickets), stories in play, who is online, how many tells players sent in the last day, the latest agent activity and game log lines, live. On top, when there is one, a warning: a job whose model failed three times in a row, a character that answers by itself and has said all it may this hour, the arcs' schedule held by Stop everything (with Release). In the Server card: which GM bridge the game runs, as the game says itself, what this application uses that the game's bridge lacks, and whether the game was started with the character builder switched on (a warning, red when it hands out credits; "not known" before bridge 8) | |
-| Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. The plan of a support ticket is one approval: it shows the player's words, what was verified and each proposed call, and approving it runs nothing by itself. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
+| Approvals (the page is headed Human approvals) | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. The plan of a support ticket is one approval: it shows the player's words, what was verified and each proposed call, and approving it runs nothing by itself. Then how an approval goes, in four steps, and two lists the service gives for this server: what waits for a person (from every agent, unless its agent acts alone, only while a setting says so), with this server's caps and budgets, and examples of what runs with nobody asked. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | Tickets, and one ticket | Players' problems, by state, what waits for a person first. For one ticket: the player's words, what the support agent verified with the calls it read with, the plan with each call as lines to read and where each stands, who approved it, what was done and what each call answered, the player's answer, the closing summary, a timeline, and every call of the agent activity that belongs to it | Approve or refuse the plan (the same action as on the Approvals page), add a note, close the ticket with how it ended and a summary |
 | Set this server up (`/setup`) | The first-run setup: five steps from a new installation to an agent that answers a tell (connect the game and see what its bridge says; choose a ruleset; add a model's key, or how to on an open deployment; name the agents in game, GM offered for the Game Master; a first tell), each with what is true on this server now and marked done when it is. Opened by itself on the first page while the store holds no name and no turn and nobody finished it; from Settings at any time | Choose the ruleset (the first choice on a fresh store asks for no password again), save a key, add a name for each agent; Done or Skip it for now (`setup.done`) |
 
@@ -105,7 +105,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Team | One card for each agent this server has (Support, Game Master, Sandbox, Writer; on a Core3 server the Sandbox): what it is for, the ruleset's switches that hold it, its limits, its tools, who it may act on, what waits for a person and what it may do alone, whether it is on, when it last answered, how a program could still connect as it, its model (its own or the job "Answering a player in game"'s, with the recommended one), and its names in game, each with who may use it, its limits, its greeting, its prompt in versions and its lessons. The Game Master's card shows its characters' voice model; the Writer's the Studio jobs' models, prompts and lessons. `/modes`, `/agents` and `/names` open it at the card or the name | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
+| Agents | A tab for each agent this server has (Support, Game Master, Sandbox, Writer; on a Core3 server the Sandbox), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, its limits and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools, and how a program could still connect as it when one can); its limits, the refusals marked with a cross, and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents`, and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row; `/team`, `/modes` and `/names` open it at the same agent or name | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
 | Rules | The server's ruleset: four profiles (Official, Relaxed, Developer, Custom), each a card with a tick for what it allows and a cross for what it refuses, and on Developer what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; the test list | Choose a profile; under Custom, choose each switch; "Use the configuration". Loosening asks for the password again. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database; held from the next call on |
 
 **Records**: who did what, for looking back. Nothing here is written by a person. One page, **Records**, with a tab for each; every tab keeps its own address (`/activity`, `/tells`, `/turns`, `/changes`, `/given`, `/feedback`, `/usage`, `/events`, `/audit`), and `/records` opens the first.
@@ -129,8 +129,8 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 | Settings | Where models come from, which model does which job, and whether arcs start by their schedules; first, a warning when the game was started with the character builder switched on (bridge 8), or that it is not known | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio's jobs, what a new conversation starts with); try it. Switch the arcs' schedule off or on, set how many arcs it runs at once, release it after Stop everything |
 | Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Lore, and its key is set in the game's configuration |
 | Connect a coding agent | The Tester key and the Developer key a coding agent or a test runner connects with: what each may do, what the ruleset makes of it, its approval policy, the test characters, its last use, the loop of an automated test; agents made by hand with a key of their own | Make a key (shown once, with the configuration for a harness; the Developer key after a warning), make a new one, take it away, switch it off or on, choose its approval policy; switch or withdraw an agent made by hand |
-| Tools, and one tool (under Connect a coding agent) | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Team page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
-| What the words mean | Every term, and the ten kinds of lore entry, each with an example | |
+| Tools, and one tool (under Connect a coding agent) | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Agents page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
+| Glossary | Every term, and the ten kinds of lore entry, each with an example | |
 
 No page asks a person to type JSON. Wherever a planet, an x and a z are asked for (a place in the
 lore, a step of a story, a world change, a tool's arguments), "Pick from the game's map" offers
@@ -166,7 +166,7 @@ The list is `RECOMMENDED` in `apps/studio/src/studio/models.py`. Their prices ar
 use** page, from the price list and the day it was written. A model on your own machine (Ollama, or
 a compatible server) can still be chosen; it is never a default. A model this product has seen
 fail a job is marked on that job, on the Settings page and, for the job that answers players, on
-the Team page: `TOO_SMALL` in the same file, today `qwen3` 14b and smaller for every job that
+the Agents page: `TOO_SMALL` in the same file, today `qwen3` 14b and smaller for every job that
 calls tools, and `gpt-oss:20b` for an arc ([what was seen](knowledge/small-local-models.md)).
 
 | Job | What the model does |
@@ -175,7 +175,7 @@ calls tools, and `gpt-oss:20b` for an arc ([what was seen](knowledge/small-local
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
 | A character answering a player | Says one line back, each time a player speaks to a character that answers by itself: one placed in the world (a world change with `answers`), or one in a scene of a story the server runs. Asked often and read at once: a fast, cheap model |
-| Answering a player in game | Answers the tells of a name the Team page sets to be answered here: reads the tell, calls the mode's tools, writes the answer |
+| Answering a player in game | Answers the tells of a name the Agents page sets to be answered here: reads the tell, calls the mode's tools, writes the answer |
 | Writing the news | Writes each new rule-made headline again as a NewsNet bulletin would put it, while the News page's switch "A model writes the news" is on. What it writes waits on the News page until a person publishes it. A fast, cheap model |
 
 **Try it** asks the job's model for one short sentence: does the key work, does the model answer,
@@ -209,9 +209,9 @@ model and by day, for the last 7 or 30 days, with the failures. The cost shown i
 tokens times a price list the application carries, with the day it was read from the providers' own
 pages. Anthropic's and xAI's models are in the list; a model on your own machine costs nothing per
 token; OpenAI and a compatible server show as "unknown" until their prices are added, and are never
-guessed. A name with a cents limit on the Team page cannot be held to it on a model with no known
+guessed. A name with a cents limit on the Agents page cannot be held to it on a model with no known
 price: every turn of that name is then refused before it starts (the Turns page says why), and the
-Team page says so beside the name and when the limit is saved. What was asked of a
+Agents page says so beside the name and when the limit is saved. What was asked of a
 model and what it answered are not recorded. The **Now** page warns when a job has failed three
 times in a row, and when a character that answers by itself has reached its ceiling for the hour.
 
@@ -253,7 +253,7 @@ does every job:
 | `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools: it has no recommended model |
 
 **A model for each agent answered in game.** Support, the Game Master and the Sandbox each have
-"Its model" on their card of the Team page: a provider, a model and an effort of the agent's own, a
+"Its model" on their tab of the Agents page: a provider, a model and an effort of the agent's own, a
 **Try it**, and the model recommended for that agent. Without one, the agent's turns use
 **Answering a player in game**, as every turn did before. The Game Master's model also answers for
 the characters of a live scene it directs and for placed characters that only listen; a turn of a
@@ -414,9 +414,9 @@ starting an arc, a change to the world, stopping the server) waits for a person 
 for it: it is parked and shows on the Approvals page. A person acting here **is** that person:
 their own risky action runs at once, and is listed under "Decided" as approved by the operator.
 With the actions off, the Approvals page shows what waits and decides nothing. What waits for a
-person is a setting for each mode: chosen on the Team page, with `approvalPolicy` in the settings
+person is a setting for each mode: chosen on the Agents page, with `approvalPolicy` in the settings
 file as the default ([mcp-server.md](mcp-server.md#approvals)). Changing a mode is one of the
-operator's actions: with the actions off, the Team page only shows.
+operator's actions: with the actions off, the Agents page only shows.
 
 | `GM_WEB_ACTIONS` | |
 |---|---|
@@ -450,7 +450,7 @@ to start **words only**: a recap, a letter, the news, and never a quest); from t
 reason. Every name is **answered here**: its tells become turns of this application's own agent,
 each with the limits set on the name's form, and each answer is on **Turns** (under Records), with
 **Stop** for one that runs. A name kept from a version in which a name could be answered outside
-this application answers nothing until a person chooses its mode and saves it: the Team page and
+this application answers nothing until a person chooses its mode and saves it: the Agents page and
 the Now page say so. Two things must be true for a turn to run:
 
 - The Studio's runner signs in to `/runner` with its own key: `GM_RUNNER_KEY` in `.env`, which the
@@ -498,7 +498,7 @@ and each runs in the application. A coding agent or a test runner you run connec
 one of two keys, on **Connect a coding agent** (under Setup): a **Tester key** (the `qa` mode: reads
 everything, changes the test characters only) or a **Developer key** (the `developer` mode:
 everything, made only after a warning). A key that an agent which runs here was given before still
-works until you take it away on its card. The loop of an automated test, with a worked example:
+works until you take it away on its tab of the Agents page. The loop of an automated test, with a worked example:
 [testing-with-a-coding-agent.md](testing-with-a-coding-agent.md).
 
 1. On the key's card, **Make a Tester key** (or a Developer key).
@@ -518,7 +518,7 @@ Switching, connecting and taking a key away are the operator's actions, so they 
 ### Tokens in `.env`
 
 A token of the server's configuration is the key of its mode's agent: the log names that agent,
-and switching the agent off refuses the token too. The Team page and Connect a coding agent name them by variable and
+and switching the agent off refuses the token too. The Agents page and Connect a coding agent name them by variable and
 cannot change them. Two are needed there: `GM_TOKEN` (the service does not start without it) and
 `GM_TOKEN_AUTHOR` (the Studio's). `GM_RUNNER_KEY` is the runner's and the secret the two services
 share; until it is set, `GM_TOKEN_AUTHOR` is that too (the Settings page warns). For the others,
@@ -540,7 +540,7 @@ Which mode a message reaches:
 
 | A message from | Reaches | In mode |
 |---|---|---|
-| A character in game, with `/tell <name>` | This application's own agent, in a turn of that name | the name's mode (the Team page); never developer or QA |
+| A character in game, with `/tell <name>` | This application's own agent, in a turn of that name | the name's mode (the Agents page); never developer or QA |
 | A person in the Studio | The authoring agent | author |
 | A person on a page of the web application | No agent: the tool runs for them | operator (a person; nothing waits) |
 | A player speaking to a placed character | A model with no tools | none |
