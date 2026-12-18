@@ -227,7 +227,9 @@ The model list of a job comes from the provider itself, with the key you saved.
 
 **Effort and thinking on Claude.** The effort is sent as `output_config.effort`. Thinking is left
 to the model: every current Claude model thinks adaptively, guided by the effort, and refuses a
-thinking budget (`budget_tokens`), which is never sent. The chat's thinking switch "off" is sent as
+thinking budget (`budget_tokens`), which is never sent. Whenever the model thinks, the Studio asks for the
+summary of its thinking (`display: "summarized"`): a Claude model returns it empty otherwise. The chat shows
+it as it arrives, folded shut above the answer, and does not store it. The chat's thinking switch "off" is sent as
 each model takes it: `{"type": "disabled"}` on Claude Haiku 5.5 (at effort high or below),
 `{"type": "between_tools"}` on Claude Sonnet 5.5 (at effort high or below), and refused with a
 sentence on a model that always thinks (Claude Opus 5.5, Fable, Mythos): lower its effort instead.

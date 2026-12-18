@@ -30,6 +30,17 @@ a release gives that heading its version and starts an empty one.
 - **Left as they are**: the Glossary's table of the ten kinds of lore entry (a fixed reference in groups),
   and the arc form's reward table.
 
+### The Writer's thinking is shown in the Studio chat on a Claude model (#470)
+
+- The Studio chat showed no thinking above the Writer's answer on any current Claude model: those models return
+  their thinking with empty text unless the request asks for a summary, and the Studio did not ask. It asks now
+  (`thinking.display: "summarized"`), so the thinking arrives as it happens and the chat shows it folded shut:
+  one line to open.
+- Nothing changes in how much a model thinks, what a turn costs, or what is stored: the thinking is shown and
+  not kept with the turn, as before. A model left at the default that thinks only when told (an older Claude
+  model) is sent nothing, as before. "Off" is unchanged.
+- No store migration, no setting, no change to the pages.
+
 ### The Agents page: limits as ticks and crosses the service names (#468)
 
 No store migration, no game change. What the service refuses is as before.
@@ -176,6 +187,28 @@ one can be taken back without losing what was typed elsewhere. No store migratio
   "made by rule from the resource report, about <type>", and every source uses the News page's words: "made by rule
   from the arc <id>" (was "arc <id>"), "made by rule from the story <id>", "written again by a model, from the
   rule-made headline of …", "written here by a person" (was "written by the operator") and "written by an agent".
+
+## Server 0.51.0
+
+**The service image now runs on Bun** (#444): `oven/bun:1.4.5-alpine`, started with `bun /app/<driver>-mcp.mjs`. Nothing
+to set: the compose file, the port, `/state`, the settings, the keys and the health check are as they were, and a
+command of your own that says `node /app/…` still works (the image's `node` is Bun). The web and Studio images are
+built as before. **No store migration** (the store stays at 44, the Studio at 6), no game change: any GM bridge from 8
+works as with 0.50.0. Also in it: a name of the game's picked from a list in every lore, story and arc form (#432,
+`GET /api/catalog`), the Writer filling in the new lore entry form (#433, steps 1 to 3; `POST /api/content/check`,
+`STUDIO_FORM_WAIT_S`), and a character's line the game would not say kept with why (#446).
+
+**Update the three images together** (the web pages call `/api/catalog` and `/api/content/check`, which only this
+service answers). **To go back**, pin the 0.50.0 images again and recreate the three game master containers: with no
+migration in this release, 0.50.0 reads the store as 0.51.0 leaves it.
+
+**Seen on a test stack against a running game** (the `sha-` image of this release's commit, beside the 0.50.0 image on
+the same stack): the bridge (status, inspect, the console, read-only queries, the resource report and its refresh, an
+eval, a world change placed and removed) gave the same answers at the same speed; two tells, the service stopped and
+started between them, were each taken once and answered by one turn, and the inbox's read position survived; the
+minute's clock and the readings of the resource report ran on time over the 40 minutes watched, with no error in the log;
+`docker stop` ended the service in under a second with exit code 0. The service's memory stayed in the range Node's
+does (87 to 111 MB resident over the 40 minutes, with no rise). What was measured: #444.
 
 ### The Writer fills in the form you have open: the first part (#433)
 
