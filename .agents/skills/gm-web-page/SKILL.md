@@ -172,6 +172,22 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   with its reason beside it, a set value that breaks one is refused whole and the form left as it
   was. What it replaced is kept for one step back. How the Writer reaches the form is in the skill
   `gm-studio` ("Form tools").
+- **The lore form is held in a store outside React** (`apps/web/src/lib/form-store.ts`, zustand's
+  `createStore` from `zustand/vanilla`; the `Editor` of `pages/lore.tsx` makes one for each form and reads
+  it with `useStore`). The store only keeps the state: every change is a function without React and
+  without the store, so a test can call it. `form-changes.ts` is what a control does to the entry's
+  details (a phase changed, a reward's kind, a world change's kind, the outcomes): a button of the form
+  and a form tool call the same function, so write a new change there and not in a component.
+  `form-state.ts` is the entry with the steps the Writer made, each keeping the parts it changed
+  (`title`, `where`, `data.phases`) for an undo, the form as a save is sent it (`entryOf`) and the form
+  read back for the Writer (`readBack`).
+- **A test in `packages/web/` cannot import `zustand`**, nor anything else of `apps/web/package.json`:
+  the root's checks install the root's packages only, so the import fails in CI's `check` job while it
+  works on a machine where `apps/web` was installed. That is why the store is a file of its own that no
+  test imports, and holds no rule.
+- **A type a rules file needs from `apps/web/src/lib/api.ts`** is moved into a file with no `@/` import
+  and exported from `api.ts` again (`arc-fields.ts` holds an arc's phase, reward, world change and
+  outcome): the pages' imports stay as they were.
 - **`ref.current.x = await …` writes to the object the ref held before the wait.** A ref that a
   render replaces with a new object (`ref.current = {...}`) loses that write. Keep what outlives a
   render in a ref of its own.
