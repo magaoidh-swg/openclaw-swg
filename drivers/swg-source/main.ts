@@ -53,7 +53,7 @@ import { withApprovals } from "./approvals.js";
 import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
-import { createTurnDesk, runnerRoutes, type TurnDesk, studioJobs } from "../../packages/core/desk.js";
+import { createTurnDesk, RUNNER_PATH, runnerRoutes, type TurnDesk, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
@@ -412,7 +412,7 @@ async function main(): Promise<void> {
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes, keyed: [RUNNER_PATH] });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.

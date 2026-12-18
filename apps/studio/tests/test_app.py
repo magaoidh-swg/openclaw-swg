@@ -33,6 +33,8 @@ DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
 
 GOOD_COOKIE = "a-valid-session"
+# What the pages send with every request that changes something: JSON (#415).
+PAGE = {"content-type": "application/json"}
 # The web application's password, as the game master service checks it again for a provider's key (#277).
 WEB_PASSWORD = "correct horse battery"
 # When set, the game master service has no password: it refuses every control that asks again.
@@ -122,7 +124,7 @@ async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, ScriptedRunner]]:
         app = create_app(settings, runner=runner, database=database, core=core_service())
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             yield client, runner
 
@@ -575,7 +577,7 @@ async def test_with_no_operator_password_everyone_is_the_operator() -> None:
         app = create_app(settings, runner=ScriptedRunner(), database=database, core=open_core)
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             assert (await client.get("/studio/info")).status_code == 200
 
@@ -669,7 +671,7 @@ async def test_a_service_with_no_author_mode_gets_no_authoring_agent_and_says_so
         app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             client.cookies.set("gm_session", GOOD_COOKIE)
             view = (await client.get("/studio/settings")).json()
@@ -700,7 +702,7 @@ async def test_a_service_that_says_nothing_about_its_jobs_shows_every_job() -> N
         app = create_app(settings, runner=ScriptedRunner(), database=database, core=core_service())
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             view = (await signed_in(client).get("/studio/settings")).json()
     assert [job["job"] for job in view["jobs"]] == ["chat", "story", "arc", "voice", "answer", "news", "review"]
@@ -735,7 +737,7 @@ async def test_a_service_that_starts_after_the_studio_is_asked_again_before_the_
         app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio", headers=PAGE) as client,
         ):
             for _ in range(200):
                 if app.state.jobs is not None and not (await client.get("/studio/health")).json()["agent"]:

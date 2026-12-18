@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { serveHttp, type McpOptions } from "../core/mcp.ts";
 import { openStore } from "../core/store.ts";
+import { CROSS_SITE_REFUSAL } from "../core/same-origin.ts";
 import { createAgents } from "../core/agents.ts";
 import { loosens } from "../core/modes.ts";
 import { hostKeyVariable } from "../core/roles.ts";
@@ -98,11 +99,11 @@ describe("the data API, open and behind a password", () => {
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     let cookie = "";
     if (password) {
-      const r = await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password }) });
+      const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) });
       cookie = (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     }
     const post = async (path: string, body: unknown = {}) => {
-      const r = await fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+      const r = await fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
       return { status: r.status, body: (await r.json()) as Record<string, unknown> };
     };
     const listed = async () => (await (await fetch(`${base}/api/agents`, { headers: { cookie } })).json()) as { password: boolean; agents: Array<{ id: string; defined?: string; keyed: boolean; asksAgain?: boolean; refused?: string }> };
@@ -316,7 +317,7 @@ describe("declared private (#386): only the owner can reach it, so the owner's c
     expect(((await get("agents")).agents as Array<{ defined?: string; refused?: string }>).find((a) => a.defined === "developer")).not.toHaveProperty("refused");
     for (const c of controls) {
       const across = await post(await c.path(), c.body, "text");
-      expect({ what: c.what, status: across.status, error: across.body.error, did: await c.did(across) }).toEqual({ what: c.what, status: 403, error: PRIVATE_NOT_JSON, did: false });
+      expect({ what: c.what, status: across.status, error: across.body.error, did: await c.did(across) }).toEqual({ what: c.what, status: 403, error: CROSS_SITE_REFUSAL, did: false });
       const r = await post(await c.path(), c.body);
       expect({ what: c.what, status: r.status, did: await c.did(r) }).toEqual({ what: c.what, status: 200, did: true });
     }

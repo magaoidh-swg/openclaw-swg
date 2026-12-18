@@ -261,7 +261,7 @@ async def test_the_exam_is_for_a_signed_in_person_and_shows_each_reply_graded(
 ) -> None:
     client, seen = studio
     client.cookies.set("gm_session", "a-session")
-    sat = await client.post("/studio/settings/jobs/voice/exam")
+    sat = await client.post("/studio/settings/jobs/voice/exam", headers={"content-type": "application/json"})
     assert sat.status_code == 200
     result = sat.json()
     # the made-up model says the same line to everything: it answers nothing and admits nothing

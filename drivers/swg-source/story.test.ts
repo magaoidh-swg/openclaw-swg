@@ -3392,10 +3392,11 @@ describe("approvals: a risky action waits for a person", () => {
           },
           sessions: async () => store,
         }),
+        keyed: ["/runner"],
       });
       closers.push(() => new Promise((done) => http.close(() => done(undefined))));
       const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-      const runner = (path: string, body?: unknown, key = SECRET) => fetch(base + path, { method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const runner =(path: string, body?: unknown, key = SECRET) => fetch(base + path, { method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       const claim = async (): Promise<ClaimedTurn | undefined> => {
         const r = await runner("/runner/claim", {});
         return r.status === 204 ? undefined : ((await r.json()) as { turn: ClaimedTurn }).turn;
@@ -4089,25 +4090,25 @@ describe("approvals: a risky action waits for a person", () => {
       const k = `key=${encodeURIComponent(KEY)}`;
       expect((await blob(k, {}, "a-guess-of-a-key-that-is-long-enough")).status).toBe(401);
       expect((await blob(k)).status).toBe(404);
-      expect((await blob(k, { method: "PUT", body: '{"data":{"messages":[]},"note":"é"}' })).status).toBe(204);
+      expect((await blob(k, { method: "PUT", headers: { "content-type": "application/json" }, body: '{"data":{"messages":[]},"note":"é"}' })).status).toBe(204);
       const got = await blob(k);
       expect(got.status).toBe(200);
       expect(await got.text()).toBe('{"data":{"messages":[]},"note":"é"}');
       expect(await (await blob(`prefix=${encodeURIComponent("session/support.kira/")}`)).json()).toEqual({ keys: [KEY] });
       expect(await store.sessions({ player: "kira" })).toMatchObject([{ session: "support.kira", name: "support", player: "kira", agent: "support" }]);
       // only the service's own keys, and not too large
-      expect((await blob(`key=${encodeURIComponent("context/support.kira/x")}`, { method: "PUT", body: "{}" })).status).toBe(400);
+      expect((await blob(`key=${encodeURIComponent("context/support.kira/x")}`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(400);
       expect((await blob(`key=${encodeURIComponent("session/../x/y")}`)).status).toBe(400);
       expect((await blob(`prefix=${encodeURIComponent("session/")}`)).status).toBe(400);
-      expect((await blob(k, { method: "PUT", body: "x".repeat(2 * 1024 * 1024 + 1) })).status).toBe(413);
-      expect((await blob(k, { method: "PUT", body: new Uint8Array([0xff, 0xfe]) })).status).toBe(400);
+      expect((await blob(k, { method: "PUT", headers: { "content-type": "application/json" }, body: "x".repeat(2 * 1024 * 1024 + 1) })).status).toBe(413);
+      expect((await blob(k, { method: "PUT", headers: { "content-type": "application/json" }, body: new Uint8Array([0xff, 0xfe]) })).status).toBe(400);
       expect(await (await blob(k)).text()).toBe('{"data":{"messages":[]},"note":"é"}');
       // a conversation nobody used for the name's days is forgotten by the sweep; a fresh one stays
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ keepDays: 3 }) }, "operator", new Date().toISOString());
       await store.putSessionBlob({ key: "session/support.tobin/scopes/agent/support/snapshots/snapshot_latest.json", session: "support.tobin", name: "support", player: "tobin", agent: "support", data: "{}" }, new Date(Date.now() - 4 * 86_400_000).toISOString());
       await desk.sweep();
       expect((await store.sessions({})).map((r) => r.player)).toEqual(["kira"]);
-      expect((await blob(k, { method: "DELETE" })).status).toBe(204);
+      expect((await blob(k, { method: "DELETE", headers: { "content-type": "application/json" } })).status).toBe(204);
       expect(await store.sessions({})).toEqual([]);
     });
 

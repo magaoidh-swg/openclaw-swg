@@ -21,6 +21,7 @@ from assistant_stream import RunController, create_run
 from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
 from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Path, Query, Request, status
+from fastapi.middleware import Middleware
 from pydantic import BaseModel, Field, JsonValue
 from strands import Agent
 
@@ -78,6 +79,7 @@ from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
 from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnEnd, TurnRunner, mcp_tools
+from studio.same_origin import SameOriginOnly
 from studio.scenario_turns import run_turns
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, price_of, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, speak, system_for
@@ -1146,6 +1148,8 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",
+        # Before any route: a request that changes something comes from the web application's own page (#415).
+        middleware=[Middleware(SameOriginOnly)],
     )
     api = APIRouter(prefix="/studio")
     conversation_routes(api, settings)

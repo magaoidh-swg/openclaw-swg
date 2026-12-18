@@ -23,6 +23,7 @@ import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type Approva
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 import { TURN_TOKEN_PREFIX } from "./turns.js";
 import { REVIEW_TOKEN_PREFIX, REVIEWER } from "./review.js";
+import { crossSite, keyedPath } from "./same-origin.js";
 
 export interface McpOptions {
   name: string;
@@ -78,6 +79,12 @@ export interface HttpOptions {
   token: string;
   /** Anything else this server answers besides /mcp and /healthz (the web application). True when it handled the request. */
   web?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
+  /**
+   * The paths of `web` that take a key of their own on every request (the runner's, `/runner`): the
+   * router's only exceptions, besides /mcp, to the rule that a request which changes something comes
+   * from this web application's own page as JSON (same-origin.ts, #415). Every other path is held to it.
+   */
+  keyed?: readonly string[];
   /** Further tokens, each with its own view of the server (fewer tools, its own instructions and prompt). */
   roles?: ReadonlyArray<{ name: string; token: string; options: McpOptions }>;
   /**
@@ -286,6 +293,12 @@ function sameToken(header: string | undefined, token: string): boolean {
   return timingSafeEqual(digest(header ?? ""), digest(`Bearer ${token}`));
 }
 
+/** One header's value; a header sent twice counts as its first. */
+const header = (req: IncomingMessage, name: string): string | undefined => {
+  const v = req.headers[name];
+  return Array.isArray(v) ? v[0] : v;
+};
+
 function plain(res: ServerResponse, status: number, text: string, headers: Record<string, string> = {}): void {
   res.writeHead(status, { "content-type": "text/plain; charset=utf-8", ...headers }).end(text);
 }
@@ -340,6 +353,9 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     const path = (req.url ?? "").split("?")[0];
     if (path === HEALTH_PATH) return plain(res, 200, "ok\n");
     if (path !== MCP_PATH) {
+      // Before any route: a request that changes something comes from the web application's own page (#415).
+      const refused = keyedPath(path ?? "", http.keyed ?? []) ? undefined : crossSite({ method: req.method, host: req.headers.host, origin: req.headers.origin, "sec-fetch-site": header(req, "sec-fetch-site"), "content-type": req.headers["content-type"] });
+      if (refused) return void res.writeHead(403, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify({ error: refused, crossSite: true }));
       if (http.web && (await http.web(req, res, path ?? ""))) return;
       return plain(res, 404, "not found\n");
     }

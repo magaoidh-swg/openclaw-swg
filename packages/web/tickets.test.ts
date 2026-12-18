@@ -118,7 +118,7 @@ describe("tickets in the data API", () => {
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const get = async (path: string) => fetch(`${base}/api/${path}`);
-    const post = async (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const post = async (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { store, get, post, said, id: t.id, other: other.id, approval: a.id };
   }
   type Json = Record<string, unknown>;
