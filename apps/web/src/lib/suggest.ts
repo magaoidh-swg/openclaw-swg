@@ -19,7 +19,7 @@ import { fieldLabel, fieldNames, setFields, setFieldsTool, type Built, type Form
 import type { ContentKind } from "./kinds";
 
 /** The fields a form offers a suggestion for: the ones a person writes in words, or picks one name for. */
-const SUGGESTED = ["title", "summary", "text", "mobile", "mood", "audience"] as const;
+const SUGGESTED = ["title", "summary", "text", "mobile", "mood"] as const;
 
 /** The fields of this kind of entry's form that have a Suggest button, in the order of the form. */
 export const suggestedFields = (kind: ContentKind): string[] => fieldNames(kind).filter((name) => (SUGGESTED as readonly string[]).includes(name));

@@ -35,7 +35,7 @@ import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.
 import { checkContent, ContentProblem } from "../core/content.js";
 import { forceWords, inForce, whenOf, windows } from "../core/when.js";
 import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
-import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
+import { checkScope, entryPlanets, matchesScope, matchesSide, namesWho, ScopeProblem, SIDES, whoWords, type SideFilter } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
@@ -1674,6 +1674,9 @@ export function createWeb(o: WebOptions): WebHandler {
       // where: every entry (all), those for everywhere only, or those that apply on a planet (its own and those for everywhere)
       const planet = (q.get("planet") ?? "all").trim().toLowerCase();
       if (planet !== "all" && planet !== "everywhere" && !ZONE_NAME.test(planet)) return json(res, 400, { error: "planet: all, everywhere, or a planet's name such as tatooine" });
+      // who (#496): every entry (all), those for every side only (everyone), or those a side is told (its own and every side's)
+      const side = (q.get("side") ?? "all").trim().toLowerCase();
+      if (side !== "all" && side !== "everyone" && !(SIDES as readonly string[]).includes(side)) return json(res, 400, { error: `side: all, everyone, or one of ${SIDES.join(", ")}` });
       const rows = await store.listContent({
         kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
         states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
@@ -1686,7 +1689,7 @@ export function createWeb(o: WebOptions): WebHandler {
         res,
         200,
         rows
-          .filter((c) => matchesScope(c, planet))
+          .filter((c) => matchesScope(c, planet) && matchesSide(c, side as SideFilter))
           .map((c) => {
             const warnings = c.kind === "arc" && c.state === "draft" ? draftOverlaps(c.id, arcs, atOnce, now()) : [];
             return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(c, now()) };
@@ -1968,7 +1971,7 @@ export function createWeb(o: WebOptions): WebHandler {
           const pattern = patternOf(arc);
           const phases = pattern ? patternPhases(arc) : phasesOf(arc);
           const armed = places.find((p) => p.arc === arc.id);
-          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
+          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
         }),
       );
     }
@@ -1996,6 +1999,8 @@ export function createWeb(o: WebOptions): WebHandler {
         // An outcome can be corrected until an arc that follows this one has started.
         outcomeFixed: run?.outcome ? (await followersStarted(store, id)).length > 0 : undefined,
         audience: audienceOf(arc),
+        // the sides and levels the service holds the arc to (#496); the line above is one kept from before, told as written
+        ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}),
         standing: run ? standing(run, phases, now()) : undefined,
         log: await store.arcLog(id, 200),
         ledger: await store.participation({ arc: id, limit: 1000 }),

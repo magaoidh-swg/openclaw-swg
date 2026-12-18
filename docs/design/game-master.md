@@ -3412,7 +3412,7 @@ sequenceDiagram
 | Which tools a page may give it | The names on the Studio's own list and no other, and only with a form; anything else is refused before a model is asked |
 | What a form tool does | Always the same four things. It builds the form that would result, in a function with no React. It runs the form's own rules on what it set, the ones a typed value goes through. It asks the check that saves nothing about the form that would result. Refused: the form is not touched and the answer lists what is wrong. Taken: the form is set and the answer is the form read back |
 | What a call is refused for | What the call made wrong. A form that is not finished is refused by the check before the call as well (a new arc has no phases yet), so the page asks the check about the form as it is too, and refuses the call only for a problem that was not there before; the rest is reported to the Writer as what the form still lacks. An empty title, summary or text is given a stand-in for the question, because the check stops at the first thing wrong with an entry's shape and an empty title is the first. One gap is left: a shape problem that was there before hides a later one the call made, until the first is fixed. The save checks the entry as it is, in full |
-| What `set_fields` sets | By the kind of entry the form holds: the title, the summary and the text of every kind; where it applies, for the kinds that take it; the dates of an event and of an arc; a place's planet and point; what a character appears as, its bearing and what it knows; an event's holiday and its attendance; who an arc is for. On the News page: the headline, where it is news and for how many days. Its arguments are cut from the one description below, and this server's planets reach the model as the list to choose from |
+| What `set_fields` sets | By the kind of entry the form holds: the title, the summary and the text of every kind; where it applies, for the kinds that take it; which sides and levels a theme, an event and an arc are for; the dates of an event and of an arc; a place's planet and point; what a character appears as, its bearing and what it knows; an event's holiday and its attendance. On the News page: the headline, where it is news and for how many days. Its arguments are cut from the one description below, and this server's planets reach the model as the list to choose from |
 | What an arc's tools set | A row each, named by its number in the form read back (1 is the first). `add_phase`, `change_phase`, `remove_phase`: a phase's title, its text and when it ends; `add_phase` takes what the phase pays and puts into the world as well, when the Writer has it whole. `add_world_change`, `change_world_change`, `remove_world_change`: one thing a phase puts into the world. `set_rewards`: what a phase pays, the whole list. `set_arc_plan`: how the arc can end and which outcome its last phase gives, when it runs, and the resource market it starts from; each one given replaces the whole of it. They build the arc with the functions a person's click goes through, so a phase changed by either has the same shape, and only the last phase gives an outcome. Their arguments are cut from the same description; this server's planets and war regions reach the model as the lists to choose from. A world change's place on the planetary map has no control in the form, so no tool sets it |
 | What a story's tool sets | `set_story`: the story's quests with every step of each, whole (what was there is replaced), the level it is written for, who it is for and whose name its quests carry; what is not given is left as it is. A story's quests are described once, by the driver's tool `draft`, and the page reads that description from `/api/tools`: the story's form is drawn from it and the tool's arguments are cut from it, with this server's planets as the choices of every step's planet. The form's own rules are that description: a choice outside its list, a number outside its range, a list longer than it may be, a field the group does not have, and a field of another kind of step (a creature on a step that only goes somewhere) are refused in words that name the quest and the step. The game's names, a point a player can stand on and the reward table for the story's level are the service's check, as for every form tool |
 | What `suggest_field` does | Nothing to the form. The person presses **Suggest** beside one field; the turn runs with the model of the job **Suggesting a value for one field** and offers this tool alone, cut for that field: the field's name as the only choice and that field's own description for the value. The value goes through the same three things as a value that is set (the form that would result, the form's rules, the check that saves nothing). Refused: nothing is shown and the answer says why. Taken: the value is shown under the field with **Use** and **Dismiss**, and the form is as it was. **Use** is the person's own change, as when they type: no mark of the Writer's, and a mark the field had goes. A newer suggestion for a field replaces the one shown; a save forgets them |
@@ -3429,7 +3429,7 @@ sequenceDiagram
 | Where an ask from a form is kept | In the person's one conversation, as a turn like any other: stored as theirs, listed on the Studio page, never removed for its age. Before the panel each box kept a conversation of the Studio to itself, and its asks were stored with the part `form`; a conversation in which every ask carries that part is still not listed, and the Studio removes it a day after its last ask, when the next ask that comes with a form is stored. What its runs used stays on the Model use page |
 
 **Suggest** beside a field (a lore entry's title, summary and text, what a character appears as
-and its bearing, who an arc is for) asks for one value for that field. It is a turn of the person's
+and its bearing) asks for one value for that field. It is a turn of the person's
 conversation with a job of its own, **Suggesting a value for one field**, and one tool,
 `suggest_field`, which the table above describes. Other fields, an arc's rows, a story's steps and
 the News page's headline have no Suggest button.
@@ -3471,7 +3471,7 @@ flowchart TD
 |---|---|---|
 | The rule | `packages/core/scope.ts` (pure) | What a scope is (`checkScope`), the planets an entry applies on (`entryPlanets`: its scope, a place's planet, a story's steps), whether it applies on a planet (`inScope`), the zone a space zone counts as (`groundOf`: `space_<planet>` is the planet) |
 | The check | `checkContent` (`packages/core/content.ts`), with the driver's ground planets | On save from the Lore page and the data API; again on approval (the driver's list could change with a new version). The agents' `draft` takes `planets` (left out on a rewrite: kept as it was; `[]`: everywhere) |
-| The store | `content.scope` (migration 32): null for everywhere, or `{"planets":[...]}` | A change of scope alone is an edit: a new version, and a history row `edited (where: everywhere to rori, tatooine)`. A copy and next year's draft of a yearly arc keep it |
+| The store | `content.scope` (migration 32): null for everyone, everywhere, or `{"planets":[...]}`, with `sides` and `levels` beside the planets when it names them (below) | A change of scope alone is an edit: a new version, and a history row `edited (where: everywhere to rori, tatooine)`. A copy and next year's draft of a yearly arc keep it |
 | The data API | `GET /api/content?planet=` (`all`, `everywhere`, or a planet: those for it and those for everywhere); every row carries `planets` | The Lore page's filter and its badges |
 | The page | "Where it applies" on the editor, with the planets from `GET /api/zones` (each marked running, not running or switched off); the filter beside the state; a badge on each card | A planet switched off can be ticked, and says so: words about a planet harm nothing |
 | What agents are told | `situation` and `lore` in the driver (`drivers/swg-source/gm.ts`) | Below |
@@ -3509,7 +3509,8 @@ sequenceDiagram
   `planet=<planet>` (alone or with `kind=`) keeps what applies there; `id=` says
   `applies on …` or `applies everywhere`.
 - **An arc hidden on a planet still runs, counts and pays** wherever a character takes part
-  (decision 5): a scope decides what an agent is told, not who may take part.
+  (decision 5): its planets decide what an agent is told, not who may take part. Its sides and
+  levels decide both ([who a lore entry is for](#who-a-lore-entry-is-for)).
 - A character that answers by itself is told the settings and themes that apply on its planet,
   and only those, as WHAT EVERYONE KNOWS ([what it knows of its world](#what-it-knows-of-its-world)).
   With the planet not known, only what is for everywhere.
@@ -3543,6 +3544,48 @@ a world change's, the weather's, a phase's `until` ("every planet"), the pattern
 and a place's (`PlanetSelect`, `apps/web/src/components/planet-picker.tsx`). A value written before
 that the game does not have is shown as such, to be changed. Under "Where it applies" of an arc, a
 line names what lies outside the planets ticked before it is saved.
+
+### Who a lore entry is for
+
+A theme, a server event and an arc may also say **which sides and which levels** they are for
+(issue #496, decision D2 of [the domain model](domain.md#d2-one-vocabulary-for-who-and-where-scope-with-planets-sides-and-levels)):
+`scope.sides`, one or two of `rebel`, `imperial`, `neutral` (a character on leave counts as
+neutral), and `scope.levels`, `{min, max}` from 1 to 90. Left out, every side and every level: the
+default, and what every entry written before keeps. Every other kind is refused them, and so is an
+event that names a holiday or counts attendance: the game runs a holiday for everyone, and a herald
+counts and pays whoever comes. All three sides, or 1 to 90, is kept as none.
+
+```mermaid
+flowchart TD
+    read["situation player=Kira"] --> report["The bridge's situation report:<br/>planet:, and under CHARACTER<br/>profession: ..., level N and faction: ..."]
+    report --> who["Who: planet, side, level.<br/>A word the report does not give is not known"]
+    who --> each{"An entry for another planet,<br/>side or levels, by a word that is known?"}
+    each -->|yes| out["Left out of IN FORCE"]
+    each -->|no| told["Told, with who and where it is for"]
+    credit["arc action=count or credit, player=Kira;<br/>chronicle arc=..."] --> names{"Does the arc name sides or levels?"}
+    names -->|no| ledger["The ledger line, as before.<br/>The game is not asked"]
+    names -->|yes| inspect["The bridge's inspect: level= and faction="]
+    inspect --> verdict{"Inside the arc's sides and levels?"}
+    verdict -->|yes| ledger
+    verdict -->|no| refused["Refused, with the arc's sides and levels.<br/>Nothing is written"]
+    verdict -->|"the game cannot say"| parked["Waits for a person on the Approvals page"]
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| The rule | `packages/core/scope.ts` (pure) | `checkScope` takes `sides` and `levels`; `fitsWho` says whether an entry is told for a character, leaving out only by a word that is known; `notFor` says why a character is outside an arc's sides or levels, or what could not be read; `whoWords`, `whereLabel` and `appliesWords` say who and where in words |
+| What the game says of a character | `drivers/swg-source/who.ts` (pure), from verbs the bridge already has: `situation` (`faction: Rebel (combatant)`, `faction: on leave`, `profession: …, level 34`) and `inspect` (`level=34`, `faction=null` for a character who is neutral or on leave; `factions.getFaction` returns nothing for a character whose war status is neutral, `factions.java:266-280`) | A faction word it does not know, or no line, is not known: it is never guessed |
+| What agents are told | `situation` (IN FORCE: themes, events, running arcs and coming arcs), `lore` (each line ends `[tatooine; side rebel; levels 20 to 40]`; `id=` says `applies on tatooine, to side rebel; levels 20 to 40`), `arc action=read` (`FOR:`), a character's voice (WHAT EVERYONE KNOWS is one text for every character of a planet, so a theme for some characters is not hidden there and says so: `(for side rebel)`) | IN FORCE's heading says who the list was made for, what was left out, and which words of the character could not be read, when the lore names a side or levels anywhere; otherwise it reads as before |
+| The ledger | `heldToWho` in `drivers/swg-source/gm.ts`: `arc action=count` with a player, `action=credit`, and `chronicle arc=` (finishing that quest writes the ledger line by rule) | Outside: refused, naming the character's side or level and the arc's. Not known (offline, or no answer): the call waits for a person (`needsApproval`; Approvals page line in `held.ts`). An arc for everyone asks the game nothing |
+| The page | "Who and where" on the Lore editor: under the planets, three sides ticked and two levels picked from lists (`WhereItApplies`, `apps/web/src/components/planet-picker.tsx`; the rules in `apps/web/src/lib/scope.ts`); a badge on each card ("Rebel · levels 20 to 40"); the filter by side beside the planet (`GET /api/content?side=`: `all`, `everyone`, or a side: its own and every side's); "For:" on the arc's page | The Writer sets them with `set_fields` (`sides`, `levels`) |
+| An arc's `audience` | `data.audience`, a line of free text from before | Offered by no form or tool any more. An arc that has one keeps it: `lore` and `arc action=read` tell it as written, and the Lore editor shows it with "Take the line out" |
+
+| Question | Answer |
+|---|---|
+| Where is it kept? | In `content.scope`, with the planets: no migration. A store from before holds no `sides` or `levels`, and reads as everyone |
+| What survives a restart of the service? | Everything: it is read on every call. A character's side and level are asked of the game on each read; nothing is cached |
+| What survives a restart of the game? | Everything. While the game is down, `situation` has no report and the ledger's check waits for a person |
+| A character changes side or level? | The next `situation` tells them what fits now, with no notice. A ledger line already written stays: the check is made when the line is written, not when it is paid |
 
 ### Feedback
 

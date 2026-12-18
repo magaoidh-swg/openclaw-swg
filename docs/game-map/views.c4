@@ -262,6 +262,18 @@ views {
     autoLayout LeftRight
   }
 
+  view domain_game_systems {
+    title '7e. Six game systems the content does not drive yet, and where each would sit'
+    description 'Grey dashed: proposed, not built. Each sits in an entity the model has; none is a new kind. docs/design/domain.md, D6'
+
+    include domain.lore.cast, domain.records.world_change, domain.records.ledger, domain.records.arc_run, domain.records.headline
+    include game.zone.unused.theater, game.zone.items.treasure, game.zone.ui.convo, game.zone.ui.sui_more, game.zone.news.gm_news, game.zone.news.terminal
+
+    exclude domain.records.* -> domain.records.*
+
+    autoLayout LeftRight
+  }
+
   dynamic view domain_loop {
     title '7d. The loop: an arc from a draft to what players did, and round again'
     description 'Who or what carries each step. By hand today: 2, 3, 9 and 11. docs/design/domain.md, section 8'

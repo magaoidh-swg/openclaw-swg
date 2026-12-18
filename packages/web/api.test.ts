@@ -169,6 +169,20 @@ describe("web application", () => {
     expect(await list("?planet=naboo")).toEqual(["old-theme-0000 -", "theed-0000 naboo"]);
     expect(await list("?planet=everywhere")).toEqual(["old-theme-0000 -"]);
     expect((await fetch(`${base}/api/content?planet=Not%20a%20planet`)).status).toBe(400);
+    // who (#496): sides and levels are saved beside the planets, kept by an edit that names no scope, and the list filters by side
+    const rebels = (await (await save({ ...theme, id: "cell-0000", title: "The cell", scope: { planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } } })).json()) as { scope: unknown };
+    expect(rebels.scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+    expect(((await (await save({ ...theme, id: "cell-0000", title: "The cell", text: "More." })).json()) as { scope: unknown }).scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+    const badSide = await save({ ...theme, title: "Hutts", scope: { sides: ["hutt"] } });
+    expect(badSide.status).toBe(400);
+    expect(((await badSide.json()) as { error: string }).error).toBe("sides: hutt is not a side. The sides: rebel, imperial, neutral (a character on leave counts as neutral)");
+    expect(((await (await save({ kind: "setting", title: "S", summary: "S", text: "T", scope: { levels: { min: 5 } } })).json()) as { error: string }).error).toBe("a setting takes no levels: only a theme, a server event and an arc are for some characters");
+    expect(await list("?side=rebel")).toEqual(["cell-0000 tatooine", "old-theme-0000 -", "spice-0000 rori,tatooine", "theed-0000 naboo"]);
+    expect(await list("?side=imperial")).toEqual(["old-theme-0000 -", "spice-0000 rori,tatooine", "theed-0000 naboo"]);
+    expect(await list("?side=everyone&planet=tatooine")).toEqual(["old-theme-0000 -", "spice-0000 rori,tatooine"]);
+    expect(await list("?side=rebel&planet=naboo")).toEqual(["old-theme-0000 -", "theed-0000 naboo"]);
+    expect((await fetch(`${base}/api/content?side=hutt`)).status).toBe(400);
+    await store.setContentState("cell-0000", "archived", "operator", "2026-12-16T12:00:00.000Z");
     expect(((await (await fetch(`${base}/api/content/${scoped.id}`)).json()) as { content: { planets: string[] } }).content.planets).toEqual(["rori", "tatooine"]);
 
     // checked again on approval: the driver's list may have changed since it was saved

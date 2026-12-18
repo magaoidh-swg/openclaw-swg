@@ -44,6 +44,8 @@ in `swgsource-src`.
 | [A shipped holiday has two switches, and one of them is not saved](holidays-two-switches.md) | A key of the configuration at start gates its gifts and quests; a universe-wide event, not saved, brings its decorations |
 | [A timed spawn region spawns once; a lair respawns](timed-spawn-regions-spawn-once.md) | `createCircleRegionWithSpawn` creates its table once and ends; a lair is the game's hunting ground |
 | [A lair is not saved, takes its creatures with it, and can end by itself](a-lair-is-not-saved-and-takes-its-creatures.md) | Placed again after a restart, never twice in one run; gone at once in a mission city; its creatures count for kill tasks |
+| [An engine theater is made at height zero](a-theater-is-made-at-height-zero.md) | Its master stands at height 0 and only objects whose template snaps to the terrain are lifted; nothing of it is saved. One table measured in a running game |
+| [The countdown bar takes our own prompt](the-countdown-bar-takes-our-text.md) | It draws free text and the seconds left, counts by itself, has no title, and stays at zero until the server closes it |
 | [A native can be a stub](natives-that-are-stubs.md) | `isValidLocation` always says yes, `getCollidesWithObject` always no |
 
 ## SWG Source: the console and the bridge
@@ -58,6 +60,7 @@ in `swgsource-src`.
 | [The weather is not saved, and no native reads it](weather-is-not-saved-or-read.md) | `setWeatherData` is real, every planet starts clear, nothing reads it back or resets it: the service sets it again and keeps what was there for the undo |
 | [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |
 | [The bridge's tell answers "sent" to a player who is offline](a-tell-to-an-offline-player-is-sent.md) | "Sent" is not "delivered": ask who is online before an answer that matters; a tell can come from any name |
+| [A character on leave has no faction, as the game reports it](a-character-on-leave-has-no-faction.md) | `getFaction` answers nothing for a war status of neutral: `situation` says `on leave` or `neutral`, `inspect` says `faction=null`; who an entry is for counts both as neutral |
 
 ## SWG Source: data
 

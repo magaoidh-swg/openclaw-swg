@@ -36,6 +36,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Template (of the lore)": "lore",
   "Comm call": "stories",
   "Where it applies": "lore",
+  "Who and where": "lore",
   "Draft, approved, active, ended, archived": "lore",
   Phase: "arcs",
   Count: "arcs",
@@ -505,7 +506,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Suggest",
         means:
-          "A small button beside a field of a lore entry's form, on a server that has the Studio: the title, the summary and the text of every kind, what a character appears as and its bearing, who an arc is for. The Writer suggests one value for that field, held to the form's rules and to what this application would refuse on save, and it is shown under the field with Use and Dismiss. It is not in the form until you press Use; Dismiss takes it away. The ask and the Writer's answer are a turn of your conversation in the Writer's panel. The model is the one chosen for the job Suggesting a value for one field on the Settings page, whatever the conversation's own model is. Example: Suggest beside Title, with a summary already written, shows \"The Spice Shortage\" under the title field.",
+          "A small button beside a field of a lore entry's form, on a server that has the Studio: the title, the summary and the text of every kind, what a character appears as and its bearing. The Writer suggests one value for that field, held to the form's rules and to what this application would refuse on save, and it is shown under the field with Use and Dismiss. It is not in the form until you press Use; Dismiss takes it away. The ask and the Writer's answer are a turn of your conversation in the Writer's panel. The model is the one chosen for the job Suggesting a value for one field on the Settings page, whatever the conversation's own model is. Example: Suggest beside Title, with a summary already written, shows \"The Spice Shortage\" under the title field.",
       },
       { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
       { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
@@ -513,6 +514,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Where it applies",
         means:
           "The planets a lore entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. Agents on those planets are told about it and agents elsewhere are not (in-game, a character in orbit counts as on the planet below); an arc still runs, counts and pays wherever a character takes part. The Lore page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the game master on Naboo is not told about it, and the Lore page lists it under Tatooine and Rori and not under Naboo.",
+      },
+      {
+        word: "Who and where",
+        means:
+          "Where it applies, and for a theme, a server event and an arc also which sides and which levels it is for: Rebel, Imperial, Neutral (a character on leave counts as neutral), and a lowest and a highest level from 1 to 90, each picked from a list. None ticked is every side and every level, the default and what every entry written before it keeps. This application holds it, not the agents: a game master is told the entry only for a character the game reports on those sides and levels, and an arc's ledger refuses any other character, so nobody else is paid by it. When the game cannot say a character's side or level, nothing is hidden and the game master is told who the entry is for; a ledger line for that character waits for a person on the Approvals page. An event that names a holiday or counts attendance is for everyone. An arc written before with a line of who it is for keeps the line, told as written, until you take it out. Example: the arc \"Smuggler's run\" is for Rebel and Neutral, levels 20 to 40: the game master beside an Imperial is not told of it, and crediting a level 12 character is refused.",
       },
       { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
       {

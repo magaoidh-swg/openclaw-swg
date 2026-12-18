@@ -119,6 +119,9 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   reads the console line `game (any|<pid>) runScript gm.gm_bridge <method> <query>`, records the
   call in `calls`, and answers `OK <id> …` or appends a `result` event to the events file.
 - What it holds: who is online (`online`), every character's level (`levels`, 34 unless said),
+  every character's side (`world.sides`: "Rebel", "Imperial", "on leave", "neutral", or "" for a game that
+  cannot say; unset, `situation` has no CHARACTER part and `inspect` says `faction=neutral`), where a character
+  stands (`world.where`, tatooine unless said),
   the names its tables do not have (`UNKNOWN`), its quest items (`QUEST_ITEMS`), where nobody can
   stand (`BAD_PLACES`), two planets that run (`game enumerate`, from `world.zones`: delete a zone to take it down, give
   it a new number to bring it back as another process), what bridge 1 keeps (the places on the map `world.map`, the

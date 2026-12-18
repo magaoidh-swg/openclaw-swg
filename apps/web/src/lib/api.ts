@@ -374,6 +374,19 @@ export type ContentKind = (typeof CONTENT_KINDS)[number];
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
 export type ContentState = (typeof CONTENT_STATES)[number];
 
+/** Who and where an entry is for, as the service keeps it (packages/core/scope.ts). A word left out is everyone. */
+export interface Scope {
+  /** None is everywhere. */
+  planets: string[];
+  /** rebel, imperial, neutral; left out, every side. */
+  sides?: string[];
+  /** Both ends counted, 1 to 90; left out, every level. */
+  levels?: { min: number; max: number };
+}
+
+/** Who and where as a form sends it: either end of the levels may be left out (the lowest, the highest). */
+export type ScopeSent = Omit<Scope, "levels"> & { levels?: { min?: number; max?: number } };
+
 export interface Content {
   id: string;
   kind: ContentKind;
@@ -385,8 +398,8 @@ export interface Content {
   author: string;
   starts?: string;
   ends?: string;
-  /** Where it applies: the planets it is for. Unset: everywhere (packages/core/scope.ts). */
-  scope?: { planets: string[] };
+  /** Who and where it is for: its planets, sides and levels. Unset: everyone, everywhere. */
+  scope?: Scope;
   /** The planets it applies on as the service reads them: its scope, a place's planet, a story's steps. Empty: everywhere. */
   planets?: string[];
   /** A draft arc: what its dates overlap of what runs or is on the roadmap, in sentences (#318). Warnings, never refusals. */
@@ -859,8 +872,10 @@ export interface RoadmapView {
 }
 
 export interface ArcView {
-  /** Who the arc is for, when it is not for everyone. */
+  /** A line of who the arc is for, kept from before an entry said its sides and levels: told as written, held by nothing. */
   audience?: string;
+  /** The sides and levels the service holds the arc to, in words, when it names any (#496). */
+  who?: string;
   arc: Content;
   run?: ArcRun;
   phases: ArcPhase[];
@@ -1225,9 +1240,9 @@ export const api = {
   me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open"; reach?: Reach }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
-  saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),
+  saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) => post<Content>("/api/content", content),
   /** What the service would refuse of an entry, and the game names it could not confirm. Saves nothing (#433). */
-  checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) =>
+  checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) =>
     post<{ ok: boolean; saved: false; problems: string[]; unconfirmed: Array<{ kind: string; name: string; why: string }> }>("/api/content/check", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
   /** Close an event that counts attendance before its end (#325): it pays every account that came, once. */

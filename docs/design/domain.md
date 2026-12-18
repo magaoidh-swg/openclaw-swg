@@ -46,6 +46,10 @@ kind's table does not have (`KIND_DATA_FIELDS`, `packages/core/kind-fields.ts`; 
 - **The loop** turns by rule in three places (an arc's clock, a playable story's runner, an event's
   attendance) and by a person or a model everywhere else. Section 8 draws it and section 9 names
   fifteen gaps.
+- **Six of the game's own systems** that the content does not drive yet each sit in an entity the
+  model has (D6): a set piece is a world change, a treasure map a reward, the conversation window
+  how a cast entry speaks, the countdown bar how a phase's end is shown, and NewsNet's call and its
+  fallback belong to a headline's edition. None is a new kind or a new record.
 
 ```mermaid
 erDiagram
@@ -114,7 +118,7 @@ flowchart TB
 | 1. The lore | The store's table `content`, with every version in `content_history` (`packages/core/store.ts`, migration 4; `scope` migration 32) | A person on the Lore page, the Writer through `draft`, an in-game agent through `draft` (drafts only) | `checkDraft` (`packages/core/content-check.ts`): shape, then the game's names, then where it applies, then when it runs |
 | 2. Records | The store's own tables and its key-value table | The clock (`clock()` in `drivers/swg-source/gm.ts`, each minute), the story runner, the tools | Each tool's own guard: mode, budget, approval (`packages/core/approvals.ts`, `budget.ts`) |
 | 3. What agents are told | Nowhere: built on each read from layers 1 and 2 | `lore`, `situation` (`drivers/swg-source/gm.ts`), `voice.ts` | The service filters by state, by time and by planet |
-| 4. The game | The game's memory, and for four things its own database | The bridge's verbs (`dsrc/script/gm/gm_bridge.java:21-57`) | The bridge refuses what the game does not have |
+| 4. The game | The game's memory, and for four things its own database. An item given is the player's and saved with them, a treasure map too (D6) | The bridge's verbs (`dsrc/script/gm/gm_bridge.java:21-57`) | The bridge refuses what the game does not have |
 
 **Which part is a model, which is a rule.**
 
@@ -130,6 +134,8 @@ flowchart TB
 | An event's holiday, herald, attendance, token | Never | `syncHolidays`, `syncEvents` |
 | Headlines | An agent's own headline (waits for a person); the rewrite of a rule's headline (waits for a person) | `report` in `packages/core/news.ts`; the resource report's |
 | A placed character's answer | One line from the Studio's model | What it is told: by rule |
+| A placed character's conversation window (D6, proposed) | A live line from the voice, for one that answers | Its greeting and topics: written in its cast entry, approved by a person |
+| The tier of a treasure map paid as a reward (D6, proposed) | Never | The character's level, by the game's own rule |
 
 ## 3. A lore entry: what every kind has
 
@@ -147,6 +153,10 @@ it answers: "what has a person decided is true, and where?"
 | `starts` | text | no | its type only | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it. |
 | `ends` | text | no | its type only | Events and arcs: when it ends. An event that does not repeat is ended by the clock then. |
 | `planets` | list of text | no | up to 12 of them; each: the shape `planet`: `^[a-z0-9_]{2,32}$` | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
+| `sides` | list of one of a list | no | up to 3 of them; each: `rebel`, `imperial`, `neutral` | A theme, a server event or an arc: the sides it is for, such as ["rebel"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance. |
+| `levels` | fields of its own | no | its own fields, in the rows below | A theme, a server event or an arc: the levels it is for, such as {"min": 20, "max": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance. |
+| `levels.min` | whole number | no | 1 to 90 | The lowest level it is for. Left out: 1. |
+| `levels.max` | whole number | no | 1 to 90 | The highest level it is for. Left out: 90. |
 <!-- /fields:entry -->
 
 Beside those, the store keeps for every entry (`Content`, `packages/core/store.ts:238`):
@@ -158,7 +168,7 @@ Beside those, the store keeps for every entry (`Content`, `packages/core/store.t
 | `data` | JSON text, up to 8,000 characters (60,000 for a story) | The kind's own fields and no other; section 4 and "What `data` may hold" below |
 | `state` | `draft`, `approved`, `active`, `ended`, `archived` | Below |
 | `author` | `human`, `ai`, `both` | Who wrote its versions |
-| `scope` | none, or `{"planets":[...]}` | Where it applies; section 7 |
+| `scope` | none, or `{"planets":[...], "sides":[...], "levels":{"min","max"}}` with the words it names | Who and where it is for; section 7 |
 | `version`, `created`, `updated` | number, two times | Each save is a new version, kept in `content_history` |
 
 **What `data` may hold.** Only the fields of the entry's kind: the tables of section 4, which are
@@ -261,7 +271,7 @@ its own heading, in every `situation`. And a theme with no time behaves as a set
 2. **Fields.**
 
 <!-- fields:theme -->
-Takes `planets` (where it applies).
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for).
 
 No field of its own: a save refuses any field in `data`.
 <!-- /fields:theme -->
@@ -291,7 +301,7 @@ No field of its own: a save refuses any field in `data`.
    event does not take it; only an arc does"; `checkWhen`, `packages/core/when.ts`).
 
 <!-- fields:event -->
-Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -511,7 +521,7 @@ No field of its own: a save refuses any field in `data`.
    `pattern`; it has no schedule and no dates and is never started (`checkContent`).
 
 <!-- fields:arc -->
-Takes `planets` (where it applies). A save refuses a field of `data` that is not in this table.
+Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A save refuses a field of `data` that is not in this table.
 
 | Field | Type | Needed | Held to | What it is |
 |---|---|---|---|---|
@@ -519,7 +529,7 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
 | `data.outcomes` | list of fields of its own | no | 2 to 6 of them | An arc: the ways it can end, or left out. |
 | `data.outcomes[].id` | text | yes | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | Such as "held". |
 | `data.outcomes[].label` | text | yes | 1 to 60 characters | What the news says: one line of up to 60 characters. |
-| `data.audience` | text | no | 1 to 200 characters | An arc: who it is for, one line of up to 200 characters. |
+| `data.audience` | text | no | 1 to 200 characters | An arc: a line of who it is for, up to 200 characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels. |
 | `data.schedule` | fields of its own | no | its own fields, in the rows below | When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. |
 | `data.schedule.startBy` | date and time | no | its type only | Not started by then, it is missed. |
 | `data.schedule.maxDays` | whole number | no | 1 to 365 | It ends after that many days at the latest. |
@@ -626,7 +636,7 @@ Takes `planets` (where it applies). A save refuses a field of `data` that is not
    (5.10). The arc itself touches nothing: "Nothing here touches the game"
    (`packages/core/arc.ts:1-8`).
 6. **Told.** `lore`: under ARCS, each running arc with its phase's text (up to 400 characters), how
-   it stands and `[only for: <audience>]`; an arc on the roadmap that starts within seven days, by
+   it stands, `[only for: <audience>]` when it keeps such a line, and who and where it is for; an arc on the roadmap that starts within seven days, by
    title and summary and never its phases (`comingFor`, `COMING_DAYS`); approved arcs not started;
    patterns, marked "never started". `situation`: the running arcs that apply on the planet (phase
    text up to 300 characters) and the coming ones. A character that answers by itself: the phase
@@ -857,7 +867,7 @@ the numbers are the setting `voice:past`). Told only to a character that answers
 | An arc | `schedule.follows[].arc` | An arc | On save when it exists, on approval that it exists, is an arc, is not archived, has the named outcomes, and that no chain loops (`scheduleProblems`, `packages/core/schedule.ts`) | The follower waits for ever: the condition is not met. Its approval is refused while it is so |
 | An arc | `schedule.notWith` | An arc | The same | The condition is met: nothing to keep apart |
 | An arc | `schedule.during` | An event | The same, that it is an event | The event is not in force: the arc does not start, and with `endsWithEvent` a running one ends |
-| A world change, a herald | `cast` | A cast entry | When it is placed (`putIn`): in canon, on its planets, with a `mobile` | Placement is refused; one already standing stays until its zone restarts, and is not put back |
+| A world change, a herald | `cast` | A cast entry | When it is placed (`putIn`): in canon, on its planets, with a `mobile`. By D6 its greeting and topics are placed with it | Placement is refused; one already standing stays until its zone restarts, and is not put back |
 | A pattern's draft | `data.from.pattern` | The pattern | Never | Nothing: the draft stands by itself |
 | A yearly arc's next draft | its id, `<arc>-y<year>` | The arc | Never | Nothing |
 | An arc's run, roadmap entry, world changes, ledger, payouts | `arc` | The arc | Always: they are made from it | The run ends `out_of_canon` at the next tick, its world changes are taken out, it is disarmed. Payouts already queued are still paid |
@@ -869,25 +879,37 @@ the numbers are the setting `voice:past`). Told only to a character that answers
 `packages/core/content-check.ts`; the driver answers from the tables its tools are checked
 against): an arc's world changes (`mobile` as a creature, `template`, `lair`) and its rewards
 (item, buff, experience type); a cast entry's `mobile`; an event's herald and reward; a story's
-creatures, rewards, relics and templates. A name the game does not have refuses the save, with
+creatures, rewards, relics and templates. By D6, a world change's `theater` is looked up as a lair
+is; a reward of kind `treasure_map` names nothing, and its tier is chosen when it is paid. A name the game does not have refuses the save, with
 close names. A name nobody could ask about (the game is down) is saved and reported as unconfirmed.
 
 **What is not a relation and reads like one.** A story's scene cast and the `cast` kind; a step's
-`place` and the `place` kind; an arc's `audience` and anything the game knows of a character; a
-theme and the setting it colours.
+`place` and the `place` kind; an arc's `audience` (a line kept from before) and anything the game
+knows of a character; a theme and the setting it colours.
 
 ## 7. Who, where and when, as they are written today
 
-**Where** is one field, on eight kinds: `scope.planets`, 1 to 12 of the game's ground planets, or
-none for everywhere (`checkScope`, `packages/core/scope.ts`; any other key is refused: "where it
-applies takes planets only"). A place and a story take none: their planets are those their own
-fields name (`entryPlanets`). A space zone counts as its planet (`groundOf`).
+**Who and where** is one object, the entry's `scope` (D2, #496), checked by `checkScope`
+(`packages/core/scope.ts`; any other key is refused: "who and where takes planets, sides and levels
+only"). Each word left out is everyone, everywhere:
 
-**Who** is written three ways, and none is checked against the game:
+| Word | Field | Held to | Taken by | The game's answer for a character |
+|---|---|---|---|---|
+| Where | `scope.planets` | 1 to 12 of the game's ground planets | Eight kinds; a place and a story take none: their planets are those their own fields name (`entryPlanets`) | `planet:` of the bridge's `situation`; a space zone counts as its planet (`groundOf`) |
+| Which side | `scope.sides` | One or two of `rebel`, `imperial`, `neutral` (all three is none) | A theme, an event, an arc (`WHO_KINDS`); not an event that names a holiday or counts attendance | `faction:` of `situation`, `faction=` of `inspect` (`drivers/swg-source/who.ts`); a character on leave counts as neutral |
+| Which levels | `scope.levels` | `{min, max}`, 1 to 90 (1 to 90 is none) | The same | `profession: …, level N` of `situation`, `level=` of `inspect` |
+
+The service holds them (`fitsWho`, `notFor`): `situation` leaves out a theme, an event or an arc
+the character is not for; `lore` says who and where each line is for; an arc's ledger refuses a
+character outside its sides or levels (`arc action=count` and `credit`, `chronicle arc=`). A word
+of the character the game does not give is not known: nothing is hidden by it, and a ledger line
+for that character waits for a person.
+
+Two other fields say who, and neither is who may see an entry:
 
 | Kind | Field | What it is | Who judges it |
 |---|---|---|---|
-| `arc` | `data.audience` | One line of free text, up to 200 characters ("Rebel characters on Tatooine") | An agent that reads `[only for: …]`. The service cannot |
+| `arc` | `data.audience` | A line of free text kept from before sides and levels, up to 200 characters ("Rebel characters on Tatooine"). No form or tool offers it | Nobody: it is told as written (`[only for: …]`, `FOR:`) until a person takes it out |
 | `story` | `data.for` | One character's first name | Nobody: it is printed ("Written for …") |
 | `story` | `data.level` | A level, 1 to 90 | The service, for the rewards only |
 
@@ -933,7 +955,7 @@ flowchart LR
 | 1 to 2 | A draft entry | `draft` (`gm.ts`), `POST /api/content`, `checkDraft` | A person, the Writer, an agent | Works |
 | 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | **A theme has no time (G1).** An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
 | 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
-| 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12). Who it is for is free text (G6)** |
+| 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12)**. Who and where it is for is held by the service (`scope`, #496) |
 | 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
 | 4 and 6 to 7 | Quests, characters, a herald, the weather, the news | The game | Players | Works |
 | 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
@@ -954,7 +976,7 @@ flowchart LR
 | G3 | **A phase's count is moved only by an agent or a person** (`arc action=count`). `counts` is free words; no event of the game moves it | `gm.ts`, the `count` action |
 | G4 | **A playable story has no tie to an arc.** A phase cannot name the stories that belong to it, and a story run's completion writes no ledger line: only an agent's own `chronicle` with `arc=` does | `storyrun.ts` holds no arc; the `complete` event in `gm.ts` |
 | G5 | **Nothing starts a playable story by rule.** A model or a person calls `story action=start` | `storyrun.ts` |
-| G6 | **Who an entry is for is free text a model judges** (`audience`), though the game reports each character's faction and level. The service filters by planet and by nothing else | `checkAudience`, `arc.ts`; `gm_bridge_player.java:1249-1254` |
+| G6 | **Closed (#496): who an entry is for is held by the service.** A theme, an event and an arc say their sides and levels in `scope`, and `situation` and an arc's ledger hold them (section 7). Left of it: an arc saved before with a line of `audience` keeps it, told as written, until a person takes it out | `fitsWho`, `notFor`, `packages/core/scope.ts`; `drivers/swg-source/who.ts`; `gm_bridge_player.java:1249-1254` |
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
 | G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
@@ -1012,7 +1034,7 @@ setting; a setting is what is always true, a theme is what is true now and has a
 
 ### D2. One vocabulary for who and where: `scope`, with planets, sides and levels
 
-**Decided.** Who and where an entry is for is one object, the `scope` every entry already has, with
+**Decided, and built (#496; section 7).** Who and where an entry is for is one object, the `scope` every entry already has, with
 three words, each a list the game can answer:
 
 | Word | Field | Held to | The game's answer for a character |
@@ -1123,7 +1145,7 @@ check and no second clock.
 | `cast` | Nearly | An unknown field in `data` is refused (G10). A story's scene may name a cast entry by `id`, as a world change does (G7) |
 | `place` | Yes | Nothing. A step and a world change keep their own point: a story in play must not move because a place was edited. The form may fill a point from a place |
 | `story` | Yes, for one character | A phase may name it (below) |
-| `arc` | Nearly | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. `audience` gives way to D2 |
+| `arc` | Nearly | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. Who it is for is its `scope` (D2, built) |
 
 **The loop after these.** A phase that names stories and counts by them turns by itself once an
 agent or a person has started the stories: arrows 8 to 9 need no hand. What still needs a model or
@@ -1138,6 +1160,237 @@ document's words for them, playable story, story record and story run, are what 
 say; no table changes its name. The end of an arc proposes nothing (G13): the Writer can be asked,
 and nothing asks it.
 
+### D6. The game's own systems that the content does not drive yet: where each sits in the model
+
+Six systems of the game have a plan in an issue (#404 tracks them) and no place in the model yet.
+Each sits in an entity the model already has. **None is a new kind of lore and none is a new
+record.** Two add a value to a list the model has (one of them with a field of its own), one adds
+two fields to a kind, one adds a setting, two add nothing to the lore.
+
+| Game system | Issue | It belongs to | It adds | Who sees it, and what |
+|---|---|---|---|---|
+| A theater: a set piece of many objects from one table | #398 | **A world change** of a phase (4.10, 5.3), and the tool `world` by hand | The value `theater` of a world change's `kind`, and one field `theater` (the table's name) | Everyone who passes the point while the phase runs |
+| A treasure map: an item whose own scripts run a hunt | #400 | **A reward**: of a phase (paid to its ledger) and of a playable story's quest | The value `treasure_map` of a reward's `kind`, with no `name` | The character paid: a map in the inventory, then the game's hunt |
+| The NPC conversation window | #397 | **A cast entry**: how it speaks when a world change or a herald places it | Two fields of `cast`: `data.greeting` and `data.topics` | A player who picks Converse on that character |
+| The countdown bar | #396 | **A phase's end**, shown: the time a phase with `days` already has | Nothing in the lore. One server setting | The characters of the phase's ledger who are online in its last hour |
+| The terminal calls out a new edition | #395 | **A headline's edition** (5.7) | Nothing in the lore. One stamp the service sends with the edition | Players who pass a NewsNet terminal |
+| The edition across a restart | #394 | **A headline's edition** (5.7) | Nothing in the lore or the store | Players who read a NewsNet terminal |
+
+Read as the model reads them, they are four things:
+
+- **What a phase puts into the world or pays out.** A set piece is placed, a treasure map is given.
+  A set piece stands at the phase's point for everyone; a map picks its own planet and point and
+  belongs to one character. So one is a world change and the other a reward, and neither is a
+  place.
+- **How a cast entry speaks.** The window is the cast entry's voice in the game's own window. It
+  is written once, in the entry, and goes wherever the entry is placed.
+- **How a time the model has is shown.** The bar shows the end of a phase. It holds no time of its
+  own: the one vocabulary of when (D3) gains no word for it.
+- **The headline's edition.** When it is new, and what is left of it when the game master is off.
+
+#### A set piece (#398)
+
+1. **The system.** The engine places every object of a table under one hidden master object, and
+   destroying the master destroys them all (`createTheater` at a point, `dsrc/script/base_class.java:6816-6817`;
+   `src/engine/server/library/serverGame/src/shared/object/IntangibleObject.cpp:356-382`). The
+   game's event perk deeds place 24 such tables, a crashed X-wing, a graveyard, a stage
+   (`dsrc/datatables/event_perk/perk_data.tab:36-96`; `createTheater(spawn, here, script,
+   TLT_none)` at `dsrc/script/systems/event_perk/event_perk_deed.java:206`). The camps that
+   `library/theater.java` builds are a different system, reached already through a lair type whose
+   name holds `theater` (`dsrc/script/systems/npc_lair/npc_lair.java:33-44`).
+2. **Where it belongs: a world change**, because its life is a world change's (5.3): a phase wants
+   it while it runs, the bridge places it at a point, the service puts it back after a restart and
+   takes it out when the phase ends. Not a place: a place drives nothing (4.5). Not a step of a
+   playable story: a step stages for one character, and a set piece stands for everyone who
+   passes.
+3. **What it adds.** In the table "A world change": `kind` takes `theater`; a new field `theater`,
+   the table's name under `datatables/theater/event_perk/`, with the shape of `lair`; it takes
+   `planet`, `x`, `z` and `onMap`, and not `yaw` (no overload of the native takes a heading,
+   `base_class.java:6769-6918`).
+   The name is looked up on save as a lair type is (`draftRefs`, section 6), against a catalog
+   kind `theater` that lists only the tables the spike showed standing on the ground.
+4. **The game master off, and a restart.** The master and every object are made unsaved
+   (`ServerWorld::createNewObject(..., 0, false)`,
+   `src/engine/server/library/serverScript/src/shared/ScriptMethodsObjectCreate.cpp:294` and
+   `IntangibleObject.cpp:238`), so the zone's next restart clears it. Until then it stands, as scenery,
+   as an `object` world change does today. The service puts it back after a restart of the game,
+   like every world change.
+5. **Proven, and the spike.** Read only. **The plan and the model disagree on one point**: the plan
+   keeps the list of tables that may be placed in the bridge's Java. Decided: the list is the
+   catalog's, so the service refuses on save with the names it has, and the bridge still refuses
+   any table outside its folder. The reason is principle 1 (the service decides) and one place for
+   the list. The spike must show that a set piece placed from the console handler stands on the
+   ground. The master is made at height 0 (`ScriptMethodsObjectCreate.cpp:293`), and only an object
+   whose shared template snaps to the terrain is lifted onto it
+   (`src/engine/server/library/serverGame/src/shared/object/ServerObject.cpp:1359`); static objects
+   do not (`swgsource-dsrc/sku.0/sys.shared/compiled/game/object/static/base/shared_static_base.tpf:16`),
+   so a graveyard or a fire pit may sit below the ground. The spike measures each object's height,
+   and that `world remove` takes every object with the master.
+
+#### A treasure map (#400)
+
+1. **The system.** Nine items, `item_treasure_map_1_10` to `item_treasure_map_81_90`. The map picks
+   its own planet, gives the waypoint on that planet only, brings the guards and the chest, and
+   cleans up after 1000 seconds (`dsrc/script/systems/treasure_map/base/treasure_map.java:912-948`,
+   `:311-314`; `dummy_treasure_drum.java:33`, `treasure_drum.java:13`, `treasure_guard.java:29`). The
+   game gives one with `static_item.createNewItemFunction` (`dsrc/script/library/loot.java:2308`),
+   the call `grant kind=static_item` makes (`dsrc/script/gm/gm_bridge_player.java:311`).
+2. **Where it belongs: a reward**, because what the service does with it is pay it: through
+   `grant`, recorded as a gift, held to the reward table and the budgets (5.5). Not a world change:
+   the map chooses its planet and its point, so it cannot stand at a phase's place. Not a step: the
+   game reports nothing of the hunt (no script of ours is on the map), so no step can wait for it
+   and no phase can count it.
+3. **What it adds.** In the tables "A reward" (a phase's) and `reward` (a playable story's quest):
+   `kind` takes `treasure_map`, with no `name` and no `count`. **The service picks the tier when it
+   pays**, from the character's level, by the game's own rule (`getPlayerTreasureMapString`,
+   `loot.java:2319`). A character below level 5 is paid nothing for it, and the gift is `dropped`
+   with that reason: the map cannot place its guards below level 5
+   (`treasure_map.java:874-879`). A `static_item` reward that names `item_treasure_map_…` is
+   refused on save with a sentence that says to use `treasure_map`. A map is valued as any item
+   (`ITEM_VALUE`, `packages/core/budget.ts`).
+4. **The plan and the model disagree.** The plan has an agent pick the tier, told by a guide.
+   Decided: the service picks it. The reason is principle 1: a rule a prompt states is advice, and
+   a map of the wrong tier sends a character to guards it cannot fight. The tool `grant` keeps
+   `kind=static_item` for a map an agent gives by hand, as built in 0.54.0.
+5. **The game master off, and a restart.** The map is an ordinary item, saved with the character.
+   The hunt runs on the game's own scripts and cleans up after itself. One gap is the game's, not
+   ours: a chest left unopened by an owner who is offline at its 1000 seconds is never removed
+   (`dummy_treasure_drum.java:124-128`).
+6. **Proven, and what is left.** Seen on a test stack (0.54.0, #400): `grant` gives a whole map
+   (its levels, its guard, its planet, its row of the game's table), `undo` removes it, and the bare
+   template is refused. Not seen: the hunt. It needs a player who uses the map and travels; it is
+   not a spike, and no change waits for it but the reward value above.
+
+#### The conversation window (#397)
+
+1. **The system.** A conversable NPC opens the game's window with a greeting and answer buttons
+   (`npcStartConversation`, `dsrc/script/base_class.java:13379`). The script learns which button
+   was picked by its string id only, never its text or index
+   (`src/engine/server/library/serverGame/src/shared/object/TangibleObject_Conversation.cpp:372-390`),
+   so each button needs a string of its own; the game tells its own buttons apart the same way
+   (`dsrc/script/npc/skillteacher/dance_advancement_trainer.java:47-85`). The NPC's line is also
+   spoken in spatial chat to those around
+   (`src/engine/server/library/serverGame/src/shared/core/NpcConversation.cpp:142-143`).
+2. **Where it belongs: a cast entry**, because it is how that character speaks, and a character
+   is written once (4.4). Not a world change: the same character placed by two phases says the
+   same things. Not the voice: a character that answers by itself speaks in spatial chat from a
+   model's line, and the window's buttons must be loaded before the player picks one
+   (`TangibleObject_Conversation.cpp:390`): no model is asked in between.
+3. **What it adds.** Two fields of `cast` in `KIND_DATA_FIELDS`: `data.greeting`, one line of up to
+   400 characters; `data.topics`, up to 4 of `{label, line}`, a label of up to 80 characters and a
+   line of up to 400. They reach the game when a world change or a herald names the entry (`cast`,
+   section 6): the bridge's `world` verb hands them to the placed character. A world change with
+   `mobile` and no `cast` has no window. A playable story's scene reaches it once its cast can name
+   a cast entry (#498).
+4. **The plan and the model disagree.** The plan has the voice write the topics from the entry's
+   `knows` when the character is placed. Decided: a person writes them, in the entry, and approves
+   them with it. The reason is principle 2 of AGENTS.md (content is approved before it reaches the
+   game) and principle 3 of #404: the topics stay on the character when the game master is off, so
+   what stays must be what a person approved. A character that answers by itself may still add a
+   live line in the open window (the plan's `talk_line`); that is the voice, as today.
+5. **What a player sees.** Converse on the character's menu; the window with the greeting, the
+   topics and Goodbye; each topic's line as the character's answer.
+6. **The game master off, and a restart.** The topics are on the character and go with it: a
+   character placed by a world change stays until its zone restarts (5.3), with its window. The
+   bound is the character's own, which the model already accepts. After a restart of the game the
+   service places it again with its topics.
+7. **Proven, and the spike.** Read only. The spike, on the test client: does the window draw our
+   text, carried as the one parameter of a string the game already has, for the greeting and for
+   each button (the five such strings were found in the server's tables by the plan; the client's
+   copy is *unverified*). If it shows string ids, the window cannot be used without a client
+   change, and these two fields are not added.
+
+#### The countdown bar (#396)
+
+1. **The system.** A window that counts from "current, total", up to 86,400 seconds
+   (`dsrc/script/library/sui.java:58-67`, `countdownTimerSUI` at `:202`). The game's one use of
+   the plain bar is the 15 seconds before a clone, closed by the server
+   (`dsrc/script/player/base/base_player.java:3336`, `:3369`). The engine deletes a player's
+   windows at logout (`ServerUIManager::onPlayerLogout`,
+   `src/engine/server/library/serverGame/src/shared/core/ServerUIManager.cpp:61`).
+2. **Where it belongs: the end of a phase, shown.** It is not a time: it shows one the model
+   already holds. Of the times the model has, only a phase that ends by `days` has an end the
+   service knows in advance; one that ends by `count` or `until` does not. A playable story's step
+   has no time (`drivers/swg-source/storyrun.ts` keeps a scene's cast for `SCENE_MINUTES`, which is
+   not the player's deadline). So the bar shows **the last hour of a phase that ends by `days`**, to the characters
+   of its ledger who are online, and again at login in that hour with the time already gone. It
+   closes when the phase ends, by whatever ends it first.
+3. **What it adds.** No field. One setting of the server's arcs, off by default (principle 8 of
+   AGENTS.md): the phase's last hour is shown. Not a field of the phase: how a phase is shown is
+   the server's choice, as its news is, and an arc written for one server reads the same on
+   another.
+4. **The plan and the model disagree.** The plan starts with a timed story step. Decided: no story
+   step has a time, and a time for a step is a word of D3 that this decision does not add: a quest
+   cannot fail or branch on a clock (a quest cannot branch,
+   [note](../knowledge/a-quest-cannot-branch.md)), so a step's time is its own design. The phase's
+   last hour is the one time there is. The plan's cap of one hour stays.
+5. **The game master off, and a restart.** The client does not close the bar at zero: it stays,
+   empty, until the server closes it (seen, point 6). So the script that opens the bar also sends
+   itself a message for the bar's end and closes it then (the plan's `messageTo`), in the game, with
+   no service needed; a bar also goes at logout, and nothing is saved. With the service off the
+   phase does not end, so a bar may end on nothing for up to an hour: the cap is the only bound.
+   After a restart of the service, the end is read from the run (5.1) and shown again.
+6. **Proven, and the spike.** Seen on a test stack through `eval`, with a client looking
+   (2026-12-18, [the note](../knowledge/the-countdown-bar-takes-our-text.md)): the bar draws our own
+   prompt followed by the seconds left ("Hold the pass until the convoy is through: 589"), counts by
+   itself, takes a time already gone (an hour's bar opened half empty at 1800), **draws no title**,
+   **stays at zero until the server closes it**, and a second bar covers the first. The number is
+   plain seconds also for an hour, so the prompt says what it counts. Still open: a logout, a
+   planet change, and the game's own short bar while ours is open.
+
+#### The headline's edition: a new one, and what is left of it (#395, #394)
+
+The edition is the newest 6 headlines of a planet (5.7). Both issues are about it, and neither
+adds a field to a headline.
+
+1. **When an edition is new (#395).** The game's terminal means to call out and never does: its
+   timer names `barkForAttention` and its handler is `factionBaseUnitRefund`
+   (`dsrc/script/systems/gcw/newsnet_terminal.java:125-136`). Its call through `chat.chat` would
+   also likely be dropped: only a creature has a command queue
+   (`src/engine/server/library/serverGame/src/shared/object/CreatureObject.cpp:767`,
+   `TangibleObject.cpp:5797`; *unverified* that no other object adds one). The game's own terminals
+   show fly text (`dsrc/script/theme_park/warren/cell_terminal.java:68`). So `gm_news` shows the
+   game's line `gcw:newsnet_extra` as fly text, once for each edition at each terminal, when a
+   player comes near.
+   - **New means a new headline**, not a changed text. The edition changes too when a headline
+     expires, and it is sent again every ten minutes. Decided: the service sends with the edition
+     the time its newest headline was published, and the terminal calls out when that stamp is
+     newer than the one it last called out for. It costs one optional field of the verb `news`.
+     The plan compares the text; that would call out for a headline that left.
+   - **Once for each terminal**, as the plan says, and not for each player: the fly text is seen by
+     everyone near, so one call for each player would repeat it for all of them.
+2. **What is left when the game master is off (#394).** The owner's direction (2026-12-17): the
+   terminals go back to the game's own headline. Decided, as the plan's verdict: the edition is
+   kept in memory and sent again, and nothing is saved on the planet. The service clears it
+   **by the planet's state, not by what it remembers sending**: when it stops, on every planet that
+   is up; when a planet is switched off (`zones:off`); and once when it starts, on every planet
+   that is up and has no edition in force. A crash leaves the edition until its zone restarts, and
+   that is the one bound left.
+   - **The plan and the model disagree.** The plan's first follow-up clears what `newsSent` holds.
+     It lives in memory (`newsSent`, `drivers/swg-source/gm.ts`), so after a crash it is empty and
+     an expired edition is never cleared. Decided: by planet state, as above.
+3. **What a player sees.** An "extra" over a terminal when there is a new headline; the edition when
+   they read it; the game's war headline when there is none, at once after the game master stops.
+4. **Across a restart.** Of the game: the edition and each terminal's stamp are gone; the service
+   sends the edition within a minute of the zone being up, and each terminal calls out once more
+   for it. Of the service: nothing is lost; the edition is built again from the store.
+5. **Proven, and the spike.** Today's resend is code (`syncNewsNow`, `gm.ts`). The spike for #395:
+   that the client has `gcw:newsnet_extra` and shows it over a terminal. For #394 no spike: a
+   check on a test stack that a stop and a planet switched off bring back the game's headline,
+   and that a container's stop reaches the service as `SIGTERM` (*unverified*).
+
+- **Why one decision for six.** Each is decided by the same test: which entity's life is its life.
+  Nothing new is needed because the model already has a place for something placed, something
+  paid, a character's words, a time, and the news.
+- **Cost.** Two values in two lists (`ARC_REWARD_KINDS` and `PLAN_REWARD_KINDS` take
+  `treasure_map`; a world change's `kind` takes `theater`), three fields (`theater` of a world
+  change, `greeting` and `topics` of `cast`, in `KIND_DATA_FIELDS`), one setting, and one optional
+  field of the verb `news`. No store migration. Each waits for its spike, except the reward value
+  and the clearing of the edition, which need none.
+- **For a person writing lore.** A phase's world change offers "a set piece"; a reward offers "a
+  treasure map at the character's level"; a character has "what they say when spoken to", a
+  greeting and up to four topics. The rest is not theirs to write.
+
 ## 11. The changes the design needs
 
 In the order to take them. Each is an issue of `magaoidh-swg/swg-gamemaster`; none changes the
@@ -1148,12 +1401,18 @@ client or the game's database.
 | 1 | #494 | An unknown field in `data` is refused for every kind. **Built** (section 3) | D5 | G10 | First: it is small, and every later change adds its fields to `KIND_DATA_FIELDS`, or a save refuses them |
 | 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock. **Built** (4.3, 5.6, section 7) | D3 | G2, half of G1 | After 1. Before 3 |
 | 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
-| 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
+| 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more. **Built** (section 7) | D2 | G6 | After 1. Beside 2 and 3 |
 | 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
 | 6 | #497 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
 | 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
 | 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
 | 9 | #500 | Study: a placed character offers a playable story to whoever says its word | D5 | G5 | After 6. A study first: it decides who may be handed a quest unasked |
+| 10 | #394 | The edition is cleared by the planet's state: when the service stops, when a planet is switched off, once when it starts | D6 | | Any time: the service only |
+| 11 | #400 | A reward of kind `treasure_map`, its tier chosen from the character's level when it is paid | D6 | | After 1. The hunt itself is seen when a player plays one |
+| 12 | #395 | The terminal calls out a new headline, by a stamp the service sends with the edition | D6 | | After 10, so that no edition is left to call out for when the game master is off. After its spike |
+| 13 | #398 | A world change of kind `theater` | D6 | | After its spike, which decides which tables the catalog lists |
+| 14 | #397 | A cast entry's greeting and topics, in the game's conversation window | D6 | | After its spike. A scene uses it once 7 is built |
+| 15 | #396 | The last hour of a phase that ends by `days`, as the game's countdown bar, behind a setting | D6 | | After its spike |
 
 ## 12. Not verified
 
@@ -1175,6 +1434,18 @@ client or the game's database.
   [the note](../knowledge/a-completed-chronicle-always-pays-experience.md), not read again.
 - **The deployed servers' lore** (2 entries in all, no setting, theme or template) is from #482,
   read on 2026-12-18; it was not read again.
+- **D6, what each spike must still show.** Every fact of D6 was read in the game's sources; none
+  of the six systems was seen as D6 uses it, but a treasure map given by `grant`. *Unverified*,
+  each with what answers it:
+
+  | Unverified | Answered by |
+  |---|---|
+  | A set piece of static scenery only (`graveyard`, `fire_pit`), one on a slope, and one placed from the console handler stand on the ground; what a client draws. (Seen on a test stack, 2026-12-18: `crashed_xwing` placed from a script with no self stood at the ground's height with its effects above it, nothing saved, and all five objects went with the master: [the note](../knowledge/a-theater-is-made-at-height-zero.md)) | The rest of the spike of #398: the other tables' heights on the server, and a screenshot |
+  | The treasure hunt after the map is used: the waypoint, the guards, the chest, the loot, and the map's own texts in the client | A player who uses a map given by `grant` (#400) |
+  | The conversation window draws our text, carried as the one parameter of a string the game has, for the greeting and each button; the client has those strings; the picked button is not echoed as the player's own speech | The spike of #397, with a second character near |
+  | The countdown bar across a logout and a planet change, and with the game's own short bar open. (Seen on a test stack, 2026-12-18: it draws our prompt and the seconds left, counts by itself, takes an elapsed time, draws no title, **stays at zero until the server closes it**, and a second bar covers the first: [the note](../knowledge/the-countdown-bar-takes-our-text.md)) | The rest of the spike of #396 |
+  | The client shows `gcw:newsnet_extra` as fly text over a NewsNet terminal. (Seen on a test stack, 2026-12-18: the server reads the string as "EXTRA! EXTRA!"; `chat.chat` from a terminal 3 m from a test character put nothing in its chat and no bubble on the screen; the fly text was called and not caught in a picture, so it is still open) | The spike of #395, with a camera that stands still |
+  | A container's stop reaches the service as `SIGTERM`, so it can clear the editions | A check of #394 on a test stack |
 
 ## 13. Where the state of this model lives
 
@@ -1185,7 +1456,7 @@ client or the game's database.
 | What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed. Whether an event is in force is computed from its dates on each read: an event that ended meanwhile is set to `ended` at the first tick, its holiday stopped and its attendance closed at its end |
 | What survives a restart of the game? | Everything in the store. In the game: quests in journals, waypoints, the war score, the login message. Everything placed, the weather, the holiday list, the NewsNet editions and the map entries are put back by the service within a minute of the game being up ([nothing placed is saved](../knowledge/nothing-placed-is-saved.md)) |
 | What is in the client or the game's database? | Nothing of ours |
-| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, which is a record of that issue's own, as an event's run is (5.6) |
+| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON; D6 adds fields and values and no table. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, which is a record of that issue's own, as an event's run is (5.6) |
 
 The whole design, with every lifecycle in full, is [game-master.md](game-master.md); this document
 is its model of the content. The same model drawn against the game's systems is in
