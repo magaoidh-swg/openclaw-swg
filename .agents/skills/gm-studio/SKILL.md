@@ -146,7 +146,7 @@ them in the page, on the form's state. `FORM_TOOLS` in `forms.py` lists the name
 `test_the_form_tools_of_a_request` holds it to that list: a new form tool is added to both, and
 nothing that saves, approves, starts or publishes ever is.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
-Studio's side, headless Edge on the page's).
+Studio's side, a headless browser on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry

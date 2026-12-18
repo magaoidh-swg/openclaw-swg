@@ -7,7 +7,7 @@ model and listed at the end of this note.
 | File | What it is |
 |---|---|
 | `model.c4` | The specification (element kinds, tags, arrow kinds) and the model: people, client, game, bridge, swg-gamemaster, and every relationship |
-| `views.c4` | Six views, one per question, and four step-by-step (dynamic) views |
+| `views.c4` | Six views, one per question, with four step-by-step (dynamic) views; and the domain model: three views and its loop, step by step |
 | `png/` | The views exported as PNG |
 
 Colours: **blue** the game, **green** ours, **amber** a game file we patched, **grey dashed** a game
@@ -17,10 +17,17 @@ it, **grey dotted** a read of a table or file.
 To look at it live: `npx likec4 start docs/game-map` from the repository root. To check it:
 `npx -y likec4@latest validate docs/game-map`. To export: `npx -y likec4@latest export png --theme light -o docs/game-map/png docs/game-map`.
 
+**Adding to the model.** A description is one text in single quotes: an apostrophe inside it ends
+the text, and the model does not validate. A view that includes an element also draws the
+relationships of what is inside it: a new element under one that a view above includes, or a new
+relationship between two that a view includes, changes that view, and its picture is then wrong. So
+a new subject gets an element of its own beside the others, as the domain model has (section 7).
+
 The pictures were exported before the line numbers into this repository were last brought up to
 date (2026-12-18): the boxes and arrows are the same, but where a picture and the text below give
 different line numbers, the text is right. A new export with LikeC4 1.62 in a Linux container lost
-the arrows and the nesting, so the pictures were left as they are.
+the arrows and the nesting, so the pictures were left as they are. The views of section 7 have no
+picture for the same reason: look at them live.
 
 Path short forms used below: `dsrc/` is `swgsource-dsrc/sku.0/sys.server/compiled/game/`,
 `shared/` is `swgsource-dsrc/sku.0/sys.shared/compiled/game/`, `src/` is `swgsource-src/`; a bare
@@ -286,6 +293,38 @@ the logs are in the game master's own database. People work in the web applicati
 (base_player, base_class, the survey tool, the NewsNet template, the reserved names table); 4 C++
 files patched (ChatServer.cpp, ConfigChatServer.cpp and .h for the inbox, CreatureObject.cpp for a
 crash guard). No client file, no table in the game's database.
+
+---
+
+## 7. The domain model (views `domain_entities`, `domain_in_game`, `domain_told`, steps `domain_loop`)
+
+The content of the world, entity by entity, is written out in
+[docs/design/domain.md](../design/domain.md): what each is for, its fields, its life, its relations,
+what it drives in the game and what agents are told of it. These views draw the same model against
+the game's systems. Its elements stand apart in the model (`domain`), so the six views above are as
+they were.
+
+| View | What it answers |
+|---|---|
+| `domain_entities` | Which kinds of lore there are, which records each makes, and who writes what: people and the Writer write the lore, a rule or a tool writes every record |
+| `domain_in_game` | Which bridge verb and which game system each entity drives, and what the game reports back |
+| `domain_told` | Which of the three reads (`lore`, `situation`, a character that answers by itself) tells an agent of each entity, and how much of it |
+| `domain_loop` | One arc from a draft to what players did and round again, each step marked a rule, a model or a person |
+
+**What the lore drives for everyone** (the element `game.zone.world`, added for these views):
+
+| Game system | What it is | Driven by | Verb | Saved by the game |
+|---|---|---|---|---|
+| Creatures and objects | `createObject` for a thing; for characters an unseen keeper that spawns them and puts back the defeated (`dsrc/script/gm/gm_bridge.java:996-1046`, `dsrc/script/gm/gm_world.java:60-132`) | A world change of kind `npc` or `object`; an event's herald | `world` | No |
+| Lairs | The game's lair object with a lair type of `dsrc/datatables/npc_lair/` (`gm_bridge.java:1068-1156`); it destroys itself at once in a mission city (`dsrc/script/theme_park/poi/poi_object.java:41-54`) | A world change of kind `lair` | `lair` | No |
+| Weather | `setWeatherData` for one planet (`gm_bridge.java:654-706`) | A world change of kind `weather` | `weather` | No |
+| War score | `adjustGcwImperialScore`, `adjustGcwRebelScore` on a category of `dsrc/datatables/gcw/gcw_score_category.tab` (`gm_bridge.java:940-953`) | A world change of kind `gcw` | `world action=gcw` | Yes, and it decays (from the bridge's own comment, `gm_bridge.java:849-853`: *unverified* in the engine) |
+| Holidays | A universe-wide event that brings a holiday's buildout, gated by a key of the configuration (`dsrc/script/event/holiday_controller.java:13-29, 41-44`) | A server event that names a holiday | `holiday` (`gm_bridge.java:708-761`) | No: the list is in memory |
+
+What comes back: `near`, `left` and `heard` from a herald within 16 m (`dsrc/script/gm/gm_actor.java:19, 50-86`)
+become an event's attendance; `task`, `complete` and `abandoned` from a Chronicle
+(`dsrc/script/gm/gm_chronicle.java:80-90`) move a story's run and, for a quest an agent wrote for a
+running arc, write a line of its ledger.
 
 ---
 

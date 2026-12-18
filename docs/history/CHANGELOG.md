@@ -13,6 +13,24 @@ a release gives that heading its version and starts an empty one.
   quests looked empty and asked them to check, although the form held them. The tools of one request now run one
   after another, so every answer holds what the calls before it set.
 
+### The domain model of the world's content (#487, documents only)
+
+- A new design document, `docs/design/domain.md`: every entity the game master keeps about the world (the ten
+  kinds of lore and the records they make), each with what it is for, its fields, its life, its relations, what it
+  drives in the game with the file and line of the game's own code, and what agents are told of it. It draws the
+  loop that makes the world move and names fifteen places where it is done by hand or not at all.
+- Apart from what is true now, it proposes five decisions, each with its reason and its cost: seven kinds stay and
+  the three templates go; one vocabulary for who and where (planets, sides, levels); one vocabulary for when, for
+  a theme, an event and an arc; copy and pattern stay, template goes; and what each kept kind still lacks. The
+  changes they need are filed as issues, in order. Nothing of them is built by this change.
+- The document's field tables are written by `bun run gen` from the description the forms and the tool `draft`
+  read (`packages/core/content-form.ts`), and a test fails when a kind or a field is in the code and not in the
+  document. `KIND_DATA_FIELDS` there says which fields each kind's `data` holds.
+- The game map (`docs/game-map`) has the domain model's views: the entities, what each drives in the game, what
+  agents are told, and the loop step by step. One description of its model held an apostrophe that ended the text
+  early, so the model did not validate; it does now.
+- No behaviour changes: no tool, page, check or store migration.
+
 ## Server 0.53.0
 
 **Small repairs to the Writer on the forms.** What the Writer says under "Describe what you want" reads as
@@ -1667,7 +1685,6 @@ version read against the built-in rules (#144), and the documents the gap analys
   its journal; `story action=restage` completes its open message.
 - **No store migration**, no new setting. The Studio asks the service `GET /runner/jobs` at start;
   a Studio and a service of different releases show every job, as before (#297).
-
 
 ### A drafted lesson or prompt version shows the built-in rules it may go against (#144)
 

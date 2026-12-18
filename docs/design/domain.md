@@ -1,0 +1,1116 @@
+# The domain model: what the world's content is made of
+
+Every entity the game master keeps about the world: what it is for, its fields, its life, its
+relations, what it drives in the game, and what agents are told of it. Then the loop that makes the
+world move, with each place it is done by hand or not done at all.
+
+**How to read it.** Sections 1 to 9 say what is true of the code now. Sections 10 and 11 are
+proposals: the decisions the design takes and the changes they need, each with its reason and its
+cost. Nothing in 10 or 11 is built until its issue is.
+
+**Sources.** Read from this repository at `c4dd47f` (server 0.53.0) and from the game's sources:
+scripts and tables
+in swgsource-dsrc at `447020a49`, the C++ server in swgsource-src at `4fe32183`. Path short forms:
+`dsrc/` is `swgsource-dsrc/sku.0/sys.server/compiled/game/`, `src/` is `swgsource-src/`; a bare path
+is in this repository. A claim about the game names its file and line. A claim about this
+repository names its file and function: line numbers move, so they are given only where a line is
+the point. What could not be confirmed in a file is marked *unverified* and listed in section 12.
+
+**The field tables are generated.** Each stands between two markers and is written by
+`bun run gen` (`scripts/gen.mjs`, `domainFieldBlocks`) from the description the forms and the tool
+`draft` read (`packages/core/content-form.ts`) and from a playable story's own list (`PLAN_FIELDS`,
+`packages/core/plan.ts`). `tests/generated.test.ts` fails when a kind or a field is in the code and
+not here. In those tables "Held to" is what the description itself says of a value; what is looked
+up in the game is in section 6. The tables hold what a form or `draft` may send. Two fields are
+written by the service alone and stand here by hand: a place's `seen` (4.5) and an arc's `from`
+(4.10).
+
+---
+
+## 1. The short version
+
+- **The lore** is ten kinds of entry in one table (`content`): `setting`, `theme`, `event`, `cast`,
+  `place`, `story`, `arc` and three templates. A person or the Writer writes a draft; only a person
+  approves it. Five kinds carry fields the game is driven from. Five are a title, a summary and a
+  text.
+- **Records** are what the lore makes when it runs: an arc's run, its place on the roadmap, its
+  world changes, its ledger and payouts, an event's attendance, a story's run, the headlines, the
+  gifts. No person approves a record: a rule or a tool writes it.
+- **The game holds almost nothing of it.** What the bridge places is in the game's memory and is
+  put back by the service after a restart. The game keeps a quest in a journal, a waypoint, the war
+  score and the login message. Nothing is added to the client or to the game's database.
+- **Agents are told by three reads**: `lore` (the whole canon), `situation` (what is in force where
+  one character stands) and the prompt of a character that answers by itself. The service filters;
+  no agent is asked to ignore what does not apply.
+- **The loop** turns by rule in three places (an arc's clock, a playable story's runner, an event's
+  attendance) and by a person or a model everywhere else. Section 8 draws it and section 9 names
+  fifteen gaps.
+
+```mermaid
+erDiagram
+    SETTING
+    THEME
+    EVENT ||--o| EVENT_RUN : "is counted in"
+    EVENT_RUN ||--o{ ATTENDANCE : "holds, one for a character"
+    EVENT ||--o| HERALD : "places while it runs"
+    HERALD }o--o| CAST : "may be, by id"
+    ARC ||--|{ PHASE : "has, in order"
+    ARC }o--o{ ARC : "follows, not with"
+    ARC }o--o| EVENT : "runs during"
+    ARC ||--o{ ARC : "writes drafts of itself"
+    ARC ||--o| ROADMAP_ENTRY : "is armed as"
+    ARC ||--o| ARC_RUN : "runs as"
+    PHASE ||--o{ WORLD_CHANGE : "places while it runs"
+    PHASE ||--o{ REWARD : "pays at its end"
+    WORLD_CHANGE }o--o| CAST : "may be, by id"
+    ARC_RUN ||--o{ LEDGER_LINE : "records who took part"
+    ARC_RUN ||--o{ PAYOUT : "owes"
+    PAYOUT ||--o{ GIFT : "is paid as"
+    ATTENDANCE ||--o| PAYOUT : "is owed"
+    STORY ||--o{ STORY_RUN : "is started as, for one character"
+    STORY_RUN ||--|| STORY_RECORD : "is logged in"
+    STORY_RUN ||--o{ CHRONICLE : "writes, one quest at a time"
+    CHRONICLE ||--o{ GIFT : "promises, then pays"
+    HEADLINE }o--o| ARC_RUN : "is written by rule for"
+    HEADLINE }o--o| STORY_RECORD : "is written by rule for"
+    PLACE }o--o| WORLD_CHANGE : "is kept from, by a person"
+```
+
+`PLACE`, `SETTING` and `THEME` have no checked relation to any other entity: section 6 says what
+that means.
+
+## 2. Layers: where each entity lives and who writes it
+
+```mermaid
+flowchart TB
+    subgraph people["People"]
+        owner["Owner and team<br/>write, approve, arm, switch"]
+    end
+    subgraph lore["Layer 1: the lore (table content)"]
+        kinds["setting, theme, event, cast, place,<br/>story, arc, three templates"]
+    end
+    subgraph records["Layer 2: records (the store's other tables)"]
+        runs["arc run, roadmap entry, world change,<br/>ledger line, payout, gift, event run,<br/>attendance, story record and run, headline"]
+    end
+    subgraph told["Layer 3: what agents are told"]
+        reads["lore, situation,<br/>a character that answers by itself"]
+    end
+    subgraph game["Layer 4: the game"]
+        mem["In memory, put back by the service:<br/>placed characters, objects, lairs, weather,<br/>holiday list, NewsNet edition, map entry"]
+        kept["Kept by the game itself:<br/>a quest in a journal, a waypoint,<br/>the war score, the login message"]
+    end
+    owner -->|"writes and approves"| kinds
+    kinds -->|"the clock and the tools"| runs
+    kinds -->|"filtered by the service"| reads
+    runs -->|"filtered by the service"| reads
+    runs -->|"bridge verbs"| mem
+    runs -->|"bridge verbs"| kept
+    game -->|"events file"| runs
+```
+
+| Layer | Kept in | Written by | Checked by |
+|---|---|---|---|
+| 1. The lore | The store's table `content`, with every version in `content_history` (`packages/core/store.ts`, migration 4; `scope` migration 32) | A person on the Lore page, the Writer through `draft`, an in-game agent through `draft` (drafts only) | `checkDraft` (`packages/core/content-check.ts`): shape, then the game's names, then where it applies, then when it runs |
+| 2. Records | The store's own tables and its key-value table | The clock (`clock()` in `drivers/swg-source/gm.ts`, each minute), the story runner, the tools | Each tool's own guard: mode, budget, approval (`packages/core/approvals.ts`, `budget.ts`) |
+| 3. What agents are told | Nowhere: built on each read from layers 1 and 2 | `lore`, `situation` (`drivers/swg-source/gm.ts`), `voice.ts` | The service filters by state, by time and by planet |
+| 4. The game | The game's memory, and for four things its own database | The bridge's verbs (`dsrc/script/gm/gm_bridge.java:21-57`) | The bridge refuses what the game does not have |
+
+**Which part is a model, which is a rule.**
+
+| Part | A model, live | A rule, no model |
+|---|---|---|
+| Writing a draft | The Writer; an in-game agent's `draft` | A pattern's draft for a new resource type (`draftPatternsOnce`); next year's draft of a yearly arc (`yearlyDrafts`) |
+| Approving | Never | Never: a person |
+| Starting and ending an arc, moving its phases | Never | The arc clock (`clockArcs`, `packages/core/arc-clock.ts`) |
+| Placing a phase's world changes | Never | `syncWorldNow` |
+| Counting toward a phase | An agent (`arc action=count`, `action=credit`) | Only "a quest written for the arc was completed" |
+| Running a playable story | Never while it runs | The story runner (`drivers/swg-source/storyrun.ts`) |
+| Starting a playable story | An agent (`story action=start`) or a person | Never |
+| An event's holiday, herald, attendance, token | Never | `syncHolidays`, `syncEvents` |
+| Headlines | An agent's own headline (waits for a person); the rewrite of a rule's headline (waits for a person) | `report` in `packages/core/news.ts`; the resource report's |
+| A placed character's answer | One line from the Studio's model | What it is told: by rule |
+
+## 3. A lore entry: what every kind has
+
+**1. What it is for.** One approved statement about this server's world, of one kind. The question
+it answers: "what has a person decided is true, and where?"
+
+**2. Fields.**
+
+<!-- fields:entry -->
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `title` | text | yes | 1 to 80 characters | One line of up to 80 characters. |
+| `summary` | text | yes | 1 to 300 characters | One or two sentences an agent can skim: one line of up to 300 characters. |
+| `text` | text | yes | 1 to 8000 characters | The content itself, up to 8000 characters. |
+| `starts` | text | no | its type only | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
+| `ends` | text | no | its type only | Events and arcs: when it ends. |
+| `planets` | list of text | no | up to 12 of them; each: the shape `planet`: `^[a-z0-9_]{2,32}$` | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
+<!-- /fields:entry -->
+
+Beside those, the store keeps for every entry (`Content`, `packages/core/store.ts:238`):
+
+| Field | Type | What it is |
+|---|---|---|
+| `id` | text, `^[a-z0-9-]{3,60}$` | Made from the title when it is first saved; never changes |
+| `kind` | one of `CONTENT_KINDS` (`store.ts:225`) | Never changes after the first save (`checkDraft` keeps the old kind) |
+| `data` | JSON text, up to 8,000 characters (60,000 for a story) | The kind's own fields; section 4 |
+| `state` | `draft`, `approved`, `active`, `ended`, `archived` | Below |
+| `author` | `human`, `ai`, `both` | Who wrote its versions |
+| `scope` | none, or `{"planets":[...]}` | Where it applies; section 7 |
+| `version`, `created`, `updated` | number, two times | Each save is a new version, kept in `content_history` |
+
+**3. Its life.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft: a person, the Writer or an agent saves it
+    draft --> draft: edited, a new version
+    draft --> approved: a person approves, after the checks
+    approved --> draft: a person sends it back
+    approved --> active: an arc only, when its run starts
+    active --> ended: an arc only, when its run ends
+    approved --> archived: a person
+    ended --> archived: a person
+    archived --> draft: a person reopens it
+```
+
+- **Who moves it.** A person, with `POST /api/content/<id>/state` (`packages/web/api.ts`), which
+  takes any of the five states. On approval the route checks again: where it applies, a story
+  against the game as it is now, an event's holiday, an arc's names and places, its schedule, and
+  its cost against the arc budget.
+- **What moves it with nobody there.** Only an arc: `startArc` sets `active`, `advanceArc` and
+  `expireArc` set `ended` (`packages/core/arc-clock.ts`, `arc.ts`), and an agent's
+  `arc action=cancel`, which a person approves, sets `ended` (`drivers/swg-source/gm.ts`). **No
+  code moves a setting, a theme, an event, a cast entry, a place, a story or a template**: an
+  event whose dates have passed stays `approved`.
+- **In canon** means `approved` or `active` (`CANON_STATES`, `store.ts:231`). Only that is told to
+  in-game agents.
+
+**4. Relations.** Section 6.
+
+**5. In the game.** An entry by itself changes nothing in the game. What does is in section 4, kind
+by kind.
+
+**6. What agents are told.** `lore` with no argument is the overview; `lore kind=<kind>` lists one
+line for each entry (id, kind, title, dates, where, summary: `formatContentLine`,
+`packages/core/content.ts`); `lore id=<id>` is the whole entry. `drafts=true` adds drafts. With
+`planet=`, what applies only elsewhere is left out.
+
+## 4. The ten kinds
+
+### 4.1 `setting`
+
+1. **What it is for.** What is always true of this server's world: the year, who rules, what
+   ordinary people believe. The question: "what does everyone here take for granted?"
+2. **Fields.**
+
+<!-- fields:setting -->
+Takes `planets` (where it applies).
+
+No field of its own: nothing reads this kind's `data`.
+<!-- /fields:setting -->
+
+3. **Life.** The common one. Nothing ends it but a person.
+4. **Relations.** None that is checked. `everyoneKnows` (`packages/core/voice-world.ts`) makes a
+   theme depend on it: section 9, G11.
+5. **In the game.** Nothing. With the game master off, nothing remains.
+6. **Told.** `lore`: under SETTING, its title and its **whole text**. `situation`: only a setting
+   written for some planets, and of it the **summary**; one for everywhere is not in `situation`.
+   A character that answers by itself: title and whole text, first in WHAT EVERYONE KNOWS, the
+   block cut at 3,000 characters (`EVERYONE_MAX`).
+
+**The same thing lives in two more places.** The service's configuration holds one line called
+`setting` (`drivers/swg-source/main.ts:317`), printed first under SETTING in `lore` and last, under
+its own heading, in every `situation`. And a theme with no time behaves as a setting does (4.2).
+
+### 4.2 `theme`
+
+1. **What it is for.** As it is described: "a tone or subject running for a while; colours every
+   story" (`CONTENT_KIND_HELP`, `packages/core/content.ts`). The question it is meant to answer:
+   "what is true now, that was not always?"
+2. **Fields.**
+
+<!-- fields:theme -->
+Takes `planets` (where it applies).
+
+No field of its own: nothing reads this kind's `data`.
+<!-- /fields:theme -->
+
+3. **Life.** The common one. **It has no time**: `appliesNow` (`content.ts:148`) answers "always"
+   for every kind but an event, and the `starts` and `ends` a theme can hold are read by nothing.
+   An approved theme is told until a person archives it.
+4. **Relations.** None that is checked.
+5. **In the game.** Nothing.
+6. **Told.** `lore`: under THEMES, title, **summary** and id. `situation`: every theme that applies
+   on the character's planet, its summary. A character that answers by itself: title and summary,
+   after the settings, and **only when at least one setting applies there**.
+
+### 4.3 `event` (a server event)
+
+1. **What it is for.** Something with dates that the whole server is told of, and that can switch
+   on one of the game's own holidays and count who came. The question: "what is on, when, and who
+   was there?"
+2. **Fields.** `starts` is needed. With `holiday`: `ends` is needed and `planets` is refused (the
+   game's holidays run on every planet). With `attendance`: `ends` is needed and the herald stands
+   inside `planets` (`checkContent`, `content.ts`).
+
+<!-- fields:event -->
+Takes `planets` (where it applies).
+
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `data.holiday` | one of a list | no | `halloween`, `lifeday`, `loveday`, `empireday_ceremony` | An event: one of the game's own holidays, started on starts and stopped on ends. |
+| `data.attendance` | fields of its own | no | its own fields, in the rows below | An event that counts who came and pays each the same token when it ends. Needs ends. |
+| `data.attendance.herald` | fields of its own | yes | its own fields, in the rows below | The character who counts who came. It always listens and cannot be fought. |
+| `data.attendance.herald.planet` | text | yes | the shape `planet`: `^[a-z0-9_]{2,32}$` | Its planet. |
+| `data.attendance.herald.x` | number | yes | -8000 to 8000 | x, from -8000 to 8000: a point a player can stand on. |
+| `data.attendance.herald.z` | number | yes | -8000 to 8000 | z, from -8000 to 8000: a point a player can stand on. |
+| `data.attendance.herald.mobile` | text | no | the shape `creature`: `^[a-z0-9_]{1,64}$` | The creature, or cast. |
+| `data.attendance.herald.cast` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of a cast entry of the lore, in place of mobile. |
+| `data.attendance.herald.name` | text | no | up to 40 characters | - |
+| `data.attendance.herald.yaw` | whole number | no | -180 to 360 | The way it faces, in degrees. |
+| `data.attendance.herald.mood` | text | no | the shape `mood`: `^[a-z0-9_]{1,40}$` | Its bearing. |
+| `data.attendance.herald.onMap` | fields of its own | no | its type only | - |
+| `data.attendance.minutes` | whole number | no | 1 to 240 | How long near the herald counts as present (10 when left out). |
+| `data.attendance.word` | text | no | the shape `attendanceWord`: `^[A-Za-z][A-Za-z'-]{1,29}$` | One word a player says to the herald to be counted. |
+| `data.attendance.reward` | fields of its own | yes | its own fields, in the rows below | - |
+| `data.attendance.reward.kind` | one of a list | yes | `badge`, `static_item` | - |
+| `data.attendance.reward.name` | text | yes | its type only | One of the game's tokens an event pays. |
+| `data.attendance.reward.count` | whole number | no | 1 to 50 | How many each attendee gets; 1 for a badge. |
+<!-- /fields:event -->
+
+3. **Life.** The common one for its state. Beside it, by its dates alone (`appliesNow`): upcoming
+   from 14 days before `starts` (`EVENT_LOOKAHEAD_MS`), running from `starts`, over after `ends`.
+   **It does not repeat**: a holiday of every year is a new entry each year. Its state never
+   changes by itself.
+4. **Relations.** An arc may run `during` it (4.10). Its herald may name a cast entry.
+5. **In the game.**
+
+   | What | Game system | Bridge verb | What a player sees | What remains |
+   |---|---|---|---|---|
+   | `holiday` | The game's holidays: a universe-wide event that brings the buildout's decorations, vendors and characters (`dsrc/script/event/holiday_controller.java:13-29`), gated by a key of the configuration (`:41-44`) | `holiday` (`dsrc/script/gm/gm_bridge.java:708-761`): `startUniverseWideEvent`, `stopUniverseWideEvent` | The holiday as the game ships it, on every planet | Stopped at `ends`. With the game master off, the game's own controller decides by the key alone ([two switches](../knowledge/holidays-two-switches.md)) |
+   | `attendance.herald` | A placed character that listens (`gm.gm_world`, `gm.gm_actor`) | `world` (`gm_bridge.java:833-854`) | A character at a point; on the map with `onMap` | Taken out when the event closes; game memory only |
+   | Who came | The actor's trigger volume of 16 m (`NEAR_RANGE`, `dsrc/script/gm/gm_actor.java:19`): `near` (`:76`), `left` (`:86`), `heard` (`:50-62`) | Events out, no verb | Nothing | An `attendance` row for each character, the account as a keyed hash |
+   | `attendance.reward` | A badge (`badge.grantBadge`, `dsrc/script/gm/gm_bridge_player.java:709-730`) or a static item (`doGrant`, `:286`) | `badge`, `grant` | The token, at the close or at their next login | The player keeps it |
+
+6. **Told.** `lore`: under SERVER EVENTS, "running" or "upcoming" with its line. `situation`:
+   "event" or "upcoming event" with title, dates and summary. A character that answers by itself
+   is not told of events.
+
+### 4.4 `cast` (a character)
+
+1. **What it is for.** A recurring character: who they are, how they talk, what they want, what
+   they know. The question: "who is this, wherever they appear?"
+2. **Fields.** None is needed. `mobile` is looked up in the game's creatures on save (`draftRefs`).
+
+<!-- fields:cast -->
+Takes `planets` (where it applies).
+
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `data.mobile` | text | no | its type only | A cast member: the creature it appears as (catalog kind=creature). |
+| `data.mood` | text | no | its type only | A cast member: its bearing, as the game names it. |
+| `data.knows` | list of text | no | its type only | A cast member: short facts it knows. When it answers players by itself, it knows nothing beyond them. |
+<!-- /fields:cast -->
+
+3. **Life.** The common one.
+4. **Relations.** A world change of an arc's phase and an event's herald may name it by id
+   (`cast`, in place of `mobile`). **A playable story's scene does not**: its cast is written in the
+   plan, creature by creature (`PLAN_FIELDS.cast`), with no reference to this entry.
+5. **In the game.** Nothing by itself. Named by a world change: placed as its `mobile`, with its
+   title as the name and its `mood` (`putIn`, `drivers/swg-source/gm.ts`), by the bridge's `world`
+   verb (`gm_bridge.java:1028-1046`: an unseen keeper that spawns the characters and puts back the
+   defeated, `dsrc/script/gm/gm_world.java:60-132`). Placement is refused when the entry is not in
+   canon, is for other planets, or names no `mobile`.
+6. **Told.** `lore`: counted under ALSO IN THE LORE; `lore kind=cast` lists them. Not in
+   `situation`. A character that answers by itself and names this entry is told who it is (summary,
+   text and details) and its `knows`, one fact a line; it is told to know nothing of this server
+   beyond them (`drivers/swg-source/voice.ts`).
+
+### 4.5 `place`
+
+1. **What it is for.** A named spot players can be sent to. The question: "where exactly is that?"
+2. **Fields.** All three are needed.
+
+<!-- fields:place -->
+Takes no `planets`: its planets are those its own fields name.
+
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `data.planet` | text | yes | the shape `planet`: `^[a-z0-9_]{2,32}$` | A place: its planet, as the game names it. |
+| `data.x` | number | yes | -8000 to 8000 | A place: x, from -8000 to 8000: a point a player can stand on. |
+| `data.z` | number | yes | -8000 to 8000 | A place: z, from -8000 to 8000: a point a player can stand on. |
+<!-- /fields:place -->
+
+   Written by the service only, in no form: `data.seen {at, from, what}`, when and from which world
+   change a person kept the point, and what stood there. A place that has it is a "good spot" and
+   is listed first (`placeOf`, `canonPlaceLines`, `packages/core/spots.ts`).
+
+3. **Life.** The common one. A person can keep a world change's point as a place:
+   `POST /api/world/<id>/spot` saves it approved (`spotFrom`, `packages/core/spots.ts`).
+4. **Relations.** None that is checked. A story's step and a world change hold their own `planet`,
+   `x` and `z`; a step's `place` is the waypoint's name, not this entry's id.
+5. **In the game.** Nothing. It is words and a point for whoever writes or stages.
+6. **Told.** `catalog kind=place` finds approved places by name beside the game's own regions and
+   map (`canonPlaceLines`, `spots.ts`). Counted in `lore`. Not in `situation`.
+
+### 4.6 `story` (a playable story)
+
+1. **What it is for.** A complete story for one character, played by the game with no model: its
+   quests, their steps, a choice, the rewards. The question: "what can be started for a character
+   and will run to its end by itself?"
+2. **Fields.** `data` is the plan, checked whole and stored as checked (`checkPlan`,
+   `packages/core/plan.ts`): up to 5 quests, up to 10 steps a quest, 12 journal tasks, a choice
+   only as a quest's last step. `level` holds its rewards to the reward table for that level
+   (`planRewardProblems`); with none they are held to level 1.
+
+<!-- fields:story -->
+Takes no `planets`: its planets are those its own fields name.
+
+Every field `data` may hold, part by part. A field that is not listed is refused.
+
+| Part | Its fields |
+|---|---|
+| story | `for`, `by`, `level`, `quests` |
+| quest | `title`, `text`, `steps`, `rewards` |
+| reward | `kind`, `name`, `count` |
+| message | `kind`, `title`, `text`, `message`, `speaker` |
+| go | `kind`, `title`, `text`, `planet`, `x`, `z`, `place` |
+| hunt | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `creature`, `count`, `spawn`, `name`, `level` |
+| find | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `thing` |
+| thing | `name`, `text`, `letter`, `template` |
+| scene | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `cast`, `beats` |
+| cast | `id`, `creature`, `name`, `count`, `level`, `toughness`, `fights`, `enters` |
+| beat | `actor`, `say`, `emote`, `narrate`, `wait`, `ambush` |
+| choice | `kind`, `title`, `text`, `question`, `options` |
+| option | `label`, `title`, `text`, `steps`, `rewards`, `ends` |
+<!-- /fields:story -->
+
+3. **Life.** The common one for the entry. Started, it is a story run (5.9) that holds its own copy
+   of the plan: a later edit, or archiving the entry, does not change a story in play.
+4. **Relations.** None to another lore entry. **Nothing ties it to an arc**: section 9, G4.
+5. **In the game.**
+
+   | Step | Game system | Bridge verb | What a player sees |
+   |---|---|---|---|
+   | A quest | Chronicles: a holocron the game builds and activates (`gm_bridge_player.java:1860`, `:2080`), 12 tasks at most (`dsrc/script/library/pgc_quests.java:26-28`) | `chronicle` | The quest in the journal, saved by the game |
+   | `message` | A window with OK, then the task is completed by the service | `ask` (or `narrate`), then `chronicle action=advance` | A message box |
+   | `go`, `hunt`, `find` | A Chronicles task with a waypoint; for `hunt` with `spawn`, creatures kept there as a world change of the story's own (`worldKeep`, `storyrun.ts`); for `find`, a prop | `chronicle`, `world`, `prop` | A waypoint, creatures to defeat, a thing to use |
+   | `scene` | Actors (`gm.gm_actor`) who speak their beats | `scene`, `actor` | Characters who talk, emote and may attack |
+   | `choice` | A list window | `ask` | A question; the answer picks the branch |
+   | `rewards` | The service's `grant`, under the reward table and the budgets | `grant` | Credits, experience, an item. The game adds its own quest experience for every completed chronicle ([note](../knowledge/a-completed-chronicle-always-pays-experience.md)) |
+
+   What remains when it ends: what was paid. With the game master off in the middle: the quest in
+   the journal stays where it is, and nothing stages its next step until the service is back.
+6. **Told.** Counted in `lore`; `lore kind=story` lists them; `story action=plan` reads one. An
+   agent is told nothing of a story while it runs. Not in `situation`.
+
+### 4.7 to 4.9 `story_template`, `scene_template`, `chronicle_template`
+
+1. **What they are for.** As described: "a story's shape with the names left open", "a cast, their
+   lines and reactions, and a place", "a quest's tasks with the places and targets left open"
+   (`CONTENT_KIND_HELP`). The question: "what shape could an agent or a person start from?"
+2. **Fields.**
+
+<!-- fields:story_template -->
+Takes `planets` (where it applies).
+
+No field of its own: nothing reads this kind's `data`.
+<!-- /fields:story_template -->
+
+<!-- fields:scene_template -->
+Takes `planets` (where it applies).
+
+No field of its own: nothing reads this kind's `data`.
+<!-- /fields:scene_template -->
+
+<!-- fields:chronicle_template -->
+Takes `planets` (where it applies).
+
+No field of its own: nothing reads this kind's `data`.
+<!-- /fields:chronicle_template -->
+
+3. **Life.** The common one.
+4. **Relations.** None.
+5. **In the game.** Nothing. Nothing in the service runs one, fills one or tells the three apart.
+   On the web, "Use this template" opens the same new playable story from any of the three, with
+   the template's summary and text (`fromTemplate`, `apps/web/src/lib/kinds.ts`).
+6. **Told.** Counted in `lore`; `lore kind=<kind>` lists them. The storytelling skill tells an
+   in-game agent to look there (`skills/swg-source/swg-source-storytelling/SKILL.md`).
+
+### 4.10 `arc`
+
+1. **What it is for.** A story for the whole server, in phases over days or weeks: what is true in
+   each phase, what the phase puts into the world, what ends it, what it pays, how the arc can end.
+   The question: "what is happening to everyone, and what comes of what players do?"
+2. **Fields.** An arc is one of two things. **An arc that runs** has `phases`, and may have
+   `outcomes`, `audience` and `schedule`. **A pattern** has `phases` whose words hold slots, and
+   `pattern`; it has no schedule and no dates and is never started (`checkContent`).
+
+<!-- fields:arc -->
+Takes `planets` (where it applies).
+
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `data.phases` | list of fields of its own | yes | 1 to 12 of them | An arc: its phases, in order. Its fields: the table "A phase". |
+| `data.outcomes` | list of fields of its own | no | 2 to 6 of them | An arc: the ways it can end, or left out. |
+| `data.outcomes[].id` | text | yes | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | Such as "held". |
+| `data.outcomes[].label` | text | yes | 1 to 60 characters | What the news says: one line of up to 60 characters. |
+| `data.audience` | text | no | 1 to 200 characters | An arc: who it is for, one line of up to 200 characters. |
+| `data.schedule` | fields of its own | no | its own fields, in the rows below | An arc: when it runs. A person still starts it. Not with pattern. |
+| `data.schedule.startBy` | date and time | no | its type only | Not started by then, it is missed. |
+| `data.schedule.maxDays` | whole number | no | 1 to 365 | It ends after that many days at the latest. |
+| `data.schedule.players` | fields of its own | no | its own fields, in the rows below | Characters online: min, max or both. |
+| `data.schedule.players.min` | whole number | no | 0 to 10000 | At least. |
+| `data.schedule.players.max` | whole number | no | 0 to 10000 | At most. |
+| `data.schedule.players.minutes` | whole number | no | 0 to 1440 | For that long. |
+| `data.schedule.follows` | list of fields of its own | no | up to 6 of them | It follows other arcs. |
+| `data.schedule.follows[].arc` | list of text | yes | 1 to 6 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | - |
+| `data.schedule.follows[].outcomes` | list of text | no | up to 8 of them; each: the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | - |
+| `data.schedule.follows[].afterDays` | whole number | no | 0 to 365 | Days more. |
+| `data.schedule.notWith` | list of text | no | up to 12 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | Arcs it does not run with. |
+| `data.schedule.during` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of an event of the lore it runs during. |
+| `data.schedule.endsWithEvent` | true or false | no | its type only | It ends when that event ends. Needs during. |
+| `data.schedule.hold` | fields of its own | no | its own fields, in the rows below | It stands still while few are online. |
+| `data.schedule.hold.playersBelow` | whole number | yes | 1 to 10000 | Fewer characters online than this. |
+| `data.schedule.hold.minutes` | whole number | no | 0 to 1440 | For that long. |
+| `data.schedule.repeat` | one of a list | no | `yearly` | - |
+| `data.pattern` | fields of its own | no | its own fields, in the rows below | An arc written once for every new resource type that fits; its words hold the slots {type} {class} {planet} {x} {z} {density}. No schedule and no dates. |
+| `data.pattern.classes` | list of text | yes | 1 to 20 of them; each: the shape `resourceClass`: `^[a-z0-9_]{2,64}$` | - |
+| `data.pattern.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Only types on this planet. |
+| `data.pattern.rare` | true or false | no | its type only | Rare types only. |
+| `data.pattern.minDays` | whole number | no | 1 to 21 | The fewest days left a type may have (3 when left out). |
+<!-- /fields:arc -->
+
+   **A phase** (`checkPhases`, `packages/core/arc.ts`). It ends by its `days`, by its `count`, or
+   on its `until`, whichever comes first (`phaseOver`).
+
+<!-- fields:phase -->
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `title` | text | yes | 1 to 80 characters | One line of up to 80 characters. |
+| `text` | text | yes | 1 to 1500 characters | What is true while the phase runs and what a game master should stage, up to 1500 characters. |
+| `days` | number | no | above 0 to 60 | Ends the phase by the clock. |
+| `count` | whole number | no | 1 to 100000 | Ends the phase when that many are counted. Needs counts. |
+| `counts` | text | no | 1 to 60 characters | What is counted, in a few words: up to 60 characters. |
+| `atLeastDays` | number | no | above 0 to 60 | With count: the phase does not end on its count before that many days. Never more than days. |
+| `rewards` | list of fields of its own | no | up to 5 of them | Paid to everyone in the phase's ledger when it ends. Its fields: the table "A reward". |
+| `until` | fields of its own | no | its own fields, in the rows below | Ends the phase on a fact of the game: a resource type is gone, or has days left or fewer. |
+| `until.kind` | one of a list | yes | `resource` | - |
+| `until.type` | text | yes | the shape `resourceType`: `^[A-Za-z0-9_]{1,60}$` | The resource type's name as the resource report gives it, such as Oxaxis. |
+| `until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Gone from this planet; left out, from every planet. |
+| `until.days` | whole number | no | 1 to 21 | Days left or fewer; left out, gone. |
+| `world` | list of fields of its own | no | up to 8 of them | What the phase puts into the world while it runs. Its fields: the table "A world change". |
+| `onTime` | text | no | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | The last phase only: the id of the outcome the arc ends with when the phase ends on its days. |
+| `onCount` | text | no | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | The last phase only: the id of the outcome the arc ends with when the phase ends on its count. |
+| `onFact` | text | no | the shape `outcomeId`: `^[a-z0-9-]{1,40}$` | The last phase only: the id of the outcome the arc ends with when the phase ends on its until. |
+<!-- /fields:phase -->
+
+   **A reward** of a phase, paid to everyone in the phase's ledger.
+
+<!-- fields:reward -->
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `kind` | one of a list | yes | `static_item`, `credits`, `xp`, `buff` | What is paid: credits and xp need count; static_item, xp and buff need name. |
+| `name` | text | no | the shape `rewardName`: `^[A-Za-z0-9_./:-]{1,200}$` | The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits. |
+| `count` | whole number | no | 1 to 2000000000 | The amount of credits or experience, or how many of the item. |
+<!-- /fields:reward -->
+
+   **A world change** of a phase (`checkWorldSpec`, `packages/core/world.ts`). The same fields are
+   what the tool `world` takes by hand.
+
+<!-- fields:world_change -->
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `kind` | one of a list | yes | `npc`, `object`, `gcw`, `weather`, `lair` | npc: characters kept at a place. object: a thing placed there. lair: one of the game's lairs. weather: a planet's weather. gcw: a push on a region's war score. |
+| `planet` | text | no | the shape `planet`: `^[a-z0-9_]{2,32}$` | The planet, as the game names it: tatooine. Not for a gcw push that names region. |
+| `x` | number | no | -8000 to 8000 | x, from -8000 to 8000: a point a player can stand on. |
+| `z` | number | no | -8000 to 8000 | z, from -8000 to 8000: a point a player can stand on. |
+| `mobile` | text | no | the shape `creature`: `^[a-z0-9_]{1,64}$` | npc: the creature (catalog kind=creature), or cast, never both. |
+| `cast` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | npc: the id of a cast entry of the lore, in place of mobile. |
+| `name` | text | no | up to 40 characters | npc, object: the name shown, one line of up to 40 characters. |
+| `count` | whole number | no | 1 to 8 | npc: how many. |
+| `radius` | whole number | no | 0 to 60 | npc: how far around the point they stand, in metres. |
+| `level` | whole number | no | 1 to 90 | npc: their level. lair: the level of what it spawns (needed). |
+| `attackable` | true or false | no | its type only | npc: can be fought. |
+| `respawn` | whole number | no | 30 to 3600 | npc: seconds until one that was defeated is back. |
+| `wander` | true or false | no | its type only | npc: walks around the point. |
+| `listens` | true or false | no | its type only | npc: one an agent speaks through. Never with answers, attackable or a count above 1. |
+| `answers` | true or false | no | its type only | npc: one that answers players by itself. Needs cast or about. |
+| `about` | text | no | up to 1000 characters | npc: who it is, for one that answers by itself, up to 1000 characters. |
+| `mood` | text | no | the shape `mood`: `^[a-z0-9_]{1,40}$` | npc: its bearing, as the game names it. |
+| `yaw` | whole number | no | -180 to 360 | npc, object: the way it faces, in degrees. |
+| `template` | text | no | the shape `template`: `^object\/(static\|tangible)\/[a-z0-9_/]{1,140}\.iff$` | object: the server object template, under object/static/ or object/tangible/. |
+| `lair` | text | no | the shape `creature`: `^[a-z0-9_]{1,64}$` | lair: the lair type, a table of the game's datatables/npc_lair/, such as bantha_herd. |
+| `weather` | one of a list | no | `clear`, `mild`, `heavy`, `severe` | weather: what the whole planet gets. |
+| `side` | one of a list | no | `imperial`, `rebel` | gcw: the side that gains. |
+| `points` | whole number | no | 1 to 20000 | gcw: the points it gains. |
+| `region` | text | no | the shape `region`: `^[a-z0-9_]{3,64}$` | gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the region at that point. |
+| `onMap` | fields of its own | no | its own fields, in the rows below | npc, object, lair: list the place on the planetary map while the phase runs. |
+| `onMap.name` | text | yes | 1 to 40 characters | As players read it on the map. |
+| `onMap.category` | text | yes | its type only | One of the game's map categories. |
+<!-- /fields:world_change -->
+
+3. **Life.** The entry: the common one, with `active` and `ended` set by the clock. Its run and its
+   place on the roadmap: 5.1 and 5.2.
+4. **Relations.** `schedule.follows` and `schedule.notWith` name arcs; `schedule.during` names an
+   event; a world change's `cast` names a cast entry. A pattern's draft holds
+   `data.from {pattern, type, planet}`, written by the service only
+   (`packages/core/pattern.ts`); a yearly arc's next draft has the id `<arc>-y<year>`
+   (`packages/core/yearly.ts`).
+5. **In the game.** Through its phases' world changes (5.3), its payouts (5.5) and its headlines
+   (5.10). The arc itself touches nothing: "Nothing here touches the game"
+   (`packages/core/arc.ts:1-8`).
+6. **Told.** `lore`: under ARCS, each running arc with its phase's text (up to 400 characters), how
+   it stands and `[only for: <audience>]`; an arc on the roadmap that starts within seven days, by
+   title and summary and never its phases (`comingFor`, `COMING_DAYS`); approved arcs not started;
+   patterns, marked "never started". `situation`: the running arcs that apply on the planet (phase
+   text up to 300 characters) and the coming ones. A character that answers by itself: the phase
+   of the arc that placed it, and what happened here (5.11).
+
+## 5. Records: what the lore makes when it runs
+
+Each record below answers the same six questions, shortly. None is lore: none is approved, each is
+written by a rule or a tool, and each is in the store (`packages/core/store.ts`).
+
+### 5.1 An arc's run (`arc_run`, with its log `arc_log`)
+
+| | |
+|---|---|
+| For | "Which phase is the arc in, since when, with what count, and how did it end?" |
+| Fields | `arc`, `state`, `phase`, `phaseStarted`, `count`, `started`, `suspendedAt`, `suspendedBy` (`person`, `stop`, `rule`), `ended`, `endCause` (`last_phase`, `expired`, `event`, `cancelled`, `out_of_canon`), `outcome` |
+| Relations | One run for an arc at a time. An arc that leaves canon while it runs ends as `out_of_canon` at the next tick (`tickArcs`) |
+| In the game | Nothing itself |
+| Told | Through the arc's lines in `lore` and `situation`; `arc action=read` gives the whole of it |
+
+```mermaid
+stateDiagram-v2
+    [*] --> running: a person starts it, or the clock does for an armed arc
+    running --> running: a phase ends by days, count or a fact, the next begins
+    running --> suspended: a person, the stop switch, or the schedule's hold
+    suspended --> running: a person resumes, or the hold is released
+    running --> ended: last phase over, expired, its event ended, or out of canon
+    running --> cancelled: an agent or a person cancels, a person approves
+    suspended --> cancelled: the same
+    ended --> [*]
+    cancelled --> [*]
+```
+
+The clock's order each minute (`clockArcs`): ends, holds, phases, starts, missed, next year's
+drafts. At most `arcsAtOnce` arcs run (2 by default, `ARCS_AT_ONCE_DEFAULT`).
+
+### 5.2 An arc's place on the roadmap (`arc_schedule`)
+
+| | |
+|---|---|
+| For | "Has a person let the clock start this arc, and why does it wait?" |
+| Fields | `arc`, `state`, `armedBy`, `armedAt`, `armedVersion`, `status` (why it waits), `metSince` |
+| Relations | One for an arc. An arc sent back to draft or archived is disarmed (`api.ts`) |
+| In the game | Nothing |
+| Told | `arc action=roadmap`; the coming arcs in `lore` and `situation` |
+
+```mermaid
+stateDiagram-v2
+    [*] --> armed: a person puts the approved arc on the roadmap
+    armed --> started: the clock, when every condition is met and the game is up
+    armed --> missed: its start-by date passed
+    armed --> disarmed: a person, or the arc left canon
+    disarmed --> armed: a person
+    missed --> armed: a person, after changing its dates
+```
+
+The conditions are `Condition` in `packages/core/conditions.ts`: `not_before`, `start_by`,
+`players`, `follows`, `not_with`, `during`, `end_by`, `max_days`, `ends_with_event`, `hold`. A
+condition that cannot be read is never taken for true.
+
+### 5.3 A world change (`world_change`)
+
+| | |
+|---|---|
+| For | "What has the game master put into the world for everyone, where, and for which phase?" |
+| Fields | `id` (`w-`, or `wv-` for one that answers, `wh-` for a herald), `key` (`<arc>:<phase>:<n>` for a phase's), `arc`, `phase`, `kind` (`npc`, `object`, `lair`, `weather`, `gcw`), `spec` (the fields of 4.10), `state`, `objects` (the game's object ids), `boot`, `result` |
+| Relations | Its arc and phase; or a story run's step (key `story:<story>:<quest>:<task>`); or none when placed by hand with the tool `world`. Its `cast` |
+| Told | `world action=list`; a character that answers by itself is told its own |
+
+```mermaid
+stateDiagram-v2
+    [*] --> wanted: its phase began, or the tool world was called
+    wanted --> applied: the bridge placed it
+    wanted --> failed: the game refused, or the place is bad
+    applied --> applied: the game or its zone restarted, it is placed again
+    applied --> wanted: its zone is not up or is switched off, it waits
+    failed --> applied: tried again after ten minutes, and placed
+    applied --> failed: a lair the game has lost, until its zone starts again
+    applied --> removed: its phase ended, or a person removed it
+    wanted --> removed: its phase ended before it was placed
+    failed --> removed: its phase ended
+    removed --> [*]
+```
+
+| Kind | Game system | Bridge verb | What a player sees | What remains |
+|---|---|---|---|---|
+| `npc` | A keeper object that spawns creatures and puts back the defeated (`gm.gm_world`, `gm_bridge.java:1028-1046`) | `world action=place kind=npc` | Characters at a point; with `attackable`, a fight | Nothing: game memory |
+| `npc` with `listens` | The same, with `gm.gm_actor` on it (`gm_world.java:128-132`) | the same | A character an agent speaks through | Nothing |
+| `npc` with `answers` | The same; `heard` goes to `voice.ts` | the same | A character that answers in spatial chat | Its conversation, in the store |
+| `object` | `createObject` with the template's scripts taken off (`gm_bridge.java:996-1011`) | `world action=place kind=object` | A thing at a point | Nothing |
+| `lair` | The game's lair object and its lair type (`gm_bridge.java:1068-1156`) | `lair` | A lair that spawns and respawns its creatures; gone at once in a mission city (`dsrc/script/theme_park/poi/poi_object.java:41-54`) | Nothing |
+| `weather` | `setWeatherData` (`gm_bridge.java:654-706`) | `weather` | The planet's weather, within about 30 seconds | Stays until the game restarts |
+| `gcw` | `adjustGcwImperialScore`, `adjustGcwRebelScore` on a war score category (`gm_bridge.java:940-953`) | `world action=gcw` | Guards, patrols and banners that read the score, at their next check | **The game saves the score and lets it decay** |
+| `onMap` | `addPlanetaryMapLocation`, `MLT_DYNAMIC` (`gm_bridge.java:289-292`) | `map` | An entry on the planetary map | Nothing |
+
+### 5.4 A ledger line (`participation`)
+
+| | |
+|---|---|
+| For | "Who took part in this phase, and by what?" |
+| Fields | `ts`, `player`, `arc`, `phase`, `what` (`counted`, `quest`, `credit`), `amount`, `text` |
+| Life | Written once, never changed. `quest`: by rule, when the game reports complete a chronicle that an agent wrote with `arc=` while that arc runs (`gm.ts`, the `complete` event). `counted` and `credit`: by an agent's `arc action=count` and `action=credit`, each of which needs a reason the service can see (`ledgerReason`) or waits for a person |
+| In the game | Nothing |
+| Told | `arc action=read` lists who is in the phase's ledger |
+
+### 5.5 A payout (`payout`) and a gift (`gift`)
+
+| | |
+|---|---|
+| For | A payout: "what is this character owed for a phase or an event?" A gift: "what was given to whom, by what, and against which budget?" |
+| Fields | Payout: `player`, `arc`, `phase`, `rewards`, `created`, `paid`, `result`. An event's payout has `arc` = the event's id and `phase` 0. Gift: `source` (`tool`, `quest`, `arc`, `event`), `state`, what and how much |
+| Life | A payout is queued when a phase ends (`queuePayouts`) and paid by `payNow` at the character's next login or at once: cut to the reward table for their level, and stopped at the arc's budget (`packages/core/budget.ts`). A gift is `promised` when a quest with rewards is written, `given` when it is paid, `dropped` when its quest ends unpaid or its grant is not made (`settleGift`) |
+| In the game | `grant`: `static_item.createNewItemFunction`, a bank transfer, `grantExperiencePoints`, `buff.applyBuff` (`gm_bridge_player.java:286-380`) |
+| Told | `arc action=read`; the Given page |
+
+```mermaid
+stateDiagram-v2
+    [*] --> promised: a quest with rewards is written
+    promised --> given: the game reports the quest complete and the grant is made
+    promised --> dropped: the quest ends unpaid, or the grant is not made
+    [*] --> given: a grant, an arc payout or an event token is paid
+    given --> [*]
+    dropped --> [*]
+```
+
+### 5.6 An event's run (`event_run`) and attendance (`attendance`)
+
+| | |
+|---|---|
+| For | "Is the event counting now, who has been near its herald for how long, and who was paid?" |
+| Fields | Run: `event`, `state`, `herald` (the world change), `reward` and `rule` as they were when it opened, `opened`, `closed`, `result`. Attendance: `event`, `player`, `oid`, `account` (a keyed hash of the station id, read from the game's table `players`, `src/game/server/database/schema/players.tab:4`), `seconds`, `said`, `paid` |
+| Relations | The event. An event taken out of canon while its run is open closes it and **pays nobody** (`drivers/swg-source/events.ts`) |
+| In the game | The herald (5.3) and the token (4.3) |
+| Told | Not told to agents |
+
+```mermaid
+stateDiagram-v2
+    [*] --> waiting: the event runs and its herald is not placed yet
+    waiting --> open: the herald stands
+    open --> open: near, left and heard are counted each minute
+    open --> closed: the event's end, attendees are owed the token
+    open --> closed: the event left canon, nobody is paid
+    closed --> [*]
+```
+
+### 5.7 A headline (`news`)
+
+<!-- fields:headline -->
+| Field | Type | Needed | Held to | What it is |
+|---|---|---|---|---|
+| `text` | text | yes | 1 to 200 characters | The headline: one or two sentences as a news bulletin would put it, one line of up to 200 characters. |
+| `planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | The planet it is news on, as the game names it: naboo. Left out or empty: everywhere. |
+| `days` | number | no | 1 to 60 | How many days it is news, from 1 to 60 (7 when left out). |
+<!-- /fields:headline -->
+
+| | |
+|---|---|
+| For | "What would a player on this planet read as news today?" |
+| Fields | The three above, and `sourceKind` (`arc`, `story`, `operator`, `agent`, `resources`), `sourceId`, `key`, `state`, `expires` |
+| Life | Written by rule when an arc starts, a phase ends, a count passes half, an arc expires, a story is done (`report`, `packages/core/news.ts`) and from the resource report (`packages/core/resource-news.ts`); by a person on the News page; by an agent, which waits for a person. It stops being news at `expires` |
+| In the game | The planet's edition on its NewsNet terminals: the newest 6, sent by `syncNewsNow` with the bridge verb `news` (`gm_bridge.java:798-830`) and shown by `gm.gm_news` in front of the game's war headline (`dsrc/script/gm/gm_news.java:26-36`). Game memory only: sent again after a restart. With the game master off, the last edition stays until the game restarts, then the game's own headline shows |
+| Told | `situation`: the edition for the character's planet. A character that answers by itself: the same |
+
+```mermaid
+stateDiagram-v2
+    [*] --> published: a rule or a person writes it
+    [*] --> waiting: an agent writes it, or a model rewrote a rule's headline
+    waiting --> published: a person approves
+    waiting --> removed: a person removes it
+    published --> removed: a person or an agent removes it
+    published --> [*]: its days are over
+    removed --> [*]
+```
+
+### 5.8 A story record (`story`)
+
+| | |
+|---|---|
+| For | "What is the game master doing with this one character, and how did it end?" An agent opens one for any story it tells; a started playable story has one too |
+| Fields | `id`, `player`, `title`, `status` (`open`, `closed`), `result` (`done`, `failed`, `abandoned`), `archived`, `brief`, and its notes |
+| In the game | Nothing |
+| Told | `story action=read` |
+
+### 5.9 A story run (the key-value rows `run:<story>`, `runof:<chronicle>`, `runqueue:<player>`, `runs:active`)
+
+| | |
+|---|---|
+| For | "Which quest and task is this character's playable story on?" |
+| Fields | `RunState` (`drivers/swg-source/storyrun.ts`): `story`, `content`, `version`, `player`, `plan` (its own copy), `quest`, `task`, `branch`, `chose`, `chronicle`, `state`, `waiting`, and for a rehearsal `rehearsal` |
+| Life | Started by `story action=start`, by an agent or a person, for one character; queued to their next login when they are offline. Moved only by the game's events: `task`, `complete`, `answer`, `prop`, `scene`. No model |
+| In the game | 4.6 |
+| Told | Nothing while it runs |
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: started for a character who is offline
+    [*] --> running: started for a character who is online
+    queued --> running: their next login
+    running --> running: the game reports a task done, the next step is staged
+    running --> waiting: the step's zone is not up
+    waiting --> running: the zone is up
+    running --> done: the last quest completes
+    running --> abandoned: the player abandons the quest
+    done --> [*]
+    abandoned --> [*]
+```
+
+### 5.10 The facts of the game the service reads
+
+| Fact | Read from | Used for |
+|---|---|---|
+| The resource types, how long each has left, what is rare (`resource_reading`, `resource_change`) | The game's database, read only, six constant queries (`packages/core/resources.ts`) | A phase's `until` (`kind: resource`); a pattern's drafts; headlines; lines in `situation` |
+| Which zones are up | `game enumerate` (`packages/core/zones.ts`) | What can be placed now |
+| Who is online | The bridge | A schedule's `players` and `hold` |
+| A character's planet, level, profession and faction | The bridge's `situation` and `inspect` (`gm_bridge_player.java:515-523`, `:1137-1144`, `:1249-1254`) | The head of `situation`. **Nothing of the lore is matched against level, profession or faction** |
+| A region's war score | Answered once by the push itself (`getGcwImperialScorePercentile`, `gm_bridge.java:953`) | Nothing reads it as a fact |
+
+### 5.11 What happened here
+
+Not stored: built on each read from the ended arc runs on a planet, the newest 3 within 90 days,
+without the cancelled and those that left canon (`happenedHere`, `packages/core/voice-world.ts`;
+the numbers are the setting `voice:past`). Told only to a character that answers by itself.
+
+## 6. Relations: what is checked, and what happens when one end goes
+
+| From | Field | To | Checked when | When the far end is archived or sent back to draft |
+|---|---|---|---|---|
+| An arc | `schedule.follows[].arc` | An arc | On save when it exists, on approval that it exists, is an arc, is not archived, has the named outcomes, and that no chain loops (`scheduleProblems`, `packages/core/schedule.ts`) | The follower waits for ever: the condition is not met. Its approval is refused while it is so |
+| An arc | `schedule.notWith` | An arc | The same | The condition is met: nothing to keep apart |
+| An arc | `schedule.during` | An event | The same, that it is an event | The event is not in force: the arc does not start, and with `endsWithEvent` a running one ends |
+| A world change, a herald | `cast` | A cast entry | When it is placed (`putIn`): in canon, on its planets, with a `mobile` | Placement is refused; one already standing stays until its zone restarts, and is not put back |
+| A pattern's draft | `data.from.pattern` | The pattern | Never | Nothing: the draft stands by itself |
+| A yearly arc's next draft | its id, `<arc>-y<year>` | The arc | Never | Nothing |
+| An arc's run, roadmap entry, world changes, ledger, payouts | `arc` | The arc | Always: they are made from it | The run ends `out_of_canon` at the next tick, its world changes are taken out, it is disarmed. Payouts already queued are still paid |
+| An event's run | `event` | The event | Always | The run closes and nobody is paid |
+| A story run | `content`, `version` | The story | When it starts: approved | Nothing: the run plays its own copy |
+| A headline | `sourceKind`, `sourceId` | An arc, a story | Never | Nothing: it stays news for its days |
+
+**Names of the game's.** On save, each of these is looked up in the game (`draftRefs`,
+`packages/core/content-check.ts`; the driver answers from the tables its tools are checked
+against): an arc's world changes (`mobile` as a creature, `template`, `lair`) and its rewards
+(item, buff, experience type); a cast entry's `mobile`; an event's herald and reward; a story's
+creatures, rewards, relics and templates. A name the game does not have refuses the save, with
+close names. A name nobody could ask about (the game is down) is saved and reported as unconfirmed.
+
+**What is not a relation and reads like one.** A story's scene cast and the `cast` kind; a step's
+`place` and the `place` kind; an arc's `audience` and anything the game knows of a character; a
+theme and the setting it colours.
+
+## 7. Who, where and when, as they are written today
+
+**Where** is one field, on eight kinds: `scope.planets`, 1 to 12 of the game's ground planets, or
+none for everywhere (`checkScope`, `packages/core/scope.ts`; any other key is refused: "where it
+applies takes planets only"). A place and a story take none: their planets are those their own
+fields name (`entryPlanets`). A space zone counts as its planet (`groundOf`).
+
+**Who** is written three ways, and none is checked against the game:
+
+| Kind | Field | What it is | Who judges it |
+|---|---|---|---|
+| `arc` | `data.audience` | One line of free text, up to 200 characters ("Rebel characters on Tatooine") | An agent that reads `[only for: …]`. The service cannot |
+| `story` | `data.for` | One character's first name | Nobody: it is printed ("Written for …") |
+| `story` | `data.level` | A level, 1 to 90 | The service, for the rewards only |
+
+**When** is written four ways:
+
+| Kind | Fields | Read by |
+|---|---|---|
+| `event` | `starts`, `ends` | `appliesNow`: running, or upcoming 14 days ahead |
+| `arc` | `starts`, `ends`, and `data.schedule`: `startBy`, `maxDays`, `players`, `follows`, `notWith`, `during`, `endsWithEvent`, `hold`, `repeat` | The arc clock, through `Condition` |
+| An arc's phase | `days`, `count`, `atLeastDays`, `until` (a fact of the game: `kind: resource`) | `phaseOver` |
+| `theme` and every other kind | `starts`, `ends` may be saved | Nothing |
+
+## 8. The loop
+
+```mermaid
+flowchart LR
+    write["1 Write<br/>a draft"] --> approve["2 Approve<br/>a person"]
+    approve --> force["3 In force<br/>by its time"]
+    force --> world["4 Into the game<br/>bridge verbs"]
+    force --> tell["5 Told to agents<br/>lore, situation, a voice"]
+    tell --> stage["6 Agents stage<br/>quests, scenes, stories"]
+    world --> play["7 Players act"]
+    stage --> play
+    play --> report["8 The game reports<br/>events file"]
+    report --> record["9 Recorded<br/>ledger, attendance, runs"]
+    record --> turn["10 The world turns<br/>phase ends, payouts, news, outcome"]
+    turn --> force
+    turn --> tell
+    facts["11 Facts of the game<br/>resources, who is online"] --> force
+    facts --> write
+    turn -.->|"12 by hand"| write
+```
+
+| Arrow | Carried by | Code that runs it | By | Where it is broken or done by hand |
+|---|---|---|---|---|
+| 1 to 2 | A draft entry | `draft` (`gm.ts`), `POST /api/content`, `checkDraft` | A person, the Writer, an agent | Works |
+| 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `appliesNow` | A person approves and arms; then a rule | **A theme has no time (G1). An event does not repeat or end (G2).** An arc waits for a person to arm it: by design |
+| 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
+| 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12). Who it is for is free text (G6)** |
+| 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are read, not run (G9) |
+| 4 and 6 to 7 | Quests, characters, a herald, the weather, the news | The game | Players | Works |
+| 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
+| 8 to 9 | A story run's step; an attendance row; a ledger line | `storyrun.ts`; `events.ts`; the `complete` event in `gm.ts` | A rule | **A playable story's completion is not in an arc's ledger (G4). A phase's count is moved only by `arc action=count` (G3)** |
+| 9 to 10 | The run's phase; payouts; headlines; the outcome | `tickArcs`, `advanceArc`, `queuePayouts`, `payNow`, `report` | A rule | Works once a count is in |
+| 10 to 3 | An outcome that another arc follows; next year's draft | `followersStarted`, the `follows` condition; `yearlyDrafts` | A rule, then a person approves the draft | Works for arcs written and armed before. **A theme cannot follow an outcome (G1)** |
+| 10 to 5 | What happened here | `happenedHere` | A rule | Told only to a character that answers by itself, and of arcs only (G15) |
+| 11 to 3 | A resource fact | `phaseOver` with `ResourceFacts` | A rule | **Only as a phase's end, and only resources (G8)** |
+| 11 to 1 | A pattern's draft | `draftPatternsOnce` | A rule, then a person approves | Works |
+| 12 | Nothing | Nothing | A person | **The end of an arc proposes nothing (G13)** |
+
+## 9. Findings: what is wrong or missing today
+
+| | Finding | Where it is seen |
+|---|---|---|
+| G1 | **A theme has no time.** It is told from approval until a person archives it; its `starts` and `ends` are read by nothing | `appliesNow`, `content.ts:148` |
+| G2 | **An event does not repeat and does not end.** A yearly holiday is a new entry each year; a past event stays `approved` and is only left out of the reads | `appliesNow`; no caller of `setContentState` for an event |
+| G3 | **A phase's count is moved only by an agent or a person** (`arc action=count`). `counts` is free words; no event of the game moves it | `gm.ts`, the `count` action |
+| G4 | **A playable story has no tie to an arc.** A phase cannot name the stories that belong to it, and a story run's completion writes no ledger line: only an agent's own `chronicle` with `arc=` does | `storyrun.ts` holds no arc; the `complete` event in `gm.ts` |
+| G5 | **Nothing starts a playable story by rule.** A model or a person calls `story action=start` | `storyrun.ts` |
+| G6 | **Who an entry is for is free text a model judges** (`audience`), though the game reports each character's faction and level. The service filters by planet and by nothing else | `checkAudience`, `arc.ts`; `gm_bridge_player.java:1249-1254` |
+| G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
+| G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
+| G9 | **The three templates are three names for one thing the game has no use for**: no field, nothing runs one, one button for all | 4.7 |
+| G10 | **Unknown fields in `data` are kept without a word** for a setting, a theme, an event, a cast entry, a place and the templates. A story and an arc's phases, schedule and attendance refuse them. So a cast entry saved with `data.creature` is taken, and its creature is then checked by nothing and placed as nothing: the check and the placement read `data.mobile` (`worldRefs`, `packages/core/names.ts:146-154`; `putIn`, `drivers/swg-source/gm.ts`). The examples of the tool `draft` are held to the fields it describes by a test (`drivers/swg-source/tool-docs.test.ts`); the save is held to nothing. What an example wrote there before is in the [changelog](../history/CHANGELOG.md) | `checkContent`, `packages/core/content.ts`; the last test of the field tables in `tests/generated.test.ts` shows it |
+| G11 | **A setting and a theme differ only in how much of their text is sent**, and nothing on the form says so. A theme is not told to a character that answers by itself unless a setting applies there | 4.1, 4.2; `everyoneKnows` |
+| G12 | **The setting is in three places**: the kind, a theme with no time, and one line of the configuration | `main.ts:317`; `lore` and `situation` in `gm.ts` |
+| G13 | **The end of an arc proposes nothing.** What follows exists only if a person wrote and armed it before | No code |
+| G14 | **Three things are called a story**: the lore's playable story, one character's story record, and a story's run | 4.6, 5.8, 5.9 |
+| G15 | **What happened here knows arcs only**, and only characters that answer by themselves are told | `happenedHere` |
+
+---
+
+## 10. Decisions
+
+Proposed. Each says what is decided, why, what it costs, and what it changes for a person who
+writes lore. The owner's rules they are held to: enough structure to drive what the game can do, no
+kind the game has no use for, the least change that does it, nothing added to the client or to the
+game's database. Settled before this document and not reopened: a theme is not folded into a
+setting; a setting is what is always true, a theme is what is true now and has a time (#486).
+
+### D1. Seven kinds stay; the three templates go; nothing is added; no kind changes its name in the store
+
+| Today | Decision | Why |
+|---|---|---|
+| `setting` | Stays | What is always true. The game has no system for it and needs none: it is what every agent and every placed character is told |
+| `theme` | Stays, and gets a time (D3, #486) | What is true now. Its time is what tells it from a setting |
+| `event` | Stays | The one kind that switches the game's own holidays and counts a gathering |
+| `cast` | Stays | Placed as a character by a world change and a herald; who a character that answers is |
+| `place` | Stays | A point the game checked, found by name |
+| `story` | Stays | The one kind the game plays from start to end with no model |
+| `arc` | Stays, with its pattern inside it | Phases, world changes, the ledger, payouts, outcomes |
+| `story_template`, `scene_template`, `chronicle_template` | **Go** (D4) | No field, nothing runs one, the game has no system for one |
+| The configuration's one line `setting` | **Becomes the fallback only**: printed while the lore has no approved setting for everywhere, and shown on the Lore page as "from the configuration" | One place for the setting (G12) |
+
+- **Not merged: an event and an arc.** An event is a date the game itself can act on (a holiday, a
+  gathering at a herald). An arc is a story in phases with a ledger. They share one vocabulary of
+  time (D3), and an arc runs `during` an event when a holiday needs world changes.
+- **Not lore, and they stay records**: a headline, a world change, a ledger line, a payout, a gift,
+  an event's run and attendance, an arc's run and roadmap entry, a story's record and run. Nobody
+  approves them one by one; each follows from the lore or from the game by a rule.
+- **Nothing is missing as a kind.** What is missing is relations and fields: a time for a theme and
+  a repeat for an event (D3), who an entry is for (D2), a phase's stories and what moves its count
+  (D5). A season is not a kind: it is themes and arcs with the same time.
+- **No kind is given a new name in the store.** The pages already say Setting, Theme, Server event,
+  Character, Place, Playable story, Arc (`apps/web/src/lib/kinds.ts`); the store and the tools keep
+  `cast` and `story`. A pattern is shown as its own card, "Arc pattern", and is stored as an arc.
+- **Cost.** A store migration, on both backends, that archives every entry of the three template
+  kinds; the store still reads them, so their words and versions are kept, and nothing new is
+  saved with those kinds. Two words stay for one thing in two places (`cast` and Character, `story`
+  and Playable story): the Glossary carries both. A server that leaned on the configuration's line
+  beside its own settings reads one line fewer.
+- **For a person writing lore.** The chooser offers seven kinds, each of which does something they
+  can name. "Use this template" is gone; "Tell it again" (a copy) and an arc pattern are what is
+  left, and they are the two that work.
+
+### D2. One vocabulary for who and where: `scope`, with planets, sides and levels
+
+**Decided.** Who and where an entry is for is one object, the `scope` every entry already has, with
+three words, each a list the game can answer:
+
+| Word | Field | Held to | The game's answer for a character |
+|---|---|---|---|
+| Where | `scope.planets` | This game's ground planets (as today) | `planet:` of the bridge's `situation` |
+| Which side | `scope.sides` | `rebel`, `imperial`, `neutral` | `factions.getFaction` (`gm_bridge_player.java:1137-1144`); a character on leave counts as neutral |
+| Which levels | `scope.levels` | `{min, max}`, 1 to 90 | `getLevel` (`gm_bridge_player.java:515-523`) |
+
+Left out means everyone, everywhere, as today. `planets` is taken by the kinds that take it today.
+`sides` and `levels` are taken by the three kinds that are for players at a time: a theme, an event
+and an arc. An arc's free line `audience` is not offered any more; an arc that has one keeps it and
+it is told as written until a person replaces it. A story keeps `for` and `level`: they say whose
+story it is and what it may pay, not who may see it.
+
+**Enforced by the service, not by a prompt** (principle 1): `situation` leaves out a theme, an
+event or an arc the character is not for, as it leaves out another planet's today; `lore` says who
+each line is for; `arc action=count` and `action=credit` refuse a character the arc is not for.
+
+- **Why.** The service filters by planet and asks a model to judge the rest from a sentence (G6).
+  The game reports side and level for every character on the same read that reports the planet.
+- **Not taken now: profession.** The game reports it (`getSkillTemplate`), and an arc about a
+  resource is for traders. It is left out until an arc needs it: a fourth word is one more list on
+  every form, and an arc told to a character it does not suit harms nothing.
+- **Cost.** No store migration: `scope` is JSON and gains two keys. `checkScope` takes them; the
+  reads in `gm.ts` filter by them; the arc form's "who it is for" becomes two selects; the scope
+  line of every list says them. A character whose side changes sees a different `situation` at the
+  next read, with no notice.
+- **For a person writing lore.** "Where it applies" becomes "Who and where": planets, sides, levels,
+  each picked from a list. Nothing is typed.
+
+### D3. One vocabulary for when: the entry's dates and one `schedule`, for a theme, an event and an arc
+
+**Decided.** Time is written with the words an arc's schedule already has, in the same fields,
+checked by one function and read by one clock. Six words:
+
+| Word | Field | A theme | An event | An arc |
+|---|---|---|---|---|
+| From, until | `starts`, `ends` (the entry's own) | Both optional | `starts` needed | Both optional |
+| Every year | `schedule.repeat: "yearly"` | Its window comes back by itself | Its window comes back by itself | Next year's draft is written and waits for a person, as today |
+| During an event | `schedule.during` | In force exactly while the event is | Not taken | May start only then; `endsWithEvent` ends it with the event |
+| With an arc | `schedule.with` (new) | In force while that arc runs | Not taken | Not taken |
+| After an arc | `schedule.follows`, with `afterDays`, and `schedule.maxDays` | In force from the day that arc ended with one of the named outcomes, for `maxDays` | Not taken | May start then; ends after `maxDays` at the latest |
+| Until a fact of the game | `until` (`kind: resource` today) | `schedule.until`: out of force when the fact is true | Not taken | A phase's `until`, as today |
+
+An arc alone keeps the words that belong to something that starts once and can be missed:
+`startBy`, `players`, `notWith`, `hold`.
+
+- **In force is computed, not stored**, for a theme and an event: approved, and its time has come.
+  The clock writes one thing: `ended`, when an entry's time cannot come again (its `ends` has
+  passed and it does not repeat), with a line in the activity. So the Lore list stops showing a
+  past event as approved (G2). An arc keeps `active` and `ended` as today, because it has a run.
+- **Every year means two things, and the difference is deliberate.** A theme and an event that
+  repeat were approved with that written on them: nothing is spent and nothing is placed that the
+  approval did not cover, so they come back alone. An arc's dates, its followers and its budget
+  move from year to year, so its next year is a draft a person approves.
+- **A fact of the game is one list**, `Condition` in `conditions.ts`. `resource` is the one there
+  is. The next is who holds a war region, read with the native the push already calls
+  (`getGcwImperialScorePercentile`). A fact added once serves a phase's end and a theme's time
+  alike.
+- **A person's switch is not part of when.** An arc has "on the roadmap" (armed, disarmed). #486
+  gives a theme On and Off. They are the same idea on the same page: a person's yes for the clock.
+  They do not share a table. Where a theme's switch is kept is #486's to say: it is a record, not
+  a field of the entry, because a save of an approved entry is a new version.
+- **Why.** Three kinds have a time and three ways of writing it (section 7), one of which reads
+  nothing (G1) and one of which cannot repeat (G2).
+- **Cost.** No store migration: `starts` and `ends` are columns and `schedule` is in `data`. The
+  check of a schedule is split into the shared part and an arc's own. A theme's and an event's
+  `data` is then read, so an unknown field in it is refused (D5). `appliesNow` gives way to one
+  function the clock, `lore`, `situation` and the voice all call. The name `schedule` stays, though
+  "when" would read better for a theme: a new name would be a migration of every arc for a word.
+- **For a person writing lore.** One block, "When", with the same rows in the same order on the
+  three forms, and under it one sentence of what it will do ("In force each year from 20 December
+  to 6 January").
+
+### D4. Template, pattern, copy: two of the three stay
+
+| | What it is | Who fills it | Decision |
+|---|---|---|---|
+| **Copy** | An entry's words as a new draft with no dates: "Tell it again" (`POST /api/content/<id>/copy`). A yearly arc's next draft is the same thing with the dates moved (`nextYear`) | A person, by editing the draft | Stays, for every kind |
+| **Pattern** | An arc whose words hold slots (`{type}`, `{class}`, `{planet}`, `{x}`, `{z}`, `{density}`), written once for every new resource type that fits | **A rule**, from a fact of the game; a person approves each draft | Stays, for an arc only, shown as its own card |
+| **Template** | Words with the names left open | A person or a model, by reading it | **Goes** |
+
+- **Why.** A template earns structure when a rule fills it: that is a pattern, and there is one.
+  A template a person fills is a copy with more typing. A template a model reads is advice to an
+  agent about how to tell a story, which is not a statement about the world and is not what a
+  person approves lore for.
+- **Not added: a story with slots.** Nothing starts a story by rule today (G5), so nothing would
+  fill its slots. When a phase offers stories (D5), a story with a slot for the phase's place is
+  the next candidate, and it would be a pattern, not a fourth thing.
+- **Cost.** An in-game agent that improvises loses `lore kind=story_template`; the storytelling
+  skill's line about it changes to the approved playable stories, which it can read and start.
+- **For a person writing lore.** To reuse something, copy it. To have the server write an arc for
+  each new resource, write a pattern.
+
+### D5. Enough structure, kind by kind
+
+| Kind | Enough to drive the game? | What changes |
+|---|---|---|
+| `setting` | Yes: it is words | One rule for how much is told, said on the form: the summary with every `situation` on its planets, the whole text when `lore` is read and to a character that answers. An empty `data`: anything in it is refused |
+| `theme` | No: it has no time | D3 and #486. A theme is told to a character that answers whether or not a setting applies (G11). An empty `data` but for its `schedule` and its two headlines |
+| `event` | Nearly | `repeat` and an end by the clock (D3). An unknown field in `data` is refused. Not added: world changes of its own; decorations beyond the game's holiday are an arc `during` it |
+| `cast` | Nearly | An unknown field in `data` is refused (G10). A story's scene may name a cast entry by `id`, as a world change does (G7) |
+| `place` | Yes | Nothing. A step and a world change keep their own point: a story in play must not move because a place was edited. The form may fill a point from a place |
+| `story` | Yes, for one character | A phase may name it (below) |
+| `arc` | Nearly | A phase names the playable stories that belong to it (`stories`, checked ids); a completed run of one writes the ledger line `quest` by rule, and counts toward the phase when the phase says so (`countBy: "story"`), once for a character (G3, G4). `counts` and `arc action=count` stay for what only a person or an agent can judge. `audience` gives way to D2 |
+
+**The loop after these.** A phase that names stories and counts by them turns by itself once an
+agent or a person has started the stories: arrows 8 to 9 need no hand. What still needs a model or
+a person is the start of a story (G5). One way to close that with what exists is a placed character
+that offers a story to whoever says its word, as a herald counts whoever says its word: it is
+written as a study (section 11, the last change), not decided here.
+
+**Named and not changed.** Three rewards have three shapes (a phase's, a quest's, an event's
+token): each is paid by a different path under a different limit, and one check already values
+them all (`creditValue`, `packages/core/budget.ts`). Three things are called a story (G14): this
+document's words for them, playable story, story record and story run, are what the pages should
+say; no table changes its name. The end of an arc proposes nothing (G13): the Writer can be asked,
+and nothing asks it.
+
+## 11. The changes the design needs
+
+In the order to take them. Each is an issue of `magaoidh-swg/swg-gamemaster`; none changes the
+client or the game's database.
+
+| | Issue | Change | Decision | Closes | Before or after |
+|---|---|---|---|---|---|
+| 1 | #494 | An unknown field in `data` is refused for every kind | D5 | G10 | First: it is small, and every later change adds fields to kinds that take anything today |
+| 2 | #495 | One check and one "in force" for the time of a theme, an event and an arc; an event repeats each year and ends by the clock | D3 | G2, half of G1 | After 1. Before 3 |
+| 3 | #486 | A theme's time, its switch, how many at once, what is told, the Roadmap lane | D3 | G1 | After 2 |
+| 4 | #496 | Who and where: `scope` takes sides and levels; the service filters by them; an arc's `audience` is not offered any more | D2 | G6 | After 1. Beside 2 and 3 |
+| 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
+| 6 | #497 | A phase names its playable stories and counts by them | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
+| 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
+| 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
+| 9 | #500 | Study: a placed character offers a playable story to whoever says its word | D5 | G5 | After 6. A study first: it decides who may be handed a quest unasked |
+
+## 12. Not verified
+
+- **In a running game.** Nothing in this document was run: no stack was started for it. What a
+  player sees is read from the scripts' own calls and from the design document's records of what
+  was seen (`docs/design/game-master.md`, section 10).
+- **The game's line numbers** are of the two commits named at the top. A fork's later commit moves
+  them; the function named beside each stands.
+- **`src/game/server/database/schema/players.tab`** was read for the column `station_id`; that the
+  deployed game's database has it is taken from
+  [the note](../knowledge/a-characters-account-is-in-players.md).
+- **The war score decays and is saved**: from the bridge's own comment (`gm_bridge.java:851-853`);
+  the engine's code for it was not read.
+- **What the Lore page offers for `active`** on a kind other than an arc was not read: the route
+  takes any of the five states for any kind.
+- **A character already standing when its cast entry is archived** stays until its zone restarts:
+  read from `syncWorldNow` and `putIn`, which check the entry only when placing. Not tried.
+- **A chronicle's own experience** on completion: from
+  [the note](../knowledge/a-completed-chronicle-always-pays-experience.md), not read again.
+- **The deployed servers' lore** (2 entries in all, no setting, theme or template) is from #482,
+  read on 2026-12-18; it was not read again.
+
+## 13. Where the state of this model lives
+
+| Question | Answer |
+|---|---|
+| Where is the lore kept? | The store, table `content`, every version in `content_history` |
+| Where are the records kept? | The store: `arc_run`, `arc_log`, `arc_schedule`, `world_change`, `participation`, `payout`, `gift`, `event_run`, `attendance`, `news`, `story`, and the key-value rows of a story's run |
+| What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed |
+| What survives a restart of the game? | Everything in the store. In the game: quests in journals, waypoints, the war score, the login message. Everything placed, the weather, the holiday list, the NewsNet editions and the map entries are put back by the service within a minute of the game being up ([nothing placed is saved](../knowledge/nothing-placed-is-saved.md)) |
+| What is in the client or the game's database? | Nothing of ours |
+| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, which is a record of that issue's own, as an event's run is (5.6) |
+
+The whole design, with every lifecycle in full, is [game-master.md](game-master.md); this document
+is its model of the content. The same model drawn against the game's systems is in
+[the game map](../game-map/README.md), section 7.
