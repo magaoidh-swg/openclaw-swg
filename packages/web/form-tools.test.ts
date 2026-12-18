@@ -184,8 +184,9 @@ describe("set_fields", () => {
     expect(setLine(["title", "text"])).toBe("Set the title and the text.");
     expect(setLine(["planets", "starts", "mobile", "knows", "attendance", "audience"])).toBe("Set where it applies, the start, what it appears as, what it knows, who is counted and paid and who it is for.");
     expect(refusedLine(["title: 3 over the 80 characters a title may have.", "kind: not a field of this form. It has: title, summary, text."])).toBe("Refused: Title: 3 over the 80 characters a title may have. kind: not a field of this form. It has: title, summary, text.");
-    // what the service's check refused is said as the service says it
-    expect(refusedLine(['the game has no creature "krayt_dragn" (close: krayt_dragon)'])).toBe('Refused: the game has no creature "krayt_dragn" (close: krayt_dragon)');
+    // what the service's check refused is said as the service says it, ended as a sentence where it has no end
+    expect(refusedLine(['the game has no creature "krayt_dragn" (close: krayt_dragon)'])).toBe('Refused: the game has no creature "krayt_dragn" (close: krayt_dragon).');
+    expect(refusedAnswer(["lower the reward", "pick another place."])).toBe("Refused, nothing was set in the form. lower the reward. pick another place. Fix it and set it again.");
     // never the arguments of the call
     for (const line of [setLine(["title"]), refusedLine(["title: x"])]) expect(line).not.toMatch(/[{}[\]]/);
   });

@@ -395,7 +395,7 @@ describe("an arc built call by call", () => {
     const calls: Array<[string, Json]> = [CALLS[0] as [string, Json], ["add_world_change", { phase: 1, ...guards, mobile: "tusken_raidr" }], ["add_world_change", { phase: 1, ...guards }]];
     const refusedCall = await applied({ now: () => taken(arc(), "add_phase", raids), build: (draft): Built<LoreDraft> => arcTool("add_world_change", draft, { phase: 1, ...guards, mobile: "tusken_raidr" }, LISTS), check });
     expect(refusedCall).toEqual({ ok: false, problems: ['data.phases[0].world[0].mobile: the game has no creature "tusken_raidr" (close: tusken_raider)'] });
-    expect(refusedLine(refusedCall.ok ? [] : refusedCall.problems)).toBe('Refused: data.phases[0].world[0].mobile: the game has no creature "tusken_raidr" (close: tusken_raider)');
+    expect(refusedLine(refusedCall.ok ? [] : refusedCall.problems)).toBe('Refused: data.phases[0].world[0].mobile: the game has no creature "tusken_raidr" (close: tusken_raider).');
     const state = await run(check, calls);
     expect(state.steps.map((step) => step.line)).toEqual(["Added phase 1: The raids.", "Added a world change to phase 1: characters."]);
     expect((detailsOf(state.draft.data).phases as Json[])[0]?.world).toEqual([guards]);

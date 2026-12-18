@@ -302,6 +302,62 @@ async def test_an_arc_is_filled_in_row_by_row_in_one_turn(page: Page) -> None:
     assert await page.calls() == before + 1
 
 
+STORY_FORM = {"kind": "story", "fields": {"title": "The letter", "quests": "(none yet)"}}
+STORY_OFFER = {
+    name: {"description": f"A story's form tool: {name}.", "parameters": {"type": "object"}}
+    for name in ("set_fields", "set_story")
+}
+QUEST = {"title": "The letter", "text": "A letter was never sent.", "steps": [{"kind": "go", "title": "The well"}]}
+
+
+@needs_database
+@script(
+    Step(tool="lore", args={}),
+    Step(tool="set_story", args={"level": 12, "quests": [QUEST]}),
+    Step(tool="set_story", args={"level": 12, "quests": [QUEST | {"steps": [QUEST["steps"][0] | {"text": "Go."}]}]}),
+    Step(text="The story has one quest with one step."),
+)
+async def test_a_story_is_written_into_its_form_whole(page: Page) -> None:
+    before = await page.calls()
+    story = {"tools": STORY_OFFER, "form": STORY_FORM}
+    first = await page.ask("A story: a letter that was never sent.", **story)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(first.text, "b")] == [
+        ("lore", "t1"),
+        ("set_story", "t2"),
+    ]
+    sent = json.loads("".join(d["argsTextDelta"] for d in of(first.text, "c") if d["toolCallId"] == "t2"))
+    assert sent == {"level": 12, "quests": [QUEST]}
+    # the Writer holds set_story beside the game master's reads, and neither `draft` nor a tool that starts a story
+    assert sorted(spec["name"] for spec in page.model.prompts[0]["specs"]) == ["lore", "set_fields", "set_story"]
+    system = str(page.model.prompts[0]["system"])
+    assert "a new lore entry of kind story" in system
+    assert "- quests: (none yet)" in system
+    assert "You hold no tool that saves on this turn" in system
+
+    # the page refuses a step with no text: the Writer is told, writes the story again, and the page takes it
+    refused = "Refused, nothing was set in the form. quest 1, step 1: text is needed. Fix it and set it again."
+    second = await page.answer("t2", refused, "error-text", "set_story", **story)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(second.text, "b")] == [("set_story", "t3")]
+    taken = "Wrote the story: 1 quest with 1 step. Set the level it is written for. Nothing was saved."
+    last = await page.answer("t3", taken, "text", "set_story", **story)
+    assert "".join(of(last.text, "0")) == "The story has one quest with one step. "
+    told = [
+        (block["toolResult"]["toolUseId"], block["toolResult"]["status"])
+        for message in page.model.prompts[-1]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert told == [("t1", "success"), ("t2", "error"), ("t3", "success")]
+    # three requests, one stored turn and one row of model use; nothing was saved by it
+    _user, assistant = await page.stored()
+    assert [part["name"] for part in assistant["parts"] if part["type"] == "tool-call"] == [
+        "lore",
+        "set_story",
+        "set_story",
+    ]
+    assert await page.calls() == before + 1
+
+
 @needs_database
 @script(*FILLS, wait_s=0.3)
 async def test_a_page_that_never_answers_ends_the_turn_which_is_still_stored(page: Page) -> None:
@@ -359,7 +415,7 @@ def test_the_form_tools_of_a_request() -> None:
     assert offered({}, None) == {}
     assert offered({}, form) == {}
     assert offered({"set_fields": tool_}, form) == {"set_fields": tool_}
-    # the list is fixed here, name by name: set_fields for any form, and the tools of an arc's rows
+    # the list is fixed here, name by name: set_fields for any form, the tools of an arc's rows, and a story's
     arc_tools = {
         "add_phase",
         "change_phase",
@@ -370,10 +426,11 @@ def test_the_form_tools_of_a_request() -> None:
         "set_rewards",
         "set_arc_plan",
     }
-    assert frozenset({"set_fields"} | arc_tools) == FORM_TOOLS
+    assert frozenset({"set_fields", "set_story"} | arc_tools) == FORM_TOOLS
     assert offered(dict.fromkeys(sorted(arc_tools), tool_), form) == dict.fromkeys(sorted(arc_tools), tool_)
+    assert offered({"set_story": tool_}, form) == {"set_story": tool_}
     # nothing that saves, approves, starts or publishes is on it, whatever a page offers
-    for name in ("draft", "approve", "save", "publish", "start_story", "set_phase", "news"):
+    for name in ("draft", "approve", "save", "publish", "start_story", "story", "start", "set_phase", "news"):
         assert name not in FORM_TOOLS
         with pytest.raises(ValueError, match=f"{name}: not a tool"):
             offered({"add_phase": tool_, name: tool_}, form)

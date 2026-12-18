@@ -31,7 +31,8 @@ from strands.tools.tools import PythonAgentTool
 from strands.types.tools import ToolResult, ToolUse
 
 # The tools a page may offer the Writer. A request that offers any other name is refused.
-# set_fields: the fields of any form. The others: the rows of an arc's form (apps/web/src/lib/arc-tools.ts).
+# set_fields: the fields of any form. set_story: a playable story's quests and steps, whole
+# (apps/web/src/lib/story-tools.ts). The others: the rows of an arc's form (apps/web/src/lib/arc-tools.ts).
 FORM_TOOLS = frozenset(
     {
         "set_fields",
@@ -43,6 +44,7 @@ FORM_TOOLS = frozenset(
         "remove_world_change",
         "set_rewards",
         "set_arc_plan",
+        "set_story",
     }
 )
 # The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.

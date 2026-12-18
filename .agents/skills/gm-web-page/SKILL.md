@@ -255,6 +255,24 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   - The tool says what it did in its own words (`Built.line`: "Added phase 2: The siege."); the
     page writes that line under the box and gives it to the Writer with the form read back
     (`didAnswer`).
+- **A tool for a part of a form that is drawn from a tool's schema** (a story's quests:
+  `apps/web/src/lib/story-tools.ts`). The story's form is `Group` over what `/api/tools` says of
+  `draft`'s data, so that description is the one schema here, not `content-form.ts`: `set_story` is
+  cut from it at run time (`setStoryTool(data, lists)`), and a driver that describes no quests has
+  no such tool to offer. What was learned:
+  - Such a form's own rules are the description itself: a select holds a choice to its list, a
+    number box to its range, a list to its most, and `keepShown` drops the fields of another
+    `kind`. `shapeProblems(spec, value)` says the same in words for a value nobody typed, and
+    refuses a field of another kind instead of dropping it in silence. It reads any `FieldSpec`:
+    use it for the next form that is drawn from a schema.
+  - The whole thing in one call is right where the parts make no sense alone (a step is checked
+    with its quest and the story's level), and it costs the model a full rewrite at every refusal:
+    tell every problem of a call at once, and name the quest and the step as a person counts them.
+  - A block the form keeps closed (the steps) must open when the Writer wrote into it: a person
+    reads what it wrote. `useWriterSet(parts)` (`apps/web/src/lib/writer-marks.ts`) says whether any of the parts is marked, and
+    `WriterMark` takes several parts for a block that shows them together.
+  - The service's reasons do not all end with a full stop; `refusedAnswer` and `refusedLine` end
+    each as a sentence.
 - **Rows in the form's state** (`form-state.ts`): a phase's own fields, its rewards and each of its
   world changes are a part each (`data.phases.1`, `data.phases.1.rewards`, `data.phases.1.world.0`),
   so one row is marked and one row is taken back. Rows are named by their number, and that has two

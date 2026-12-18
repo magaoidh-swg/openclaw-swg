@@ -46,6 +46,8 @@ import { LOG_READ_BYTES } from "../../packages/core/game-log.ts";
 import { answerGameLogs } from "./scenarios/game.ts";
 import { createWeb } from "../../packages/web/api.ts";
 import { arcTool, arcTools } from "../../apps/web/src/lib/arc-tools.ts";
+import { setStory, setStoryTool } from "../../apps/web/src/lib/story-tools.ts";
+import type { FieldSpec } from "../../apps/web/src/lib/schema.ts";
 import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, written as formWritten } from "../../apps/web/src/lib/form-state.ts";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
@@ -6401,13 +6403,13 @@ describe("the audit report (#333)", () => {
   });
 });
 
-describe("the Writer fills in an arc's form (#433)", () => {
+describe("the Writer fills in an arc's form and a story's (#433)", () => {
   /**
    * The made-up game with what stands between the Writer and a saved arc: the author's tools (what the Writer looks
    * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
    * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
    */
-  async function page() {
+  async function page(kind: "arc" | "story" = "arc") {
     const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");
     const game = await boot(file);
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
@@ -6424,6 +6426,9 @@ describe("the Writer fills in an arc's form (#433)", () => {
       store: async () => store,
       info: async () => ({ version: "9.9.9" }),
       groundPlanets: ["naboo", "tatooine"],
+      // the tools as main.ts lists them for the pages: a story's form and set_story are cut from `draft`'s description
+      tools: () => tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters, roles: [] })),
+      verifyStory: async (plan) => (await gm?.checkStory(plan)) ?? [],
       verifyArc: async (phases) => (await gm?.checkArc(phases)) ?? [],
       confirmNames: async (refs) => (await gm?.checkNames(refs)) ?? refs.map(() => ({ state: "unchecked" as const, why: "this server has no game to ask" })),
     });
@@ -6433,12 +6438,15 @@ describe("the Writer fills in an arc's form (#433)", () => {
     const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
     const lists = { planets: ["naboo", "tatooine"] };
-    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind: "arc" as const }));
+    // what a story's data holds, as the page reads it: from /api/tools, the description of the tool `draft`
+    const listed = (await (await fetch(`${base}/api/tools`)).json()) as { tools: Array<{ name: string; parameters: { properties?: Record<string, FieldSpec> } }> };
+    const storyData = listed.tools.find((tool) => tool.name === "draft")?.parameters.properties?.data?.properties;
+    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind }));
     /** One call of a form tool, as pages/lore.tsx runs it: the answer the Writer reads. */
     async function calls(tool: string, args: unknown): Promise<string> {
       const done = await applied({
         now: () => form.draft,
-        build: (draft) => (tool === "set_fields" ? setFields(draft, args, lists) : arcTool(tool, draft, args, lists)),
+        build: (draft) => (tool === "set_fields" ? setFields(draft, args, lists) : tool === "set_story" ? setStory(draft, args, storyData, lists) : arcTool(tool, draft, args, lists)),
         check: async (draft) => (await (await post("/api/content/check", standIn(entryOf(draft)))).json()) as FormCheck,
       });
       if (!done.ok) {
@@ -6448,7 +6456,9 @@ describe("the Writer fills in an arc's form (#433)", () => {
       form = formWritten(form, done.draft, done.line ?? setLine(done.set));
       return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
     }
-    return { ...game, store, looksUp, calls, form: () => form, writer, offered: [setFieldsTool("arc", lists), ...arcTools(lists)], save: () => post("/api/content", entryOf(form.draft)) };
+    const story = kind === "story" ? setStoryTool(storyData, lists) : undefined;
+    const offered = [setFieldsTool(kind, lists), ...(kind === "arc" ? arcTools(lists) : []), ...(story ? [story] : [])];
+    return { ...game, store, looksUp, calls, form: () => form, writer, offered, save: () => post("/api/content", entryOf(form.draft)) };
   }
 
   it("an arc from one paragraph: no id typed, what the game does not have refused with the reason, and nothing saved until the person saves", async () => {
@@ -6518,6 +6528,84 @@ describe("the Writer fills in an arc's form (#433)", () => {
         { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 60, z: -5000 }], rewards: [{ kind: "credits", count: 500 }], onTime: "fell", onCount: "held" },
       ],
       outcomes: [{ id: "held", label: "Anchorhead held" }, { id: "fell", label: "Anchorhead fell" }],
+    });
+  });
+
+  it("a story from one paragraph: its quests and steps written whole, what the game does not have refused, and nothing saved until the person saves", async () => {
+    const { store, looksUp, calls, form, writer, offered, save } = await page("story");
+    // "A moisture farmer's letter never arrived; find out why, and drive off whoever took it." The scripted
+    // model's calls follow. It holds the form's two tools and the author's, and none that saves or starts a story.
+    expect(offered.map((tool) => tool.name)).toEqual(["set_fields", "set_story"]);
+    expect(writer.tools.map((tool) => tool.name)).toContain("catalog");
+
+    expect(await calls("set_fields", { title: "The letter that never came", summary: "A farmer's letter never arrived; find out why.", text: "A moisture farmer outside Anchorhead wrote for help. The letter never arrived." })).toContain("Set in the form: title, summary, text.");
+
+    const voice = { kind: "message", title: "A voice on the comm", text: "Listen to the farmer.", message: "My letter never reached town. Come to the well." };
+    const well = { kind: "go", title: "The well", text: "Go to the well outside Anchorhead.", planet: "tatooine", x: 60, z: -5000, place: "The well" };
+    const thieves = { kind: "hunt", title: "The thieves", text: "Drive off whoever took the letter.", planet: "tatooine", x: 60, z: -5100, place: "The thieves' camp", count: 3 };
+    const letter = { kind: "find", title: "The letter", text: "Find the letter in the camp.", planet: "tatooine", x: 60, z: -5100, place: "The camp", thing: { name: "A folded letter", text: "A letter, never sent." } };
+    const written = (creature: string, found: Record<string, unknown>, rewards: unknown[]) => ({
+      level: 12,
+      quests: [
+        { title: "The letter that never came", text: "Find out why the farmer's letter never arrived.", steps: [voice, well] },
+        { title: "The thieves' camp", text: "Take the letter back.", steps: [{ ...thieves, creature }, found], rewards },
+      ],
+    });
+    const credits = [{ kind: "credits", count: 300 }];
+
+    // a creature the game does not have: the whole call is refused with the names that are near, and the form holds no quest
+    const wrong = await calls("set_story", written("crime_lord", letter, credits));
+    expect(wrong).toBe('Refused, nothing was set in the form. the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard. Fix it and set it again.');
+    expect(form().draft.data).toBe("");
+    // a field of another kind of step: refused by the form's own description, before the service is asked
+    expect(await calls("set_story", written("criminal", { ...letter, creature: "criminal" }, credits))).toContain("quest 2, step 2: creature is for kind hunt, not for find. Leave it out.");
+    // a point in a lake, where nobody can stand; the author's own lookup says the same of it
+    const lake = await calls("set_story", written("criminal", { ...letter, x: 100, z: 100 }, credits));
+    expect(lake).toContain('the place of the thing to find "The letter" (The camp) is at tatooine 100, 100, which is under water (1.4 m deep)');
+    expect(await looksUp("catalog", { kind: "place", query: "tatooine 100 100" })).toBe("[place] tatooine 100, 100: under water (1.4 m deep); no good point within 40 m");
+    expect(await looksUp("catalog", { kind: "place", query: "tatooine 60 -5100" })).toContain("a player can stand here");
+    // a reward the game does not have, and one above what the game's own quests pay at the story's level
+    expect(await calls("set_story", written("criminal", letter, [{ kind: "static_item", name: "item_made_up", count: 1 }]))).toContain('the game has no item named "item_made_up"');
+    const much = await calls("set_story", written("criminal", letter, [{ kind: "credits", count: 5000000 }]));
+    expect(much).toContain("pays 5,000,000 credits to a character (level 12): the game's own quests pay at most");
+    expect(much).toMatch(/lower the reward, or the story's level if it is written for higher\. Fix it and set it again\.$/);
+    expect(form().draft.data).toBe("");
+
+    const taken = await calls("set_story", written("criminal", letter, credits));
+    expect(taken).toMatch(/^Wrote the story: 2 quests with 4 steps\. Set the level it is written for\. Nothing was saved: the person saves\./);
+    expect(taken).toContain("quest 2: The thieves' camp");
+    expect(taken).toContain(`  step 1: ${JSON.stringify({ ...thieves, creature: "criminal" })}`);
+    expect(taken).toContain("- level: 12");
+    expect(taken).toContain("The service's check of the whole form: it would take this form as it is.");
+    // "make it for level 20" afterwards is the level alone: the quests stay as they are
+    expect(await calls("set_story", { level: 20 })).toMatch(/^Set the level it is written for\./);
+
+    // what the person reads under the box: a line for each call, never its arguments
+    expect(form().steps.map((step) => step.line)).toEqual([
+      "Set the title, the summary and the text.",
+      expect.stringMatching(/^Refused: .*crime_lord/),
+      "Refused: quest 2, step 2: creature is for kind hunt, not for find. Leave it out.",
+      expect.stringMatching(/^Refused: .*tatooine 100, 100/),
+      expect.stringMatching(/^Refused: .*item_made_up/),
+      expect.stringMatching(/^Refused: .*5,000,000 credits.*higher\.$/),
+      "Wrote the story: 2 quests with 4 steps. Set the level it is written for.",
+      "Set the level it is written for.",
+    ]);
+    expect(Object.keys(form().marks).sort()).toEqual(["data.level", "data.quests", "summary", "text", "title"]);
+    // nothing was saved by any of it: the Writer fills the form, the person saves
+    expect(await store.listContent({})).toEqual([]);
+
+    const saved = await save();
+    expect(saved.status).toBe(200);
+    const [entry] = await store.listContent({ kind: "story" });
+    expect(entry).toMatchObject({ kind: "story", state: "draft", title: "The letter that never came", author: "human" });
+    // the service keeps the story as its own check read it: each quest with its rewards, a hunt with its default
+    expect(JSON.parse(entry?.data ?? "{}")).toEqual({
+      level: 20,
+      quests: [
+        { title: "The letter that never came", text: "Find out why the farmer's letter never arrived.", steps: [voice, well], rewards: [] },
+        { title: "The thieves' camp", text: "Take the letter back.", steps: [{ ...thieves, creature: "criminal", spawn: true }, letter], rewards: credits },
+      ],
     });
   });
 });
