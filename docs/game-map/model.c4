@@ -663,7 +663,7 @@ model {
 
       tools = gmService 'Agent tools (swg-source driver)' {
         #ours
-        description 'The MCP tools of this driver (README counts 52). Defined in gm/drivers/swg-source/tools.ts. Only the ones this map is about are drawn.'
+        description 'The MCP tools of this driver: 53 in docs/tools/swg-source.md. 47 are defined in gm/drivers/swg-source/tools.ts; approval, ticket, notes, feedback, proposal and guide are the service's own. Only the ones this map is about are drawn.'
 
         t_news = gmTool 'news' {
           #ours

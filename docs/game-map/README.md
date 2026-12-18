@@ -17,6 +17,11 @@ it, **grey dotted** a read of a table or file.
 To look at it live: `npx likec4 start docs/game-map` from the repository root. To check it:
 `npx -y likec4@latest validate docs/game-map`. To export: `npx -y likec4@latest export png --theme light -o docs/game-map/png docs/game-map`.
 
+The pictures were exported before the line numbers into this repository were last brought up to
+date (2026-12-18): the boxes and arrows are the same, but where a picture and the text below give
+different line numbers, the text is right. A new export with LikeC4 1.62 in a Linux container lost
+the arrows and the nesting, so the pictures were left as they are.
+
 Path short forms used below: `dsrc/` is `swgsource-dsrc/sku.0/sys.server/compiled/game/`,
 `shared/` is `swgsource-dsrc/sku.0/sys.shared/compiled/game/`, `src/` is `swgsource-src/`; a bare
 path is in this repository.
@@ -320,8 +325,6 @@ crash guard). No client file, no table in the game's database.
   description (`tools.ts:1743`) and the spec check (`gm.ts:1108-1115`); the handler was not traced.
 - **Headlines "by rule" for a finished story.** From the tool's description (`tools.ts:1433`); the
   arc side is confirmed by `arc.ts:9`.
-- **Tool count.** The README says 52 tools; `tools.ts` has 47 `name:` entries. The rest were not
-  looked for.
 - **Free text in a conversation window or on a storyteller object from script.** Listed as gaps
   because the systems exist; that they accept text made at runtime was not tested.
 - **How an agent uses a chronicle template.** Only its definition was read (`content.ts:31`).

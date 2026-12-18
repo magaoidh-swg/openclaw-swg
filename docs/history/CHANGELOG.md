@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The game map: how the game master sits on a SWG Source server (documents only)
+
+- `docs/game-map/` draws which of the game's systems the game master drives, through which of
+  the three channels, and which it does not use yet: NewsNet terminals, journal quests and the
+  comm window, dialog windows, items and rewards, quest chaining, and the overall picture. Every
+  box and arrow names the file and line it was read from; what was not confirmed is listed.
+- Nothing in the service, the web application or the game changes.
+- The README said 52 tools for the SWG Source driver; the generated reference has 53.
+
 ### Suggest beside a field: one value, shown with Use and Dismiss (#433, step 8)
 
 - On a lore entry's form, a small **Suggest** button beside the title, the summary and the text of
