@@ -79,6 +79,11 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Scene: "stories",
   Quest: "stories",
   "World change": "world",
+  "The game's own name (of a creature, an item, an object)": "lore",
+  "Not checked": "lore",
+  Bearing: "lore",
+  "Experience type": "arcs",
+  "Lair type": "arcs",
   "War score": "world",
   "On the map": "world",
   Waypoint: "world",
@@ -481,6 +486,27 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "The planets a lore entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. Agents on those planets are told about it and agents elsewhere are not (in-game, a character in orbit counts as on the planet below); an arc still runs, counts and pays wherever a character takes part. The Lore page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the game master on Naboo is not told about it, and the Lore page lists it under Tatooine and Rori and not under Naboo.",
       },
       { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
+      {
+        word: "The game's own name (of a creature, an item, an object)",
+        means:
+          "What the game calls one of its things in its own tables: the name that is saved in a lore entry, and that nobody types. A field that takes one is a list searched in the running game as you type: you pick by the name players read where the game has one, or by the game's name made readable, and a second line says what it is. For example: you search for tusken and pick Tusken raider (level 22, tatooine); tusken_raider is saved.",
+      },
+      {
+        word: "Not checked",
+        means: "Said beside one of the game's own names when the game was not answering, so the list could not be read and the name was typed. It is kept as typed, and checked when the entry is saved with the game back. For example: The game is restarting: bantha_herd is typed as a lair type and marked not checked.",
+      },
+      {
+        word: "Bearing",
+        means: "How a character of the cast stands or sits when placed, or its mood, picked from the animation moods the game's own tables use. For example: Sitting on a chair, for an innkeeper behind a table.",
+      },
+      {
+        word: "Experience type",
+        means: "Which of the game's kinds of experience a reward pays, picked from the game's own list. For example: Quest combat, the kind the game's own quests pay for fighting.",
+      },
+      {
+        word: "Lair type",
+        means: "One of the game's own lairs: a den with the creatures that live around it and come back when killed. A world change of the kind lair places one, picked from the game's list. For example: Bantha herd.",
+      },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
       { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },

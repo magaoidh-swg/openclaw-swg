@@ -393,6 +393,81 @@ describe("the operator's actions", () => {
     expect(await get(none, "/api/war-regions")).toEqual({ regions: [], problem: "this server has no game whose war regions it can read" });
   });
 
+  it("serves the game's names by kind for a form's select, checks every query value, and says plainly when the game is not answering", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const serve = async (o: Partial<Parameters<typeof createWeb>[0]>) => {
+      const web = createWeb({ store: async () => store, info: async () => ({}), tools: () => [], ...o });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const get = async (base: string, path: string) => {
+      const r = await fetch(`${base}${path}`);
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    const asked: Array<[string, string, number]> = [];
+    const raider = { id: "tusken_raider", label: "Tusken raider", detail: "level 22 · tatooine · tusken" };
+    const base = await serve({
+      catalog: {
+        search: async (kind, text, limit) => {
+          asked.push([kind, text, limit]);
+          return kind === "lair" ? { rows: [], more: false, problem: "The game is not answering, so its lair types cannot be listed now." } : { rows: [raider], more: true };
+        },
+        one: async (kind, id) => (id === "tusken_raider" ? { state: "known", row: raider } : id === "tusken_raidr" ? { state: "unknown", close: ["tusken_raider"] } : { state: "unchecked", why: `the ${kind} table could not be read` }),
+      },
+    });
+    // rows of { id, label, detail }: the id is what a form saves
+    expect(await get(base, "/api/catalog?kind=creature&q=tusken%20raider&limit=5")).toEqual({ status: 200, body: { kind: "creature", rows: [raider], more: true } });
+    expect(asked).toEqual([["creature", "tusken raider", 5]]);
+    // no text lists the first rows; the limit has a default and a most; a fixed list is asked for whole
+    await get(base, "/api/catalog?kind=item");
+    await get(base, "/api/catalog?kind=item&limit=100000");
+    await get(base, "/api/catalog?kind=item&limit=-3");
+    await get(base, "/api/catalog?kind=xp");
+    expect(asked.slice(1)).toEqual([["item", "", 20], ["item", "", 200], ["item", "", 20], ["xp", "", 200]]);
+    // the game is not answering: no rows, and the sentence the field shows
+    expect(await get(base, "/api/catalog?kind=lair&q=bantha")).toEqual({ status: 200, body: { kind: "lair", rows: [], more: false, problem: "The game is not answering, so its lair types cannot be listed now." } });
+    // every query value is checked by pattern before anything is asked
+    const before = asked.length;
+    for (const bad of ["/api/catalog", "/api/catalog?kind=ship", "/api/catalog?kind=__proto__", "/api/catalog?kind=creature;rm", "/api/catalog?kind=place"]) {
+      const said = await get(base, bad);
+      expect(said.status, bad).toBe(400);
+      expect(said.body.error, bad).toBe("kind: one of creature, item, buff, skill, relic, xp, template, prop, lair, quest, mood");
+    }
+    for (const bad of ["q=a%5Cb", "q=a*b", "q=%24(reboot)", "q=a%0Ab", `q=${"x".repeat(61)}`]) {
+      const said = await get(base, `/api/catalog?kind=creature&${bad}`);
+      expect(said.status, bad).toBe(400);
+      expect(String(said.body.error), bad).toMatch(/^q: the text to look for/);
+    }
+    for (const bad of ["id=", "id=a%20b", "id=a%3Bb", `id=${"x".repeat(201)}`]) {
+      const said = await get(base, `/api/catalog?kind=creature&${bad}`);
+      expect(said.status, bad).toBe(400);
+      expect(String(said.body.error), bad).toMatch(/^id: one name of the game's/);
+    }
+    expect(asked).toHaveLength(before);
+    // one name, with nothing saved: known with its row, unknown with close names, or not checked with the reason
+    expect((await get(base, "/api/catalog?kind=creature&id=tusken_raider")).body).toEqual({ kind: "creature", id: "tusken_raider", state: "known", rows: [raider] });
+    expect((await get(base, "/api/catalog?kind=creature&id=tusken_raidr")).body).toEqual({ kind: "creature", id: "tusken_raidr", state: "unknown", rows: [], close: ["tusken_raider"] });
+    expect((await get(base, "/api/catalog?kind=creature&id=bantha")).body).toEqual({ kind: "creature", id: "bantha", state: "unchecked", rows: [], problem: "Not checked: the creature table could not be read." });
+    expect(await store.listContent({})).toEqual([]);
+
+    // a lookup that throws is a sentence, never a 500
+    const broken = await serve({ catalog: { search: () => Promise.reject(new Error("no container")), one: () => Promise.reject(new Error("no container")) } });
+    expect((await get(broken, "/api/catalog?kind=creature&q=tusken")).body).toEqual({ kind: "creature", rows: [], more: false, problem: "The game is not answering, so its creatures cannot be listed now (no container). A name typed here is saved as it is and checked when the game is back." });
+    expect((await get(broken, "/api/catalog?kind=creature&id=bantha")).body).toMatchObject({ state: "unchecked", problem: "Not checked: no container." });
+
+    // a server with no game: nothing to list, said so; the lists the service ships are still offered
+    const none = await serve({});
+    expect((await get(none, "/api/catalog?kind=creature&q=tusken")).body).toEqual({ kind: "creature", rows: [], more: false, problem: "This server has no game to read, so its creatures cannot be listed. A name typed here is saved as it is and not checked." });
+    const xp = (await get(none, "/api/catalog?kind=xp&q=quest")).body as { rows: Array<{ id: string }>; shipped?: boolean; problem?: string };
+    expect(xp.shipped).toBe(true);
+    expect(xp.problem).toBeUndefined();
+    expect(xp.rows.map((r) => r.id)).toContain("quest_combat");
+    expect(((await get(none, "/api/catalog?kind=mood")).body.rows as Array<{ id: string }>).map((r) => r.id)).toContain("npc_sitting_chair");
+    expect((await get(none, "/api/catalog?kind=creature&id=bantha")).body).toMatchObject({ state: "unchecked", problem: "Not checked: this server has no game to ask." });
+  });
+
   it("serves the resource report, and has the feature only while there is a report to show", async () => {
     const store = await openStore({});
     closers.push(() => store.close());

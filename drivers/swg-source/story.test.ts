@@ -378,6 +378,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const key = Object.keys(WORKING_TPF).find((k) => cmd[2]?.endsWith(`/${k}.tpf`));
         return { code: 0, stdout: key ? (WORKING_TPF[key] ?? "") : "@class object_template 0\n" };
       }
+      // a folder of the game's listed whole (#432): its lair types; no other folder holds anything in this game
+      if (cmd[0] === "find") return world.tablesDown ? { code: 2, stdout: "", stderr: "find: no such directory" } : { code: 0, stdout: cmd[1]?.endsWith("/npc_lair") ? `${cmd[1]}/bantha_herd.tab\n${cmd[1]}/bandit_camp.tab\n` : "" };
       if (cmd[0] === "awk" || cmd[0] === "test" || cmd[0] === "ls") {
         // a lookup in one of the game's tables or folders: is the name there, or which names are like it
         world.lookups += 1;
@@ -3970,6 +3972,15 @@ describe("approvals: a risky action waits for a person", () => {
       expect(both.filter((x) => x.startsWith("ticket 1: call 1 of 1 ran"))).toHaveLength(1);
       expect(both.filter((x) => /^error: (ticket 1 was changed by another call while this one ran: it is (approved|done) now, and the call was not made|ticket 1 is done: every call of its plan has run)/.test(x))).toHaveLength(1);
       expect(await store.getTicket(1)).toMatchObject({ state: "done", step: 1 });
+    });
+
+    it("the catalog lists the game's lair types, experience types and bearings by name, as the forms' selects do (#432)", async () => {
+      const { agent } = await inside();
+      expect((await agent("catalog", { kind: "lair", query: "bantha" }, "gamemaster")).text).toBe("[lair] 1 match(es); lair types, the tables of datatables/npc_lair/ → world kind=lair lair=<name>\n  bantha_herd");
+      expect((await agent("catalog", { kind: "lair", query: "krayt" }, "gamemaster")).text).toBe('(no lair type matches "krayt")');
+      // a bearing is the list shipped with the service, each with how the game's tables use it
+      expect((await agent("catalog", { kind: "mood", query: "sitting" }, "gamemaster")).text).toContain("  npc_sitting_chair  | a pose");
+      expect((await agent("catalog", { kind: "lair", query: "a;b" }, "gamemaster")).text).toMatch(/^error: query: part of the name/);
     });
 
     it("a place looked up in a turn says how far and which way it is from the asker, worked out by the service (#249)", async () => {

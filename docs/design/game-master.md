@@ -204,6 +204,33 @@ flowchart TD
     priv -- "no: open" --> open["403, open: what to set instead"]
 ```
 
+#### A form picks a name from the same lookups
+
+Nobody types one of these names into a form. `GET /api/catalog?kind=<kind>&q=<text>&limit=<n>` answers
+rows of `{ id, label, detail? }`: the id is what is saved, the label is the game's own name where a
+table has one (an item) and the id made readable otherwise, and the detail is a short second line (a
+creature's level and planet). The rules are `packages/core/catalog.ts`, the reading is
+`drivers/swg-source/lookup.ts`, and one component draws it
+(`apps/web/src/components/catalog-select.tsx`).
+
+| Kind | What it lists | How a form shows it |
+|---|---|---|
+| `creature`, `item`, `buff`, `skill`, `relic` | The table of the names check, searched in the cluster container | Search as you type |
+| `template`, `prop`, `lair`, `quest` | The files of a folder of the game's data, listed once and kept for a day | Search as you type |
+| `xp`, `mood` | A short list the game defines; read from the game when it answers (`xp`), else the list shipped with the service (`packages/core/game-lists.generated.ts`) | A plain select |
+
+`&id=<name>` in place of `q` asks about one name and saves nothing: `known` with its row, `unknown`
+with close names, or `unchecked` with the reason. It is the same `names.check` a save runs, so a page or
+a tool that wants to check a name before anything is saved asks this.
+
+When the game is not answering, the route says so in `problem` and gives no rows. The field then takes
+the name typed, shows "Not checked", and the save checks it when the game is back. The answer is never
+an empty list that looks like "the game has none".
+
+A field of a tool's schema says which kind it takes in its description, where an agent reads it too:
+`(catalog kind=creature)`. The Tools page and the story's steps then draw the select with no code for
+that field. The agent's `catalog` tool lists the same kinds.
+
 | Question | Answer |
 |---|---|
 | Where is it set? | `SWG_MCP_WEB` (`open` or `private`) or `SWG_MCP_WEB_PASSWORD` on the service, read once at start (`webEnv`, `packages/web/api.ts`); `createWeb` takes `declaredPrivate`. No route, page, tool or store row sets or reads it |
@@ -1442,7 +1469,9 @@ What is checked, and against what:
 | Object template | A file `<path>.tpf` under the server's templates | `grant kind=template`, `prop`, `world`, `narrate` (a comm portrait), a story's things to find |
 
 Not checked, because the game has no table to ask: an animation or a mood (`actor`,
-`world mood`) is a name of the client's animation data; an object variable (`objvar`)
+`world mood`) is a name of the client's animation data (a form offers the moods the game's own
+tables use, and one outside that list is saved as not checked:
+[the note](../knowledge/moods-have-no-server-table.md)); an object variable (`objvar`)
 is whatever a script chose to write; a scene to warp to (`player`) is a planet the game may
 not have started yet. A faction, a planet of a quest and every action are fixed lists the tool's
 own arguments allow nothing outside of. A place is not a name: the section above.
