@@ -1,5 +1,6 @@
 // Rules: what this server allows at all, for everyone (#322, #426). Four profiles, Official, Relaxed, Developer or
-// Custom, each a card with a tick for what it allows and a cross for what it refuses, and under Custom each switch.
+// Custom, each a card with a tick for what it allows and a cross for what it refuses, and under Custom each switch
+// and each agent's tools (rules-tools.tsx, #427).
 // Every line comes from the service (packages/core/ruleset.ts): the page writes none of them. The service holds each
 // switch on every call; loosening asks for the web application's password again.
 import { useEffect, useState } from "react";
@@ -19,6 +20,7 @@ import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, upgradeNote, type RuleLine, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
+import { AgentToolsSection } from "@/pages/rules-tools";
 
 type Change = { ruleset?: string | null; switches?: Record<string, string> };
 
@@ -217,6 +219,7 @@ export function RulesPage() {
                   </Card>
                 </Section>
               ))}
+              <AgentToolsSection profile={v.ruleset} />
               <TestList />
             </>
           );

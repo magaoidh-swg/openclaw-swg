@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Rules page: Agents' tools (#427)
+
+The page for the choice the service has held since the entry below. No store migration, no game change.
+
+- **Rules, under Custom, has a section "Agents' tools"**: each agent this server has (Support, the Game Master,
+  the Sandbox, the Writer, the Tester key) with how many of its tools it has, "23 of 26 tools", and who last
+  changed them. **Choose tools** opens its list: a checkbox for each tool with one line about it, under the
+  headings the service names (Reads, Messages to players, Gifts, …), a filter, and **All** and **None** for a
+  heading. A click saves. Unticking asks nothing; ticking a tool again asks for the password.
+- A tool that cannot be switched off (Support's ticket and tell) is ticked and disabled, with why.
+- Under Official, Relaxed and Developer the section is one line, and only when a choice is kept: how many tools
+  are on again, and that the choice holds again under Custom.
+- **The Agents page** shows the same count on each agent's Tools, strikes through the ones switched off, and
+  under Custom links to the agent's list on the Rules page.
+- Glossary: "Tool (of an agent)", "Switched off (a tool)"; "Switched off" for an agent is now "Switched off (an
+  agent)".
+- A tool's line in that list is the first sentence of its description, without "Read-only." (`aboutLine`).
+
 ### An agent's tools can be switched off one by one: the service's side (#427)
 
 Under the Custom profile of the ruleset, a person can take single tools away from an agent and give them back.

@@ -4,7 +4,7 @@
  * is the store's side of them, the same for every driver.
  */
 import { DEFINED_AGENTS } from "./agents.js";
-import { AgentToolsProblem, groupOf, mustStay, namesHeld, planTools, rowNames, TOOL_GROUPS, toolsLine, toolsOff, toolsOffKey, type ToolGroup, type ToolsChange, type ToolsPlan } from "./agent-tools.js";
+import { aboutLine, AgentToolsProblem, groupOf, mustStay, namesHeld, planTools, rowNames, TOOL_GROUPS, toolsLine, toolsOff, toolsOffKey, type ToolGroup, type ToolsChange, type ToolsPlan } from "./agent-tools.js";
 import type { Role, RoleBook } from "./roles.js";
 import { RULESET_WORDS, rulesetFrom, type RulesetConfig } from "./ruleset.js";
 import type { RulesetSettings } from "./ruleset-now.js";
@@ -62,7 +62,7 @@ export interface WebAgentTools {
     tools: Array<{
       name: string;
       label?: string;
-      /** The first line of the tool's description. */
+      /** One line about the tool: the first sentence of its description (`aboutLine`). */
       about: string;
       group: ToolGroup;
       on: boolean;
@@ -96,7 +96,7 @@ export function webAgentTools(book: RoleBook, saved: Awaited<ReturnType<Store["s
         return {
           name,
           ...(t?.label ? { label: t.label } : {}),
-          about: (t?.description ?? "").split("\n")[0]?.trim() ?? "",
+          about: aboutLine(t?.description ?? ""),
           group: groupOf(book, name, role),
           on: !off.includes(name),
           ...(stays[name] ? { locked: stays[name] } : {}),
