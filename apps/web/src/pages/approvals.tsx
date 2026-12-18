@@ -12,13 +12,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable, type Column } from "@/components/data-table";
 import { api, type Approval, type ApprovalList } from "@/lib/api";
 import { HOW_IT_WORKS, runsGroups, waitsGroups } from "@/lib/approvals";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { argSummary } from "@/lib/readable";
+import { serveOf } from "@/lib/serve";
+import { SERVED } from "@/lib/served";
+import type { TableFilter } from "@/lib/table";
 import { roleWord } from "@/lib/team";
+import { whoWord } from "@/lib/who";
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
 
@@ -141,78 +145,92 @@ function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?
   );
 }
 
-function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: Map<string, string | undefined>; unasked?: boolean }) {
-  if (!rows.length) return <Empty>{unasked ? "Nothing has run without asking." : "Nothing has been decided yet."}</Empty>;
+/** How a decided call ended, as its badge says it. A plan's approval runs nothing: "done" means it was approved. */
+const endWord = (a: Pick<Approval, "state" | "how" | "ticket">): string => (a.how === "autonomy" ? (a.state === "done" ? "done" : "failed") : a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label);
+
+/**
+ * What was decided, or what ran without asking (`unasked`). Both grow with the game's traffic, so the service pages
+ * them (#465): the filters and the sorting look at every one of them.
+ */
+function Decided({ labels, unasked = false, again }: { labels: Map<string, string | undefined>; unasked?: boolean; again: number }) {
+  const columns: Column<Approval>[] = [
+    { id: "no", head: "No.", sort: (a) => a.id, first: "desc", className: "tabular-nums", cell: (a) => a.id },
+    { id: "ended", head: "How it ended", cell: (a) => <Badge variant={STATE[a.state].variant}>{endWord(a)}</Badge> },
+    { id: "who", head: unasked ? "Made by" : "Asked by", cell: (a) => <Asker a={a} /> },
+    {
+      id: "by",
+      head: unasked ? "Let through by" : "Decided by",
+      cell: (a) => (a.how === "autonomy" ? `${roleWord(a.role)}, acting alone` : a.decidedBy === "operator" ? "a person here" : (a.decidedBy ?? <span className="text-muted-foreground">nobody</span>)),
+    },
+    {
+      id: "when",
+      head: "When",
+      sort: (a) => a.decidedAt ?? a.updated,
+      first: "desc",
+      className: "text-muted-foreground tabular-nums whitespace-nowrap",
+      cell: (a) => <span title={a.decidedAt ?? a.updated}>{when(a.decidedAt ?? a.updated)}</span>,
+    },
+    {
+      id: "what",
+      head: "What",
+      headClassName: "w-1/2",
+      className: "whitespace-normal",
+      cell: (a) => (
+        <Expand
+          summary={
+            <span>
+              {a.ticket !== undefined ? (
+                <span className="text-foreground">
+                  The plan of ticket {a.ticket}
+                  {a.plan ? ` for ${a.plan.ticket.player}: ${a.plan.calls.length} call${a.plan.calls.length === 1 ? "" : "s"}` : ""}
+                </span>
+              ) : (
+                <>
+                  <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
+                </>
+              )}
+            </span>
+          }
+        >
+          <p className="text-sm">
+            <span className="font-medium">{a.how === "autonomy" ? "What would have made it wait:" : "Why it needed a person:"}</span> {ended(a.reason)}
+          </p>
+          {a.plan ? (
+            <>
+              <p className="text-sm">
+                <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${a.ticket}`}>
+                  Ticket {a.ticket}
+                </Link>{" "}
+                shows what was verified and what was done.
+              </p>
+              <PlanCalls calls={a.plan.calls} labels={labels} />
+            </>
+          ) : (
+            <Arguments args={a.args} />
+          )}
+          {a.result ? <Code>{a.result}</Code> : null}
+          <FeedbackBox kind="approval" subject={String(a.id)} unasked={a.how === "autonomy"} />
+        </Expand>
+      ),
+    },
+  ];
+  const filters: TableFilter<Approval>[] = [
+    { id: "ended", label: "How it ended", word: (state) => (unasked ? state : (STATE[state as Approval["state"]]?.label ?? state)) },
+    { id: "who", label: unasked ? "Made by" : "Asked by", word: whoWord },
+    { id: "tool", label: "Tool", word: (tool) => labels.get(tool) ?? tool },
+  ];
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>No.</TableHead>
-            <TableHead>How it ended</TableHead>
-            <TableHead>{unasked ? "Made by" : "Asked by"}</TableHead>
-            <TableHead>{unasked ? "Let through by" : "Decided by"}</TableHead>
-            <TableHead>When</TableHead>
-            <TableHead className="w-1/2">What</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((a) => (
-            <TableRow key={a.id} className="align-top">
-              <TableCell className="tabular-nums">{a.id}</TableCell>
-              <TableCell>
-                {/* a plan's approval runs nothing: "done" means it was approved */}
-                <Badge variant={STATE[a.state].variant}>{a.how === "autonomy" ? (a.state === "done" ? "done" : "failed") : a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label}</Badge>
-              </TableCell>
-              <TableCell>
-                <Asker a={a} />
-              </TableCell>
-              <TableCell>{a.how === "autonomy" ? `${roleWord(a.role)}, acting alone` : a.decidedBy === "operator" ? "a person here" : (a.decidedBy ?? <span className="text-muted-foreground">nobody</span>)}</TableCell>
-              <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={a.decidedAt ?? a.updated}>
-                {when(a.decidedAt ?? a.updated)}
-              </TableCell>
-              <TableCell className="whitespace-normal">
-                <Expand
-                  summary={
-                    <span>
-                      {a.ticket !== undefined ? (
-                        <span className="text-foreground">
-                          The plan of ticket {a.ticket}
-                          {a.plan ? ` for ${a.plan.ticket.player}: ${a.plan.calls.length} call${a.plan.calls.length === 1 ? "" : "s"}` : ""}
-                        </span>
-                      ) : (
-                        <>
-                          <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
-                        </>
-                      )}
-                    </span>
-                  }
-                >
-                  <p className="text-sm">
-                    <span className="font-medium">{a.how === "autonomy" ? "What would have made it wait:" : "Why it needed a person:"}</span> {ended(a.reason)}
-                  </p>
-                  {a.plan ? (
-                    <>
-                      <p className="text-sm">
-                        <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${a.ticket}`}>
-                          Ticket {a.ticket}
-                        </Link>{" "}
-                        shows what was verified and what was done.
-                      </p>
-                      <PlanCalls calls={a.plan.calls} labels={labels} />
-                    </>
-                  ) : (
-                    <Arguments args={a.args} />
-                  )}
-                  {a.result ? <Code>{a.result}</Code> : null}
-                  <FeedbackBox kind="approval" subject={String(a.id)} unasked={a.how === "autonomy"} />
-                </Expand>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable<Approval>
+      serve={{ ...serveOf<Approval>(SERVED.approvals, `state=${unasked ? "unasked" : "decided"}`), again }}
+      prefix={unasked ? "unasked." : "decided."}
+      rowKey={(a) => a.id}
+      columns={columns}
+      rowClassName={() => "align-top"}
+      filters={filters}
+      text
+      find="Tool or character, e.g. grant"
+      empty={unasked ? "Nothing has run without asking." : "Nothing has been decided yet."}
+    />
   );
 }
 
@@ -244,16 +262,15 @@ function Marked({ groups, mark }: { groups: Array<{ title: string; items: string
 
 export function ApprovalsPage() {
   const waiting = useLoad(() => api.approvals("waiting"), []);
-  const decided = useLoad(() => api.approvals("decided"), []);
-  const unasked = useLoad(() => api.approvals("unasked"), []);
+  // counted up after a decision here: the two lists below are read again
+  const [again, setAgain] = useState(0);
   const tools = useTools();
   const labels = new Map((tools?.tools ?? []).map((t) => [t.name, t.label]));
   const waits = waitsGroups(waiting.data?.waits ?? []);
   const runs = runsGroups(waiting.data?.runs ?? []);
   const reload = () => {
     waiting.reload();
-    decided.reload();
-    unasked.reload();
+    setAgain((n) => n + 1);
   };
   return (
     <Page title="Human approvals" hint="What an agent asked for that waits for a person.">
@@ -309,10 +326,10 @@ export function ApprovalsPage() {
         </>
       ) : null}
       <Section title="Decided">
-        <Loading of={decided}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} />}</Loading>
+        <Decided labels={labels} again={again} />
       </Section>
       <Section title="Ran without asking">
-        <Loading of={unasked}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} unasked />}</Loading>
+        <Decided labels={labels} again={again} unasked />
       </Section>
     </Page>
   );

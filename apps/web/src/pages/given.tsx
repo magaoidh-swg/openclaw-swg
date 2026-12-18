@@ -3,15 +3,15 @@
 import { Link, useSearchParams } from "react-router";
 import { DataTable, type Column } from "@/components/data-table";
 import { serveOf, type Serve } from "@/lib/serve";
-import { Empty, Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
+import { Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, type BudgetLeft, type Gift, type Given } from "@/lib/api";
 import { giftText, num, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { SERVED } from "@/lib/served";
+import { whoWord } from "@/lib/who";
 import type { TableFilter } from "@/lib/table";
 import { cn } from "@/lib/utils";
 import { roleWord } from "@/lib/team";
@@ -154,6 +154,22 @@ function Days({ days }: { days: Given["totals"]["byDay"] }) {
   return <DataTable rows={[...days].reverse()} rowKey={(d) => d.day} columns={columns} empty="Nothing was given in these days." inner />;
 }
 
+type Receiver = Given["totals"]["byCharacter"][number];
+type Giver = Given["totals"]["byAgent"][number];
+const SUM = "text-right tabular-nums";
+
+const RECEIVER_COLUMNS: Column<Receiver>[] = [
+  { id: "character", head: "Character", sort: (c) => c.player, cell: (c) => <PlayerLink player={c.player} /> },
+  { id: "worth", head: "Credits' worth", sort: (c) => c.value, first: "desc", className: SUM, headClassName: "text-right", cell: (c) => num(c.value) },
+  { id: "gifts", head: "Gifts", sort: (c) => c.count, first: "desc", className: SUM, headClassName: "text-right", cell: (c) => c.count },
+];
+
+const GIVER_COLUMNS: Column<Giver>[] = [
+  { id: "who", head: "Who gave", sort: (a) => a.agentName ?? whoWord(a.role), className: "whitespace-normal", cell: (a) => <Who of={a} /> },
+  { id: "worth", head: "Credits' worth", sort: (a) => a.value, first: "desc", className: SUM, headClassName: "text-right", cell: (a) => num(a.value) },
+  { id: "gifts", head: "Gifts", sort: (a) => a.count, first: "desc", className: SUM, headClassName: "text-right", cell: (a) => a.count },
+];
+
 export function GivenPage() {
   const [params, setParams] = useSearchParams();
   const days = ["1", "7", "30", "90"].includes(params.get("days") ?? "") ? (params.get("days") as string) : "7";
@@ -237,60 +253,20 @@ export function GivenPage() {
 
             <div className="grid gap-6 md:grid-cols-2">
               <Section title="Largest receivers">
-                {g.totals.byCharacter.length ? (
-                  <div className="rounded-lg border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Character</TableHead>
-                          <TableHead className="text-right">Credits' worth</TableHead>
-                          <TableHead className="text-right">Gifts</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {g.totals.byCharacter.slice(0, 10).map((c) => (
-                          <TableRow key={c.player}>
-                            <TableCell>
-                              <PlayerLink player={c.player} />
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">{num(c.value)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{c.count}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : (
-                  <Empty>Nobody received anything.</Empty>
-                )}
+                <DataTable rows={g.totals.byCharacter} rowKey={(c) => c.player} columns={RECEIVER_COLUMNS} text={(c) => c.player} find="Character, e.g. kira" sort={{ by: "worth", dir: "desc" }} size={10} empty="Nobody received anything." prefix="to." />
               </Section>
               <Section title="By agent">
-                {g.totals.byAgent.length ? (
-                  <div className="rounded-lg border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Who gave</TableHead>
-                          <TableHead className="text-right">Credits' worth</TableHead>
-                          <TableHead className="text-right">Gifts</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {g.totals.byAgent.map((a) => (
-                          <TableRow key={`${a.agent ?? ""}-${a.role}-${a.client}`}>
-                            <TableCell className="whitespace-normal">
-                              <Who of={a} />
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">{num(a.value)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{a.count}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : (
-                  <Empty>No agent gave anything.</Empty>
-                )}
+                <DataTable
+                  rows={g.totals.byAgent}
+                  rowKey={(a) => `${a.agent ?? ""}-${a.role}-${a.client}`}
+                  columns={GIVER_COLUMNS}
+                  text={(a) => `${a.agentName ?? ""} ${whoWord(a.role)} ${a.client}`}
+                  find="Who gave, e.g. Support"
+                  sort={{ by: "worth", dir: "desc" }}
+                  size={10}
+                  empty="No agent gave anything."
+                  prefix="by."
+                />
               </Section>
             </div>
 

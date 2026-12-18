@@ -5,18 +5,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/data-table";
 import type { Serve } from "@/lib/serve";
+import { whoWord } from "@/lib/who";
 import type { GameEvent, Story, ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import type { Loaded } from "@/lib/live";
 import { argLines, argSummary } from "@/lib/readable";
 import type { TableFilter } from "@/lib/table";
-import { roleWord } from "@/lib/team";
 
 /** The programs that are this application itself: its pages and the Studio's runner. Their name says nothing to a person. */
 const OWN_CLIENTS = ["web", "swg-gamemaster-studio"];
-
-/** Who made a call when no agent's key named one: a person in this application, the application's own work, else the role. */
-const whoWord = (role: string): string => (role === "operator" ? "a person here" : role === "service" ? "this application" : roleWord(role));
 
 /** A call's arguments as lines to read (principle 10: no page shows JSON). */
 function ArgList({ args }: { args: string }) {

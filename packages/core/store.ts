@@ -695,12 +695,20 @@ export const EVENT_SORTS = ["when", "type", "character", "scene"] as const;
 export const TURN_SORTS = ["when"] as const;
 export const TELL_SORTS = ["when", "from", "to"] as const;
 export const GIFT_SORTS = ["when", "to", "worth"] as const;
+export const APPROVAL_SORTS = ["no", "when"] as const;
 
 /** What narrows a page of calls beside the text: who made it (an agent's id, or the role of a call no agent's key came with), the tool, how it ended. */
 export interface CallNarrow {
   who?: string;
   tool?: string;
   result?: "ok" | "failed";
+}
+
+/** What narrows a page of approvals beside the text: who asked (as `CallNarrow.who`), the tool, and how it ended (its state). */
+export interface ApprovalNarrow {
+  who?: string;
+  tool?: string;
+  ended?: ApprovalState;
 }
 
 /** What narrows a page of gifts beside the text: where it came from, and how it stands. */
@@ -859,8 +867,8 @@ export interface Store {
   /** Add a world change. False when one with its key is already there (and not removed). */
   addWorldChange(c: Pick<WorldChange, "id" | "key" | "arc" | "phase" | "kind" | "spec">, now: string): Promise<boolean>;
   getWorldChange(id: string): Promise<WorldChange | undefined>;
-  /** Oldest first. Without states: every change that is not removed. */
-  worldChanges(filter?: { arc?: string; states?: readonly WorldState[]; limit?: number }): Promise<WorldChange[]>;
+  /** Oldest first; with `newest`, the last changed first. Without states: every change that is not removed. */
+  worldChanges(filter?: { arc?: string; states?: readonly WorldState[]; limit?: number; newest?: boolean }): Promise<WorldChange[]>;
   updateWorldChange(id: string, change: { state?: WorldState; objects?: string; boot?: string | null; result?: string }, now: string): Promise<void>;
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
@@ -903,6 +911,9 @@ export interface Store {
   getApproval(id: number): Promise<Approval | undefined>;
   /** Newest first. */
   approvals(filter?: ApprovalFilter): Promise<Approval[]>;
+  /** One page of the approvals `scope` leaves (issue #465), as `callsPage`: what was decided, or what ran without asking. */
+  approvalsPage(scope: ApprovalFilter, narrow: ApprovalNarrow, ask: PageAsk): Promise<Paged<Approval>>;
+  approvalChoices(scope: ApprovalFilter): Promise<{ who: Choice[]; tool: Choice[]; ended: Choice[] }>;
   /** A person's decision on a waiting approval. False when it was not waiting any more: then nothing changed. */
   decideApproval(id: number, state: "approved" | "refused", by: string, now: string, result?: string): Promise<boolean>;
   /** How an approved call ended. */
@@ -2659,6 +2670,25 @@ function eventCond(f: EventFilter): Cond {
   return { where, args };
 }
 
+function approvalCond(f: ApprovalFilter): Cond {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.states?.length) {
+    where.push(`p.state in (${f.states.map(() => "?").join(", ")})`);
+    args.push(...f.states);
+  }
+  if (f.role) {
+    where.push("p.role = ?");
+    args.push(f.role);
+  }
+  if (f.unasked !== undefined) where.push(f.unasked ? "p.how = 'autonomy'" : "(p.how is null or p.how <> 'autonomy')");
+  if (f.since) {
+    where.push("p.created >= ?");
+    args.push(f.since);
+  }
+  return { where, args };
+}
+
 const TELL_COLUMNS = "n, key, ts, sender, sent_to, text, place, name, mode, decision, reason, note, answered";
 
 function tellCond(f: TellFilter): Cond {
@@ -3234,7 +3264,8 @@ function build(db: Db, kind: string, where: string): Store {
         where.push("state <> 'removed'");
       }
       args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
-      return (await db.all<WorldRow>(`select ${WORLD_COLUMNS} from world_change${where.length ? ` where ${where.join(" and ")}` : ""} order by created, key limit ?`, args)).map(toWorld);
+      // in the order they were placed; `newest`: the last changed first, for a list that is cut at its limit (what was taken out)
+      return (await db.all<WorldRow>(`select ${WORLD_COLUMNS} from world_change${where.length ? ` where ${where.join(" and ")}` : ""} order by ${f.newest ? "updated desc, key" : "created, key"} limit ?`, args)).map(toWorld);
     },
 
     async updateWorldChange(id, change, now) {
@@ -3444,23 +3475,37 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async approvals(f = {}) {
-      const where: string[] = [];
-      const args: unknown[] = [];
-      if (f.states?.length) {
-        where.push(`p.state in (${f.states.map(() => "?").join(", ")})`);
-        args.push(...f.states);
+      const { where, args } = approvalCond(f);
+      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM}${whereOf(where)} order by p.n desc limit ?`, [...args, Math.max(1, Math.min(500, f.limit ?? 100))])).map(toApproval);
+    },
+
+    async approvalsPage(scope, narrow, ask) {
+      const more = wordsCond(ask.q, ["p.tool", "p.args", "p.reason", "p.result", "ag.name", "p.role", "p.decided_by", "cast(p.n as text)"]);
+      if (narrow.who) {
+        // an agent's id, or the role of a call that came with no agent's key
+        more.where.push(AGENT_ID.test(narrow.who) ? "p.agent = ?" : "p.agent is null and p.role = ?");
+        more.args.push(narrow.who);
       }
-      if (f.role) {
-        where.push("p.role = ?");
-        args.push(f.role);
+      if (narrow.tool) {
+        more.where.push("p.tool = ?");
+        more.args.push(narrow.tool);
       }
-      if (f.unasked !== undefined) where.push(f.unasked ? "p.how = 'autonomy'" : "(p.how is null or p.how <> 'autonomy')");
-      if (f.since) {
-        where.push("p.created >= ?");
-        args.push(f.since);
+      if (narrow.ended) {
+        more.where.push("p.state = ?");
+        more.args.push(narrow.ended);
       }
-      args.push(Math.max(1, Math.min(500, f.limit ?? 100)));
-      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM}${where.length ? ` where ${where.join(" and ")}` : ""} order by p.n desc limit ?`, args)).map(toApproval);
+      // `when` is what the page shows as the time: when it was decided, or its last change
+      const page = await pageOf<ApprovalRow>(db, { columns: APPROVAL_COLUMNS, from: APPROVAL_FROM, n: "p.n", scope: approvalCond(scope), narrow: more, sorts: { no: "p.n", when: "coalesce(p.decided_at, p.updated)" }, ask });
+      return { ...page, rows: page.rows.map(toApproval) };
+    },
+
+    async approvalChoices(scope) {
+      const rows = await tally(db, APPROVAL_FROM, ["p.agent", "ag.name", "p.role", "p.tool", "p.state"], approvalCond(scope));
+      return {
+        who: choicesOf(rows, (v) => v[0] ?? v[2], (v) => (v[0] ? v[1] : undefined)),
+        tool: choicesOf(rows, (v) => v[3]),
+        ended: choicesOf(rows, (v) => v[4]),
+      };
     },
 
     async decideApproval(id, state, by, now, result) {

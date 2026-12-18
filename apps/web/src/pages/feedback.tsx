@@ -3,11 +3,13 @@
 // what needs no more thought, reopens it, or deletes it.
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Code, Empty, Expand, Loading, Page, Section } from "@/components/rows";
+import { DataList } from "@/components/data-table";
+import { Code, Expand, Loading, Page } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, type Feedback } from "@/lib/api";
-import { subjectLink, subjectWords, VERDICT_WORDS } from "@/lib/feedback";
+import { aboutWords, subjectLink, subjectWords, VERDICT_WORDS } from "@/lib/feedback";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { useHas } from "@/lib/server";
@@ -26,11 +28,17 @@ const STATES = [
   ["all", "All"],
 ] as const;
 
+/** The most feedback the service gives: the list says so when it is reached. */
+const FEEDBACK_READ = 500;
+
+/** Who the feedback was about: the name that answered and its role, or the role alone. */
+const agentOf = (f: Feedback): string | undefined => (f.mode ? (f.name ? `${f.name}, ${roleWord(f.mode)}` : roleWord(f.mode)) : undefined);
+
 export function FeedbackPage() {
   const there = useHas();
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "open";
-  const list = useLoad(() => api.feedback({ state }), [state]);
+  const list = useLoad(() => api.feedback({ state, limit: String(FEEDBACK_READ) }), [state]);
   const act = async (f: Feedback, what: "dismiss" | "reopen" | "delete", done: string) => {
     try {
       await api.feedbackAction(f.n, what);
@@ -40,25 +48,51 @@ export function FeedbackPage() {
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
+  const pick = (s: string) => {
+    const next = new URLSearchParams(params);
+    if (s === "open") next.delete("state");
+    else next.set("state", s);
+    next.delete("page");
+    setParams(next);
+  };
   return (
     <Page
       title="Feedback"
       hint={`What you and your team said about finished work: ${feedbackOn(there)}. Each keeps a copy of what it was about, so it outlives the record itself. Give feedback on the page of the thing itself${there("studio") ? "; Review feedback turns it into drafts for you to approve" : ""}.`}
-      actions={
-        <div className="flex flex-wrap gap-1">
-          {STATES.map(([s, label]) => (
-            <Button key={s} size="sm" variant={state === s ? "default" : "outline"} onClick={() => setParams(s === "open" ? {} : { state: s })}>
-              {label}
-            </Button>
-          ))}
-        </div>
-      }
     >
       <ReviewPart onDecided={() => list.reload()} />
-      <Section title={STATES.find(([s]) => s === state)?.[1] ?? "Open"}>
-        <Loading of={list}>
-          {(rows: Feedback[]) =>
-            rows.length ? (
+      <Loading of={list}>
+        {(all: Feedback[]) => (
+          <DataList
+            rows={all}
+            rowKey={(f) => f.n}
+            text={(f) => `${f.n} ${f.text} ${subjectWords(f.kind, f.subject)} ${f.by} ${agentOf(f) ?? ""}`}
+            find="Words or who said it, e.g. reward"
+            filters={[
+              { id: "verdict", label: "Verdict", value: (f) => VERDICT_WORDS[f.verdict] ?? f.verdict },
+              { id: "about", label: "About", value: (f) => aboutWords(f.kind) },
+              { id: "agent", label: "Agent", value: agentOf },
+            ]}
+            sorts={[{ id: "when", label: "Newest first", reverse: "Oldest first", value: (f) => f.updated, first: "desc" }]}
+            sort={{ by: "when", dir: "desc" }}
+            empty={state === "open" ? "No open feedback. Say what you think of a ticket, a story, a call or a Studio reply on its own page." : "Nothing here."}
+            note={all.length >= FEEDBACK_READ ? `The newest ${FEEDBACK_READ}` : undefined}
+            before={
+              <Select value={state} onValueChange={pick}>
+                <SelectTrigger className="w-44" aria-label="State">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATES.map(([s, label]) => (
+                    <SelectItem key={s} value={s}>
+                      State: {label.toLowerCase()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          >
+            {(rows) => (
               <div className="flex flex-col gap-3">
                 {rows.map((f) => {
                   const to = subjectLink(f.kind, f.subject);
@@ -76,7 +110,7 @@ export function FeedbackPage() {
                             subjectWords(f.kind, f.subject)
                           )}
                         </span>
-                        {f.mode ? <Badge variant="outline">{f.name ? `${f.name}, ${roleWord(f.mode)}` : roleWord(f.mode)}</Badge> : null}
+                        {f.mode ? <Badge variant="outline">{agentOf(f)}</Badge> : null}
                         {f.state !== "open" ? <Badge variant="outline">{f.state}</Badge> : null}
                         <span className="text-muted-foreground" title={f.updated}>
                           {f.by}, {when(f.updated)} ({ago(f.updated)}) · no. {f.n}
@@ -104,12 +138,10 @@ export function FeedbackPage() {
                   );
                 })}
               </div>
-            ) : (
-              <Empty>{state === "open" ? "No open feedback. Say what you think of a ticket, a story, a call or a Studio reply on its own page." : "Nothing here."}</Empty>
-            )
-          }
-        </Loading>
-      </Section>
+            )}
+          </DataList>
+        )}
+      </Loading>
     </Page>
   );
 }

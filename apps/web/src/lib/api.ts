@@ -1216,7 +1216,7 @@ export const api = {
   schedule: () => request<ScheduleView>("/api/schedule"),
   saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
   /** Feedback, newest first: open unless a state (or all) is asked; one subject's when it is named. */
-  feedback: (f: { state?: string; kind?: string; subject?: string } = {}) =>
+  feedback: (f: { state?: string; kind?: string; subject?: string; limit?: string } = {}) =>
     request<Feedback[]>(`/api/feedback?${new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string")).toString()}`),
   /** Keep a person's feedback; `paused` names the mode a "should have asked" paused. */
   sendFeedback: (f: { kind: FeedbackKind; subject: string; verdict: FeedbackVerdict; text: string; asked?: string; answered?: string }) => post<{ feedback: Feedback; paused?: string }>("/api/feedback", f),

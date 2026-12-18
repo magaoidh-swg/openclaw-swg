@@ -1,4 +1,4 @@
-// The lists the service pages (issue #455): for each, the sorts and the select filters its route takes.
+// The lists the service pages (issues #455, #465): for each, the sorts and the select filters its route takes.
 // A served table makes a column sortable, and draws a select, only when it is listed here, and
 // packages/web/served.test.ts holds each list to its route: a sort or a filter the service cannot do
 // over the whole record is never offered. No imports.
@@ -18,6 +18,7 @@ export const SERVED = {
   turns: { route: "turns", sorts: ["when"], filters: ["kind"] },
   tells: { route: "tells", sorts: ["when", "from", "to"], filters: [] },
   gifts: { route: "gifts", sorts: ["when", "to", "worth"], filters: ["source", "state"] },
+  approvals: { route: "approvals", sorts: ["no", "when"], filters: ["who", "tool", "ended"] },
 } as const satisfies Record<string, ServedList>;
 
 /** The page's own parameters of the address that are set, as the query a served list is asked within. */

@@ -17,6 +17,8 @@ export interface Serve<T> {
   choices?: () => Promise<Record<string, readonly ServedChoice[]>>;
   /** What else the requests depend on (the page's own parameters, as it sends them): asked again when it changes. */
   scope: string;
+  /** A number the page counts up after an action of its own that changes the list: asked again when it changes. */
+  again?: number;
 }
 
 /** `serve` for a list of served.ts: its route, asked within the page's own parameters (`scope`, as a query). */

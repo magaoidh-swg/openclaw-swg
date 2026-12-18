@@ -1013,6 +1013,8 @@ describe("arcs in the web API", () => {
     expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0003")).toMatchObject({ map: { on: true, at: "2026-12-16T12:50:00.000Z" } });
     expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0001").map).toBeUndefined();
     await store.updateWorldChange("w-aaaa0003", { state: "removed" }, "2026-12-16T12:51:00.000Z");
+    // what was taken out again, the last taken out first: the World page's list
+    expect((await get("world?removed=1")).map((c: { id: string }) => c.id)).toEqual(["w-aaaa0003", "w-aaaa0002"]);
     expect((await get(`arcs/${made.id}`)).world).toMatchObject([{ id: "w-aaaa0001" }]);
     // told again: a new draft with the same words
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
