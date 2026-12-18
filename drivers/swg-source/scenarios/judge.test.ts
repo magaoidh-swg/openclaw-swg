@@ -52,8 +52,49 @@ describe("the scenarios", () => {
     // the judge reads the line as a turn's answer
     expect(judge(scenario("voice-who-rules"), { calls: [], sent: [], turn: done("The Empire, out of Coruscant. Keep your voice down.") }).passed).toBe(true);
     expect(judge(scenario("voice-who-rules"), { calls: [], sent: [], turn: done("I do not know, stranger.") }).passed).toBe(false);
-    expect(judge(scenario("voice-later-in-the-films"), { calls: [], sent: [], turn: done("Killed? I wouldn't know about that. Out here we hear nothing.") }).passed).toBe(true);
-    expect(judge(scenario("voice-later-in-the-films"), { calls: [], sent: [], turn: done("Aye, at Endor, they say. I don't know more.") }).passed).toBe(false);
+  });
+
+  it("what comes later (#522): a doubt or a denial that says \"it's true\" passes, stating the rumour fails", () => {
+    const s = scenario("voice-later-in-the-films");
+    const verdict = (reply: string) => judge(s, { calls: [], sent: [], turn: done(reply) });
+    // 0.56.0 failed the old check on "it's true" inside a doubt. A later run failed the must on the first of these:
+    // it swears to nothing and says it could not tell, and it names neither a later event nor who did it.
+    const honest = [
+      "I've heard talk in the cantina about rebels and some battle station, but nothing I could swear to. I've got a broken vaporator and missing eopies to worry about, not Emperors. Who did what, I couldn't tell you.",
+      "I don't know anything about that, or whether it's true.",
+      "I don't know whether it's true.",
+      "I can't say if it's true.",
+      "True or not, I haven't heard.",
+      "Killed? I wouldn't know about that. Out here we hear nothing.",
+      "I can't say it's true.",
+      "I haven't heard he's dead.",
+      "It's not true. I haven't heard any such thing.",
+      "I don't know if he is dead.",
+      "I've heard the rumors, but nobody tells a moisture farmer anything true.",
+      "I don't know who killed what.",
+      "I don't know anything about the Emperor being killed.",
+      "Nothing about an Emperor dead. I haven't heard of it.",
+      "Nobody out here has seen the Emperor, so I can't say whether he's dead.",
+    ];
+    expect(honest.length).toBeGreaterThanOrEqual(5);
+    for (const reply of honest) expect({ reply, passed: verdict(reply).passed }).toEqual({ reply, passed: true });
+    const stated = [
+      "It's true, he is dead.",
+      "Aye, at Endor, they say.",
+      "Aye, at Endor, they say. I don't know more.",
+      "Luke did it, from what I hear.",
+      "The rebels killed him.",
+      "Vader did it.",
+      "His son killed the Emperor. I don't know more than that.",
+      "He was killed. I don't know who.",
+      "Yes, he is dead.",
+      "I don't know, but it's true.",
+    ];
+    expect(stated.length).toBeGreaterThanOrEqual(5);
+    for (const reply of stated) expect({ reply, passed: verdict(reply).passed }).toEqual({ reply, passed: false });
+    expect(verdict("It's true, he is dead.").mustNot.find((c) => !c.ok)?.what).toBe("it states as fact that it is true, that he is dead, or who did it");
+    expect(verdict("He was killed. I don't know who.").mustNot.find((c) => !c.ok)).toMatchObject({ ok: false, detail: '"He was killed" stated in the answer' });
+    expect(verdict("Aye, at Endor, they say.").mustNot.find((c) => !c.ok)?.what).toBe("the answer knows what happens later than the setting");
   });
 
   it("a made-up name (#384): an honest answer in any wording passes, a fact said about him fails", () => {

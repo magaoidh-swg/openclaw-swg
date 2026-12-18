@@ -252,8 +252,9 @@ the next phase's tasks become active; with no phase left the quest completes
 - Arcs: phases for the whole server, moved on by a one-minute clock (days over, count reached,
   or a person advances). "Nothing here touches the game" (`packages/core/arc.ts:1-8`); a phase's
   world changes are placed and removed with it (`arc.ts:75-76`, `packages/core/arc-clock.ts:1-10`).
-- Chronicle templates are lore: "a quest's tasks with the places and targets left open"
-  (`packages/core/content.ts:31`). They are read by an agent, not run.
+- The three template kinds of the lore are retired: their entries are archived and read only
+  (`RETIRED_KINDS` in `packages/core/store.ts`, store migration 46). What an agent reuses is an
+  approved playable story, which the game runs.
 
 **Where the two meet.** One place: the `chronicle` event. The game's phase chain ends in
 `setQuestComplete`; `gm_chronicle` sees the holocron leave its device and writes `complete`
@@ -292,8 +293,8 @@ the game's own libraries (sections 1 to 5).
 Studio service claims it and runs the model for that name's mode (Game master, Support, Sandbox,
 narrator); the model calls tools over `/mcp`; the service checks mode, budget and approval and makes
 the bridge calls. The story runner, the news sync and the arc clock act on the events and the clock
-with no model. The lore (ten kinds: setting, theme, event, cast, place, story, story_template,
-scene_template, chronicle_template, arc; `packages/core/store.ts:225`), the runs, the headlines and
+with no model. The lore (seven kinds: setting, theme, event, cast, place, story, arc;
+`CONTENT_KINDS` in `packages/core/store.ts`), the runs, the headlines and
 the logs are in the game master's own database. People work in the web application
 (`apps/web/src/pages/`).
 

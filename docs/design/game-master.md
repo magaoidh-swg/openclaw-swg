@@ -3492,7 +3492,7 @@ at the story's level, then taken, saved through the save route and stored as the
 
 ### Where a lore entry applies
 
-An entry of eight kinds (setting, theme, event, cast, the three templates, arc) may say **where it
+An entry of five kinds (setting, theme, event, cast, arc) may say **where it
 applies**: everywhere (the default, and what every entry written before migration 32 keeps), or one
 to twelve of the game's ground planets. A place has its one planet in its details and a story the
 planets of its steps: they take none of their own, and are shown and filtered by the planets they

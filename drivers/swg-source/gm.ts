@@ -188,7 +188,7 @@ import { checkAttendance, rewardVerdict, rewardWords } from "../../packages/core
 import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
-import { checkContent, CONTENT_KIND_HELP, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { checkContent, CONTENT_KIND_HELP, configSettingTold, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
@@ -2169,7 +2169,8 @@ export function createGm(d: GmDeps) {
       const of = (kind: ContentKind) => all.filter((c) => c.kind === kind);
       const out: string[] = planet ? [`ON ${planet} (and everywhere): what does not apply there is left out`, "SETTING"] : ["SETTING"];
       const head = out.length;
-      if (s.setting) out.push(s.setting);
+      // the configuration's line is the fallback only: told while the lore has no approved setting for everywhere (#482, D1)
+      if (s.setting && configSettingTold(all)) out.push(s.setting);
       for (const c of of("setting")) out.push(`${c.title}${whereLabel(c)}: ${c.text}`);
       if (out.length === head) out.push("(nothing written yet)");
       out.push("THEMES");
@@ -2178,7 +2179,8 @@ export function createGm(d: GmDeps) {
       const themes = (await themesNow(store, now, await arcFacts())).filter((t) => here(t.theme)).flatMap((t) => {
         const told = themeTold(t, now);
         const c = t.theme;
-        return told ? [`${told.as === "coming" ? "coming: " : ""}${c.title}${toldDates(told)}: ${c.summary}${whereLabel(c)}  (${c.id})`] : [];
+        // its whole text, as a setting's: one rule for how much of either is told (#482, D5)
+        return told ? [`${told.as === "coming" ? "coming: " : ""}${c.title}${toldDates(told)}: ${c.text}${whereLabel(c)}  (${c.id})`] : [];
       });
       out.push(...(themes.length ? themes : [of("theme").length ? "(none in force)" : "(none)"]));
       out.push("SERVER EVENTS");
@@ -3349,13 +3351,17 @@ export function createGm(d: GmDeps) {
       const here = (c: Content) => fitsWho(c, who);
       // whether anything in force names a side or levels: only then does the heading speak of them
       let someFor = false;
+      // the configuration's line, told while the lore has no approved setting for everywhere (#482, D1); with no store, as it was
+      let fallback = true;
       try {
         const now = Date.parse(d.iso());
         const canon = await (await stories()).listContent({ states: CANON_STATES });
         someFor = canon.some((c) => namesWho(c.scope));
         const lore = canon.filter(here);
-        // a setting for everywhere stays in lore; one written for this planet is told here
-        for (const c of lore.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        fallback = configSettingTold(canon);
+        // every setting that applies where the character is, for everywhere and for its planet, by its summary; its whole
+        // text is in lore (#482, D5: one rule for a setting and a theme)
+        for (const c of lore.filter((c) => c.kind === "setting")) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
         // the themes in force where the character is, each with until when; one that begins within seven days as coming (#486)
         for (const t of (await themesNow(await stories(), now, await arcFacts())).filter((t) => here(t.theme))) {
           const told = themeTold(t, now);
@@ -3381,7 +3387,7 @@ export function createGm(d: GmDeps) {
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
       const head = someFor ? inForceHead(who) : onPlanet ? `IN FORCE on ${onPlanet} (lore has the rest; what applies only elsewhere is left out)` : "IN FORCE (lore has the rest; the planet is not known, so everything is listed with where it applies)";
-      return [report, ...(world.length ? [head, ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
+      return [report, ...(world.length ? [head, ...world] : []), ...up, ...ground, ...(s.setting && fallback ? ["SETTING", s.setting] : [])].join("\n");
     },
 
     /**

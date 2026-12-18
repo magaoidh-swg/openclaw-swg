@@ -9,10 +9,13 @@
 // - cast: the world change's `cast` in drivers/swg-source/gm.ts; `answer` in drivers/swg-source/voice.ts.
 // - place: `canonPlaceLines` behind `catalog kind=place` in drivers/swg-source/gm.ts (approved places only).
 // - story: packages/core/plan.ts and drivers/swg-source/storyrun.ts.
-// - the three templates: only `lore kind=<kind>` reads them; nothing in the service runs one.
 // - arc: packages/core/arc.ts, packages/core/arc-clock.ts, `ledgerReason` and `payNow` in drivers/swg-source/gm.ts.
-/** The kinds of lore entry, as the service names them (CONTENT_KINDS in packages/core/store.ts; the test holds them equal). */
-export type ContentKind = "setting" | "theme" | "event" | "cast" | "place" | "story" | "story_template" | "scene_template" | "chronicle_template" | "arc";
+// - an arc pattern: packages/core/pattern.ts (drafts written from the resource report).
+// - the three retired templates (#482): RETIRED_KINDS in packages/core/store.ts; archived by store migration 46.
+/** The kinds a new lore entry may have, as the service names them (CONTENT_KINDS in packages/core/store.ts; the test holds them equal). */
+export type ContentKind = "setting" | "theme" | "event" | "cast" | "place" | "story" | "arc";
+/** The three template kinds, retired (#482): the store keeps an entry of them archived, and the page opens it to be read. */
+export type RetiredKind = "story_template" | "scene_template" | "chronicle_template";
 
 export interface KindWords {
   /** What the kind is called on the pages. */
@@ -37,16 +40,17 @@ export const KIND_PARTS = [
   { key: "sees", label: "What a player sees" },
 ] as const satisfies ReadonlyArray<{ key: keyof KindWords; label: string }>;
 
-const NONE = "None: background the agents read when they write and answer.";
+/** How much of a setting or a theme agents are told: one rule for both kinds (#482, D5). */
+const TOLD = "agents are told its summary with each situation on its planets and its whole text in the lore, and a character that answers by itself knows its whole text";
 const NOBODY = "Nobody directly.";
 
 export const KINDS: Record<ContentKind, KindWords> = {
   setting: {
     label: "setting",
-    what: "What is always true of this server's world: the era, who rules, the war.",
+    what: "What is always true of this server's world: the era, who rules, the war. It has no time: it holds until a person changes it.",
     reaches: NOBODY,
-    carriedBy: NONE,
-    sees: "Nothing by itself. A character that answers by itself speaks from it, and agents read it before they write or stage anything.",
+    carriedBy: "None: background, always. Agents read it when they write and answer.",
+    sees: `Nothing by itself. Always, ${TOLD}.`,
     example: {
       title: "The galaxy after the Death Star",
       summary: "The Empire rules, the Rebellion has just won at Yavin, and Jedi are a rumour.",
@@ -55,10 +59,10 @@ export const KINDS: Record<ContentKind, KindWords> = {
   },
   theme: {
     label: "theme",
-    what: "A mood or a subject that colours every story for a while.",
+    what: "What is true now and was not always: a mood or a subject that colours every story for its time.",
     reaches: NOBODY,
-    carriedBy: NONE,
-    sees: "Nothing by itself. While it is in force (its time has come, switched on), agents are told it with every character's situation on its planets, and a character that answers by itself knows it. Its headlines are news as it begins and ends.",
+    carriedBy: "None: background, for its time. Agents read it when they write and answer.",
+    sees: `Nothing by itself. While it is in force, ${TOLD}. Its headlines are news.`,
     example: {
       title: "The Spice Shortage",
       summary: "Spice is scarce on Tatooine and Rori: prices climb, and smugglers grow bold.",
@@ -113,42 +117,6 @@ export const KINDS: Record<ContentKind, KindWords> = {
       text: "Pell Arvo owes Dravis four thousand credits. He calls the player on the comm, sends them to the well where the money was buried, and Dravis's collectors are already there.",
     },
   },
-  story_template: {
-    label: "story template",
-    what: "The shape of a story with the names left open: the hook, the journey, the turn, the endings.",
-    reaches: NOBODY,
-    carriedBy: "None: background the agents read when they write a story.",
-    sees: "Nothing by itself: the story an agent writes from it for one character.",
-    example: {
-      title: "A debt comes due",
-      summary: "Someone owes, someone collects, and the player chooses a side.",
-      text: "Hook: a frightened debtor asks for help. Journey: to where the money is hidden. Turn: the collector is there first, and has a better offer. Endings: the debt paid, or the debtor betrayed.",
-    },
-  },
-  scene_template: {
-    label: "scene template",
-    what: "A cast, their lines and reactions and a kind of place, ready to be staged anywhere.",
-    reaches: NOBODY,
-    carriedBy: "None: background the agents read when they stage a scene.",
-    sees: "Nothing by itself: the scene an agent stages from it, as characters spawned beside one player who speak and react.",
-    example: {
-      title: "A cantina shakedown",
-      summary: "Two thugs lean on a frightened barkeep while the player watches.",
-      text: "Cast: two thugs, one barkeep. The thugs demand this week's cut; the barkeep looks to the player. If the player speaks up, the thugs turn on them. If attacked, the smaller one runs.",
-    },
-  },
-  chronicle_template: {
-    label: "quest template",
-    what: "A quest's tasks with the places and targets left open.",
-    reaches: NOBODY,
-    carriedBy: "None: background the agents read when they write a quest.",
-    sees: "Nothing by itself: the quest an agent writes from it into one character's journal.",
-    example: {
-      title: "Scout, strike, report",
-      summary: "Go to a camp, defeat its guards, call it in.",
-      text: "Task 1: travel to a camp near the player. Task 2: defeat six of its guards. Task 3: a comm call from the one who sent them. Reward: credits in scale with the player's level.",
-    },
-  },
   arc: {
     label: "arc",
     what: "A shared state of the world for many players, in phases over days or weeks. Every story is written inside the phase that runs.",
@@ -169,8 +137,48 @@ export const KIND_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Content
   { title: "Characters and places", kinds: ["cast", "place"] },
   { title: "Playable content", kinds: ["story", "arc"] },
   { title: "Schedules and events", kinds: ["event"] },
-  { title: "Templates", kinds: ["story_template", "scene_template", "chronicle_template"] },
 ];
+
+/**
+ * An arc pattern (#482, D4): stored as an arc, shown as its own card beside the form and in the Lore list. The one
+ * template that earns its structure, because a rule fills it.
+ */
+export const ARC_PATTERN: Omit<KindWords, "example"> = {
+  label: "arc pattern",
+  what: "An arc with slots for a resource type's name, its planet and its richest point. It is never started itself.",
+  reaches: "Nobody until a person approves a draft written from it; then what the arc reaches.",
+  carriedBy: "The resource report: for each new resource type that fits, this application writes the arc as a draft with the slots filled in.",
+  sees: "Nothing by itself. Each draft it writes waits for a person on the Lore page, and then runs as any arc does.",
+};
+
+/** Whether an arc's data (as the form or the store holds it) makes it a pattern. */
+export function isPattern(kind: string, data: string): boolean {
+  if (kind !== "arc") return false;
+  try {
+    const value = JSON.parse(data) as unknown;
+    return typeof value === "object" && value !== null && typeof (value as Record<string, unknown>).pattern === "object" && (value as Record<string, unknown>).pattern !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** What the page calls a retired template kind: kept to be read, never written again. */
+export const RETIRED: Record<RetiredKind, { label: string }> = {
+  story_template: { label: "story template (retired)" },
+  scene_template: { label: "scene template (retired)" },
+  chronicle_template: { label: "quest template (retired)" },
+};
+
+/** What a kind of lore entry is called on a page: "cast" is a character, a retired template says so; any other word as it is. */
+export function kindWord(kind: string): string {
+  if (Object.hasOwn(KINDS, kind)) return KINDS[kind as ContentKind].label;
+  if (Object.hasOwn(RETIRED, kind)) return RETIRED[kind as RetiredKind].label;
+  return kind.replace(/_/g, " ");
+}
+
+/** What the page says of an entry of a retired kind, above its words. */
+export const RETIRED_NOTE =
+  "Templates are retired: nothing in the game ran one. This entry is kept archived, with its words and its versions, and is not told to agents. To reuse its words, copy them into a new playable story or another entry.";
 
 /**
  * An arc, exactly: the owner's question ("a quest everyone gets, a quest of each character's own, or something
@@ -184,13 +192,3 @@ export const ARC_FACTS: ReadonlyArray<{ label: string; text: string }> = [
   { label: "A phase ends", text: "After its days, at its count, when the fact of the game it waits for is true, or when someone advances it. Its world changes are taken out and a headline is written." },
   { label: "Payout", text: "Everyone in the ledger gets the phase's rewards once: at once when online, otherwise at their next login. They are cut to the reward table for the character's level and stop at the arc's budget, unless this server's rules turn the reward caps and budgets off." },
 ];
-
-/** The kinds that are templates, and what "Use this template" starts from one: a new playable story with its words. */
-export const TEMPLATE_KINDS: readonly ContentKind[] = ["story_template", "scene_template", "chronicle_template"];
-export const isTemplate = (kind: ContentKind): boolean => TEMPLATE_KINDS.includes(kind);
-
-/** The new-entry form as "Use this template" opens it: a playable story that starts with the template's words. */
-export function fromTemplate(template: { kind: ContentKind; title: string; summary: string; text: string }): { kind: ContentKind; title: string; summary: string; text: string } | undefined {
-  if (!isTemplate(template.kind)) return undefined;
-  return { kind: "story", title: "", summary: template.summary, text: template.text };
-}

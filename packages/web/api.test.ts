@@ -2124,3 +2124,63 @@ describe("a draft of the review job, read against the built-in rules (#144)", ()
     expect(of(job.n).against).toBeUndefined();
   });
 });
+
+describe("the lore's retired kinds and the configuration's setting (#482)", () => {
+  async function served(setting?: string): Promise<{ base: string; store: Store; cookie: string }> {
+    const store = await openStore({});
+    const web = createWeb({ password: PASSWORD, store: async () => store, info: async () => ({}), ...(setting ? { setting } : {}), now: () => Date.parse("2026-12-16T13:00:00.000Z") });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    return { base, store, cookie: await signIn(base) };
+  }
+
+  it("keeps an entry of a retired kind archived and read only: no save, no copy, no other state; it is still listed and read with its history", async () => {
+    const { base, store, cookie } = await served();
+    const post = (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    // as store migration 46 leaves one
+    await store.saveContent({ id: "a-debt-0000", kind: "story_template", title: "A debt comes due", summary: "Someone owes.", text: "Hook, journey, turn.", data: "{}", author: "human" }, "operator", "2026-12-01T10:00:00.000Z");
+    await store.setContentState("a-debt-0000", "archived", "upgrade", "2026-12-01T10:00:00.000Z");
+    const retired = "a story template is a retired kind: the store keeps such an entry archived, to be read with its versions, and nothing new is saved with it";
+    for (const state of ["draft", "approved", "active"]) {
+      const moved = await post("content/a-debt-0000/state", { state });
+      expect(moved.status, state).toBe(400);
+      expect(((await moved.json()) as { error: string }).error).toContain(`It stays archived: ${retired}`);
+    }
+    expect((await post("content/a-debt-0000/state", { state: "archived" })).status).toBe(200);
+    const copied = await post("content/a-debt-0000/copy", {});
+    expect(copied.status).toBe(400);
+    expect(((await copied.json()) as { error: string }).error).toContain(`It was not copied: ${retired}`);
+    const saved = await post("content", { id: "a-debt-0000", kind: "story_template", title: "A debt comes due", summary: "Someone owes.", text: "Again." });
+    expect(saved.status).toBe(400);
+    expect(((await saved.json()) as { error: string }).error).toContain(retired);
+    expect((await post("content", { kind: "scene_template", title: "A shakedown", summary: "Thugs.", text: "Cast: two thugs." })).status).toBe(400);
+    expect(await (await post("content/check", { kind: "chronicle_template", title: "Scout", summary: "Go.", text: "Task 1." })).json()).toMatchObject({ ok: false, saved: false });
+    // read: listed by its kind, opened with its words and its history
+    expect((await get("content?kind=story_template")).map((c: { id: string }) => c.id)).toEqual(["a-debt-0000"]);
+    const one = await get("content/a-debt-0000");
+    expect(one.content).toMatchObject({ kind: "story_template", state: "archived", text: "Hook, journey, turn.", version: 1 });
+    expect(one.history.map((h: { what: string }) => h.what)).toContain("draft -> archived");
+    expect(await store.listContent({ states: ["draft"] })).toEqual([]);
+  });
+
+  it("says the configuration's setting and whether it is told: only while the lore has no approved setting for everywhere", async () => {
+    expect(await (await fetch(`${(await served()).base}/api/lore/setting`, { headers: { cookie: "" } })).status).toBe(401);
+    const none = await served();
+    expect(await (await fetch(`${none.base}/api/lore/setting`, { headers: { cookie: none.cookie } })).json()).toEqual({ text: null, told: false });
+    const { base, store, cookie } = await served("The war has reached the Outer Rim.");
+    const read = async () => (await fetch(`${base}/api/lore/setting`, { headers: { cookie } })).json();
+    expect(await read()).toEqual({ text: "The war has reached the Outer Rim.", told: true });
+    const at = "2026-12-01T10:00:00.000Z";
+    await store.saveContent({ id: "the-hutts-0000", kind: "setting", title: "The Hutts", summary: "S.", text: "T.", data: "{}", author: "human", scope: { planets: ["tatooine"] } }, "operator", at);
+    await store.setContentState("the-hutts-0000", "approved", "operator", at);
+    expect(await read()).toEqual({ text: "The war has reached the Outer Rim.", told: true });
+    await store.saveContent({ id: "the-era-0000", kind: "setting", title: "The era", summary: "S.", text: "T.", data: "{}", author: "human" }, "operator", at);
+    expect(await read()).toMatchObject({ told: true });
+    await store.setContentState("the-era-0000", "approved", "operator", at);
+    expect(await read()).toEqual({ text: "The war has reached the Outer Rim.", told: false });
+  });
+});

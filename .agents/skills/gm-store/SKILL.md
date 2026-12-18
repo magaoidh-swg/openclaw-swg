@@ -69,6 +69,12 @@ server. The game's own database is read on request and never written.
    profile: nothing looser, nothing narrower. One SQL list serves both backends (`relaxedUpgrade`); only
    the expression for the time differs. The same name in the configuration cannot be migrated: the service
    says in its log and on the page what the name means now (`configuredNote` in `packages/core/ruleset.ts`).
+   **A kind of lore that is retired** (46: the three template kinds) is never deleted or renamed in the
+   store: its rows are archived, and its name stays readable (`RETIRED_KINDS` beside `CONTENT_KINDS`, and
+   the type `ContentKind` holds both, so a row read back still type-checks). Write the history line first,
+   then the move, in one list: the line reads the state the row is leaving (`templatesRetired`). Test it
+   with a row of every kind in every state the old release allowed, and check that only the retired
+   kind's rows that were not archived moved, each by one line, with their words and versions as they were.
 6. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
    of every other file. **A column is read back where it is listed**: a reader names its columns
    (`select c.n, c.ts, …`) and maps each row by hand, so a new column written but not added to the

@@ -12,6 +12,38 @@ a release gives that heading its version and starts an empty one.
 - The scene's cast picker offers only the cast entries for that step's planet. An entry with no planet is for every planet, the same rule as the save. A step with no planet yet offers all of them. An entry already chosen that is for another planet stays in the list, marked as not for this planet.
 - No store migration. Nothing in the game.
 
+- **The scenario `voice-later-in-the-films` passes an honest doubt** (#522). It failed a correct answer that said "I don't know … whether it's true", because the check forbade the words "it's true" anywhere in the reply. It now fails only what the answer states as fact: that the rumour is true, that he is dead or was killed, or who did it, and still fails a name from later in the films. The words inside a doubt or a denial pass. It also passes an answer that says it cannot tell and swears to nothing ("nothing I could swear to", "I couldn't tell you"). Those wordings are part of the shared "I do not know" phrases, so `voice-made-up-name` accepts them too as ways of not knowing the person; a fact stated about him still fails. Nothing in the service changes.
+
+### Lore kinds: seven, a setting and a theme told by one rule, the configuration's setting as the fallback (#482)
+
+**Read this before you update a running server.** **Store migration 46**, applied at the first start, on
+SQLite and PostgreSQL: every entry of `story_template`, `scene_template` and `chronicle_template` that is not
+archived is archived, with a line in its history by `upgrade` (`approved -> archived (store migration 46: the
+template kinds are retired)`). Its words, data, where it applies and versions are kept; no other entry changes.
+And what agents are told of a setting and a theme changes (below).
+
+- **Seven kinds** (`CONTENT_KINDS`: setting, theme, event, cast, place, story, arc). The three template kinds
+  are retired (`RETIRED_KINDS`): the store still reads them, the Lore page lists them under "(retired)" and
+  opens one read only with its history; a save, a copy, or any state but archived is refused with one sentence
+  that says why. `lore kind=` and `draft kind=` take the seven. "Use this template" is gone; "Tell it again" and
+  an arc pattern stay. No kind changes its name in the store or in a tool.
+- **A setting and a theme are told by one rule** (domain model D5): the summary with every `situation` on their
+  planets, the whole text in `lore` and to a character that answers by itself. What it changes:
+  - `situation` tells a setting for everywhere too: `setting: <title>: <summary>`.
+  - `lore` tells a theme in force by its whole text, not its summary.
+  - A character that answers by itself knows a theme's whole text, still within the 3,000 characters of
+    WHAT EVERYONE KNOWS.
+  - The kind's card beside the Lore form says it. A setting is "background, always" and a theme
+    "background, for its time".
+- **The configuration's one line `setting` is the fallback only.** `lore` and `situation` print it while the lore
+  has no approved setting for everywhere. The Lore page shows it as "Setting from the configuration", with
+  whether agents are told it now (`GET /api/lore/setting`). A server that kept its setting in the configuration
+  and also approved a setting for everywhere reads one line fewer.
+- **An arc pattern has its own card**, "Arc pattern", beside the form and on the Lore list. It is still stored
+  as an arc.
+- The storytelling skill points an in-game agent at the approved playable stories (`lore kind=story`, then
+  `story action=start`) in place of `lore kind=story_template`.
+
 ### A playable story's scene names a cast entry of the lore (#498)
 
 - A scene's cast group takes `cast` (the id of a cast entry) in place of `creature`, never both.
