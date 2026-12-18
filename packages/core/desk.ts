@@ -569,8 +569,9 @@ export type StudioJob = (typeof STUDIO_JOBS)[number];
 
 /**
  * Which of the Studio's jobs this instance has, from the parts it has (issue #297): the authoring jobs (the chat, a
- * story, an arc, and a suggestion for one field of a form) need a mode named author, the review job one named reviewer, a character's voice and the news the service's address for each,
- * and answering a player only the turn desk, which every instance has. Never from the driver's name.
+ * story, an arc, and a suggestion for one field of a form) need a mode named author, the review job one named
+ * reviewer, a character's voice and the news the service's address for each, and answering a player only the turn
+ * desk, which every instance has. Never from the driver's name.
  */
 export function studioJobs(parts: { modes: readonly string[]; voice: boolean; news: boolean }): StudioJob[] {
   const author = parts.modes.includes("author");

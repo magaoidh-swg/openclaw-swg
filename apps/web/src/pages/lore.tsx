@@ -652,12 +652,13 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
       fields: writer ? suggestedFields(draft.kind) : [],
       ask: (field) => {
         const tool = suggestFieldTool(draft.kind, field, lists);
-        if (!writer || !tool) return;
+        // one at a time: the Studio has not said it is at work until the conversation is made
+        if (!writer || !tool || asking) return;
         askedFor.current = field;
         setAsking(field);
         writer.ask(suggestAsk(field), { job: "suggest", tools: [tool] });
       },
-      busy: writerBusy,
+      busy: writerBusy || asking !== undefined,
       asking,
       suggestions,
       use: (field) => {

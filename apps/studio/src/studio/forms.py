@@ -295,7 +295,6 @@ def tools_for(service_tools: Sequence[Any], page: PageTools | None) -> list[Any]
     return [*kept, *(page_tool(name, spec, page) for name, spec in page.tools.items())]
 
 
-# Written by the service after the job's instructions on a form's turn, and not editable: what the turn is for.
 # The form tool of a turn that suggests: the person pressed Suggest beside one field, and the page offers this alone.
 SUGGEST_TOOL = "suggest_field"
 
@@ -325,6 +324,7 @@ def suggest_rules(page: PageTools) -> str:
     )
 
 
+# Written by the service after the job's instructions on a form's turn, and not editable: what the turn is for.
 def form_rules(page: PageTools) -> str:
     if suggests(page):
         return suggest_rules(page)
