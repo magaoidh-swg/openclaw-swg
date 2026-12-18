@@ -25,7 +25,8 @@ import { asShown, dataOf, detailsOf, EMPTY_PHASE, outcomeAdded, outcomeLabelled,
 import { api, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type WorldSpec } from "@/lib/api";
 import { EVENT_TOKEN_OPTIONS } from "@/lib/attendance";
 import { useLoad } from "@/lib/live";
-import { creditsWorth, payoutLevels, type TableRow as LevelRow } from "@/lib/payout";
+import { budgetLine, creditsWorth, payoutLevels, rewardRules, type TableRow as LevelRow } from "@/lib/payout";
+import { capsOf, capsOffLine, type Caps } from "@/lib/rules";
 import type { ResourcesView } from "@/lib/resources";
 import { isRecord } from "@/lib/schema";
 import { planetName } from "@/lib/scope";
@@ -395,38 +396,40 @@ const REWARD_NAMES: Record<Exclude<ArcReward["kind"], "credits">, { label: strin
 const TOKENS: Readonly<Record<string, number>> = Object.fromEntries(EVENT_TOKEN_OPTIONS.filter((t) => t.kind === "static_item").map((t) => [t.name, t.worth]));
 
 /** What the credits and experience written pay a character of each level: the whole picture, not two lines. */
-function PayoutByLevel({ rewards, table }: { rewards: readonly ArcReward[]; table: readonly LevelRow[] }) {
-  const picture = payoutLevels(rewards, table);
+function PayoutByLevel({ rewards, table, held }: { rewards: readonly ArcReward[]; table: readonly LevelRow[]; held: boolean }) {
+  const picture = payoutLevels(rewards, table, held);
   if (!picture) return null;
   const caps = new Map(table.map((row) => [row.level, row]));
   const { asked } = picture;
   const paid = (got: number, want: number) => (want ? <span className={got < want ? "text-amber-700 dark:text-amber-400" : undefined}>{num(got)}</span> : <span className="text-muted-foreground">-</span>);
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">
-        {picture.fullFrom === undefined ? "No level is paid all of it: the reward table allows less even at the highest level." : picture.fullFrom <= (picture.rows[0]?.level ?? 1) ? "Every level is paid all of it." : `Paid in full from level ${picture.fullFrom}. Below that, the amounts in amber are what the reward table allows.`}
-      </span>
+      {held ? (
+        <span className="text-xs text-muted-foreground">
+          {picture.fullFrom === undefined ? "No level is paid all of it: the reward table allows less even at the highest level." : picture.fullFrom <= (picture.rows[0]?.level ?? 1) ? "Every level is paid all of it." : `Paid in full from level ${picture.fullFrom}. Below that, the amounts in amber are what the reward table allows.`}
+        </span>
+      ) : null}
       <Table className="w-auto text-xs">
         <TableHeader>
           <TableRow>
             <TableHead className="h-7">Level</TableHead>
             <TableHead className="h-7 text-right">Credits paid</TableHead>
             <TableHead className="h-7 text-right">Experience paid</TableHead>
-            <TableHead className="h-7 text-right">Table: credits</TableHead>
-            <TableHead className="h-7 text-right">Table: experience</TableHead>
+            {held ? <TableHead className="h-7 text-right">Table: credits</TableHead> : null}
+            {held ? <TableHead className="h-7 text-right">Table: experience</TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
           {picture.rows.map((row) => (
             <TableRow key={row.level} className={row.full ? "bg-muted/50" : undefined}>
               <TableCell className="py-1 tabular-nums">
-                {row.level}
+                {row.to === undefined ? row.level : `${row.level} to ${row.to}`}
                 {row.full ? <span className="ml-2 text-muted-foreground">paid in full from here</span> : null}
               </TableCell>
               <TableCell className="py-1 text-right tabular-nums">{paid(row.credits, asked.credits)}</TableCell>
               <TableCell className="py-1 text-right tabular-nums">{paid(row.xp, asked.xp)}</TableCell>
-              <TableCell className="py-1 text-right text-muted-foreground tabular-nums">{num(caps.get(row.level)?.credits ?? 0)}</TableCell>
-              <TableCell className="py-1 text-right text-muted-foreground tabular-nums">{num(caps.get(row.level)?.xp ?? 0)}</TableCell>
+              {held ? <TableCell className="py-1 text-right text-muted-foreground tabular-nums">{num(caps.get(row.level)?.credits ?? 0)}</TableCell> : null}
+              {held ? <TableCell className="py-1 text-right text-muted-foreground tabular-nums">{num(caps.get(row.level)?.xp ?? 0)}</TableCell> : null}
             </TableRow>
           ))}
         </TableBody>
@@ -435,17 +438,23 @@ function PayoutByLevel({ rewards, table }: { rewards: readonly ArcReward[]; tabl
   );
 }
 
-function RewardsEditor({ at, phase, rewards, table, onChange }: { at: string; phase: number; rewards: ArcReward[]; table: readonly LevelRow[]; onChange: (rewards: ArcReward[]) => void }) {
+function RewardsEditor({ at, phase, rewards, table, held, onChange }: { at: string; phase: number; rewards: ArcReward[]; table: readonly LevelRow[]; held: boolean; onChange: (rewards: ArcReward[]) => void }) {
   const set = (r: number, patch: Partial<ArcReward>) => onChange(rewardChanged(rewards, r, patch));
   return (
     <div className="flex flex-col gap-2 text-sm">
       <Label>Rewards</Label>
       <p className="text-xs text-muted-foreground">
-        Paid to everyone who took part, when the phase ends. Credits and experience are capped for each character by their level, by the{" "}
-        <Link className="underline underline-offset-4" to="/words">
-          reward table
-        </Link>
-        , which is shown below for the amounts you enter.
+        Paid to everyone who took part, when the phase ends.
+        {held ? (
+          <>
+            {" "}
+            Credits and experience are capped for each character by their level, by the{" "}
+            <Link className="underline underline-offset-4" to="/words">
+              reward table
+            </Link>
+            , which is shown below for the amounts you enter.
+          </>
+        ) : null}
       </p>
       {rewards.map((r, n) => {
         const path = `${at}.rewards.${n}`;
@@ -479,32 +488,33 @@ function RewardsEditor({ at, phase, rewards, table, onChange }: { at: string; ph
           Add a reward
         </Button>
       </div>
-      <PayoutByLevel rewards={rewards} table={table} />
+      <PayoutByLevel rewards={rewards} table={table} held={held} />
     </div>
   );
 }
 
 /** Whether to write rewards at all, and what the arc's budget does: said once, for all the phases. */
-function RewardRules({ phases, budget }: { phases: readonly ArcPhase[]; budget: number | undefined }) {
-  const cost = phases.reduce((sum, p) => sum + creditsWorth(p.rewards ?? [], TOKENS), 0);
-  const of = budget === undefined ? "the arc's budget" : `the arc's budget (${num(budget)} credits' worth)`;
+function RewardRules({ phases, budget, caps }: { phases: readonly ArcPhase[]; budget: number | undefined; caps: Caps }) {
+  const line = budgetLine(
+    phases.reduce((sum, p) => sum + creditsWorth(p.rewards ?? [], TOKENS), 0),
+    budget,
+    caps.held,
+  );
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <Label>Should a phase pay anything?</Label>
-      <Rules
-        rules={[
-          [true, "Leave rewards empty when in doubt: a phase with none pays nothing, and that is a complete arc."],
-          [true, "The game already pays for what players do in a phase. Its missions, quests and kills pay as always, whatever is written here."],
-          [true, "Write a reward only for taking part itself. An arc is not a quest of the game, so the game's own quest rewards do not cover it."],
-          [true, "Items and buffs are paid as written, at every level."],
-          [false, "Credits and experience above the reward table for a character's level are not paid."],
-          [false, `A payout that would take the arc over ${of} is not paid. Credits count as they are, 10 experience as 1, an item as 1,000, a buff as 100.`],
-        ]}
-      />
-      {cost ? (
-        <p className={cn("text-xs", budget !== undefined && cost > budget ? "text-destructive" : "text-muted-foreground")} role={budget !== undefined && cost > budget ? "alert" : undefined}>
-          A character who takes part in every phase is paid {num(cost)} credits&apos; worth.
-          {budget === undefined ? "" : cost > budget ? ` That is more than ${of}: the arc cannot be approved until its rewards are lowered or the budget is raised.` : ` The budget pays ${Math.floor(budget / cost) === 1 ? "one such character" : `${num(Math.floor(budget / cost))} such characters`}, then nothing more.`}
+      {caps.held ? null : (
+        <p className="text-xs text-amber-700 dark:text-amber-400" role="note">
+          {capsOffLine(caps)}{" "}
+          <Link className="underline underline-offset-4" to="/rules">
+            Rules
+          </Link>
+        </p>
+      )}
+      <Rules rules={rewardRules(caps.held, budget)} />
+      {line ? (
+        <p className={cn("text-xs", line.over ? "text-destructive" : "text-muted-foreground")} role={line.over ? "alert" : undefined}>
+          {line.text}
         </p>
       ) : null}
     </div>
@@ -845,6 +855,9 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
   // the reward table by level: each character of a phase is paid inside it (#268)
   const table = useLoad(() => api.get<{ levels: LevelRow[] }>("reward-table"), []);
   const given = useLoad(() => api.get<{ budgets?: { arc?: number } }>("given?days=1").catch(() => undefined), []);
+  // are the reward caps and budgets held here? The service cuts nothing while its ruleset turns them off (#426)
+  const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
+  const caps = capsOf(rules.data);
   const write = (next: ArcPhase[]) => onChange(dataOf(withPhases(rest, next)));
   const change = (i: number, patch: Partial<ArcPhase>) => write(phaseChanged(phases, i, patch));
   return (
@@ -901,7 +914,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
                 </Row>
                 <UntilFields at={at} phase={i} p={p} pattern={pattern} onChange={(until) => change(i, { until })} />
               </div>
-              <RewardsEditor at={at} phase={i} rewards={p.rewards ?? []} table={table.data?.levels ?? []} onChange={(rewards) => change(i, { rewards })} />
+              <RewardsEditor at={at} phase={i} rewards={p.rewards ?? []} table={table.data?.levels ?? []} held={caps.held} onChange={(rewards) => change(i, { rewards })} />
               <WorldEditor at={at} phase={i} world={p.world ?? []} pattern={pattern} onChange={(world) => change(i, { world })} />
             </div>
           );
@@ -911,7 +924,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
             Add a phase
           </Button>
         </div>
-        <RewardRules phases={phases} budget={given.data?.budgets?.arc} />
+        <RewardRules phases={phases} budget={given.data?.budgets?.arc} caps={caps} />
         <OutcomesEditor rest={rest} phases={phases} onChange={(nextRest, nextPhases) => onChange(dataOf(withPhases(nextRest, nextPhases)))} />
       </div>
     </FormContext.Provider>

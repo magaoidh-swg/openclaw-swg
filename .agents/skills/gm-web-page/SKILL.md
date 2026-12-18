@@ -35,6 +35,12 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
   (Node's `fetch` sends `text/plain` for a string body). A new route needs nothing more:
   `packages/web/cross-site.test.ts` reads every route of `api.ts` from its source and sends each the
   requests another site could.
+- **A page that words a cap or a budget asks the switch first** (#456): `capsOf(await api.ruleset())`
+  (`apps/web/src/lib/rules.ts`) says whether this server holds gifts to the reward caps and the budgets, as the
+  service's `capsHeld` does, and under which profile. A sentence, a table or a tick and cross that says something
+  is cut, parked or refused for its size has a second wording for a server where it is not, in a rule file with a
+  test for both states (`rewardRules`, `budgetLine`, `payoutLevels` in `apps/web/src/lib/payout.ts`); it says why
+  once (`capsOffLine`) with a link to `/rules`. A ruleset that could not be read is taken as held.
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
 - **What is allowed and refused is a list of ticks and crosses whose lines come from the service**, not a

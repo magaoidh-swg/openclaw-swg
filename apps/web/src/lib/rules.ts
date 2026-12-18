@@ -47,7 +47,26 @@ export interface RulesView {
   line?: string;
 }
 
-const label = (v: RulesView, id: Profile) => v.rulesets.find((r) => r.id === id)?.label ?? id;
+const label = (v: Pick<RulesView, "rulesets">, id: Profile) => v.rulesets.find((r) => r.id === id)?.label ?? id;
+
+/** Whether this server holds gifts to the reward caps and the budgets, and the profile that says so. */
+export interface Caps {
+  held: boolean;
+  /** The profile's name as the Rules page shows it ("Developer"); none when the ruleset could not be read. */
+  profile?: string;
+}
+
+/**
+ * What a page that words a cap or a budget asks first (#426): the ruleset's switch `caps`, as the service's own
+ * `capsHeld` reads it (packages/core/ruleset.ts). A ruleset that could not be read, or a server with none: held.
+ */
+export function capsOf(v: Pick<RulesView, "ruleset" | "rulesets" | "switches"> | undefined): Caps {
+  if (!v?.switches) return { held: true };
+  return { held: v.switches.find((s) => s.id === "caps")?.value !== "off", profile: label(v, v.ruleset) };
+}
+
+/** Why nothing is cut, once, for a page whose caps are off: the sentence before its link to the Rules page. */
+export const capsOffLine = (caps: Caps): string => `Nothing is cut on this server: ${caps.profile ? `its ${caps.profile} profile turns` : "its rules turn"} the reward caps and budgets off.`;
 
 /** Where the ruleset as it stands came from, in one line. `when` formats a time. */
 export function rulesSource(v: RulesView, when: (iso: string) => string): string {
