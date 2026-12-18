@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Content, Store, WorldChange } from "../../packages/core/store.ts";
 import type { AgentEvent } from "./bridge.ts";
 import { openStore } from "../../packages/core/store.ts";
-import { aboutParts, createVoice, facts, knowsOf, spoken, VOICE_CEILING_TEXT, VOICE_FACT_MAX, VOICE_HOURLY_MAX, VOICE_KNOWS_MAX, voiceCeilings, type VoiceAsk } from "./voice.ts";
+import { aboutParts, createVoice, facts, knowsOf, spoken, VOICE_CEILING_TEXT, VOICE_FACT_MAX, VOICE_HOURLY_MAX, VOICE_KNOWS_MAX, voiceCeilings, unsaidWhy, type VoiceAsk } from "./voice.ts";
 
 const CHANGE = "wv-abcd1234";
 const START = Date.parse("2026-12-16T12:00:00Z");
@@ -14,6 +14,7 @@ function setup(opts: { spec?: Record<string, unknown>; cast?: Record<string, unk
   const events: Array<{ kind?: string; raw: string }> = [];
   const asked: VoiceAsk[] = [];
   const saidInGame: Array<{ actor: string; text: string; player: string }> = [];
+  let refused: string | undefined;
   const spec = { kind: "npc", cast: "vess-tarkin-k3f9", answers: true, planet: "naboo", x: -4895, z: 4106, ...opts.spec };
   const change = { id: CHANGE, key: CHANGE, kind: "npc", spec: JSON.stringify(spec), state: opts.state ?? "applied", objects: "[9001]", created: "", updated: "", ...(opts.arc ? { arc: "the-smuggler-war-x1y2", phase: 1 } : {}) } as WorldChange;
   const content: Record<string, Partial<Content>> = {
@@ -36,12 +37,13 @@ function setup(opts: { spec?: Record<string, unknown>; cast?: Record<string, unk
       return { line: await (opts.reply ?? (() => "Keep your voice down."))(ask), seconds: 1.5, model: "test model" };
     },
     say: async (actor, text, player) => {
+      if (refused) return { ok: false, why: refused };
       saidInGame.push({ actor, text, player });
-      return true;
+      return { ok: true };
     },
   });
   const heard = (text: string, who = "Kira", scene = CHANGE): AgentEvent => ({ ts: new Date(now).toISOString(), type: "scene", scene, actor: "9002", kind: "heard", who, text, raw: "{}" });
-  return { voice, heard, asked, saidInGame, events, kv, later: (ms: number) => void (now += ms) };
+  return { voice, heard, asked, saidInGame, events, kv, later: (ms: number) => void (now += ms), refuse: (why: string | undefined) => void (refused = why) };
 }
 
 describe("a character that answers by itself", () => {
@@ -119,6 +121,32 @@ describe("a character that answers by itself", () => {
     expect(gone.asked).toEqual([]);
   });
 
+  it("keeps a line the game would not say, with why, in the game log and the conversation, and never says it later (#446)", async () => {
+    const { voice, heard, asked, saidInGame, events, refuse } = setup({ reply: (ask) => (ask.text === "What do traders ask for copper?" ? "Twelve a unit, last I looked." : "Welcome back.") });
+    refuse("Kira is not online");
+    await voice.heard(heard("What do traders ask for copper?"));
+    expect(saidInGame).toEqual([]);
+    expect(events.map((e) => e.kind)).toEqual(["unanswered"]);
+    expect(JSON.parse(events[0]?.raw ?? "{}")).toMatchObject({ kind: "unanswered", who: "Kira", text: "not said: Kira is not online", line: "Twelve a unit, last I looked. (test model, 1.5 s)" });
+    // the World page reads the conversation: the line is there, marked as not said, with why
+    expect((await voice.said(CHANGE)).map((l) => ({ who: l.who, text: l.text, unsaid: l.unsaid }))).toEqual([
+      { who: "Kira", text: "What do traders ask for copper?", unsaid: undefined },
+      { who: "Vess Tarkin", text: "Twelve a unit, last I looked.", unsaid: "Kira is not online" },
+    ]);
+
+    // she is back and speaks again: the stale line is not said, and the model is not told it said it
+    refuse(undefined);
+    await voice.heard(heard("Hello again."));
+    expect(saidInGame.map((s) => s.text)).toEqual(["Welcome back."]);
+    expect(asked[1]?.said).toEqual([{ who: "Kira", text: "What do traders ask for copper?" }]);
+  });
+
+  it("words the game's refusals for a person", () => {
+    expect(unsaidWhy("the bridge refused actor: target is not an online player", "Kira")).toBe("Kira is not online");
+    expect(unsaidWhy("the bridge refused actor: no such object 9002", "Kira")).toBe("the game refused it: no such object 9002");
+    expect(unsaidWhy("the bridge did not answer", "Kira")).toBe("the game refused it: the bridge did not answer");
+  });
+
   it("ignores what is not a line said near one of its characters", async () => {
     const { voice, heard, asked } = setup();
     await voice.heard(heard("Hello.", "Kira", "w-abcd1234")); // one that only listens: an agent answers through it
@@ -183,7 +211,7 @@ describe("a spoken line", () => {
         planets.push(planet);
         return "The raiders at the river mouth are beaten.\nThe harvest fair opens in Theed.";
       },
-      say: async () => true,
+      say: async () => ({ ok: true }),
     });
     await voice.heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "Any news?", raw: "{}" });
     expect(planets).toEqual(["naboo"]);
@@ -259,7 +287,7 @@ describe("a character knows the world it lives in (#335)", () => {
         planets.push(planet);
         return planet === "naboo" ? "The harvest fair opens in Theed." : "";
       },
-      say: async () => true,
+      say: async () => ({ ok: true }),
     });
   }
 
@@ -346,7 +374,7 @@ describe("a spoken line and the resource report (issue #171)", () => {
         calls.push([planet, text]);
         return ["What the surveyors and the bazaar say on naboo (as of 2026-12-23 12:15 UTC; asking prices across the galaxy, nobody's sales):", "- Vendu, a Nabooian Fiberplast: about 5 days left; on offer from 4 to 6 credits a unit (4 lots, middle price 4.50)."];
       },
-      say: async () => true,
+      say: async () => ({ ok: true }),
     });
     await voice.heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "What is Vendu going for?", raw: "{}" });
     expect(calls).toEqual([["naboo", "What is Vendu going for?"]]);

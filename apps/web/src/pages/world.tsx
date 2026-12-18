@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { api, type WorldChange } from "@/lib/api";
 import { waitingCount, waitingText, waitsForZone, ZONE_STATES, zoneOrder, zoneSince, zoneTitle, type ZoneLine } from "@/lib/zones";
 import { ago, when } from "@/lib/format";
+import { unsaidNote } from "@/lib/voice-lines";
 import { useLoad } from "@/lib/live";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 
@@ -154,7 +155,8 @@ export function WorldTable({ rows, onRemove, onKeep, busy }: { rows: WorldChange
                 <div className="mt-1 flex flex-col gap-0.5 border-l-2 pl-2 text-xs text-muted-foreground" aria-label="Said lately">
                   {c.said.map((line, n) => (
                     <div key={n}>
-                      <span className="font-medium text-foreground">{line.who}:</span> {line.text}
+                      <span className="font-medium text-foreground">{line.who}:</span> <span className={line.unsaid ? "italic" : undefined}>{line.text}</span>
+                      {line.unsaid ? <div className="text-amber-700 dark:text-amber-400">{unsaidNote(line.unsaid)}</div> : null}
                     </div>
                   ))}
                 </div>

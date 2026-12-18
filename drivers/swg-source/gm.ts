@@ -120,7 +120,7 @@ import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
-import { createVoice, type AskVoice } from "./voice.js";
+import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
@@ -1653,9 +1653,10 @@ export function createGm(d: GmDeps) {
         say: async (actor, text, player) => {
           try {
             await readVerb("actor", { oid: actor, do: "say", text, target: player });
-            return true;
-          } catch {
-            return false; // gone from the game: the next look puts it back
+            return { ok: true as const };
+          } catch (e) {
+            // the player left, or the character is gone from the game (the next look puts it back): kept with why (#446)
+            return { ok: false as const, why: unsaidWhy(e instanceof Error ? e.message : String(e), player) };
           }
         },
       })

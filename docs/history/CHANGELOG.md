@@ -29,6 +29,17 @@ a release gives that heading its version and starts an empty one.
   `mood` are new there.
 - Nothing changes in what a save accepts, and no store migration.
 
+### A character's line the game would not say is kept, with why (#446)
+
+- When a character that answers by itself has a line from its model and the game refuses to say it (most often:
+  the player who spoke has left), the line is no longer dropped without a record. The Game log has an
+  `unanswered` event that says `not said: <why>` (for example "Kira is not online") and what it would have said;
+  the World page shows the line in the character's conversation, marked "Not said" with why.
+- **It is not said later**, when the player comes back: a stale answer (a price, a phase that has moved on) is worse
+  than none, and the player hears an answer to what they say then. The model is not told it said the line.
+- A runner's turn whose reply cannot be sent was already kept as Not delivered on the Turns page, with why; that is
+  unchanged.
+
 ## Server 0.50.0
 
 The web application's pages, and the Rules page's four profiles (#425, #426, #428, #429, #430, #431). No game change:

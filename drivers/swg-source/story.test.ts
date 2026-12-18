@@ -264,6 +264,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           world.motd = params.text ?? "";
           return { code: 0, stdout: `OK ${params.id} set chars=${world.motd.length}\n` };
         }
+        // as gm_bridge.java's actor verb: a spoken line faces its target, who must be in the game
+        if (m[1] === "actor" && params.target && !online.includes(params.target.toLowerCase())) return { code: 0, stdout: `ERROR ${params.id} target is not an online player\n` };
         if (m[1] === "ask" || m[1] === "waypoint") {
           // player verbs: refused at once for someone who is not in the game, otherwise one result event
           if (!online.includes(params.player ?? "")) return { code: 0, stdout: `ERROR ${params.id} player offline\n` };
@@ -1227,6 +1229,17 @@ describe("a playable story", () => {
     expect(String(asked[0]?.about)).toContain('What you say in this scene: "You. Dravis sent you, did he?" "I am sorry. Truly."');
     const said = calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before);
     expect(said.map((c) => `${c.params.oid}: ${c.params.text}`)).toEqual(["9001: I said I am sorry."]);
+
+    // #446: one who spoke and left before the answer: the game refuses the line, and it is kept with why, not dropped
+    await server.gm.gameEvents([{ ...heard("9001"), who: "mira", text: "Pell, wait!" }]);
+    for (let i = 0; i < 300 && asked.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    let unsaid: Array<{ raw: string }> = [];
+    for (let i = 0; i < 300 && !unsaid.length; i++) {
+      unsaid = (await store.events({ limit: 50 })).filter((e) => e.raw.includes('"kind":"unanswered"'));
+      if (!unsaid.length) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(JSON.parse(unsaid[0]?.raw ?? "{}")).toMatchObject({ who: "Mira", text: "not said: Mira is not online", line: "I said I am sorry. (test model, 0.8 s)" });
+    expect(calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before)).toHaveLength(2); // tried once, never again
   });
 
   describe("a rehearsal of a draft (#334)", () => {
