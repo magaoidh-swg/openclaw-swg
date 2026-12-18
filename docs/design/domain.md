@@ -1004,7 +1004,8 @@ An arc alone keeps the words that belong to something that starts once and can b
   alike.
 - **A person's switch is not part of when.** An arc has "on the roadmap" (armed, disarmed). #486
   gives a theme On and Off. They are the same idea on the same page: a person's yes for the clock.
-  They do not share a table.
+  They do not share a table. Where a theme's switch is kept is #486's to say: it is a record, not
+  a field of the entry, because a save of an approved entry is a new version.
 - **Why.** Three kinds have a time and three ways of writing it (section 7), one of which reads
   nothing (G1) and one of which cannot repeat (G2).
 - **Cost.** No store migration: `starts` and `ends` are columns and `schedule` is in `data`. The
@@ -1108,7 +1109,7 @@ client or the game's database.
 | What survives a restart of the service? | All of it. What was due meanwhile is done at the first tick, late, or missed if its window closed |
 | What survives a restart of the game? | Everything in the store. In the game: quests in journals, waypoints, the war score, the login message. Everything placed, the weather, the holiday list, the NewsNet editions and the map entries are put back by the service within a minute of the game being up ([nothing placed is saved](../knowledge/nothing-placed-is-saved.md)) |
 | What is in the client or the game's database? | Nothing of ours |
-| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON |
+| What would the decisions add to the store? | One migration, for the three template kinds (D1). Everything else is a field in `data` or `scope`, which are JSON. Not counted here: where #486 keeps a theme's switch and the turn the clock last saw, which is a record of that issue's own, as an event's run is (5.6) |
 
 The whole design, with every lifecycle in full, is [game-master.md](game-master.md); this document
 is its model of the content. The same model drawn against the game's systems is in
