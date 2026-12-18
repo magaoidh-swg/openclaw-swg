@@ -321,6 +321,9 @@ describe("the form as a save is sent it", () => {
     expect(entryOf(draft({ where: { on: false, planets: ["naboo"] } })).scope).toBeNull();
     expect(entryOf(draft({ kind: "place", where: { on: true, planets: ["naboo"] } })).scope).toBeNull();
     expect(entryOf(draft({ where: { on: true, planets: [] } })).scope).toBeNull();
+    // who it is for (#496): sides and levels go with a theme, an event and an arc, beside the planets or alone
+    expect(entryOf(draft({ where: { on: false, planets: ["naboo"], sides: ["rebel"], levels: { min: 10, max: 20 } } })).scope).toEqual({ planets: [], sides: ["rebel"], levels: { min: 10, max: 20 } });
+    expect(entryOf(draft({ kind: "cast", where: { on: false, planets: [], sides: ["rebel"] } })).scope).toBeNull();
     expect(() => entryOf(draft({ kind: "arc", data: "{not json" }))).toThrow();
   });
 
@@ -343,11 +346,11 @@ describe("the form as a save is sent it", () => {
 
 describe("the form read back for the Writer", () => {
   it("names each field with what it holds, and says which are empty", () => {
-    expect(readBack(draft({ title: "The Spice Shortage", summary: " " }))).toEqual({ title: "The Spice Shortage", summary: "(empty)", text: "(empty)", planets: "(everywhere)" });
+    expect(readBack(draft({ title: "The Spice Shortage", summary: " " }))).toEqual({ title: "The Spice Shortage", summary: "(empty)", text: "(empty)", planets: "(everywhere)", sides: "(every side)", levels: "(every level)" });
     expect(readBack(draft({ where: { on: true, planets: ["tatooine", "rori"] } })).planets).toBe("tatooine, rori");
     // ticked and then set to everywhere: everywhere
     expect(readBack(draft({ where: { on: false, planets: ["tatooine"] } })).planets).toBe("(everywhere)");
-    expect(readBackLines(draft({ title: "T" }))).toEqual(["- title: T", "- summary: (empty)", "- text: (empty)", "- planets: (everywhere)"]);
+    expect(readBackLines(draft({ title: "T" }))).toEqual(["- title: T", "- summary: (empty)", "- text: (empty)", "- planets: (everywhere)", "- sides: (every side)", "- levels: (every level)"]);
   });
 
   it("gives a kind's own details by their names: a place, a cast member, an event", () => {
@@ -355,6 +358,10 @@ describe("the form read back for the Writer", () => {
     expect(place).toEqual({ title: "(empty)", summary: "(empty)", text: "(empty)", planet: "tatooine", x: "60", z: "-5100" });
     const cast = readBack(draft({ kind: "cast", data: dataOf({ mobile: "noble", knows: ["The well went dry."] }) }));
     expect(cast).toMatchObject({ planets: "(everywhere)", mobile: "noble", knows: '["The well went dry."]' });
+    // a cast entry is for every side and level; a theme says its sides and levels (#496)
+    expect(cast.sides).toBeUndefined();
+    expect(readBack(draft())).toMatchObject({ sides: "(every side)", levels: "(every level)" });
+    expect(readBack(draft({ where: { on: false, planets: [], sides: ["rebel", "neutral"], levels: { min: 20, max: 40 } } }))).toMatchObject({ sides: "rebel, neutral", levels: "levels 20 to 40" });
     const event = readBack(draft({ kind: "event", starts: "2027-03-01T18:00", data: dataOf({ holiday: "lifeday" }) }));
     expect(event.starts).toMatch(/^2027-03-0[12]T/);
     expect(event.ends).toBe("(none)");

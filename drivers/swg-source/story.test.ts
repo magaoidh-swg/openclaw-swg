@@ -135,13 +135,29 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[] };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>() };
   // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line);
-  // and who else is near, as the game lists them (world.nearby, nobody unless a test says so)
+  // and who else is near, as the game lists them (world.nearby, nobody unless a test says so).
+  // world.sides: a character's side as the game's factions library has it, for a test of who an entry is for (#496):
+  // "Rebel", "Imperial", "on leave", "neutral", or "" for a game that cannot say. The report then has the bridge's
+  // CHARACTER part (gm_bridge_player.java: "faction: Rebel (combatant)", "faction: on leave"), and inspect its
+  // faction= (the game's "null" for a character who is neutral or on leave). Not set: as before, no such part.
+  const characterOf = (player: string): string => {
+    const side = world.sides.get(player);
+    if (side === undefined) return "";
+    // the part failed, as the bridge reports one that does: nothing of the character is said
+    if (side === "") return "CHARACTER\n(character: could not be read: java.lang.NullPointerException)\n";
+    const faction = side === "Rebel" || side === "Imperial" ? `faction: ${side} (combatant), war rank 2\n` : `faction: ${side}\n`;
+    return `CHARACTER\nname: ${player}\nprofession: Smuggler (smuggler_1a), level ${levels[player] ?? 34}\nspecies: human, female\n${faction}group: alone\nnow: idle\n`;
+  };
+  const inspectFaction = (player: string): string => {
+    const side = world.sides.get(player);
+    return side === undefined ? " faction=neutral" : side === "" ? "" : ` faction=${side === "Rebel" || side === "Imperial" ? side : "null"}`;
+  };
   const situationOf = (player: string): string => {
     const planet = world.where.has(player) ? world.where.get(player) : "tatooine";
     const near = world.nearby.length ? world.nearby.map((n) => `player: ${n}, smuggler 20, neutral, 9 m`).join("\n") : "players: none";
-    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day\nNEARBY (within 32 m)\n${near}`;
+    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day\n${characterOf(player)}NEARBY (within 32 m)\n${near}`;
   };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
@@ -360,7 +376,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
-        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
+        const detail = m[1] === "inspect" ? `${world.sides.get(params.player ?? "") === "" ? "" : `level=${levels[params.player ?? ""] ?? 34} `}profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"}${inspectFaction(params.player ?? "")}${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
         // world.noWindow: the player cannot be shown a window or a message now (they are on their way out)
         const shown = !(m[1] === "narrate" && world.noWindow);
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : "the player is not in the world", objects })}\n`)]);
@@ -6755,7 +6771,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(offered.map((tool) => tool.name)).toEqual(["set_fields", "add_phase", "change_phase", "remove_phase", "add_world_change", "change_world_change", "remove_world_change", "set_rewards", "set_arc_plan"]);
     expect(writer.tools.map((tool) => tool.name)).toContain("catalog");
 
-    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", audience: "Everyone on Tatooine", planets: ["tatooine"] })).toContain("Set in the form: title, summary, text, planets, audience.");
+    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", planets: ["tatooine"], sides: ["neutral", "rebel"], levels: { min: 10 } })).toContain("Set in the form: title, summary, text, planets, sides, levels.");
     expect(await calls("add_phase", { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3 })).toMatch(/^Added phase 1: The raids\. Nothing was saved/);
     expect(await calls("add_phase", { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone" })).toContain("phase 2: The siege");
 
@@ -6790,7 +6806,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
 
     // what the person reads under the box: a line for each call, never its arguments
     expect(form().steps.map((step) => step.line)).toEqual([
-      "Set the title, the summary, the text, where it applies and who it is for.",
+      "Set the title, the summary, the text, where it applies, the sides it is for and the levels it is for.",
       "Added phase 1: The raids.",
       "Added phase 2: The siege.",
       expect.stringMatching(/^Refused: .*crime_lord/),
@@ -6807,9 +6823,9 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     const saved = await save();
     expect(saved.status).toBe(200);
     const [entry] = await store.listContent({ kind: "arc" });
-    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"] } });
+    // who and where as the Writer set it (#496): kept in the scope, in the service's order, the highest level filled in
+    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"], sides: ["rebel", "neutral"], levels: { min: 10, max: 90 } } });
     expect(JSON.parse(entry?.data ?? "{}")).toEqual({
-      audience: "Everyone on Tatooine",
       phases: [
         { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3, world: [{ kind: "npc", planet: "tatooine", x: 60, z: -5100, name: "a raider", count: 3, attackable: true, mobile: "criminal" }] },
         { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 60, z: -5000 }], rewards: [{ kind: "credits", count: 500 }], onTime: "fell", onCount: "held" },
@@ -6923,3 +6939,192 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(JSON.parse(entry?.data ?? "{}")).toMatchObject({ mobile: "criminal" });
   });
 });
+
+// Who and where (#496): an entry's sides and levels, held by the service against what the game says of a character.
+// The made-up game answers a side and a level (world.sides, levels) in the bridge's own words.
+function whoAndWhere(label: string, where: () => Promise<{ storyFile?: string; databaseUrl?: string }>) {
+  describe(`who and where, ${label} (#496)`, () => {
+    const arc = {
+      kind: "arc",
+      title: "The Anchorhead cell",
+      summary: "A Rebel cell gathers at Anchorhead.",
+      text: "The Alliance needs hands on Tatooine.",
+      data: { phases: [{ title: "The call", text: "Rebel agents ask for couriers.", count: 6, counts: "messages carried", rewards: [{ kind: "credits", count: 500 }] }, { title: "The strike", text: "The cell moves." }] },
+    };
+    const id = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
+
+    it("a draft says its sides and levels, keeps them on a rewrite, and a kind that is for nobody in particular is refused them", async () => {
+      const at = await where();
+      const { server } = await boot(at.storyFile, ["kira"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      const saved = await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", planets: ["tatooine"], sides: ["Rebel"], levels: { min: 20, max: 40 } });
+      expect(saved).toContain("applies on tatooine, to side rebel; levels 20 to 40.");
+      expect((await store.getContent(id(saved)))?.scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+      // a rewrite that names none of the three keeps all three; one that names a word changes that word alone
+      await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", id: id(saved), text: "The Alliance needs more hands." });
+      expect((await store.getContent(id(saved)))?.scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+      await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", id: id(saved), planets: [] });
+      expect((await store.getContent(id(saved)))?.scope).toEqual({ planets: [], sides: ["rebel"], levels: { min: 20, max: 40 } });
+      const open = await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", id: id(saved), sides: [], levels: {} });
+      expect(open).toContain("applies everywhere.");
+      expect((await store.getContent(id(saved)))?.scope).toBeUndefined();
+      expect((await store.contentHistory(id(saved))).map((h) => h.what)).toEqual(["edited (who: side rebel; levels 20 to 40 to everyone)", "edited (where: tatooine to everywhere)", "edited", "created"]);
+      // refused: a side the game does not have, levels the wrong way round, and a kind that takes neither
+      await expect(server.gm.draft({ ...arc, title: "Another", sides: ["hutt"] })).rejects.toThrow(/sides: hutt is not a side\. The sides: rebel, imperial, neutral/);
+      await expect(server.gm.draft({ ...arc, title: "Another", levels: { min: 50, max: 10 } })).rejects.toThrow(/the lowest \(50\) is above the highest \(10\)/);
+      await expect(server.gm.draft({ kind: "cast", title: "Marta", summary: "A farmer.", text: "She farms.", sides: ["rebel"] })).rejects.toThrow(/a cast takes no sides: only a theme, a server event and an arc are for some characters/);
+      await expect(server.gm.draft({ kind: "event", title: "Life Day", summary: "The holiday.", text: "Lights.", starts: "2026-12-20T18:00:00Z", ends: "2026-12-27T18:00:00Z", data: { holiday: "lifeday" }, sides: ["rebel"] })).rejects.toThrow(/names a holiday is for everyone/);
+    });
+
+    it("situation tells a theme, an event and an arc to the characters they are for, by what the game says of the character, and lore says who each line is for", async () => {
+      const at = await where();
+      const { server, world, levels } = await boot(at.storyFile, ["kira"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      const cell = id(await server.gm.draft({ ...arc, planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } }));
+      const garrison = id(await server.gm.draft({ kind: "theme", title: "The garrison tightens", summary: "Patrols double.", text: "Stormtroopers on every corner.", sides: ["imperial"] }));
+      const peace = id(await server.gm.draft({ kind: "theme", title: "The long peace", summary: "Nothing stirs.", text: "Quiet." }));
+      const veterans = id(await server.gm.draft({ kind: "event", title: "Veterans' muster", summary: "Old hands gather.", text: "A muster.", starts: "2026-12-16T06:00:00Z", ends: "2026-12-30T23:00:00Z", levels: { min: 80 } }));
+      for (const c of [cell, garrison, peace, veterans]) await store.setContentState(c, "approved", "operator", "2026-12-16T12:10:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: cell }));
+      const arcLine = 'arc: The Anchorhead cell, phase 1 of 2 "The call": 0 of 6 messages carried. Rebel agents ask for couriers. [tatooine; side rebel; levels 20 to 40]';
+      const themeLine = "theme: The garrison tightens [side imperial]: Patrols double.";
+
+      // a Rebel of level 34 on Tatooine: the arc, not the Imperial theme, not the event for level 80 and above
+      world.sides.set("kira", "Rebel");
+      const rebel = await server.gm.situation({ player: "kira" });
+      expect(rebel).toContain("IN FORCE on tatooine for a rebel character of level 34 (lore has the rest; what applies only elsewhere, to another side or to other levels is left out)");
+      expect(rebel).toContain(arcLine);
+      expect(rebel).toContain("theme: The long peace: Nothing stirs.");
+      expect(rebel).not.toContain("The garrison tightens");
+      expect(rebel).not.toContain("Veterans' muster");
+      // an Imperial on the same planet, at the same level: the theme, not the arc. No model was asked.
+      world.sides.set("kira", "Imperial");
+      const imperial = await server.gm.situation({ player: "kira" });
+      expect(imperial).toContain("IN FORCE on tatooine for an imperial character of level 34");
+      expect(imperial).toContain(themeLine);
+      expect(imperial).toContain("theme: The long peace: Nothing stirs.");
+      expect(imperial).not.toContain("arc: The Anchorhead cell");
+      // the news is everyone's: a headline is read by every player on the planet, whoever the arc is for
+      expect(imperial).toContain("news: The Anchorhead cell has begun: The call.");
+      // on leave counts as neutral: neither side's
+      world.sides.set("kira", "on leave");
+      const leave = await server.gm.situation({ player: "kira" });
+      expect(leave).toContain("for a neutral character of level 34");
+      expect(leave).not.toContain("arc: The Anchorhead cell");
+      expect(leave).not.toContain("The garrison tightens");
+      // a Rebel outside the arc's levels; at level 85 the event is hers
+      world.sides.set("kira", "Rebel");
+      levels.kira = 12;
+      expect(await server.gm.situation({ player: "kira" })).not.toContain("arc: The Anchorhead cell");
+      levels.kira = 85;
+      const veteran = await server.gm.situation({ player: "kira" });
+      expect(veteran).not.toContain("arc: The Anchorhead cell");
+      expect(veteran).toMatch(/event: Veterans' muster \(2026-12-16T06:00Z to 2026-12-30T23:00Z\) \[level 80 and above\]: Old hands gather\./);
+      levels.kira = 34;
+      // the game cannot say who she is: nothing is hidden by it, and each line says who it is for
+      world.sides.set("kira", "");
+      const unknown = await server.gm.situation({ player: "kira" });
+      expect(unknown).toContain("IN FORCE on tatooine (lore has the rest; what applies only elsewhere is left out; the character's side and level are not known, so nothing is left out by them and each line says who and where it is for)");
+      for (const line of [arcLine, themeLine, "theme: The long peace: Nothing stirs.", "[level 80 and above]: Old hands gather."]) expect(unknown).toContain(line);
+      // a report with no CHARACTER part at all (a bridge that says none): the same
+      world.sides.delete("kira");
+      const bare = await server.gm.situation({ player: "kira" });
+      for (const line of [arcLine, themeLine]) expect(bare).toContain(line);
+      // elsewhere it is still left out by the planet, known or not who she is
+      world.where.set("kira", "naboo");
+      expect(await server.gm.situation({ player: "kira" })).not.toContain("arc: The Anchorhead cell");
+
+      // lore is nobody's in particular: every line, each with who and where it is for
+      const all = await server.gm.lore({});
+      expect(all).toContain(`The garrison tightens: Patrols double. [side imperial]  (${garrison})`);
+      expect(all).toContain(`The long peace: Nothing stirs.  (${peace})`);
+      expect(all).toMatch(/The Anchorhead cell, phase 1 of 2 "The call": 0 of 6 messages carried\. Rebel agents ask for couriers\. \[tatooine; side rebel; levels 20 to 40\]/);
+      expect(all).toMatch(/Veterans' muster \(2026-12-16T06:00Z to 2026-12-30T23:00Z\) \[level 80 and above\]: Old hands gather\./);
+      expect(await server.gm.lore({ id: cell })).toContain("\napplies on tatooine, to side rebel; levels 20 to 40\n");
+      expect(await server.gm.lore({ id: peace })).toContain("\napplies everywhere\n");
+      expect(await server.gm.lore({ kind: "theme" })).toContain("The garrison tightens [side imperial]: Patrols double.");
+      expect(await server.gm.arc({ action: "read", arc: cell })).toContain("\nFOR: side rebel; levels 20 to 40\n");
+    });
+
+    it("an arc's ledger takes no character the arc is not for: count and credit refuse with the arc's sides and levels, and what the game cannot say waits for a person", async () => {
+      const at = await where();
+      const { server, world, levels, calls } = await boot(at.storyFile, ["kira", "tobin"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      const cell = id(await server.gm.draft({ ...arc, sides: ["rebel"], levels: { min: 20, max: 40 } }));
+      await store.setContentState(cell, "approved", "operator", "2026-12-16T12:10:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: cell }));
+      const ledger = async () => (await store.participation({ arc: cell })).map((r) => `${r.player} ${r.what}`).sort();
+      // outside its levels: refused, with the levels in the sentence, for a person as for an agent
+      world.sides.set("kira", "Rebel");
+      levels.kira = 12;
+      const levelsSay = /kira is level 12, outside levels 20 to 40: the arc "The Anchorhead cell" is for side rebel; levels 20 to 40\. Nothing was put in its ledger\./;
+      await expect(server.gm.arc({ action: "credit", arc: cell, player: "kira", text: "carried a message" })).rejects.toThrow(levelsSay);
+      await expect(asPerson("operator", () => server.gm.arc({ action: "credit", arc: cell, player: "kira", text: "carried a message" }))).rejects.toThrow(levelsSay);
+      // on the other side: refused, for a count too, and the count stays where it was
+      levels.kira = 34;
+      world.sides.set("kira", "Imperial");
+      await expect(asPerson("operator", () => server.gm.arc({ action: "credit", arc: cell, player: "kira" }))).rejects.toThrow(/kira is imperial, not side rebel: the arc "The Anchorhead cell" is for side rebel; levels 20 to 40/);
+      await expect(asPerson("operator", () => server.gm.arc({ action: "count", arc: cell, n: 2, player: "kira" }))).rejects.toThrow(/kira is imperial, not side rebel: .* Nothing was counted\. To count what was done without naming who did it, leave player out\./);
+      expect((await store.getArcRun(cell))?.count).toBe(0);
+      expect(await ledger()).toEqual([]);
+      // a quest that counts for the arc would put her in the ledger when she finishes it: not written, and nothing sent to the game
+      const before = calls.filter((c) => c.method === "chronicle").length;
+      await expect(server.gm.chronicle({ player: "kira", action: "create", title: "Courier", text: "Carry it.", by: "The cell", arc: cell, tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "A call.", message: "Go." }] })).rejects.toThrow(/kira is imperial, not side rebel: the arc "The Anchorhead cell" is for side rebel; levels 20 to 40\. No quest was written\./);
+      expect(calls.filter((c) => c.method === "chronicle").length).toBe(before);
+      // the game cannot say: never a yes, never a no. An agent's call waits for a person; a person's goes through
+      world.sides.set("kira", "");
+      await expect(server.gm.arc({ action: "credit", arc: cell, player: "kira" })).rejects.toThrow(/needs a person's approval: putting kira in the ledger of the arc "The Anchorhead cell", which is for side rebel; levels 20 to 40: the game could not say kira's side and level \(they are offline, or the game did not answer\)/);
+      expect(await ledger()).toEqual([]);
+      expect(await asPerson("operator", () => server.gm.arc({ action: "credit", arc: cell, player: "kira" }))).toContain("kira is in the ledger for phase 1");
+      // a Rebel of its levels: in, as on an arc for everyone (the ledger's own rule still asks what she did)
+      world.sides.set("tobin", "Rebel");
+      await expect(server.gm.arc({ action: "credit", arc: cell, player: "tobin" })).rejects.toThrow(/this server knows of nothing tobin did in that phase/);
+      expect(await asPerson("operator", () => server.gm.arc({ action: "count", arc: cell, n: 2, player: "tobin" }))).toBe("counted: 2 of 6 messages carried");
+      // a count that names nobody asks the game nothing
+      const asked = calls.filter((c) => c.method === "inspect").length;
+      expect(await server.gm.arc({ action: "count", arc: cell, n: 1 })).toBe("counted: 3 of 6 messages carried");
+      expect(calls.filter((c) => c.method === "inspect").length).toBe(asked);
+      expect(await ledger()).toEqual(["kira credit", "tobin counted"]);
+    });
+
+    it("an arc for everyone asks the game nothing about who a character is, and one kept with a line of who it is for reads as it did", async () => {
+      const at = await where();
+      const { server, world, calls } = await boot(at.storyFile, ["kira"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      // as a store holds it from before: no scope, and the free line in its data
+      const old = `old-cell-${Math.random().toString(36).slice(2, 8)}`;
+      await store.saveContent({ id: old, kind: "arc", title: "The old cell", summary: "As before.", text: "Words.", data: JSON.stringify({ ...arc.data, audience: "Rebel characters on Tatooine" }), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+      await store.setContentState(old, "approved", "operator", "2026-12-16T12:10:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: old }));
+      world.sides.set("kira", "Imperial");
+      const line = 'The old cell [only for: Rebel characters on Tatooine], phase 1 of 2 "The call": 0 of 6 messages carried. Rebel agents ask for couriers.';
+      const told = await server.gm.situation({ player: "kira" });
+      // nothing in force names a side or levels: the heading is the one it was, and the line is told as written
+      expect(told).toContain("IN FORCE on tatooine (lore has the rest; what applies only elsewhere is left out)");
+      expect(told).toContain(`arc: ${line}  (${old})`);
+      expect(await server.gm.lore({})).toContain(`${line}  (${old})`);
+      expect(await server.gm.arc({ action: "read", arc: old })).toContain("\nFOR: Rebel characters on Tatooine\n");
+      expect(await server.gm.lore({ id: old })).toContain("\napplies everywhere\n");
+      // the service holds nobody to a sentence: the Imperial is credited as before, and the game is not asked who she is
+      const asked = calls.filter((c) => c.method === "inspect").length;
+      expect(await asPerson("operator", () => server.gm.arc({ action: "credit", arc: old, player: "kira" }))).toContain("kira is in the ledger for phase 1");
+      expect(calls.filter((c) => c.method === "inspect").length).toBe(asked);
+    });
+  });
+}
+
+whoAndWhere("on a SQLite file", async () => ({ storyFile: join(mkdtempSync(join(tmpdir(), "swg-who-")), "stories.db") }));
+if (process.env.TEST_DATABASE_URL) {
+  // A schema of its own for each test: situation and lore read every entry in force, and other files write theirs side by side.
+  whoAndWhere("on PostgreSQL", async () => {
+    const { default: pg } = await import("pg");
+    const schema = `who_${Math.random().toString(36).slice(2, 10)}`;
+    const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.connect();
+    await admin.query(`create schema if not exists ${schema}`);
+    await admin.end();
+    const there = new URL(process.env.TEST_DATABASE_URL as string);
+    there.searchParams.set("options", `-c search_path=${schema}`);
+    return { databaseUrl: there.toString() };
+  });
+} else describe.skip("who and where on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));

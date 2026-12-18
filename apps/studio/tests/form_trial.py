@@ -60,14 +60,14 @@ def wanted(text: str, fields: set[str]) -> dict[str, Any]:
     named = [planet for planet in PLANETS if planet in text.lower()]
     if "planets" in fields and named:
         values["planets"] = named
-    if "starts" in fields and "ends" in fields and "audience" not in fields:
+    if "repeat" in fields:  # a server event: an arc has its dates from its schedule
         values |= {"starts": "2027-01-08T18:00:00Z", "ends": "2027-01-10T18:00:00Z"}
     if "mobile" in fields:
         values |= {"mobile": "krayt_dragn" if "unknown creature" in text else "noble", "knows": [f"{title}."]}
     if "x" in fields:
         values |= {"planet": named[0] if named else "tatooine", "x": 3900, "z": -4600}
-    if "audience" in fields:
-        values["audience"] = "Everyone on the planet"
+    if "sides" in fields and "rebel" in text.lower():
+        values["sides"] = ["rebel"]
     return {name: value for name, value in values.items() if name in fields}
 
 

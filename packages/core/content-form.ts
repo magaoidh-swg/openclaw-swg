@@ -21,7 +21,7 @@ import { KIND_DATA_FIELDS } from "./kind-fields.js";
 import { NEWS_DAYS, NEWS_DAYS_MAX, NEWS_PLANET, NEWS_TEXT_MAX } from "./news.js";
 import { PATTERN_CLASS, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "./pattern.js";
 import { SCHEDULE_AFTER_DAYS_MAX, SCHEDULE_FOLLOWS_MAX, SCHEDULE_MAX_DAYS, SCHEDULE_MINUTES_MAX, SCHEDULE_NOT_WITH_MAX, SCHEDULE_PLAYERS_MAX } from "./schedule.js";
-import { SCOPE_PLANETS_MAX } from "./scope.js";
+import { SCOPE_LEVEL_MAX, SCOPE_LEVEL_MIN, SCOPE_PLANETS_MAX, SIDES } from "./scope.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX } from "./store.js";
 import { LAIR_TYPE, WORLD_ABOUT_MAX, WORLD_CAST, WORLD_CHANGES_MAX, WORLD_COORDINATE_MAX, WORLD_COUNT_MAX, WORLD_KINDS, WORLD_LEVEL_MAX, WORLD_MOBILE, WORLD_MOOD, WORLD_NAME_MAX, WORLD_PLANET, WORLD_POINTS_MAX, WORLD_RADIUS_MAX, WORLD_REGION, WORLD_RESPAWN_MAX, WORLD_RESPAWN_MIN, WORLD_SIDES, WORLD_TEMPLATE, WORLD_WEATHERS, WORLD_YAW_MAX, WORLD_YAW_MIN } from "./world.js";
 
@@ -73,6 +73,9 @@ export const CONTENT_FORM = {
   more: {
     /** The most planets "where it applies" may name. */
     planets: SCOPE_PLANETS_MAX,
+    /** The lowest and the highest level "who and where" may name. */
+    levelMin: SCOPE_LEVEL_MIN,
+    levelMax: SCOPE_LEVEL_MAX,
     respawnMin: WORLD_RESPAWN_MIN,
     respawnMax: WORLD_RESPAWN_MAX,
     attendanceMinutes: ATTENDANCE_MINUTES_MAX,
@@ -87,6 +90,8 @@ export const CONTENT_FORM = {
     rewardKinds: [...ARC_REWARD_KINDS],
     worldKinds: [...WORLD_KINDS],
     sides: [...WORLD_SIDES],
+    /** The sides "who and where" may name: a character on leave counts as neutral. */
+    whoSides: [...SIDES],
     weathers: [...WORLD_WEATHERS],
     /** The slots a pattern's words may hold. */
     slots: [...PATTERN_SLOTS],
@@ -134,7 +139,7 @@ export function commonFields(): Json {
   };
 }
 
-/** When an entry runs and where it applies: beside its own fields, not in `data`. */
+/** When an entry runs, and who and where it is for: beside its own fields, not in `data`. */
 export function placingFields(): Json {
   return {
     starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it." },
@@ -144,6 +149,21 @@ export function placingFields(): Json {
       maxItems: M.planets,
       items: name(S.planet, "A planet, as the game names it: tatooine."),
       description: "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday.",
+    },
+    sides: {
+      type: "array",
+      maxItems: C.whoSides.length,
+      items: { type: "string", enum: [...C.whoSides] },
+      description: `A theme, a server event or an arc: the sides it is for, such as ["rebel"]: ${C.whoSides.join(", ")} (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance.`,
+    },
+    levels: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        min: whole(M.levelMin, M.levelMax, "The lowest level it is for. Left out: 1."),
+        max: whole(M.levelMin, M.levelMax, "The highest level it is for. Left out: 90."),
+      },
+      description: `A theme, a server event or an arc: the levels it is for, such as {"min": 20, "max": 40}, each from ${M.levelMin} to ${M.levelMax}. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance.`,
     },
   };
 }
@@ -254,7 +274,7 @@ export function arcFields(): Json {
       description: "An arc: the ways it can end, or left out.",
       items: { type: "object", required: ["id", "label"], additionalProperties: false, properties: { id: name(S.outcomeId, 'Such as "held".'), label: line(L.outcomeLabel, `What the news says: one line of up to ${L.outcomeLabel} characters.`) } },
     },
-    audience: line(L.audience, `An arc: who it is for, one line of up to ${L.audience} characters.`),
+    audience: line(L.audience, `An arc: a line of who it is for, up to ${L.audience} characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels.`),
     schedule: {
       type: "object",
       description: "When it runs, beside starts and ends. An arc: every field below; a person still puts it on the roadmap; not with pattern. A server event: repeat only.",

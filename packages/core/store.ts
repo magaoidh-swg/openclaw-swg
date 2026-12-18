@@ -11,7 +11,7 @@ import { dirname } from "node:path";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
-import { parseScope, sameScope, scopeText, scopeWords, type Scope } from "./scope.js";
+import { parseScope, sameScope, scopeChange, scopeText, type Scope } from "./scope.js";
 
 export interface Story {
   id: string;
@@ -251,7 +251,7 @@ export interface Content {
   /** For events and arcs: when it runs (ISO), when known. */
   starts?: string;
   ends?: string;
-  /** Where it applies (packages/core/scope.ts): the planets it is for. Unset: everywhere. */
+  /** Who and where it is for (packages/core/scope.ts): its planets, sides and levels. Unset: everyone, everywhere. */
   scope?: Scope;
   created: string;
   updated: string;
@@ -2869,7 +2869,7 @@ function build(db: Db, kind: string, where: string): Store {
         ]);
         // a change of where it applies is said in the history: it changes what agents are told
         const was = parseScope((old as { scope?: string | null }).scope as string | null);
-        const what = sameScope(was, c.scope) ? "edited" : `edited (where: ${scopeWords(was)} to ${scopeWords(c.scope)})`;
+        const what = sameScope(was, c.scope) ? "edited" : `edited (${scopeChange(was, c.scope)})`;
         await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, what, c.title, c.text]);
       }
       return (await this.getContent(c.id)) as Content;

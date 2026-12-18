@@ -11,7 +11,7 @@ import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
 import { AttendanceProblem, checkAttendance } from "./attendance.js";
 import { strayFields, strayRefusal } from "./kind-fields.js";
-import { checkScope, entryPlanets, ScopeProblem, whereLabel, type Scope } from "./scope.js";
+import { appliesWords, checkScope, namesWho, ScopeProblem, whereLabel, type Scope } from "./scope.js";
 import { WORLD_COORDINATE_MAX, WORLD_PLANET } from "./world.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
@@ -72,7 +72,7 @@ function when(value: unknown, what: string): string | undefined {
 /**
  * Check what was sent and put it in the store's shape. `id` is used as given; the caller makes one for new content.
  * `data` holds the fields of the entry's kind and no other (KIND_DATA_FIELDS, kind-fields.ts): a key that is not one is refused by name.
- * `ground`: this game's ground planets, which "where it applies" (`raw.scope`) may name; undefined, only everywhere.
+ * `ground`: this game's ground planets, which "who and where" (`raw.scope`) may name; undefined, no planet can be named.
  */
 export function checkContent(raw: Record<string, unknown>, id: string, ground?: readonly string[]): ContentInput {
   if (!CONTENT_ID.test(id)) throw new ContentProblem("id: lower-case letters, digits and -, 3 to 60 characters");
@@ -106,10 +106,14 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
       const holiday = checkHoliday(JSON.parse(data));
       if (holiday && !ends) throw new ContentProblem("a server event that names a holiday needs ends: the holiday is stopped then");
       // the game starts its holidays on every planet at once: one is never a planet's alone
-      if (holiday && scope) throw new ContentProblem('a server event that names a holiday applies everywhere: the game\'s holidays run on every planet. Leave "where it applies" empty');
+      if (holiday && scope?.planets.length) throw new ContentProblem('a server event that names a holiday applies everywhere: the game\'s holidays run on every planet. Leave "where it applies" empty');
+      // and for every character: a side or levels would be told to agents and held by nothing in the game
+      if (holiday && namesWho(scope)) throw new ContentProblem("a server event that names a holiday is for everyone: the game's holidays run for every character. Leave its sides and levels empty");
       // an event that counts attendance (#325): its herald, its rule and the one token every attendee gets
       const attendance = checkAttendance(JSON.parse(data), holiday, ends);
-      if (attendance && scope && !scope.planets.includes(attendance.herald.planet ?? "")) throw new ContentProblem(`attendance.herald: the herald stands on ${attendance.herald.planet}, outside where the event applies (${scope.planets.join(", ")})`);
+      if (attendance && scope?.planets.length && !scope.planets.includes(attendance.herald.planet ?? "")) throw new ContentProblem(`attendance.herald: the herald stands on ${attendance.herald.planet}, outside where the event applies (${scope.planets.join(", ")})`);
+      // the herald counts whoever stands by it, and everyone it counted is paid: the service could not hold a side or levels there
+      if (attendance && namesWho(scope)) throw new ContentProblem("a server event that counts attendance is for everyone: its herald counts every character who comes, and each is paid. Leave its sides and levels empty, or take the attendance out");
       // its time, in the words every timed kind shares (when.ts): its dates, and every year. A word it does not take is refused
       checkWhen("event", JSON.parse(data), starts, ends);
     } catch (e) {
@@ -201,7 +205,7 @@ export function formatContentFull(c: Content): string {
   return [
     `${c.id}  [${c.kind}, ${c.state}, version ${c.version}, written by ${c.author}] ${c.title}`,
     c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}${c.kind === "event" && repeats(c) ? ", and again every year" : ""}` : undefined,
-    `applies ${entryPlanets(c).length ? `on ${entryPlanets(c).join(", ")}` : "everywhere"}`,
+    appliesWords(c),
     c.summary,
     "",
     c.text,

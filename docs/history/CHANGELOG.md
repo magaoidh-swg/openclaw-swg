@@ -6,6 +6,52 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Who and where: an entry says which sides and levels it is for, and the service holds them (#496)
+
+A theme, a server event and an arc can say which sides of the war (Rebel, Imperial, Neutral; a character on leave
+counts as neutral) and which levels (1 to 90) they are for, beside the planets they apply on. The service holds it,
+not the agents: an entry is told only to a character the game reports on those sides and levels, and an arc's
+ledger refuses any other character. No store migration, no game change, no new bridge verb, no new setting.
+
+**Read this before you update a running server.**
+
+- **Nothing changes for the lore you have.** No entry has a side or levels until a person gives it some, and an
+  entry with none is told and listed exactly as before: no line disappears from what an agent is told, and
+  `situation`, `lore` and the Lore page read as they did. Only once some entry names a side or levels does the
+  heading of `situation`'s IN FORCE say who the list was made for.
+- **An arc that has a line of who it is for (`data.audience`) keeps it**, and it is told as written, as before
+  (`[only for: …]` in `lore` and `situation`, `FOR:` in `arc action=read`, "For:" on the arc's page). Nothing holds
+  it. No form or tool offers the line any more: the Lore editor shows it with "Take the line out", and the Writer's
+  `set_fields` and the agents' `draft` describe sides and levels instead. An agent may still save `data.audience`
+  on a draft (the kind still has the field), but is told not to.
+- **The Writer's `set_fields` takes `sides` and `levels`, and no longer `audience`**; its Suggest button is gone
+  from the arc's line. The form read back to the Writer says `sides` and `levels` for a theme, an event and an arc.
+
+What changes:
+
+- **Who and where on the Lore editor.** "Where it applies" becomes "Who and where" for a theme, an event and an
+  arc: the planets, then Rebel, Imperial and Neutral ticked, then a lowest and a highest level picked from 1 to 90.
+  None ticked is every side and every level. An event that names a holiday or counts attendance is for everyone,
+  and the form says so. Each card of the Lore list carries a badge ("Rebel · levels 20 to 40"), the list has a
+  filter by side beside the one by planet (`GET /api/content?side=`), and the arc's page says who it is for.
+- **`situation`** leaves out of IN FORCE a theme, a server event, a running arc or a coming arc whose sides or
+  levels the character is outside of, as it leaves out another planet's. The side and the level are read from the
+  report the bridge already sends (`faction:` and `profession: …, level N` under CHARACTER). A word the report
+  does not give is not known: nothing is hidden by it, and the heading says which.
+- **`lore`** ends each line with who and where it is for, such as `[tatooine; side rebel; levels 20 to 40]`;
+  `lore id=` and the `draft` reply say `applies on tatooine, to side rebel; levels 20 to 40`.
+- **An arc's ledger.** `arc action=credit`, `arc action=count` with a player, and `chronicle arc=` (whose quest
+  puts the character in the ledger when finished) ask the game the character's side and level (the bridge's
+  `inspect`) when the arc names sides or levels. A character outside them is refused with the arc's sides and
+  levels in the sentence, and nothing is written. When the game cannot say (the character is offline, or the game
+  does not answer), the call waits for a person on the Approvals page: it is never taken for a yes or a no. An
+  arc for everyone asks the game nothing, as before.
+- **The agents' `draft`** takes `sides` and `levels` beside `planets` (left out on a rewrite: kept as it was; `[]`
+  or `{}`: everyone). A kind other than a theme, an event and an arc is refused them, by name.
+- **An entry's history** names a change of who: `edited (who: everyone to side rebel)`.
+- **A character's voice** is told a theme that names sides or levels with who it is for: WHAT EVERYONE KNOWS is one
+  text for everyone on a planet, so nothing is hidden there.
+
 ### The domain model places six of the game's own systems (#487)
 
 - `docs/design/domain.md` gains decision D6: where six game systems that the content does not drive yet belong

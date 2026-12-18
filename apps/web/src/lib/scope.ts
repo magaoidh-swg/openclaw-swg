@@ -1,5 +1,5 @@
-// Where a lore entry applies, for the pages: which kinds take a planet of their own, the planets
-// this game offers with a word on each, and the badge a card shows. The service checks the same
+// Who and where a lore entry is for, for the pages: which kinds take a planet of their own and which take
+// sides and levels, the planets this game offers with a word on each, and the badges a card shows. The service checks the same
 // (packages/core/scope.ts); this is so the page shows it before the person presses Save. No React
 // and no imports, so it is tested as it is (packages/web/scope.test.ts).
 
@@ -46,11 +46,97 @@ export function planetChoices(zones: readonly Zone[]): PlanetChoice[] {
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** The planets in the order the service keeps them, or none for everywhere. */
-export const scopeFor = (planets: readonly string[]): { planets: string[] } | null => (planets.length ? { planets: [...new Set(planets)].sort() } : null);
 
 /** A card's badge: "Rori, Tatooine"; empty for everywhere, which every card would otherwise carry. */
 export const planetsBadge = (planets: readonly string[] | undefined): string => (planets ?? []).map(planetName).join(", ");
+
+// ---------------------------------------------------------------- who an entry is for (#496)
+
+/** The sides of the war, as the service keeps them (SIDES in packages/core/scope.ts). */
+export const SIDES = ["rebel", "imperial", "neutral"] as const;
+/** The levels a character can have (SCOPE_LEVEL_MIN and SCOPE_LEVEL_MAX). */
+export const LEVEL_MIN = 1;
+export const LEVEL_MAX = 90;
+
+/** The kinds that are for players at a time, and so take sides and levels (WHO_KINDS). */
+export const WHO_KINDS: readonly Kind[] = ["theme", "event", "arc"];
+export const takesWho = (kind: Kind): boolean => WHO_KINDS.includes(kind);
+
+/** A side for people: "Rebel", "Imperial", "Neutral". */
+export const sideName = (side: string): string => side.charAt(0).toUpperCase() + side.slice(1);
+
+/** The levels as the form holds them: either end may be left out (the lowest, the highest). */
+export interface FormLevels {
+  min?: number;
+  max?: number;
+}
+
+/** Who and where as the form sends it: the planets, and the sides and levels when the kind takes them. */
+export interface SentScope {
+  planets: string[];
+  sides?: string[];
+  levels?: FormLevels;
+}
+
+/**
+ * The scope the form sends for an entry of this kind: none for everyone, everywhere. `on`: "on these planets" was
+ * chosen. Sides and levels go only with a kind that takes them; every side, and every level, is none.
+ */
+export function scopeOf(kind: Kind, where: { on: boolean; planets: readonly string[]; sides?: readonly string[]; levels?: FormLevels }): SentScope | null {
+  if (kind === "place" || kind === "story") return null;
+  const planets = where.on ? [...new Set(where.planets)].sort() : [];
+  const sides = takesWho(kind) ? SIDES.filter((s) => where.sides?.includes(s)) : [];
+  const min = takesWho(kind) ? where.levels?.min : undefined;
+  const max = takesWho(kind) ? where.levels?.max : undefined;
+  const levels = min !== undefined || max !== undefined ? { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) } : undefined;
+  const someSides = sides.length > 0 && sides.length < SIDES.length;
+  if (!planets.length && !someSides && !levels) return null;
+  return { planets, ...(someSides ? { sides: [...sides] } : {}), ...(levels ? { levels } : {}) };
+}
+
+/** Levels in words: "levels 20 to 40", "level 20 and above", "up to level 40", "level 30"; the service's levelsWords. */
+export function levelsWords(levels: FormLevels): string {
+  const min = levels.min ?? LEVEL_MIN;
+  const max = levels.max ?? LEVEL_MAX;
+  if (min === max) return `level ${min}`;
+  if (max >= LEVEL_MAX) return `level ${min} and above`;
+  if (min <= LEVEL_MIN) return `up to level ${max}`;
+  return `levels ${min} to ${max}`;
+}
+
+/** A card's badge of who: "Rebel · levels 20 to 40"; empty for everyone, which every card would otherwise carry. */
+export function whoBadge(scope: { sides?: readonly string[]; levels?: FormLevels } | undefined): string {
+  const parts = [...(scope?.sides?.length ? [scope.sides.map(sideName).join(", ")] : []), ...(scope?.levels ? [levelsWords(scope.levels)] : [])];
+  return parts.join(" · ");
+}
+
+/** What is wrong with the levels as the form holds them, before the service is asked: the lowest above the highest. */
+export function levelsProblem(levels: FormLevels | undefined): string | undefined {
+  if (levels?.min !== undefined && levels.max !== undefined && levels.min > levels.max) return `The lowest level (${levels.min}) is above the highest (${levels.max}).`;
+  return undefined;
+}
+
+/**
+ * Why an entry of this kind with these details is for every character and takes no sides or levels, or undefined
+ * when it may name them: a server event that names a holiday (the game's holidays run for everyone) or counts
+ * attendance (its herald counts and pays whoever comes). The service refuses the same on save (content.ts).
+ */
+export function forEveryone(kind: Kind, data: string): string | undefined {
+  if (kind !== "event") return undefined;
+  if (namesHoliday(data)) return "The game's holidays run for every character, so an event that names one is for everyone.";
+  try {
+    const v = JSON.parse(data || "{}") as { attendance?: unknown };
+    if (typeof v.attendance === "object" && v.attendance !== null) return "Its herald counts every character who comes and pays each, so an event that counts attendance is for everyone.";
+  } catch {
+    // details that cannot be read say nothing of attendance
+  }
+  return undefined;
+}
+
+/** The Lore page's choices of who: every entry, those for every side only, or what a side is told (its own and every side's). */
+export function whoOptions(): Array<{ value: string; label: string }> {
+  return [{ value: "all", label: "All sides" }, { value: "everyone", label: "Every side only" }, ...SIDES.map((s) => ({ value: s, label: `Told to ${sideName(s)}` }))];
+}
 
 /** Whether an event's details name one of the game's holidays: those run on every planet. */
 export function namesHoliday(data: string): boolean {
