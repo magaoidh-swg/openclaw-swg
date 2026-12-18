@@ -54,9 +54,9 @@ FORM_TOOLS = frozenset(
 WITHHELD = frozenset({"draft"})
 # The kind a form names when it holds a headline of the news, not a lore entry.
 NEWS_FORM = "news"
-# How long a conversation in which every ask came from a form's box is kept after its last ask (#480): the box is
-# working memory, not a conversation a person opened (ONLY_FORM_ASKS in db.py). The page starts a new one well
-# before (apps/web/src/lib/form-ask.ts).
+# How long a conversation a form's box kept to itself is kept after its last ask (#480): it was the box's working
+# memory, not a conversation a person opened (ONLY_FORM_ASKS in db.py). No box makes one any more: an ask from a
+# form is a turn of the person's one conversation (#481), which is theirs and is never removed for its age.
 FORM_ASK_KEPT = timedelta(days=1)
 # How long a parked turn waits for the page's answer before it is ended and stored.
 FORM_WAIT_S = 120.0

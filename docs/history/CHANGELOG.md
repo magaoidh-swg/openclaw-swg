@@ -68,6 +68,119 @@ What is new:
   news source `theme`. `scripts/gen.mjs` reads the data fields from `dataFields()`, which holds every kind's.
 - **Glossary**: "Time (a theme's)", "In force (a theme)", "Switch on, switch off (a theme)", "Themes at once".
 
+### The Writer's panel on every page (#481, step 1)
+
+Read this before you update a running server: nothing is to be set and no store is migrated, and two things
+behave differently after the update.
+
+- **An ask from a form is now a turn of your one conversation**, so it is listed on the Studio page and kept like
+  any other. In 0.52.0 to 0.54.0 each form's box had a conversation to itself that the Studio page did not list and the
+  Studio removed after a day. Those are still not listed and still removed a day after their last ask; no new one
+  is made.
+- **A turn on a form is given the conversation so far** (the newest 40 messages, `STUDIO_HISTORY_LIMIT`). In a
+  long conversation each ask on a form, and each **Suggest**, uses more tokens than it did from a box that started
+  empty. **New conversation** in the panel begins a short one.
+
+What a person sees:
+
+- **Ask the Writer**, at the top of the menu on every page of a server that has the Studio, opens the Writer's
+  panel: your conversation with the Writer beside the page you are on, with the Studio page's thread (Markdown,
+  tool calls, the Writer's thinking folded) and its composer (what you are making, the model, its effort and
+  thinking).
+- It is **one conversation**, carried from page to page and kept when you close the panel or reload. The Studio
+  page shows the same one at full width with the list of your others, and the one you open there is the one the
+  panel goes on in. **New conversation** in the panel begins another; the Studio makes it with its first ask.
+- From 1280 pixels of width the panel stands beside the page; on a narrower window it lies over the page (the
+  whole screen at a phone's width) until you close it or press Escape. It is not on the Studio page.
+- **On a page with a form** of the Lore or the headline's form, the composer reads **This form**: the Writer sees
+  that form and fills it in, and a follow-up typed in the panel ("make it three phases") changes the same form.
+  A story's form is written by the model of **Writing a story** and an arc's by that of **Writing an arc**, as
+  before; when you leave the form, what you were making in the panel comes back.
+  The box **Describe what you want** on the form is a way to type into the panel. The lines under the box, with
+  **Undo** and **Undo all**, the mark **Set by the Writer** and **Suggest** with **Use** and **Dismiss** are as
+  before.
+- The Writer's words are no longer under the box: they are in the panel, drawn as every reply is. On a wide
+  window the panel opens beside the form when the box asks; on a narrow one the box offers **Read what the Writer
+  said**.
+- A **Suggest** is a turn of the same conversation and still runs on the model of **Suggesting a value for one
+  field** on the Settings page, whatever model the conversation chose.
+- A page's columns now follow the width of the page area, not of the window (the Lore form with its kind beside
+  it, the Agents, Approvals, Rules, Settings, Connect and setup pages): with the panel closed they are as before,
+  with it open beside the page they stack as on a narrower window.
+
+What does not change: the Writer saves nothing on a form and approves nothing; every value it sets goes through
+the form's rules and the check that saves nothing; every model call is on the Model use page under its job.
+
+What is not built yet (the later steps of #481): the Writer is not told which page is open or what is on it, it
+has tools only for the forms it had, and a page cannot offer tools of its own. Which conversation a panel talks
+in is kept by the browser only: another browser starts with none and opens one from the Studio page.
+
+- **Ask the Writer** is in the Glossary, and **Describe what you want** and **Suggest** say where the answer is.
+
+### Who and where: an entry says which sides and levels it is for, and the service holds them (#496)
+
+A theme, a server event and an arc can say which sides of the war (Rebel, Imperial, Neutral; a character on leave
+counts as neutral) and which levels (1 to 90) they are for, beside the planets they apply on. The service holds it,
+not the agents: an entry is told only to a character the game reports on those sides and levels, and an arc's
+ledger refuses any other character. No store migration, no game change, no new bridge verb, no new setting.
+
+**Read this before you update a running server.**
+
+- **Nothing changes for the lore you have.** No entry has a side or levels until a person gives it some, and an
+  entry with none is told and listed exactly as before: no line disappears from what an agent is told, and
+  `situation`, `lore` and the Lore page read as they did. Only once some entry names a side or levels does the
+  heading of `situation`'s IN FORCE say who the list was made for.
+- **An arc that has a line of who it is for (`data.audience`) keeps it**, and it is told as written, as before
+  (`[only for: …]` in `lore` and `situation`, `FOR:` in `arc action=read`, "For:" on the arc's page). Nothing holds
+  it. No form or tool offers the line any more: the Lore editor shows it with "Take the line out", and the Writer's
+  `set_fields` and the agents' `draft` describe sides and levels instead. An agent may still save `data.audience`
+  on a draft (the kind still has the field), but is told not to.
+- **The Writer's `set_fields` takes `sides` and `levels`, and no longer `audience`**; its Suggest button is gone
+  from the arc's line. The form read back to the Writer says `sides` and `levels` for a theme, an event and an arc.
+
+What changes:
+
+- **Who and where on the Lore editor.** "Where it applies" becomes "Who and where" for a theme, an event and an
+  arc: the planets, then Rebel, Imperial and Neutral ticked, then a lowest and a highest level picked from 1 to 90.
+  None ticked is every side and every level. An event that names a holiday or counts attendance is for everyone,
+  and the form says so. Each card of the Lore list carries a badge ("Rebel · levels 20 to 40"), the list has a
+  filter by side beside the one by planet (`GET /api/content?side=`), and the arc's page says who it is for.
+- **`situation`** leaves out of IN FORCE a theme, a server event, a running arc or a coming arc whose sides or
+  levels the character is outside of, as it leaves out another planet's. The side and the level are read from the
+  report the bridge already sends (`faction:` and `profession: …, level N` under CHARACTER). A word the report
+  does not give is not known: nothing is hidden by it, and the heading says which.
+- **`lore`** ends each line with who and where it is for, such as `[tatooine; side rebel; levels 20 to 40]`;
+  `lore id=` and the `draft` reply say `applies on tatooine, to side rebel; levels 20 to 40`.
+- **An arc's ledger.** `arc action=credit`, `arc action=count` with a player, and `chronicle arc=` (whose quest
+  puts the character in the ledger when finished) ask the game the character's side and level (the bridge's
+  `inspect`) when the arc names sides or levels. A character outside them is refused with the arc's sides and
+  levels in the sentence, and nothing is written. When the game cannot say (the character is offline, or the game
+  does not answer), the call waits for a person on the Approvals page: it is never taken for a yes or a no. An
+  arc for everyone asks the game nothing, as before.
+- **The agents' `draft`** takes `sides` and `levels` beside `planets` (left out on a rewrite: kept as it was; `[]`
+  or `{}`: everyone). A kind other than a theme, an event and an arc is refused them, by name.
+- **An entry's history** names a change of who: `edited (who: everyone to side rebel)`.
+- **A character's voice** is told a theme that names sides or levels with who it is for: WHAT EVERYONE KNOWS is one
+  text for everyone on a planet, so nothing is hidden there.
+
+### The domain model places six of the game's own systems (#487)
+
+- `docs/design/domain.md` gains decision D6: where six game systems that the content does not drive yet belong
+  in the model, each with what it would add, what a player sees, what is left when the game master is off, and
+  what its spike must still show. A set piece (#398) is a world change of kind `theater`; a treasure map (#400) a
+  reward of kind `treasure_map` whose tier the service picks from the character's level; the conversation window
+  (#397) a cast entry's greeting and topics, written and approved by a person; the countdown bar (#396) the last
+  hour of a phase that ends by `days`, behind a setting; NewsNet's call-out (#395) and its fallback (#394) the
+  headline's edition. None is a new kind or record. Nothing is built: documents only.
+- The game map draws the six in a new view, `domain_game_systems`, and says the edition is not saved by decision.
+- A note on the engine's theaters: made at height zero, and only objects that snap to the terrain are lifted
+  (`docs/knowledge/a-theater-is-made-at-height-zero.md`).
+- Three of the spikes were run on a test stack and their results are in the model and two notes: the countdown
+  bar draws our own prompt and the seconds left, counts by itself, has no title and stays at zero until the server
+  closes it (`docs/knowledge/the-countdown-bar-takes-our-text.md`); the crashed X-wing set piece, placed from a
+  script with no self, stood on the ground and went whole with its master; a NewsNet terminal's own bark shows
+  nothing, and its fly text is still to be seen.
+
 ## Server 0.55.0
 
 **The lore keeps to its fields and its time.** A save refuses a field a lore entry's kind does not have, and the

@@ -18,11 +18,22 @@ you stage inside it are what players meet.
 
 ## Who an arc is for
 
-An arc is for everyone on the server unless it says otherwise. `arc action=read` has a line
-`FOR:`, and the arc's line in `situation` carries `[only for: …]` when it names someone: a
-faction, a planet or several, a guild, a few characters. Stage such an arc only for a character it
-fits, and say nothing of it to the others. A story for one character alone is not an arc: it is a
-playable story (`story action=start`) or a story you open for them.
+An arc is for everyone on the server unless it names sides (`rebel`, `imperial`, `neutral`; a
+character on leave counts as neutral) or levels. The service holds that, not you:
+
+- `situation` lists a running arc only for a character it is for, by the side and level the game
+  reports. An arc you do not see there is not for that character: say nothing of it to them.
+- `arc action=read` has a line `FOR:`, and every line of `lore` ends with who and where it is
+  for, such as `[tatooine; side rebel; levels 20 to 40]`.
+- `arc action=count` with a player, `action=credit`, and `chronicle` with `arc=` refuse a
+  character the arc is not for, with the reason. When the game cannot say (the character is
+  offline), the call waits for a person.
+- When `situation` could not read the character's side or level, its heading says so and nothing
+  is left out: read the end of each line before you stage anything.
+
+An arc written before sides and levels may carry a free line, shown as `[only for: …]`: nothing
+holds it, so stage such an arc only for a character it fits. A story for one character alone is
+not an arc: it is a playable story (`story action=start`) or a story you open for them.
 
 ## What is coming
 
@@ -166,11 +177,12 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 ## Drafting an arc
 
 `draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
-`data.audience` (one line saying who it is for, when it is not for everyone) and
 `data.phases`: a list of `{title, text, days?, count?, counts?, rewards?, world?}` in order. `rewards` is
 what everyone who took part in the phase is paid when it ends: up to five of
 `{kind: static_item|credits|xp|buff, name, count}`, with names from `catalog`. Keep them
-modest and in scale with the players' level: they are paid to everyone in the ledger. It is a draft until a
+modest and in scale with the players' level: they are paid to everyone in the ledger. Who it is for
+goes beside `planets`, never into the text: `sides` (`["rebel"]`) and `levels`
+(`{"min": 20, "max": 40}`), left out for everyone. It is a draft until a
 person approves it; then the owner starts it.
 
 ```json

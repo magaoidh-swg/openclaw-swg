@@ -23,6 +23,7 @@ export const HELD: readonly Held[] = [
   { what: "Stopping or restarting the game server", kind: "held", tools: ["restart"], says: ["stops the whole galaxy"] },
   { what: "A world change inside a running arc's phase", kind: "risky", tools: ["world"], says: ["a world change is seen by every player there"] },
   { what: "A line in an arc's ledger for a character the game reported nothing about", kind: "risky", tools: ["arc"], says: ["would be put in the ledger of"] },
+  { what: "A line in the ledger of an arc that is for some sides or levels, for a character whose side or level the game could not say", kind: "risky", tools: ["arc", "chronicle"], says: ["the game could not say"] },
   { what: "A support ticket's plan, as one approval for all its calls", kind: "risky", tools: ["ticket"], says: ["the plan of support ticket"] },
 ];
 

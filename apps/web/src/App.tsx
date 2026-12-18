@@ -11,6 +11,8 @@ import { LiveProvider, useLive } from "@/lib/live";
 import { ServerProvider, useAccess, useServer, useTester } from "@/lib/server";
 import { Page } from "@/components/rows";
 import { AgainProvider } from "@/components/password-again";
+import { WriterButton, WriterPanel } from "@/components/writer-panel";
+import { WriterProvider } from "@/components/writer-provider";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
 import { aboutFor, movedTo, RECORDS } from "@/lib/nav";
@@ -161,6 +163,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
             ● {connected ? "live" : "offline"}
           </span>
         </div>
+        <WriterButton />
         <nav className="flex flex-wrap gap-x-8 gap-y-3 text-sm md:flex-col md:gap-4" aria-label="Pages">
           {navFor(NAV, server).map((group) => (
             <div key={group.group} className="flex flex-col gap-1">
@@ -196,7 +199,9 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           </div>
         ) : null}
       </aside>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* The page area is a container: a page's columns follow its width, not the window's, so that they stay right
+          when the Writer's panel stands beside it (#481). */}
+      <main className="@container/main flex min-h-0 min-w-0 flex-1 flex-col">
         <ForThisServer>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -255,6 +260,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
         </Routes>
         </ForThisServer>
       </main>
+      <WriterPanel />
     </div>
   );
 }
@@ -284,7 +290,9 @@ export default function App() {
           <LiveProvider>
             <ServerProvider>
               <AgainProvider>
-                <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+                <WriterProvider>
+                  <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+                </WriterProvider>
               </AgainProvider>
             </ServerProvider>
           </LiveProvider>

@@ -121,7 +121,7 @@ const fieldTable = (rows) => [...FIELD_HEAD, ...rows].join("\n");
  */
 export async function domainFieldBlocks() {
   const { build } = await import("esbuild");
-  const contents = ['export { dataFields, formDefinition, KIND_DATA_FIELDS } from "./packages/core/content-form.ts";', 'export { PLAN_FIELDS } from "./packages/core/plan.ts";', 'export { SCOPED_KINDS } from "./packages/core/scope.ts";'].join("\n");
+  const contents = ['export { dataFields, formDefinition, KIND_DATA_FIELDS } from "./packages/core/content-form.ts";', 'export { PLAN_FIELDS } from "./packages/core/plan.ts";', 'export { SCOPED_KINDS, WHO_KINDS } from "./packages/core/scope.ts";'].join("\n");
   const out = await build({ stdin: { contents, resolveDir: process.cwd(), loader: "ts" }, bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
   const core = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
   const form = core.formDefinition();
@@ -134,7 +134,8 @@ export async function domainFieldBlocks() {
   const blocks = {};
   blocks.entry = fieldTable(fieldRows({ ...form.schema.common, ...form.schema.placing }, ENTRY_REQUIRED, shapes));
   for (const kind of form.kinds) {
-    const where = core.SCOPED_KINDS.includes(kind) ? "Takes `planets` (where it applies)." : "Takes no `planets`: its planets are those its own fields name.";
+    const who = core.WHO_KINDS.includes(kind) ? ", and `sides` and `levels` (who it is for)" : "";
+    const where = core.SCOPED_KINDS.includes(kind) ? `Takes \`planets\` (where it applies)${who}.` : "Takes no `planets`: its planets are those its own fields name.";
     if (kind === "story") {
       const parts = Object.entries(core.PLAN_FIELDS).map(([part, fields]) => `| ${part} | ${fields.map((f) => `\`${f}\``).join(", ")} |`);
       blocks[kind] = [where, "", "Every field `data` may hold, part by part. A field that is not listed is refused.", "", "| Part | Its fields |", "|---|---|", ...parts].join("\n");

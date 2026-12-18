@@ -52,6 +52,8 @@ export const CONTENT_FORM = {
   },
   "more": {
     "planets": 12,
+    "levelMin": 1,
+    "levelMax": 90,
     "respawnMin": 30,
     "respawnMax": 3600,
     "attendanceMinutes": 240,
@@ -78,6 +80,11 @@ export const CONTENT_FORM = {
     "sides": [
       "imperial",
       "rebel"
+    ],
+    "whoSides": [
+      "rebel",
+      "imperial",
+      "neutral"
     ],
     "weathers": [
       "clear",
@@ -248,6 +255,38 @@ export const CONTENT_FORM = {
           "description": "A planet, as the game names it: tatooine."
         },
         "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+      },
+      "sides": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "type": "string",
+          "enum": [
+            "rebel",
+            "imperial",
+            "neutral"
+          ]
+        },
+        "description": "A theme, a server event or an arc: the sides it is for, such as [\"rebel\"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+      },
+      "levels": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "min": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "The lowest level it is for. Left out: 1."
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "The highest level it is for. Left out: 90."
+          }
+        },
+        "description": "A theme, a server event or an arc: the levels it is for, such as {\"min\": 20, \"max\": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
       }
     },
     "arc": {
@@ -590,7 +629,7 @@ export const CONTENT_FORM = {
         "type": "string",
         "minLength": 1,
         "maxLength": 200,
-        "description": "An arc: who it is for, one line of up to 200 characters."
+        "description": "An arc: a line of who it is for, up to 200 characters, kept from before an entry said its sides and levels (#496). It is told as written and holds nobody; no form offers it. Say who an arc is for with sides and levels."
       },
       "schedule": {
         "type": "object",

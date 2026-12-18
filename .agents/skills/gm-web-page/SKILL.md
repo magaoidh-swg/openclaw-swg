@@ -314,8 +314,9 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
     only choice and the value's schema taken from `set_fields` for the kind. One tool whose value
     depended on the field could not be described to a model in one schema.
   - A request with a job and tools of its own goes through the box (`Writer.ask(text, own)` from
-    `DescribeBox`'s `onWriter`), in the same conversation: the body's `job` and the tools are read
-    at each request from a ref, and the next ordinary ask puts the form's own back. A new field
+    `DescribeBox`'s `onWriter`, which is `useWriter().ask`), in the same conversation: its job and
+    its tools belong to the ask they were made with for every request of that turn (`askLine` in
+    `apps/web/src/lib/writer-panel.ts`), and the next ordinary ask has the form's own. A new field
     gets the button by its name in `SUGGESTED`, a `SuggestButton` beside its label and a
     `Suggested` under it; both draw nothing where the form offers none (no Studio, another kind).
   - A context and its hook live in `lib/` (`suggesting.ts`, `writer-marks.ts`), the components in
@@ -376,14 +377,14 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 ## The chat's thread and its composer
 
 The Studio's chat is `Thread` (`apps/web/src/components/thread.aui.tsx`, assistant-ui's own file from its
-registry: change as little of it as a page needs). #481's panel uses the same thread, so what a page adds to
-it must work in a narrow one.
+registry: change as little of it as a page needs). The Writer's panel and the Studio page draw the same one,
+`WriterThread` (`apps/web/src/components/writer-thread.tsx`), so what is added to it must work in a narrow
+one (24rem).
 
 - **A page's own parts go into the thread's slots**, `components` of `<Thread>`: `Welcome` (an empty
   conversation), `ComposerExtra` (the composer's bottom row, beside the attach button), `ComposerEnd` (the same
-  row, before the send button) and `ComposerNote` (a line under the composer). A slot takes no arguments: the
-  page puts a context around `<Thread>` and the slot's component reads it (`ComposingContext` in
-  `apps/web/src/pages/studio.tsx`). The object given as `components` is a constant of the module: a new object
+  row, before the send button) and `ComposerNote` (a line under the composer). A slot takes no arguments: it
+  reads a context (`useWriter()` in `apps/web/src/lib/writer.ts`). The object given as `components` is a constant of the module: a new object
   at each render mounts every slot again, and a menu that was open closes.
 - **The composer's row holds one small control for each thing, never a row of selects** (#483). A thing with one
   choice is a select with no border of its own (`MakingSelect` in `apps/web/src/components/composer-choice.tsx`);
@@ -406,6 +407,64 @@ it must work in a narrow one.
   content (`min-h-…`) that room grows the box, which grows the room: at 390 pixels the Studio page grew by 3,000
   pixels a second from the second message on. A browser driver shows it as a button that is "not stable" for the
   whole wait, and `offsetHeight` of the section read twice shows it at once.
+
+## The Writer's panel: one runtime above the pages
+
+There is one assistant-ui runtime in the application, in `WriterProvider`
+(`apps/web/src/components/writer-provider.tsx`, around `Shell` in `App.tsx`), and one conversation in it
+(#481). `WriterPanel` and the Studio page draw it; a page reads and drives it with `useWriter()`
+(`apps/web/src/lib/writer.ts`). The rules without React are `apps/web/src/lib/writer-panel.ts`.
+
+- **Never give a page a runtime of its own** (`useDataStreamRuntime` in a component of a page). That is what
+  #478 and #480 came from: a second thread drawn by hand, and a conversation nobody listed. A page that wants
+  the Writer to do something asks through `useWriter().ask(text)`.
+- **A form lends the conversation its tools while it is open**: `attach(() => form, at)` when it mounts,
+  `.at(…)` when its kind, entry or job changes, `.detach()` when it goes (`Box` in `describe-box.tsx`). The
+  provider reads the form at each request, so the getter must read the form's store, not a value of a render.
+  A turn that holds a form's tools is stopped when that form goes: its tool calls would set fields of a form
+  nobody sees.
+- **What the page posts is made in the runtime's `body`**, which may be an async function and is called for
+  each request of a turn: the conversation is created there, at the first ask (`studio.create`), so that
+  opening the panel makes nothing. assistant-ui reads the tools (`registerModelContextProvider`) before it
+  calls `body`, and it reads them whenever a component asks for the model context, in a render too: anything
+  with an effect (a form's `onAsk`, clearing the problem line) belongs in `body`.
+- **`thread.isRunning` stays true between the requests of one turn**, so it is the one "the Writer is at work"
+  for a turn with twenty form tool calls. Read it with `useSyncExternalStore(runtime.thread.subscribe, …)`
+  above the thread, where `useThread` has no provider yet.
+- **A conversation is put into the runtime with `runtime.thread.reset(messages)`** (`toThread` in
+  `apps/web/src/lib/stored-thread.ts` makes them from the Studio's stored ones), after `cancelRun()` if a turn
+  runs. A read that answers late must not replace a newer one: count the reads and drop the stale answer.
+- **What the browser keeps is one key** (`gm.writer-panel`: open or not, and the conversation's id), read
+  through `keptFrom`, which takes nothing that is not that shape. Nothing about the panel is stored on a server.
+- **The panel pushes the page aside from 1280 pixels, so a page's columns follow the page area, not the
+  window.** `<main>` is a container (`@container/main`), and a page's own layout classes are
+  `@min-[49rem]/main:` where they would be `lg:` and `@min-[65rem]/main:` where they would be `xl:`. Those are
+  the window's 1024 and 1280 pixels less the menu (13rem) and less 2rem: the page area is narrower than the
+  window by the menu **and by the window's scrollbar** (15 to 17 pixels on Windows, none on a phone or a Mac),
+  and a container is measured without it, so a class at exactly 51rem would stack the Rules page's four cards
+  on a 1280 pixel window that showed them in a row. Nothing moves while the panel is closed. `sm:` and `md:` stay: under
+  1280 pixels the panel lies over the page. A dialog, a sheet and a popover are drawn outside `<main>`: inside
+  them a container class of `main` never applies, so keep the window's classes there.
+- **The composer takes the keyboard when a turn starts** (assistant-ui's `unstable_focusOnRunStart`, on by
+  default). In the panel a turn also starts outside the thread, from a form's box or **Suggest**, and the
+  person must stay where they pressed: the panel's thread has it off (`focusOnRunStart` of `Thread`), and
+  `reveal()` opens the panel without giving it the keyboard.
+- **Escape closes the panel only where it lies over the page**, and only an Escape nothing in it took first: a
+  Radix menu that closes and the composer stopping a turn (`cancelOnEscape`) both call `preventDefault` from a
+  listener on the document, which runs before React's `onKeyDown` on the panel, so `e.defaultPrevented` tells them
+  apart. Closed by the person, the keyboard goes back to **Ask the Writer** (`#writer-button`).
+- **With the scripted model the thread may not scroll to a new ask** in a long conversation: the newest ask
+  stays at the bottom edge with the arrow down over it. It is the trial's model, not the page: the thread
+  scrolls the ask to the top over some 300 ms, the **Reasoning** block locks the scroll for 200 ms while it
+  opens (`useScrollLock`), and a model that streams its first thought within that time freezes the scroll
+  where it is. With 0.9 seconds before each answer (a hosted model takes longer) the ask is at the top every
+  time. To see it in a trial, put `await asyncio.sleep(0.9)` at the start of `ScriptedModel.stream` in your
+  copy of `apps/studio/tests/form_trial.py`.
+- **A route change is not instant in a browser test**: after a click on a link of the menu, the page you
+  left is still there for a moment, with its box. Wait for something only the new page has before you type.
+- **In a browser test** the box and its field share a label: `getByRole("textbox", { name: "Describe what you
+  want" })` is the field, and the panel is `#writer-panel` (`getByRole("complementary", { name: "The Writer"
+  })`). The panel's own composer is the textbox inside it.
 
 ## Trying it in a browser
 

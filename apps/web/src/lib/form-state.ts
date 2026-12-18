@@ -23,12 +23,18 @@ import type { ArcOutcome, ArcPhase } from "./arc-fields";
 import { dataOf, detailsOf, type Details } from "./form-changes";
 import type { FormDraft } from "./lore-form";
 import { isRecord, tidy } from "./schema";
-import { scopeFor, takesScope } from "./scope";
+import { levelsWords, scopeOf, takesScope, takesWho, type FormLevels } from "./scope";
 
-/** Where an entry applies, as the form holds it: `on` when the person chose "on these planets"; none ticked is everywhere. */
+/**
+ * Who and where an entry is for, as the form holds it (#197, #496): `on` when the person chose "on these planets";
+ * none ticked is everywhere. Sides and levels, on a kind that takes them: none ticked is every side, and a level
+ * left out is the lowest or the highest.
+ */
 export interface Where {
   on: boolean;
   planets: string[];
+  sides?: string[];
+  levels?: FormLevels;
 }
 
 /** A lore entry as its form holds it. */
@@ -46,7 +52,7 @@ export const fromLocal = (local: string): string | undefined => (local ? new Dat
 /** The form as a save, or the check that saves nothing, is sent it. Throws when an arc's details cannot be read. */
 export function entryOf(draft: LoreDraft, id?: string) {
   const data = draft.kind === "arc" ? (draft.data.trim() ? (JSON.parse(draft.data) as unknown) : undefined) : tidy(detailsOf(draft.data));
-  const scope = draft.kind === "place" || draft.kind === "story" || !draft.where.on ? null : scopeFor(draft.where.planets);
+  const scope = scopeOf(draft.kind, draft.where);
   return { id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends), scope };
 }
 
@@ -375,6 +381,10 @@ function questLines(quest: unknown, i: number): string[] {
 export function readBack(draft: LoreDraft): Record<string, string> {
   const out: Record<string, string> = { title: words(draft.title), summary: words(draft.summary), text: words(draft.text) };
   if (takesScope(draft.kind)) out.planets = draft.where.on && draft.where.planets.length ? draft.where.planets.join(", ") : "(everywhere)";
+  if (takesWho(draft.kind)) {
+    out.sides = draft.where.sides?.length ? draft.where.sides.join(", ") : "(every side)";
+    out.levels = draft.where.levels && (draft.where.levels.min !== undefined || draft.where.levels.max !== undefined) ? levelsWords(draft.where.levels) : "(every level)";
+  }
   const details = detailsOf(draft.data);
   if (draft.kind === "event" || draft.kind === "theme" || (draft.kind === "arc" && !isRecord(details.pattern))) {
     out.starts = fromLocal(draft.starts) ?? "(none)";

@@ -7,7 +7,7 @@ import { DataList } from "@/components/data-table";
 import { Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
-import { outsidePlanets, planetsBadge, whereOptions } from "@/lib/scope";
+import { forEveryone, levelsProblem, outsidePlanets, planetsBadge, takesWho, whereOptions, whoBadge, whoOptions } from "@/lib/scope";
 import { Group } from "@/components/schema-form";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
@@ -21,7 +21,6 @@ import { notSuggestedAnswer, suggestAsk, suggestedAnswer, suggestedFields, sugge
 import type { Suggesting } from "@/lib/suggesting";
 import { WriterMark, WriterMarks } from "@/components/writer-mark";
 import { useWriterSet } from "@/lib/writer-marks";
-import { CONTENT_FORM } from "@/lib/content-form.generated";
 import { arcTool, arcTools } from "@/lib/arc-tools";
 import { setStory, setStoryTool, STORY_FIELDS } from "@/lib/story-tools";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
@@ -66,10 +65,11 @@ export function LorePage() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "all";
   const where = params.get("planet") ?? "all";
+  const side = params.get("side") ?? "all";
   const { planets } = usePlanets();
-  const query = new URLSearchParams({ ...(state === "all" ? {} : { state }), ...(where === "all" ? {} : { planet: where }) }).toString();
+  const query = new URLSearchParams({ ...(state === "all" ? {} : { state }), ...(where === "all" ? {} : { planet: where }), ...(side === "all" ? {} : { side }) }).toString();
   const content = useLoad(() => api.get<Content[]>(`content${query ? `?${query}` : ""}`), [query]);
-  const choose = (key: "state" | "planet", value: string) => {
+  const choose = (key: "state" | "planet" | "side", value: string) => {
     const next = new URLSearchParams(params);
     if (value === "all") next.delete(key);
     else next.set(key, value);
@@ -88,6 +88,18 @@ export function LorePage() {
             </SelectTrigger>
             <SelectContent>
               {whereOptions(planets ?? []).map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={side} onValueChange={(v) => choose("side", v)}>
+            <SelectTrigger className="w-40" aria-label="Which sides">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {whoOptions().map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -121,7 +133,7 @@ export function LorePage() {
       <Loading of={content}>
         {(rows) => (
           <>
-            {state === "all" && where === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
+            {state === "all" && where === "all" && side === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
             <DataList
               // by kind, in the order the kinds are explained: a page of the list is whole sections, or the part of one that fits
               rows={[...rows].sort((x, y) => CONTENT_KINDS.indexOf(x.kind) - CONTENT_KINDS.indexOf(y.kind))}
@@ -152,6 +164,7 @@ export function LorePage() {
                               </CardHeader>
                               <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                 {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
+                                {whoBadge(c.scope) ? <Badge variant="secondary">{whoBadge(c.scope)}</Badge> : null}
                                 <Badge variant="outline">written by {authorWord(c.author)}</Badge>
                                 {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}{(c.kind === "event" || c.kind === "theme") && repeatsYearly(c.data) ? ", every year" : ""}</span> : null}
                                 {c.when ? <Badge variant="outline">{c.when}</Badge> : null}
@@ -608,7 +621,7 @@ function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: 
 function KindCard({ kind }: { kind: ContentKind }) {
   const words = KINDS[kind];
   return (
-    <Card className="lg:sticky lg:top-4 lg:order-last">
+    <Card className="@min-[49rem]/main:sticky @min-[49rem]/main:top-4 @min-[49rem]/main:order-last">
       <CardHeader>
         <CardTitle className="text-base first-letter:uppercase">{words.label}</CardTitle>
       </CardHeader>
@@ -651,7 +664,9 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const problems = formProblems(draft);
   // one list under the save button: the form's own fields by their labels, then an arc's fields with the reason (lib/arc-form.ts)
   const arcNeeded = useArcNeeded(draft);
-  const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded];
+  // who it is for (#496): levels that cross, or sides and levels on an event that is for everyone, are refused on save
+  const whoNeeded = takesWho(draft.kind) ? [...(levelsProblem(draft.where.levels) ? ["Which levels: the lowest is above the highest"] : []), ...(forEveryone(draft.kind, draft.data) && (draft.where.sides?.length || draft.where.levels?.min !== undefined || draft.where.levels?.max !== undefined) ? ["Who and where: this event is for everyone"] : [])] : [];
+  const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded, ...whoNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
   // what the Writer may choose from on this server, when the game listed it: its planets, and for an arc its war regions and resource classes
   const { planets } = usePlanets();
@@ -754,12 +769,14 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   return (
     <WriterMarks marks={marks}>
     <SuggestingFields value={suggesting}>
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
       <KindCard kind={draft.kind} />
       <Card>
         <CardContent className="flex flex-col gap-4">
           <DescribeBox
-            form={() => ({ kind: store.getState().draft.kind, entry: id, fields: readBack(store.getState().draft) })}
+            kind={draft.kind}
+            entry={id}
+            fields={() => readBack(store.getState().draft)}
             job={draft.kind === "story" ? "story" : draft.kind === "arc" ? "arc" : "chat"}
             tools={tools}
             run={writerRuns}
@@ -769,7 +786,6 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
             onUndoAll={() => store.getState().undoTurn()}
             placeholder={id ? "What should change. For example: shorten the summary, and say the Hutts already know." : "What the entry is about, in a sentence or two. For example: a spice shortage on Tatooine, smugglers profit, the Hutts are nervous."}
             after="save it yourself"
-            title={id ? "Changing a lore entry" : "Filling in a lore entry"}
             onWriter={setWriter}
             onBusy={onBusy}
           />
@@ -882,22 +898,21 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
           ) : null}
           {draft.kind === "arc" ? (
             <>
-              <div className="flex flex-col gap-1.5">
-                <span className="flex items-baseline gap-2">
-                  <Label htmlFor="audience">Who it is for (optional)</Label>
-                  <WriterMark part="data.audience" />
-                  <SuggestButton field="audience" label="Who it is for" />
-                </span>
-                <Input
-                  id="audience"
-                  maxLength={CONTENT_FORM.limits.audience}
-                  placeholder="Rebel characters on Tatooine"
-                  value={typeof detailsOf(draft.data).audience === "string" ? (detailsOf(draft.data).audience as string) : ""}
-                  onChange={(e) => set("data", dataOf(audienceSet(detailsOf(draft.data), e.target.value)))}
-                />
-                <Suggested field="audience" label="Who it is for" />
-                <p className="text-xs text-muted-foreground">Empty: everyone. Agents are told it; this application does not check it.</p>
-              </div>
+              {typeof detailsOf(draft.data).audience === "string" && detailsOf(draft.data).audience ? (
+                <div role="note" aria-label="A line of who it is for" className="flex flex-col gap-1.5 rounded-md border border-dashed p-3">
+                  <span className="flex items-baseline gap-2 text-sm font-medium">
+                    A line of who it is for, kept from before
+                    <WriterMark part="data.audience" />
+                  </span>
+                  <p className="text-sm">&ldquo;{detailsOf(draft.data).audience as string}&rdquo;</p>
+                  <p className="text-xs text-muted-foreground">Agents are told this line as written, and nothing holds it. Replace this line with who and where: tick the sides and pick the levels above, then take the line out.</p>
+                  <div>
+                    <Button type="button" variant="outline" size="sm" onClick={() => set("data", dataOf(audienceSet(detailsOf(draft.data), "")))}>
+                      Take the line out
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               <PatternEditor data={draft.data} title={draft.title} summary={draft.summary} onChange={(data) => set("data", data)} />
               <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
               {isRecord(detailsOf(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
@@ -1151,7 +1166,7 @@ export function LoreItemPage() {
           }
           hint={
             <>
-              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""} · version {c.version} · written by {authorWord(c.author)} · updated {ago(c.updated)}
+              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""}{whoBadge(c.scope) ? ` · ${whoBadge(c.scope)}` : ""} · version {c.version} · written by {authorWord(c.author)} · updated {ago(c.updated)}
             </>
           }
           actions={
@@ -1209,7 +1224,7 @@ export function LoreItemPage() {
               </Card>
             </Section>
           ) : null}
-          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [] } }} onSaved={() => detail.reload()} />
+          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
           <Section title="History">
             <Card>
               <CardContent className="flex flex-col divide-y text-sm">

@@ -81,7 +81,7 @@ export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesVi
   const { save, busy } = useSave(onSaved);
   const v = useShownSwitches()(all);
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2 @min-[65rem]/main:grid-cols-4">
       {v.rulesets.map((r) => {
         const current = v.ruleset === r.id;
         const lines = profileLines(v, r);
@@ -93,7 +93,7 @@ export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesVi
                 {r.label}
                 {current ? <Badge>This server</Badge> : null}
               </CardTitle>
-              <CardDescription className="xl:min-h-10">{r.means}</CardDescription>
+              <CardDescription className="@min-[65rem]/main:min-h-10">{r.means}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col gap-3">
               {lines.length ? <Lines lines={lines} /> : null}

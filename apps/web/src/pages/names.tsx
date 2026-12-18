@@ -172,7 +172,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
             ))}
           </fieldset>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 @min-[49rem]/main:grid-cols-3">
           {LIMIT_WORDS.map((l) => (
             <div key={l.key} className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-${l.key}`}>{l.label}</Label>

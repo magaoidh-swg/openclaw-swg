@@ -510,7 +510,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
           </ul>
         </Group>
       ) : null}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-2">
         <Group title="What it may do">
           {mode ? (
             <Part title="Acts on">
@@ -577,7 +577,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
           ) : null}
         </Group>
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-2">
         {inside || role === "author" ? (
           <Group
             title={role === "author" ? "Models" : "Model"}

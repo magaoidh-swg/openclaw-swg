@@ -172,7 +172,8 @@ export function ArcPage() {
             }
           >
             <p className="text-sm">{a.arc.summary}</p>
-            <p className="text-sm text-muted-foreground">For: {a.audience ?? "everyone on the server"}</p>
+            {/* who it is for as the service holds it (#496); a line kept from before is told as written */}
+            <p className="text-sm text-muted-foreground">For: {a.who ? `${a.who}${a.audience ? `. As written before: ${a.audience}` : ""}` : (a.audience ?? "everyone on the server")}</p>
             {a.run ? <p className="text-sm font-medium">{endedWords(a.run, a.outcomes) ?? a.standing}</p> : null}
             {a.outcomes.length ? (
               <p className="text-sm text-muted-foreground">

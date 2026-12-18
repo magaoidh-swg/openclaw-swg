@@ -152,7 +152,7 @@ export const KINDS: Record<ContentKind, KindWords> = {
   arc: {
     label: "arc",
     what: "A shared state of the world for many players, in phases over days or weeks. Every story is written inside the phase that runs.",
-    reaches: "Everyone on its planets meets what a phase places, and reads its headlines. A quest or a scene inside it reaches only the one character an agent stages it for.",
+    reaches: "Everyone on its planets meets what a phase places, and reads its headlines. A quest or a scene inside it reaches only the one character an agent stages it for. Only its sides and levels are told of it and paid by it.",
     carriedBy: "World changes (characters, objects, creatures, weather, a push on the war) and headlines. The arc itself puts no quest into anyone's journal.",
     sees: "What the running phase placed in the world; a headline when the arc starts, when a count passes half and when a phase ends; their own part when an agent stages one; the phase's rewards if they took part.",
     example: {

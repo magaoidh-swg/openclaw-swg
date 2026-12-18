@@ -304,7 +304,7 @@ export function ApprovalsPage() {
       </Section>
       {waits.length || runs.length ? (
         <>
-          <div className="grid items-start gap-6 lg:grid-cols-2">
+          <div className="grid items-start gap-6 @min-[49rem]/main:grid-cols-2">
             {waits.length ? (
               <Section title="Waits for a person">
                 <Marked groups={waits} mark="waits" />

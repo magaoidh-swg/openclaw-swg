@@ -411,7 +411,7 @@ export function SettingsPage() {
             <p className="text-sm text-muted-foreground">
               A hosted model with an API key is the recommended set-up: Claude first, xAI when only its key is set. A key is stored encrypted and never shown again. A subscription (Claude, ChatGPT, Grok) cannot be used instead of a key. A model on your own machine can be used, and is marked on each job it is known to be too small for.
             </p>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3 @min-[49rem]/main:grid-cols-2">
               {settings.providers.map((provider) => (
                 <ProviderCard key={`${provider.id}-${provider.has_key}-${provider.key_hint}-${provider.base_url}`} provider={provider} onSaved={setSettings} />
               ))}
