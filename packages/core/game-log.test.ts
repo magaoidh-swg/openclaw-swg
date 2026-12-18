@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENT, FIXTURE_TEAM, GOD_MINUTE, GOD_MODE, ROTATED, SECRETS } from "./game-log.fixture.ts";
+import { CHRONICLES, CURRENT, FIXTURE_TEAM, GOD_MINUTE, GOD_MODE, ROTATED, SECRETS } from "./game-log.fixture.ts";
 import { CLIENT_HOUSEKEEPING, cleanText, fileFor, LOG_FILES_SH, loggedStation, logTargets, parseLogChunk, parseLogFiles, passesChannel, readGameLog, safeLogPath, teamAction, teamIndex } from "./game-log.ts";
 
 const SINCE = "2026-12-16T12:30:00.000Z";
@@ -87,6 +87,30 @@ describe("the game's own logs (#333)", () => {
     expect(a).toEqual({ ts: "2026-12-17T12:00:00Z", who: "kira", kind: "command", what: "/grantBadge badge_x" });
     expect(teamAction({ ts: "2026-12-17T12:00:00Z", channel: "GodMode", text: "[a : Vex Orrin : 201 : 10.0.0.1] /setGodMode on success." }, byName)).toBeUndefined();
     expect(cleanText("connect from 10.1.2.3 for stationId 2233733295", team)).toBe("connect from (address) for");
+  });
+
+  it("shows no station id in the Chronicles' lines of a character on neither list, nor in any form the game prints one (#416)", () => {
+    const r = readGameLog([chunk("logs/customerService.log", `${CURRENT}\n${CHRONICLES}`)], team, SINCE, false);
+    const chronicles = r.actions.filter((a) => a.what.startsWith("chronicles_")).map((a) => `${a.who} ${a.kind}${a.outside ? " (on neither list)" : ""}: ${a.what}`);
+    expect(chronicles).toEqual([
+      "object 301 script (on neither list): chronicles_quest: player=mara Shared Chronicles Holocron quest=(9101,301,Mara Quell,A test of nerve) Quest Abandoned after 120 seconds",
+      "object 301 script (on neither list): chronicles_progression: player=mara Shared Chronicles Holocron quest=(9101,301,Mara Quell,A test of nerve) questWeight=3",
+    ]);
+    const all = JSON.stringify(r);
+    for (const s of SECRETS) expect(all).not.toContain(s);
+    // every form the game's source prints a station id in, for an account that is nobody's the report knows
+    const nobody = teamIndex([], []);
+    const forms: Array<[string, string]> = [
+      ["chronicles_reward: player=(301,Mara Quell,1987650001) granted", "chronicles_reward: player=mara granted"],
+      ["Structure (9001) cleared for player (mara) station_id (1987650001) state (2)", "Structure (9001) cleared for player (mara) state (2)"],
+      ["Player:deleted character 301 for stationId 1987650001", "Player:deleted character 301 for"],
+      ["CharacterTransfer: Received TransferAccountRequestCentralDatabase from station ID 1987650001 to station ID 1987650002", "CharacterTransfer: Received TransferAccountRequestCentralDatabase from to"],
+      ["Refusing character creation for account 1987650001 because one was already in progress.", "Refusing character creation for account (account) because one was already in progress."],
+      ["Received character data for SUID 1987650001 for character object 301", "Received character data for SUID (account) for character object 301"],
+      ["CharacterTransfer: Received ***SUCCESS*** TransferReplyMoveValidation for [1987650001, swg, Mara Quell (301)] to [1987650002, swg, Mara Quell]", "CharacterTransfer: Received ***SUCCESS*** TransferReplyMoveValidation for [(account), swg, Mara Quell (301)] to [(account), swg, Mara Quell]"],
+      ["|1987650001|1987650002|", "|(account)|(account)|"],
+    ];
+    for (const [line, shown] of forms) expect(cleanText(line, nobody)).toBe(shown);
   });
 
   it("counts a god's client housekeeping apart, shows an admin command written twice once, and hides nothing typed (#389)", () => {

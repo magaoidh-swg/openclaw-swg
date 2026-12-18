@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The audit report shows no station id in any form the game prints one** (#416). The Chronicles write
+  `player=(<oid>,<name>,<station id>)` in their own lines, for any character. The report cleaned only an account
+  description, `station id (…)`, and the team's own ids, so the lines of a god on neither list showed that
+  character's station id. `cleanText` (`packages/core/game-log.ts`) now takes the id out of every form the game's
+  scripts and servers print one in, whoever the account is: the Chronicles' `player=(…)` (the character's name
+  stays), `station_id (n)`, `stationId n`, `station ID n`, `account n`, `SUID n`, a character transfer's `[n, …]`,
+  and a structure's admin list. Nothing to set; the next report read is clean.
+
 - **Who may reach the web application: an address list (`SWG_MCP_WEB_ALLOW`) makes "declared private" true** (#419).
   Read this before you update a running server:
   - **Nothing is refused until the list is set.** Unset, every address that can connect is served, as before.
