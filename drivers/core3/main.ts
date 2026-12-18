@@ -245,7 +245,7 @@ async function main(): Promise<void> {
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         budgets: () => ({ characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc }),
         // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
-        waits: () => waitsFor(options.tools.map((t) => t.name), settings),
+        waits: (capped) => waitsFor(options.tools.map((t) => t.name), settings, capped),
         // The Agents page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),

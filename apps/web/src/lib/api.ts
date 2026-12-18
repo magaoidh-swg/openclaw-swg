@@ -965,6 +965,8 @@ export interface BudgetLeft {
 
 /** What was given in the last days, with totals, and how today's budgets stand. */
 export interface Given {
+  /** False: the ruleset's reward caps and budgets are off, and the budgets limit nothing. */
+  capped?: boolean;
   days: number;
   since: string;
   totals: {

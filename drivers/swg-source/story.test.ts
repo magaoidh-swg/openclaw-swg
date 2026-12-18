@@ -2610,6 +2610,23 @@ describe("approvals: a risky action waits for a person", () => {
     }
   });
 
+  it("with the ruleset's reward caps and budgets off, a grant over the cap and above the reward table goes through and is recorded; a protected character still waits (#426)", async () => {
+    const { agent, sent, store, levels } = await service(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, caps: "off" } });
+    levels.kira = 5;
+    const given = await agent("grant", { player: "kira", kind: "credits", count: 5_000_000 });
+    expect(given.text).not.toMatch(/waiting for approval/);
+    expect(given.isError, given.text).toBe(false);
+    expect(sent("grant").map((c) => `${c.params.player} ${c.params.kind} ${c.params.count}`)).toEqual(["kira credits 5000000"]);
+    // not capped, and not lost: the Given page's record has it
+    expect(await store.gifts({ player: "kira" })).toMatchObject([{ kind: "credits", amount: 5_000_000, state: "given", source: "tool" }]);
+    expect(await store.giftSum({ player: "kira" })).toBe(5_000_000);
+    // what no profile lifts: a protected character
+    const held = await agent("grant", { player: "tobin", kind: "credits", count: 10 });
+    expect(held.text).toMatch(/waiting for approval \d+/);
+    expect(held.text).toContain("tobin is a protected character");
+    expect(sent("grant")).toHaveLength(1);
+  });
+
   it("a large grant is parked: the agent gets a number and nothing reaches the game", async () => {
     const { agent, id, calls, store, log } = await service();
     const parked = await agent("grant", { player: "kira", kind: "credits", count: 5_000_000 });
@@ -3277,6 +3294,26 @@ describe("approvals: a risky action waits for a person", () => {
       await server.gm.gameEvents([event("abandoned")]);
       expect((await store.gifts({ states: ["dropped"] })).map((g) => g.amount)).toEqual([900]);
       expect(await store.giftSum({ player: "kira" })).toBe(900);
+    });
+
+    it("with the ruleset's reward caps and budgets off, an arc over its budget starts and every payout is paid as written, and recorded (#426)", async () => {
+      const file = join(mkdtempSync(join(tmpdir(), "swg-nocap-")), "stories.db");
+      const { server, calls, levels } = await boot(file, ["kira", "tobin", "vess"], false, { budgetArc: 3200, ruleset: "custom", rules: { ...AS_BEFORE, caps: "off" } });
+      levels.kira = 5;
+      const store = await sharedStore({ file }, {});
+      // 20,000 credits: far above the reward table at level 5 (1,335), and three of them far above the arc's budget (3,200)
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come.", rewards: [{ kind: "credits", count: 20_000 }] }, { title: "After", text: "Quiet." }] } }))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", new Date(NOW).toISOString());
+      expect(await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).toContain("This server's ruleset holds no budget and no reward cap: every payout is paid as written, and recorded.");
+      for (const player of ["kira", "tobin", "vess"]) await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player }));
+      await server.gm.arc({ action: "advance", arc: id, text: "The raiders were driven off." });
+      await server.gm.payPending();
+      expect(calls.filter((c) => c.method === "grant").map((c) => `${c.params.player} ${c.params.count}`).sort()).toEqual(["kira 20000", "tobin 20000", "vess 20000"]);
+      expect(await store.giftSum({ arc: id })).toBe(60_000);
+      expect((await store.gifts({ arc: id })).map((g) => `${g.state} ${g.amount} ${g.text}`)).toEqual(["given 20000 phase 1", "given 20000 phase 1", "given 20000 phase 1"]);
+      const read = await server.gm.arc({ action: "read", arc: id });
+      expect(read).not.toMatch(/NOT paid|cut to the reward table/);
+      expect(read).toContain("BUDGET: 60,000 credits' worth given or promised by this arc.");
     });
 
     it("an arc's payout stops at the arc's budget, and an arc that could never pay is not started", async () => {

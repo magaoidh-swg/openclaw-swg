@@ -368,7 +368,7 @@ async function main(): Promise<void> {
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
         // What waits for a person and what does not, for the Approvals page: the declared lists, with this server's tools and numbers (#428).
-        waits: () => waitsFor(options.tools.map((t) => t.name), settings),
+        waits: (capped) => waitsFor(options.tools.map((t) => t.name), settings, capped),
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         // A name's scenarios on a prompt version (issue #144, slice 9): each in a sandbox of this service, its turn run by the Studio.

@@ -52,7 +52,8 @@ One instance of the application serves one game server. A second server gets a s
    server's ruleset lets it (`packages/core/ruleset.ts`): nobody under Official, the team, or
    everyone only when a person chose Developer or a Custom Sandbox for everyone, which asks for the
    password again and is never set by an upgrade (the profiles are Official, Relaxed, Developer and
-   Custom; a profile that is renamed keeps every switch a server had, store migration 43); `checkName` refuses a wider name and `routeTell`
+   Custom; a server that had chosen a profile whose values changed keeps every switch it had, written out
+   as Custom, store migration 43); `checkName` refuses a wider name and `routeTell`
    refuses a tell to one kept from before. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
@@ -72,7 +73,13 @@ One instance of the application serves one game server. A second server gets a s
    counted against a budget. When in doubt the answer is no reward. The service holds this, not
    the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
    table for the character's level or over a budget (a character's day, an agent's day, an arc)
-   waits for a person, and an arc's payout stops at the arc's budget. The server's ruleset (`packages/core/ruleset.ts`) can hold more: under Official an agent gives only what was earned and nothing because it was asked (`refusal`), and a person's grant waits like an agent's (`holdToBudget`). A new way of giving
+   waits for a person, and an arc's payout stops at the arc's budget. One switch of the server's
+   ruleset lifts these caps and budgets, and only these: `caps`, held under Official, Relaxed and every
+   upgrade, off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
+   decision in #426, for a server where nothing is at stake). With it off nothing is cut, parked or
+   refused for its size, and everything given is still recorded and can still be undone; the asker rule
+   and protected characters hold under every profile. Whatever cuts, parks or refuses by a cap or a
+   budget asks that switch. The server's ruleset (`packages/core/ruleset.ts`) can also hold more: under Official an agent gives only what was earned and nothing because it was asked (`refusal`), and a person's grant waits like an agent's (`holdToBudget`). A new way of giving
    something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
    recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
@@ -206,8 +213,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - A new default must not make a running server less safe without saying so at the top of the
   changelog entry: the developer mode's "nobody is asked" is such a one.
 - A name that a store or a configuration already holds is never given another meaning in place: the
-  saved value is moved to the name that keeps what it meant (store migration 43, `relaxed` to
-  `developer`), and the configuration's is refused at the start with what to write (#426).
+  saved choice is written out as what it was (store migration 43: a saved `relaxed` becomes Custom with
+  every switch it had, and a row that says so), so an update neither loosens nor narrows a server. Where
+  the owner decides a name in the configuration takes a new meaning, the service says so in its log at
+  the start and on the page for as long as the configuration is the source (`configuredNote`, #426).
 - A tool's name says what it does and nothing about the kind of server: `status`, never a prefix
   for the driver or the era. One instance offers one driver's tools, and a host names them
   `<server name>__<tool>` by itself ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).

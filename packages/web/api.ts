@@ -417,7 +417,7 @@ export interface WebOptions {
    * What waits for a person and what runs with nobody asked, for the Approvals page (#428): the lists declared beside
    * the reasons in code (packages/core/held.ts), for this server's tools and numbers. Unset: the page lists neither.
    */
-  waits?: () => WaitsView;
+  waits?: (capped: boolean) => WaitsView;
   /** This server's budgets (its settings). Unset: the defaults. */
   budgets?: () => Budgets;
   /** The game's planets with ground to stand on. Those with no remembered map are reported as not started. */
@@ -1434,7 +1434,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const rows = await store.approvals({ states, ...(unasked !== undefined ? { unasked } : {}), limit: limit(q, 100, 500) });
       // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
       // With them, what waits for a person on this server and what does not: the page lists it before any call was made (#428).
-      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))), ...(o.waits?.() ?? { waits: [], runs: [] }) });
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))), ...(o.waits?.(await capsOn()) ?? { waits: [], runs: [] }) });
     }
 
     if (path === "/api/tickets") {

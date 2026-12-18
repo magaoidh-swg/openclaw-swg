@@ -203,7 +203,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Profile (Official, Relaxed, Developer, Custom)",
         means:
-          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Sandbox for things, and the Developer key changes test characters only. Developer: every switch at its loosest; the reward table, the budgets and the rule that an agent asked by a player acts on that player only still hold. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed while Relaxed set every switch to its loosest is shown as Developer, with every switch as it was.",
+          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Sandbox for things, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
       },
       {
         word: "Grant by hand",
@@ -498,7 +498,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Cap (of a grant)",
-        means: "The most credits, and the most objects, one grant gives before it waits for a person. Both are in this server's settings file, and the Approvals page shows them. Example: with a cap of 10,000 credits, a grant of 50,000 waits.",
+        means: "The most credits, and the most objects, one grant gives before it waits for a person. Both are in this server's settings file, and the Approvals page shows them. Example: with a cap of 10,000 credits, a grant of 50,000 waits. The Rules page's switch \"Reward caps and budgets\" turns the caps, the reward table and the budgets off together (the Developer profile does): nothing waits for its size then, and everything given is still recorded.",
       },
       {
         word: "Stop everything (the stop switch)",
@@ -587,7 +587,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Budget",
         means:
-          "The most the game master may give, counted over time: for one character in a day, for one agent in a day (an agent with a token of its own is counted by itself), and for one arc from start to end. Example: with 100,000 for a character's day, an agent that has given kira 95,000 today and asks for 9,000 more is not refused and not obeyed: the call waits on the Approvals page, saying \"this would bring kira to 104,000 of 100,000 credits today\". What you give yourself in this application runs and is counted.",
+          "The most the game master may give, counted over time: for one character in a day, for one agent in a day (an agent with a token of its own is counted by itself), and for one arc from start to end. Example: with 100,000 for a character's day, an agent that has given kira 95,000 today and asks for 9,000 more is not refused and not obeyed: the call waits on the Approvals page, saying \"this would bring kira to 104,000 of 100,000 credits today\". What you give yourself in this application runs and is counted. While the Rules page's switch \"Reward caps and budgets\" is off, no budget is a limit; what is given is still counted and shown.",
       },
       {
         word: "Credits' worth",

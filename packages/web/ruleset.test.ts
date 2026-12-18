@@ -118,7 +118,7 @@ describe("the ruleset in the data API", () => {
     const { post, store } = await start({ password: PASSWORD, upgraded: true });
     const asked = await post({ ruleset: "developer" });
     expect(asked.status).toBe(403);
-    expect(await json(asked)).toEqual({ error: "Type the web application's password again to loosen this server's ruleset (Who may use the Sandbox; Rehearsing a draft in game).", again: true });
+    expect(await json(asked)).toEqual({ error: "Type the web application's password again to loosen this server's ruleset (Who may use the Sandbox; Reward caps and budgets; Rehearsing a draft in game).", again: true });
     expect((await post({ ruleset: "developer", password: "wrong horse battery" })).status).toBe(403);
     expect((await store.settings()).ruleset?.value).toBe("custom");
     // Relaxed loosens one switch of a server as it behaved before rulesets, so it asks too
@@ -217,7 +217,7 @@ describe("the Rules page's rules", () => {
     const v = view();
     expect(grouped(v).map((g) => [g.title, g.switches.map((s) => s.id)])).toEqual([
       ["Who agents answer", ["sandbox", "adminLevel"]],
-      ["Gifts", ["askedGifts", "byHand", "agentGives"]],
+      ["Gifts", ["askedGifts", "byHand", "agentGives", "caps"]],
       ["Development and testing", ["code", "rehearsals", "testList"]],
     ]);
     expect(grouped({ ...v, switches: v.switches.filter((s) => s.group !== "testing") }).map((g) => g.id)).toEqual(["answers", "gifts"]);

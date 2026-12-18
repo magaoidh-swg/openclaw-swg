@@ -27,6 +27,8 @@ export interface Held {
   tools: readonly string[];
   /** A piece of each reason in code this entry stands for, as it is written there. */
   says: readonly string[];
+  /** A reward cap or a budget: not held, and so not listed, while the ruleset's switch `caps` is off. */
+  caps?: true;
 }
 
 /** Something that runs with nobody asked, as an example: the tool, and what of its arguments decides whether it is a change. */
@@ -44,13 +46,13 @@ export const PROTECTED_WAITS = "Any change to a protected character";
 
 /** What both drivers hold, and what the service holds for every driver. */
 export const CORE_HELD: readonly Held[] = [
-  { what: "A grant of more than {creditsCap} credits at once", kind: "held", tools: ["grant"], says: ["above the cap of"] },
-  { what: "A grant of more than {bulkCount} objects at once", kind: "held", tools: ["grant"], says: ["is a bulk grant"] },
+  { what: "A grant of more than {creditsCap} credits at once", kind: "held", tools: ["grant"], says: ["above the cap of"], caps: true },
+  { what: "A grant of more than {bulkCount} objects at once", kind: "held", tools: ["grant"], says: ["is a bulk grant"], caps: true },
   { what: PROTECTED_WAITS, kind: "held", tools: [], says: ["is a protected character"] },
-  { what: "A reward above the reward table for the character's level", kind: "held", tools: ["grant"], says: ["the game's own quests pay at most"] },
-  { what: "A gift that takes one character past {characterDay} credits' worth in a day", kind: "held", tools: ["grant"], says: ["the budget for one character in a day"] },
-  { what: "A gift that takes what one agent gave past {agentDay} credits' worth in a day", kind: "held", tools: ["grant"], says: ["the budget for one agent in a day"] },
-  { what: "A gift that takes one arc past {arc} credits' worth in all", kind: "held", tools: ["arc"], says: ["the budget for one arc in all"] },
+  { what: "A reward above the reward table for the character's level", kind: "held", tools: ["grant"], says: ["the game's own quests pay at most"], caps: true },
+  { what: "A gift that takes one character past {characterDay} credits' worth in a day", kind: "held", tools: ["grant"], says: ["the budget for one character in a day"], caps: true },
+  { what: "A gift that takes what one agent gave past {agentDay} credits' worth in a day", kind: "held", tools: ["grant"], says: ["the budget for one agent in a day"], caps: true },
+  { what: "A gift that takes one arc past {arc} credits' worth in all", kind: "held", tools: ["arc"], says: ["the budget for one arc in all"], caps: true },
   { what: "Every change, for an agent set to \"every change waits\"", kind: "setting", tools: [], says: ["a person approves every change this role makes"] },
   { what: "A Developer key's change that names no character, while the ruleset lets it change test characters only", kind: "setting", tools: [], says: ["lets a Developer key change test characters only, and"] },
   { what: "Your own grant to a character who is not on the test list, while the ruleset holds a grant by hand", kind: "setting", tools: ["grant"], says: ["a grant by hand to"] },
@@ -74,13 +76,13 @@ const filled = (what: string, numbers: HeldNumbers): string =>
  * action once (the first entry's kind), held first. Whether an example is a read is asked of the
  * same function the approval policy asks (`changes`).
  */
-export function waitsView(held: readonly Held[], unasked: readonly Unasked[], server: { tools: readonly string[]; numbers: HeldNumbers; changes: (tool: string, args: Record<string, unknown>) => boolean }): WaitsView {
+export function waitsView(held: readonly Held[], unasked: readonly Unasked[], server: { tools: readonly string[]; numbers: HeldNumbers; changes: (tool: string, args: Record<string, unknown>) => boolean; capped?: boolean }): WaitsView {
   const has = (tool: string) => server.tools.includes(tool);
   const seen = new Set<string>();
   const waits: WaitsView["waits"] = [];
   for (const kind of HELD_KINDS) {
     for (const h of held) {
-      if (h.kind !== kind || (h.tools.length > 0 && !h.tools.some(has))) continue;
+      if (h.kind !== kind || (h.tools.length > 0 && !h.tools.some(has)) || (h.caps && server.capped === false)) continue;
       const what = filled(h.what, server.numbers);
       if (seen.has(what)) continue;
       seen.add(what);
