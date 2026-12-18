@@ -32,6 +32,68 @@ runner and says so), `bun run gen`, `bun run build`, `bun run scenarios`, `bun r
 `bun install --frozen-lockfile` and runs the tests in Bun 1.4.5, the version of the image; a test holds the pins
 together. What differs in Bun and how it was tried: `docs/knowledge/bun-as-the-runtime.md`.
 
+### A name of the game's is picked from a list, never typed (#432)
+
+- **Every lore, story and arc field that holds one of the game's names is a select.** A character entry's
+  "Appears as" and an event's herald search the game's creatures as you type; an arc's reward searches
+  items and buffs and offers the experience types as a list; an arc's world change searches creatures,
+  objects and lair types; a character's Bearing is a list of the moods the game's own tables use. A row
+  shows a name and a second line (a creature's level and planet, an item's id), and the game's own name is
+  what is saved. A saved name shows its label when the entry is opened again, and one the game does not
+  have is marked with the close names.
+- **A form drawn from a tool's schema picks the select by itself.** A field whose description says
+  `(catalog kind=creature)` is drawn as that select on the Tools page and in a story's steps written by
+  hand: a hunt's creature, a reward's item, experience type or buff, a thing's template, a speaker's
+  relic, `grant`, `spawn`, `world`, `prop`, `narrate`.
+- **One route: `GET /api/catalog?kind=<kind>&q=<text>&limit=<n>`**, with rows of `{ id, label, detail? }`.
+  Kinds: `creature`, `item`, `buff`, `skill`, `relic`, `xp`, `template`, `prop`, `lair`, `quest`,
+  `mood`. `&id=<name>` asks about one name and saves nothing. Every value is checked by pattern.
+- **When the game is not answering the form says so.** The field becomes a text box marked "Not checked",
+  takes the name typed, and the save checks it when the game is back. The experience types and the moods
+  are shipped with the service, so those two selects work with no game.
+- **The agent's `catalog` tool lists the same kinds**: `xp`, `template`, `prop`, `lair`, `quest` and
+  `mood` are new there.
+- Nothing changes in what a save accepts, and no store migration.
+
+### A character's line the game would not say is kept, with why (#446)
+
+- When a character that answers by itself has a line from its model and the game refuses to say it (most often:
+  the player who spoke has left), the line is no longer dropped without a record. The Game log has an
+  `unanswered` event that says `not said: <why>` (for example "Kira is not online") and what it would have said;
+  the World page shows the line in the character's conversation, marked "Not said" with why.
+- **It is not said later**, when the player comes back: a stale answer (a price, a phase that has moved on) is worse
+  than none, and the player hears an answer to what they say then. The model is not told it said the line.
+- A runner's turn whose reply cannot be sent was already kept as Not delivered on the Turns page, with why; that is
+  unchanged.
+
+## Server 0.50.0
+
+The web application's pages, and the Rules page's four profiles (#425, #426, #428, #429, #430, #431). No game change:
+any GM bridge from 8 works as with 0.49.0. **Store migration 43** (it arrives after 44); no Studio migration (the
+Studio stays at 6). **Update the service and the web image together:** the new pages read what only the new service
+answers (each profile's lines on `/api/ruleset`, the two lists on `/api/approvals`, `GET /api/resources/classes`,
+`GET /api/war-regions`, `capped` on `/api/given`).
+
+What an upgrading server sees:
+
+- **Store migration 43 runs at the first start, also on a store that has applied 44 already.** A server whose saved
+  ruleset is Relaxed reads **Custom** after it, with every switch as the old Relaxed set it and the new switch
+  "Reward caps and budgets" held: what it allows is unchanged. Who chose Relaxed and when are kept, the upgrade is
+  recorded as `ruleset.was = relaxed` (by `upgrade`), and the Rules page shows one note until a profile is chosen.
+  A store with any other ruleset, or none, is not touched.
+- **`relaxed` in the configuration** (`SWG_MCP_RULESET=relaxed`, or `ruleset: "relaxed"` in the settings file) now
+  means the new, stricter Relaxed: the Sandbox for the team, the Developer key on test characters only. The service
+  starts and says so in one line of its log and on the Rules page. Write `developer` to keep everything unlocked.
+- **No update sets Developer.** It is the only profile that lifts the reward caps and budgets, and only a person
+  chooses it (or turns the switch off under Custom), with the password again where there is one.
+- **Pages and addresses renamed; the old addresses still open them.** The Team page is the **Agents page** at
+  `/agents` (`/team`, `/modes`, `/names` and their `#` anchors open the same agent or name); the service's
+  refusals, the Studio's messages and the guides say "Agents page". "What the words mean" is the **Glossary**
+  (`/words`, and `/glossary`). The Approvals page is headed **Human approvals**. The arc form's resource part is
+  "Start this arc from the resource market".
+- **Lists:** most list pages share one table with a filter, sorting and pages kept in the address. The service
+  still gives each list its newest rows only, and the list says so when that limit is reached.
+
 ### The Rules page: four profiles, each a list of ticks and crosses (#426)
 
 **Read this before you update a running server.**

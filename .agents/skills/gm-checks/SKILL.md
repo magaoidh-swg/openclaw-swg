@@ -71,6 +71,7 @@ error above its last line has failed.
 |---|---|---|
 | `docs/tools/swg-source.md`, `docs/tools/core3.md` | The tools' descriptions and `tool-docs.ts` | `UPDATE_DOCS=1 bun run test drivers/swg-source/tool-docs.test.ts` (and `drivers/core3/…`) |
 | `drivers/<driver>/guides.generated.ts` | `skills/<driver>/` and `prompts/<driver>.md` | `bun run gen` |
+| `packages/core/game-lists.generated.ts` | The game's experience types and animation moods, read from the public fork of its data at one commit | `bun scripts/game-lists.mjs <commit>` (it reads `raw.githubusercontent.com`); `tests/game-lists.test.ts` holds the file to the generator's output |
 
 `tests/generated.test.ts` and the two `tool-docs.test.ts` fail when one is stale. Commit the
 regenerated file.

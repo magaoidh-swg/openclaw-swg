@@ -203,19 +203,27 @@ kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) as
 kind=place with query "beside <character>" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates. The game's line of sight does not see every wall: near a building a point can pass and still be in or behind a wall, and its answer is shared by points in the same 5 m strip for a moment (a point whose sight was not proved says so). There, prefer a good spot (kind=place lists them) or a point beside a character, and look.
 kind=place in a turn of this server (a tell a name answers here): every place found ends with how far and which way it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand now. Give the player that distance and direction as they are; never work one out from the coordinates yourself.
 kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.
-Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with find.
+- xp: the game's experience types → a reward {kind: xp, name}, grant kind=xp name=<name>
+- template: server object templates, every folder (object/…/x.iff) → a find step's thing.template, a comm portrait
+- prop: object templates that can be placed, under object/static/ and object/tangible/ → world kind=object template=<name>, prop template=<name>
+- lair: lair types, the tables of datatables/npc_lair/ → world kind=lair lair=<name>
+- quest: the game's own ground quests → quest name=<name>
+- mood: animation moods the game's own tables use (not every mood the client has) → a placed character's mood
+These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name grant or spawn needs. Always look the name up; do not guess it.
 Examples:
 - "What rifles can I hand out?" → {"query":"rifle","kind":"item"}
 - "What is the creature name for a krayt dragon?" → {"query":"krayt","kind":"creature","max":20}
 - "Which chronicle relics send a comm call from a bounty hunter?" → {"query":"relic_comm","kind":"relic","max":60}
 - "Which item did the quest A Speeder For Me give kira, and may support give it back?" → {"query":"A Speeder For Me","kind":"quest_item"}
+- "Which lair types are there for a bantha hunting ground?" → {"query":"bantha","kind":"lair"}
+- "What tent can a phase of an arc place?" → {"query":"tent","kind":"prop","max":20}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
 
 ## grant
@@ -225,10 +233,10 @@ Examples:
 ```text
 Give a character something, like the blue frog or QA tool would. Kinds:
 - static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).
-- template: name = an object template path (object/tangible/…/x.iff); count = how many.
+- template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.
 - credits: count = the amount (to the bank). name not used.
 - skill: name = skill name (catalog kind=skill).
-- xp: name = the xp type; count = the amount.
+- xp: name = the xp type (catalog kind=xp); count = the amount.
 - buff: name = buff name (catalog kind=buff).
 - badge: name = the badge's collection slot (bdg_community_live_event); a badge is held once, so count is 1.
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
@@ -250,7 +258,7 @@ Examples:
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` | yes |  |
-| `name` | string |  | What to grant (see kinds). |
+| `name` | string |  | static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog. |
 | `count` | integer |  | How many objects, or the amount for credits and xp. |
 
 ## inspect
@@ -501,7 +509,7 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `mobile` | string | yes | Creature name from creatures.tab. |
+| `mobile` | string | yes | Creature name from creatures.tab (catalog kind=creature). |
 | `count` | integer |  | Default 1. |
 | `radius` | integer |  | Metres. Default 15. |
 | `level` | integer |  |  |
@@ -847,15 +855,15 @@ Examples:
 | `count` | integer |  | npc: how many. Default 1. |
 | `radius` | integer |  | npc: metres around the place they are spread over. Default 0. |
 | `level` | integer |  | npc: their level. Default: the creature's own. lair: the level its creatures spawn at (required). |
-| `lair` | string |  | lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (find under datatables/npc_lair). Checked against the game's tables. |
+| `lair` | string |  | lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables. |
 | `attackable` | boolean |  | npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked. |
 | `respawn` | integer |  | npc: seconds before a defeated one is put back. Default 300. |
 | `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
 | `listens` | boolean |  | npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable. |
 | `answers` | boolean |  | npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens. |
 | `about` | string |  | npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It also knows what any ordinary person of the galaxy knows (the approved setting and themes for its planet), its planet's news and how the arcs there ended; of anything else on this server it says it does not know. Example: "The harbour master. Gruff, fair. The pads close at dusk. A freighter from Corellia is two days late." |
-| `mood` | string |  | npc: an animation mood, such as npc_sitting_chair. |
-| `template` | string |  | object: a server object template under object/static/ or object/tangible/ (find) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read). |
+| `mood` | string |  | npc: an animation mood, such as npc_sitting_chair (catalog kind=mood). |
+| `template` | string |  | object: a server object template under object/static/ or object/tangible/ (catalog kind=prop) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read). |
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
 | `side` | `imperial` / `rebel` |  | gcw: who gains. |
 | `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
@@ -1123,7 +1131,7 @@ Examples:
 | `how` | `message` / `box` / `comm` / `mail` | yes |  |
 | `text` | string | yes | What the player reads. |
 | `title` | string |  | box: the window title. mail: the subject. Up to 60 characters. |
-| `portrait` | string |  | comm: server object template of the speaker, e.g. object/mobile/dressed_commoner_tatooine_rodian_male_01.iff (find them with find under object/mobile). |
+| `portrait` | string |  | comm: server object template of the speaker, e.g. object/mobile/dressed_commoner_tatooine_rodian_male_01.iff (catalog kind=template, query dressed_). |
 | `seconds` | integer |  | comm: how long the call stays up. Default 12. |
 | `from` | string |  | mail: the sender name shown. Default Holocron. |
 
@@ -1198,7 +1206,7 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `name` | string | yes | What the object is called in the world, up to 40 characters: A dusty crate. |
 | `text` | string |  | What the finder is told when they open or use it, up to 300 characters. |
-| `template` | string |  | An object template under object/static/ or object/tangible/, ending in .iff, that does nothing (scenery, a container, a sign). Default object/tangible/container/loot/loot_crate.iff. |
+| `template` | string |  | An object template under object/static/ or object/tangible/, ending in .iff (catalog kind=prop), that does nothing (scenery, a container, a sign). Default object/tangible/container/loot/loot_crate.iff. |
 | `x` | integer |  | World x on the character's planet. With z. Leave both out to place it next to the character. |
 | `z` | integer |  | World z on the character's planet. |
 | `chronicle` | string |  | The object id of the quest (chronicle) whose find task this completes. |

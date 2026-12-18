@@ -50,6 +50,7 @@ import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, 
 import { TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
 import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "../core/setup.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
+import { fixedRows, isLookupKind, LOOKUP_ID, LOOKUP_KIND, LOOKUP_KINDS, LOOKUP_LIMIT, LOOKUP_LIMIT_MAX, LOOKUP_QUERY, notAnswering, ranked, type CatalogFound, type CatalogVerdict, type LookupKind } from "../core/catalog.js";
 import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
 
@@ -116,13 +117,16 @@ function worldRow(c: WorldChange): WorldChange & { text: string } {
   }
 }
 
-/** With a character that answers by itself: the last lines said with it. */
-async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Array<{ t: number; who: string; text: string }> }> {
+/** A line of a character's conversation. `unsaid`: the model wrote it and the game would not say it, with why (#446). */
+type Said = { t: number; who: string; text: string; unsaid?: string };
+
+/** With a character that answers by itself: the last lines said with it, and those the game would not say. */
+async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Said[] }> {
   if (!ANSWERS_ID.test(row.id) || row.state !== "applied") return row;
   try {
     const saved = await store.kvGet(`voice:${row.id}`);
     const list: unknown = saved ? JSON.parse(saved) : [];
-    return { ...row, said: Array.isArray(list) ? (list as Array<{ t: number; who: string; text: string }>).slice(-8) : [] };
+    return { ...row, said: Array.isArray(list) ? (list as Said[]).slice(-8) : [] };
   } catch {
     return row;
   }
@@ -440,6 +444,11 @@ export interface WebOptions {
    * planet, as aggregates that name nobody. Unset: this server has no report.
    */
   resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>>; classes?: () => Promise<Array<{ name: string; label: string; planets: string[] }>> };
+  /**
+   * The game's names by kind, for the selects of the forms (#432, packages/core/catalog.ts): `search` answers the rows that
+   * hold a text, `one` whether the game has one name, with nothing saved. Neither throws. Unset: this server has no game to read.
+   */
+  catalog?: { search: (kind: LookupKind, text: string, limit: number) => Promise<CatalogFound>; one: (kind: LookupKind, id: string) => Promise<CatalogVerdict> };
   /**
    * The game's war score categories (its table datatables/gcw/gcw_score_category.tab): what a push on the war score
    * may name. Unset: this server has no game to read them from.
@@ -1688,6 +1697,26 @@ export function createWeb(o: WebOptions): WebHandler {
       // The classes the game makes resource types of, by the name players see: what the arc form's class is picked from.
       const classes = o.resources?.classes ? await o.resources.classes().catch(() => []) : [];
       return json(res, 200, { classes, ...(classes.length ? {} : { problem: o.resources?.classes ? "the game's resource tables could not be read" : "this server has no game whose resource classes it can read" }) });
+    }
+    if (path === "/api/catalog") {
+      // The game's names of one kind, for a form's select (#432): rows { id, label, detail }. The id is what is saved.
+      const kind = text(q, "kind", LOOKUP_KIND);
+      if (!isLookupKind(kind)) return json(res, 400, { error: `kind: one of ${Object.keys(LOOKUP_KINDS).join(", ")}` });
+      const many = LOOKUP_KINDS[kind].many;
+      const none = `This server has no game to read, so its ${many} cannot be listed. A name typed here is saved as it is and not checked.`;
+      if (q.has("id")) {
+        // one name, asked with nothing saved: what a form shows for a saved id, and what a value set by an agent is checked with
+        const id = text(q, "id", LOOKUP_ID);
+        if (!id) return json(res, 400, { error: "id: one name of the game's, such as tusken_raider" });
+        const verdict: CatalogVerdict = o.catalog ? await o.catalog.one(kind, id).catch((e: unknown) => ({ state: "unchecked" as const, why: e instanceof Error ? e.message : String(e) })) : { state: "unchecked", why: "this server has no game to ask" };
+        return json(res, 200, { kind, id, state: verdict.state, rows: verdict.state === "known" ? [verdict.row] : [], ...(verdict.state === "unknown" ? { close: verdict.close } : {}), ...(verdict.state === "unchecked" ? { problem: `Not checked: ${verdict.why}.` } : {}) });
+      }
+      const raw = (q.get("q") ?? "").trim();
+      if (raw && !LOOKUP_QUERY.test(raw)) return json(res, 400, { error: "q: the text to look for, up to 60 letters, digits, spaces and _ . / : ' -" });
+      const max = limit(q, "fixed" in LOOKUP_KINDS[kind] ? LOOKUP_LIMIT_MAX : LOOKUP_LIMIT, LOOKUP_LIMIT_MAX);
+      // a fixed list is shipped with the service: a server with no game still offers it
+      const found: CatalogFound = o.catalog ? await o.catalog.search(kind, raw, max).catch((e: unknown) => ({ rows: [], more: false, problem: notAnswering(kind, e instanceof Error ? e.message : String(e)) })) : fixedRows(kind) ? { ...ranked(fixedRows(kind) ?? [], raw, max), shipped: true } : { rows: [], more: false, problem: none };
+      return json(res, 200, { kind, ...found });
     }
     if (path === "/api/war-regions") {
       // The game's war score categories, each with its planet: what the arc form's war score region is picked from.

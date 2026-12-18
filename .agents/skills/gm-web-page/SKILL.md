@@ -135,6 +135,21 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   three fields exactly so and a new form gets both. A planet that has not started is listed and
   cannot be chosen.
 
+- **One of the game's names is picked, never typed.** A field that holds a creature, an item, a buff,
+  an experience type, an object template, a lair type, a quest or a bearing is a
+  `CatalogSelect` (`apps/web/src/components/catalog-select.tsx`) with its `kind`: it searches
+  `GET /api/catalog?kind=&q=` as the person types, saves the row's `id` and shows its label. The kinds and
+  their words are `apps/web/src/lib/catalog.ts`; the route's rules are `packages/core/catalog.ts`.
+  A short list (`xp`, `mood`) is drawn as a plain select by the same component.
+- **In a form drawn from a schema the description picks it**: a field whose description says
+  `(catalog kind=creature)` is drawn as that select. A field whose kind depends on the group's `kind`
+  says so by value: `"static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp)."`
+  (`catalogKindOf`, tested in `packages/web/catalog.test.ts`). Do not name a field in `schema-form.tsx`.
+- **With no game the route answers `problem` and no rows**, and the field becomes a text box marked
+  "Not checked". To look at the select itself with no game, answer `**/api/catalog**` in the browser
+  with Playwright's `page.route`: rows for a search, and `{ state: "known", rows: [row] }` for `&id=`.
+  The two fixed kinds need no mock: the service ships their lists.
+
 ## A form with rules of its own
 
 - **The rules live in one file with no imports** (`apps/web/src/lib/arc-form.ts` for the arc form),

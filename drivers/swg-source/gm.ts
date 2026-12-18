@@ -120,7 +120,8 @@ import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
-import { createVoice, type AskVoice } from "./voice.js";
+import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
+import { createLookup } from "./lookup.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
@@ -421,6 +422,8 @@ export function createGm(d: GmDeps) {
   };
   /** Names checked against the game's tables (names.ts): the story check and every tool ask here. */
   const names = createNames({ exec: d.exec, mainPath: d.mainPath, now: d.now });
+  /** The game's names as rows a form picks from (lookup.ts, #432): read where the names above are checked. */
+  const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now });
   /** What an object template does, from the game's own files (templates.ts): the roles refuse a working one. */
   const templateClass = createTemplateReader({ exec: d.exec, mainPath: d.mainPath, now: d.now });
   /** Whether this call places the template with its scripts kept (scripts=keep): the developer's mode, for a template that does something. */
@@ -1650,9 +1653,10 @@ export function createGm(d: GmDeps) {
         say: async (actor, text, player) => {
           try {
             await readVerb("actor", { oid: actor, do: "say", text, target: player });
-            return true;
-          } catch {
-            return false; // gone from the game: the next look puts it back
+            return { ok: true as const };
+          } catch (e) {
+            // the player left, or the character is gone from the game (the next look puts it back): kept with why (#446)
+            return { ok: false as const, why: unsaidWhy(e instanceof Error ? e.message : String(e), player) };
           }
         },
       })
@@ -1883,7 +1887,7 @@ export function createGm(d: GmDeps) {
         return readVerb("quest", { player, action, state, match }, signal);
       }
       if (typeof p.name !== "string" || !QUEST_NAME.test(p.name.trim().toLowerCase())) {
-        throw new Refusal(`action=${action} needs name: a ground quest name such as legacy_head_start (a-z, 0-9, _ and /); find names with find under datatables/questlist/quest`);
+        throw new Refusal(`action=${action} needs name: a ground quest name such as legacy_head_start (a-z, 0-9, _ and /); find names with catalog kind=quest`);
       }
       const name = p.name.trim().toLowerCase().replace(/^quest\//, "");
       if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
@@ -3657,6 +3661,8 @@ export function createGm(d: GmDeps) {
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
     checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
+    /** The game's names by kind, for the forms' selects and for a check of one name that saves nothing (#432). */
+    lookup,
     /** Whether a player can stand at a point, as the planet's game server says now. Never throws. */
     async checkPlace(planet: string, x: number, z: number, signal?: AbortSignal): Promise<PlaceVerdict> {
       const [verdict] = await checkPlaces(planet, [{ x: Math.round(x), z: Math.round(z) }], signal);
