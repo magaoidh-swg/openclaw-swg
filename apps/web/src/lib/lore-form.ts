@@ -3,6 +3,7 @@
 // says the same things earlier, for the fields that are not an arc's own. No React; tested in
 // packages/web/lore-form.test.ts. Every limit and shape is read from the one description of an entry's fields
 // (packages/core/content-form.ts, written for the pages as content-form.generated.ts): none is written here.
+import { warRuleProblems } from "./arc-form";
 import { CONTENT_FORM } from "./content-form.generated";
 import type { ContentKind } from "./kinds";
 
@@ -127,7 +128,15 @@ function spot(prefix: string, who: string, at: Record<string, unknown>, out: Fie
  * Every problem of the form, in the order of its fields. An arc's own fields (phases, schedule, pattern) are not
  * looked at; a field no kind has there is (`details-stray`), for every kind but a playable story.
  */
-export function formProblems(draft: FormDraft): FieldProblem[] {
+/** What the form may choose from on this server, when the game listed it: the war score table's regions (#499). */
+export interface FormChoices {
+  regions?: readonly string[];
+}
+
+/** The sentence of a war rule's problem as this form says it: "Choose the war region." */
+const said = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
+export function formProblems(draft: FormDraft, lists: FormChoices = {}): FieldProblem[] {
   const out: FieldProblem[] = [];
   line("title", "Title", draft.title, out);
   line("summary", "Summary", draft.summary, out);
@@ -164,6 +173,12 @@ export function formProblems(draft: FormDraft): FieldProblem[] {
     // the days after an arc are counted from its end: without an arc it follows there is nothing to count from
     const schedule = record(held.schedule) ?? {};
     if (schedule.maxDays !== undefined && !(Array.isArray(schedule.follows) && schedule.follows.length)) out.push({ field: "theme-maxdays", label: "Days after the arc", problem: "Choose the arc it follows first: the days are counted from its end.", empty: false });
+    // a war rule (#499): the same sentences as an arc's phase, on its field, and Save is held until it is whole
+    const until = record(schedule.until);
+    if (until?.kind === "war") {
+      const labels = { region: "Until the war: region", side: "Until the war: side", share: "Until the war: least share" } as const;
+      for (const p of warRuleProblems(until, lists.regions)) out.push({ field: `theme-until-${p.what}`, label: labels[p.what], problem: said(p.problem), empty: false });
+    }
     const headlines = record(held.headlines) ?? {};
     for (const [key, label] of [["begins", "Headline when it begins"], ["ends", "Headline when it ends"]] as const) {
       // as the news prints it (checkHeadline, packages/core/news.ts): a line break and a run of spaces are one space

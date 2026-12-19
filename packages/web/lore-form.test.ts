@@ -134,6 +134,33 @@ describe("the Lore form's problems", () => {
     expect(strayDetails("cast", "{not json")).toEqual([]);
   });
 
+  it("refuses a theme's war rule as the arc form does, on its field, and holds Save until it is whole (#499)", () => {
+    const war = (until: Record<string, unknown>, regions?: string[]) => formProblems(draft({ data: JSON.stringify({ schedule: { until } }) }), regions ? { regions } : {});
+    // the service refuses each of these on save too
+    const serviceTakes = (until: Record<string, unknown>) => {
+      try {
+        checkContent({ kind: "theme", title: "The front", summary: "War.", text: "The front moves.", data: JSON.stringify({ schedule: { until } }) }, "the-front");
+        return true;
+      } catch (e) {
+        if (e instanceof ContentProblem) return false;
+        throw e;
+      }
+    };
+    expect(war({ kind: "war", side: "imperial" })).toEqual([{ field: "theme-until-region", label: "Until the war: region", problem: "Choose the war region.", empty: false }]);
+    expect(war({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 50 })).toEqual([{ field: "theme-until-share", label: "Until the war: least share", problem: "The least share: a whole number from 51 to 100, or empty for more than half.", empty: false }]);
+    expect(problemOf(war({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 101 }), "theme-until-share")).toBeTruthy();
+    expect(problemOf(war({ kind: "war", region: "gcw_region_tatooine_9" }), "theme-until-side")?.problem).toBe("Choose the side that holds it.");
+    for (const bad of [{ kind: "war", side: "imperial" }, { kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 50 }, { kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 101 }]) expect(serviceTakes(bad)).toBe(false);
+    // a region the game's war score table does not list, when the page could read it; none read, the shape is all
+    expect(war({ kind: "war", region: "gcw_region_tatooine_99", side: "rebel" }, ["gcw_region_tatooine_9"])).toEqual([{ field: "theme-until-region", label: "Until the war: region", problem: "Not a war region of this game: choose one of its list.", empty: false }]);
+    expect(war({ kind: "war", region: "gcw_region_tatooine_99", side: "rebel" }, [])).toEqual([]);
+    // Save is held: each is in the list under the button
+    expect(stillNeeded(war({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 50 }))).toEqual(["Until the war: least share"]);
+    // a whole rule is taken
+    expect(war({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 51 }, ["gcw_region_tatooine_9"])).toEqual([]);
+    expect(serviceTakes({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 51 })).toBe(true);
+  });
+
   it("says what a field to take out holds, in words", () => {
     expect([strayWords("a smuggler"), strayWords(" "), strayWords(5000), strayWords(true), strayWords(false), strayWords(null)]).toEqual(["a smuggler", "(empty)", "5000", "yes", "no", "(empty)"]);
     expect([strayWords(["hutt", "rebel", 3]), strayWords([]), strayWords([{ a: 1 }]), strayWords({ a: 1, b: 2 })]).toEqual(["hutt; rebel; 3", "a list of 0", "a list of 1", "a group of 2 fields"]);

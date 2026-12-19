@@ -23,6 +23,7 @@ export const NAME_KINDS = {
   badge: { what: "badge", look: "find under datatables/collection" },
   template: { what: "object template", look: "catalog kind=template" },
   lair: { what: "lair type", look: "catalog kind=lair" },
+  loot: { what: "reviewed loot table", look: "catalog kind=loot" },
 } as const;
 export type NameKind = keyof typeof NAME_KINDS;
 

@@ -22,6 +22,8 @@ import { useLoad } from "@/lib/live";
 import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, type RuleLine, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
 import { AgentToolsSection } from "@/pages/rules-tools";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import { rulesForm } from "@/lib/plain-forms";
 
 type Change = { ruleset?: string | null; switches?: Record<string, string> };
 
@@ -190,6 +192,7 @@ export function RulesPage() {
           return (
             <>
               {v.actions ? null : <ActionsOff />}
+              <RulesWriter v={v} save={save} />
               <Section title="Profile">
                 <Choice v={saved ?? first} onSaved={setSaved} />
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -230,6 +233,23 @@ export function RulesPage() {
       </Loading>
     </Page>
   );
+}
+
+/**
+ * The Rules as the Writer can reach them (#481): every change here is saved at once, so the Writer only proposes. A
+ * proposal waits under the page until the person presses Use, which is the same save as choosing it here: a change that
+ * loosens the server asks for the password again.
+ */
+function RulesWriter({ v, save }: { v: RulesView; save: (change: Change) => Promise<void> }) {
+  const form = rulesForm(v);
+  // what the page shows is what is saved: every change here is saved as it is made
+  const values = { profile: v.ruleset, ...Object.fromEntries(v.switches.map((s) => [s.id, s.value])) };
+  const writer = usePageForm(form, values, () => undefined, {
+    saved: values,
+    use: (field, value) => void save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } }),
+    on: v.actions,
+  });
+  return <PageFormLines form={form} writer={writer} />;
 }
 
 /** What being on the test list means: the same ticks and crosses as a profile's card. */

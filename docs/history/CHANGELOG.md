@@ -6,6 +6,39 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
+  value of one roll, including all charges or stack units. The service enforces each table’s
+  roll limit and waits for stacking to settle. It records every drop and its units, including
+  drops that share an object ID or that the game could no longer find. Undo skips any drop
+  whose units cannot be removed safely.
+- **The countdown bar of a phase's last hour, shown by the service** (#396). With the new setting
+  "The countdown bar in a phase's last hour" (Settings, off by default), the characters of a running
+  phase's ledger who are online see the game's countdown bar in the last hour of a phase that ends by
+  its days. It is shown once, again at a login in that hour with the time already gone, closed at the
+  next minute when the phase ends sooner (its count, its fact, an advance, a cancel, a pause), and
+  closed at a graceful stop. Each show goes through the Game master's view of the roles as a turn the
+  clock started: with `narrate` switched off for the Game master nothing is shown, and the log says so
+  once. The whole ledger is read (one row a character, however many lines); a close the game did not
+  confirm is tried again each minute until the bar reaches zero; a character not online any more is
+  forgotten, so a missed logout does not hide the bar at the next login; a show refused for good is not
+  tried again in that hour, a passing failure three times; at most 40 shows a minute, one minute at a
+  time. Who has a bar is kept in the store's key-value table (`phasebar:shown`), so a start after a
+  crash closes the bars whose phase ended meanwhile, by their page. One read of who is online a minute
+  while a window or a bar is open. No store migration.
+- **Who holds a war region, as a fact of the game** (#499). A phase's `until` and a theme's take
+  `{kind: "war", region, side, share?}`: a phase ends (or the last phase branches with its `onFact`
+  outcome) when a side holds a region, by more than half or by at least `share` percent; a theme is out of force
+  while it is true. The service reads the score with `world action=gcw_status`, one read a region in
+  five minutes, cached and never per player; what cannot be read is not known and moves nothing. The
+  arc form and a theme's time pick the region from the game's table, say what is wrong on the field
+  (the region, the side, a share from 51 to 100, kept as typed) and hold Save; the service refuses a
+  region the table does not list on save and on approval, for a theme as for an arc. Past 24 wanted
+  regions, every one is read in turn. The Arcs page, `arc action=list` and the situation say who holds
+  it now. No store migration.
+- **Chronicle relics** (#393). Retrieve gives instructions for using a find task. The driver
+  validates performance types and can write Perform tasks when the game's bridge advertises
+  `chroniclePerform=1`. The driver identifies Perform and Retrieve by the relic collection.
+
 - **The Agents page's names, prompts and lessons use the shared table** (#489). Each agent's names in game, the names kept from before, a name's prompt versions, its latest runs, and its lessons are the shared list or table inside the agent's tab: just their rows while they fit on one page, and a text filter, selects, a sort and pages once they do not. The Writer's job prompts and lesson scopes are the same. Read whole: names, versions and lessons are written by people, not by the game's traffic. No store migration. Nothing in the game.
 
 - **Getting started and installing the GM bridge** (#175, #212, #278). The guide gives a
@@ -13,7 +46,6 @@ a release gives that heading its version and starts an empty one.
   arguments for building from the forks. It explains the bridge 10 lease requirement and
   which service to start first. The bridge installer names files when a patch check fails,
   and the release guide gives commands to reverse the installation.
-
 
 - **Quest budgets and queued story starts** (#549). Reset the game master's store and clear outstanding quests written by the game master when upgrading. **Store migration 49** creates the story run and reservation tables and indexes the story plans named by arc phases. Open stories list queued starts, which can be cancelled by plan and player and expire after seven days. Login rechecks the original agent's permissions and any newly exceeded budget. Chronicle XP is counted from the task weights, relic levels and game rates. The same bound is promised when the quest starts. An over-budget story waits for approval under Official even when the operator starts it. Ground quests with unreadable payouts or follow-on effects wait while caps are enabled, and loot choices are priced by their value.
 

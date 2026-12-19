@@ -468,6 +468,7 @@ function Names({ role, title, mode, model, shared }: { role: string; title: stri
         adding ? (
           <div className="rounded-md border p-3">
             <NameForm
+              key={role}
               list={list}
               agent={role}
               {...(model ? { answer: model } : {})}

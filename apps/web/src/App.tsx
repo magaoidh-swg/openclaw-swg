@@ -206,6 +206,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/canon/:id" element={<OldLoreItem />} />
           <Route path="/arcs" element={<ArcsPage />} />
           <Route path="/roadmap" element={<RoadmapPage />} />
+          <Route path="/roadmap/:id" element={<RoadmapPage />} />
           <Route path="/arcs/:id" element={<ArcPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/tickets" element={<TicketsPage />} />

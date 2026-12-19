@@ -20,7 +20,7 @@
  * **Unknown is never taken for true**: a theme whose condition cannot be read is not in force, and its standing
  * says why. A theme is words told to agents and nothing else: nothing is placed, so nothing remains in the game.
  */
-import type { ResourceFacts } from "./arc.js";
+import type { GameFacts } from "./arc.js";
 import { dateWords, sentence } from "./conditions.js";
 import { checkTurnHeadlines } from "./content.js";
 import { expiresFrom, newsId } from "./news.js";
@@ -264,7 +264,7 @@ export function timeWords(theme: Pick<Content, "kind" | "data" | "starts" | "end
 }
 
 /** The facts of a moment a theme's time reads: every arc's run, the events in force, their titles, and the resource report's newest reading when there is one. */
-export async function themeFacts(store: Pick<Store, "listContent" | "listArcRuns">, nowMs: number, resource?: ResourceFacts): Promise<WhenFacts> {
+export async function themeFacts(store: Pick<Store, "listContent" | "listArcRuns">, nowMs: number, resource?: GameFacts): Promise<WhenFacts> {
   const named = [...(await store.listContent({ kind: "arc" })), ...(await store.listContent({ kind: "event" }))];
   return {
     runs: runFacts(await store.listArcRuns()),
@@ -272,11 +272,12 @@ export async function themeFacts(store: Pick<Store, "listContent" | "listArcRuns
     titles: new Map(named.map((c) => [c.id, c.title])),
     ...(resource?.resource ? { resource: resource.resource } : {}),
     ...(resource?.resourceRead ? { resourceRead: resource.resourceRead } : {}),
+    ...(resource?.war ? { war: resource.war } : {}),
   };
 }
 
 /** How every theme of the store stands now. `resource`: the resource report's newest reading, for a theme that is out when a fact of the game is true. */
-export async function themesNow(store: Pick<Store, "listContent" | "listArcRuns" | "themeTurns" | "settings">, nowMs: number, resource?: ResourceFacts): Promise<ThemeStanding[]> {
+export async function themesNow(store: Pick<Store, "listContent" | "listArcRuns" | "themeTurns" | "settings">, nowMs: number, resource?: GameFacts): Promise<ThemeStanding[]> {
   const themes = await store.listContent({ kind: "theme" });
   if (!themes.length) return [];
   return standings(themes, await store.themeTurns(), await themeFacts(store, nowMs, resource), nowMs, themesAtOnce(await store.settings()));
@@ -367,7 +368,7 @@ const newsPlanet = (theme: Content) => (entryPlanets(theme).length === 1 ? (entr
  * theme places nothing, and one that is over is over. Every state is in the store: what turned while the
  * service was down is written at the first tick.
  */
-export async function clockThemes(store: Pick<Store, "listContent" | "listArcRuns" | "themeTurns" | "settings" | "turnTheme" | "noteTheme" | "moveContentState" | "recordCall" | "addNews">, nowMs: number, resource?: ResourceFacts): Promise<ThemeMove[]> {
+export async function clockThemes(store: Pick<Store, "listContent" | "listArcRuns" | "themeTurns" | "settings" | "turnTheme" | "noteTheme" | "moveContentState" | "recordCall" | "addNews">, nowMs: number, resource?: GameFacts): Promise<ThemeMove[]> {
   const now = new Date(nowMs).toISOString();
   const moves: ThemeMove[] = [];
   const stands = await themesNow(store, nowMs, resource);

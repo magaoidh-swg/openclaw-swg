@@ -25,6 +25,7 @@ export const CONTENT_FORM = {
     "phaseStories": 5,
     "rewardCount": 2000000000,
     "untilDays": 21,
+    "warShareMin": 51,
     "outcomesMin": 2,
     "outcomesMax": 6,
     "outcomeLabel": 60,
@@ -368,34 +369,53 @@ export const CONTENT_FORM = {
             },
             "until": {
               "type": "object",
-              "description": "Ends the phase on a fact of the game: a resource type is gone, or has days left or fewer.",
+              "description": "Ends the phase on a fact of the game: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share).",
               "required": [
-                "kind",
-                "type"
+                "kind"
               ],
               "additionalProperties": false,
               "properties": {
                 "kind": {
                   "type": "string",
                   "enum": [
-                    "resource"
+                    "resource",
+                    "war"
                   ]
                 },
                 "type": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9_]{1,60}$",
-                  "description": "The resource type's name as the resource report gives it, such as Oxaxis."
+                  "description": "resource: the resource type's name as the resource report gives it, such as Oxaxis."
                 },
                 "planet": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{1,31}$",
-                  "description": "Gone from this planet; left out, from every planet."
+                  "description": "resource: gone from this planet; left out, from every planet."
                 },
                 "days": {
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 21,
-                  "description": "Days left or fewer; left out, gone."
+                  "description": "resource: days left or fewer; left out, gone."
+                },
+                "region": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{3,64}$",
+                  "description": "war: the war region as the game's score names it, such as gcw_region_tatooine_9."
+                },
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "imperial",
+                    "rebel"
+                  ],
+                  "description": "war: the side that holds it."
+                },
+                "share": {
+                  "type": "integer",
+                  "minimum": 51,
+                  "maximum": 100,
+                  "description": "war: the least share of the region's score, in percent; left out, more than half."
                 }
               }
             },
@@ -1041,34 +1061,53 @@ export const CONTENT_FORM = {
           },
           "until": {
             "type": "object",
-            "description": "A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer.",
+            "description": "A theme: out of force when this fact of the game is true: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share).",
             "required": [
-              "kind",
-              "type"
+              "kind"
             ],
             "additionalProperties": false,
             "properties": {
               "kind": {
                 "type": "string",
                 "enum": [
-                  "resource"
+                  "resource",
+                  "war"
                 ]
               },
               "type": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_]{1,60}$",
-                "description": "The resource type's name as the resource report gives it, such as Oxaxis."
+                "description": "resource: the resource type's name as the resource report gives it, such as Oxaxis."
               },
               "planet": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_]{1,31}$",
-                "description": "Gone from this planet; left out, from every planet."
+                "description": "resource: gone from this planet; left out, from every planet."
               },
               "days": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 21,
-                "description": "Days left or fewer; left out, gone."
+                "description": "resource: days left or fewer; left out, gone."
+              },
+              "region": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{3,64}$",
+                "description": "war: the war region as the game's score names it, such as gcw_region_tatooine_9."
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "imperial",
+                  "rebel"
+                ],
+                "description": "war: the side that holds it."
+              },
+              "share": {
+                "type": "integer",
+                "minimum": 51,
+                "maximum": 100,
+                "description": "war: the least share of the region's score, in percent; left out, more than half."
               }
             }
           },

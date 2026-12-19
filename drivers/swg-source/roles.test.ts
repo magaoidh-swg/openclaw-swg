@@ -10,7 +10,7 @@ import { changesSomething, PLAYER_ARGS, playersNamed } from "./changes.ts";
 import { guidePrompts, guideResources } from "./guides.ts";
 import { instructions } from "./instructions.ts";
 import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
-import { BOOK, CLASSES, DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, PARAMETERS, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.ts";
+import { BOOK, CLASSES, DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, PARAMETERS, refusal, roleNamed, roleOptions, ROLES, roleTokens, serviceDecision, tokenVariable, WORDS_ROLES } from "./roles.ts";
 import { asCalled, classGaps, classOf, limitProblems, limitsText, roleTokensIn, type Role } from "../../packages/core/roles.ts";
 import { groupOf, mustStay, switchedOffRefusal, TOOL_GROUPS } from "../../packages/core/agent-tools.ts";
 import { narrowed, webAgentTools } from "../../packages/core/agent-tools-now.ts";
@@ -270,6 +270,31 @@ describe("an agent's tools, switched off one by one (#427)", () => {
     expect((await runTool(narrator, "narrate", { player: "kira", text: "The wind rises." }, { id: "2", client: "agent" })).text).toBe(`error: ${switchedOffRefusal("narrate")}`);
     // another agent's row is its own
     expect(await offered("support")).toEqual(without("support", "grant"));
+  });
+});
+
+describe("the service's own call about one character (#396's countdown bar)", () => {
+  it("is decided by the Game master's view: a tool a person switched off is refused, and said once before any character", async () => {
+    const gm = role("gamemaster");
+    const args = { player: "kira", how: "timer", text: "The Pass: Hold the pass ends in", seconds: 3600, elapsed: 1800 };
+    const on = serviceDecision(base, gm, { testCharacters: () => [], toolsOff: () => [] });
+    expect(await on.off("narrate")).toBeUndefined();
+    expect(await on.check("narrate", args, "Kira")).toBeUndefined();
+    const off = serviceDecision(base, gm, { testCharacters: () => [], toolsOff: (mode: string) => (mode === "gamemaster" ? ["narrate"] : []) });
+    expect(await off.off("narrate")).toBe(switchedOffRefusal("narrate"));
+    expect(await off.check("narrate", args, "kira")).toBe(switchedOffRefusal("narrate"));
+    // another tool switched off is not this one's
+    const other = serviceDecision(base, gm, { testCharacters: () => [], toolsOff: () => ["scene"] });
+    expect(await other.off("narrate")).toBeUndefined();
+    // switches that cannot be read show nothing
+    const unread = serviceDecision(base, gm, {
+      testCharacters: () => [],
+      toolsOff: () => {
+        throw new Error("the store does not answer");
+      },
+    });
+    expect(await unread.off("narrate")).toContain("cannot be read now (the store does not answer)");
+    expect(await unread.check("narrate", args, "kira")).toBeTruthy();
   });
 });
 

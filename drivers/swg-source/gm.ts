@@ -119,13 +119,15 @@ import {
 import { Refusal } from "./parse.js";
 import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
-import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
+import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, LEVEL_MAX, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
 import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, interestCap, missingAnswer, missingVerb, requiredSentence, speaksRequired } from "./hello.js";
-import { closeSentence, readClose, readTimer, timerSentence } from "./countdown.js";
+import { closeSentence, readClose, readTimer, timerSentence, type CloseAnswer, type TimerAnswer } from "./countdown.js";
+import { createPhaseBar } from "./phasebar.js";
 import { readWarScore, warScoreText } from "./warscore.js";
+import { bridgeWarReader, createWarFacts, warUntilProblems } from "./warfacts.js";
 import { createVerbs } from "./verbs.js";
 import { LEASE_LAPSED, LEASE_OFF_KEY, leaseOffValue, leaseRefused, type GiveBack, type LeaseView, type OffReport } from "./lease.js";
 import { createBridgeTen, EFFECT_TABLE } from "./bridge10.js";
@@ -135,13 +137,14 @@ import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
+import { createLoot, LOOT_COUNT_MAX, LOOT_NAME, lootCountMax, lootDelivery } from "./loot.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
 import { everyQuest, pickOptions, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
-import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type GameFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, roadmapWindow, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
@@ -196,7 +199,7 @@ import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { createQuestItems } from "./quest-items.js";
-import { chronicleXp, groundXp, readChronicleXpTables, UNREAD_XP_RATES, XP_RATE_BODY, xpRates, type ChronicleXpTask } from "./quest-xp.js";
+import { chronicleXp, groundXp, readChronicleXpTables, UNREAD_XP_RATES, XP_RATE_BODY, xpRates, type Relic } from "./quest-xp.js";
 import { nearbyPlayers, REHEARSAL_RANGE } from "./rehearsal.js";
 import { parseStaffFlags } from "../../packages/core/tells.js";
 import { RULESET_WORDS } from "../../packages/core/ruleset.js";
@@ -205,7 +208,7 @@ import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { checkContent, CONTENT_KIND_HELP, configSettingTold, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
-import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
+import { inForce, toldAs, whenOf, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
@@ -342,9 +345,13 @@ export interface GmDeps {
   /** One sqlplus run in the database container with this script on stdin: the service's own constant queries. */
   sqlplus?: (script: string, signal?: AbortSignal) => Promise<{ code: number; out: string }>;
   /** The facts a phase's `until` is checked against: the resource report's newest reading (resources.ts). Undefined: unknown. */
-  resourceFacts?: () => Promise<ResourceFacts | undefined>;
+  resourceFacts?: () => Promise<GameFacts | undefined>;
   /** The live types of the resource report's newest reading, with what is rare (resources.ts): what an arc pattern is matched against. */
   resourceViews?: () => Promise<TypeView[]>;
+  /** The war score categories of the game's table (the region picker's list): what a war `until` is checked against (#499). Undefined: it cannot be read. */
+  warRegionNames?: () => Promise<string[] | undefined>;
+  /** The names of the characters online now, lower case; undefined when it cannot be said. One read for everyone (the countdown bar, #396). */
+  onlineNames?: (signal?: AbortSignal) => Promise<string[] | undefined>;
 }
 
 function num(v: unknown): number | undefined {
@@ -433,6 +440,16 @@ interface ChronicleRecord {
   ended?: "complete" | "abandoned";
 }
 
+
+/** Stock perform relics with a missing waypoint or a suspect building id in collection.tab. */
+const PERFORM_NEEDS_WAYPOINT = new Set([
+  "relic_perform_darklighter_estate",
+  "relic_perform_kaadara_cantina",
+  "relic_perform_keren_cantina",
+  "relic_perform_moenia_cantina",
+  "relic_perform_theed_cantina",
+  "relic_perform_wayfar_cantina",
+]);
 
 /** The options of a reward with a choice as the budgets read them. */
 const chooseGifts = (choose: readonly ChronicleChoice[] | undefined) => choose?.map((c) => ({ label: c.label, gifts: rewardGifts([c]) }));
@@ -568,8 +585,6 @@ export function createGm(given: GmDeps) {
   };
   /** Names checked against the game's tables (names.ts): the story check and every tool ask here. */
   const names = createNames({ exec: d.exec, mainPath: d.mainPath, now: d.now });
-  /** The game's names as rows a form picks from (lookup.ts, #432): read where the names above are checked. */
-  const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now });
   /** What an object template does, from the game's own files (templates.ts): the roles refuse a working one. */
   const templateClass = createTemplateReader({ exec: d.exec, mainPath: d.mainPath, now: d.now });
   /** What fits a use and a place, and why (fit.ts, #557): catalog kind=fit, a gift's object, a world object's place. */
@@ -583,6 +598,17 @@ export function createGm(given: GmDeps) {
       return map ? { read: map.read, halls: map.places.filter((p) => p.category === "cityhall").map((p) => ({ name: p.name, x: p.x, z: p.z })) } : undefined;
     },
   });
+  const loot = createLoot({
+    read: async (relative, signal) => {
+      if (!d.mainPath) return undefined;
+      const result = await d.exec(["cat", "--", d.mainPath(relative)], { allowFail: true }, signal).catch(() => undefined);
+      return result?.code === 0 ? result.stdout : undefined;
+    },
+    staticItemLoot: fit.staticItemLoot,
+    refusal: (name, signal) => fit.objectRefusal(name, "give", signal),
+  });
+  /** The game's names as rows a form picks from (lookup.ts, #432). */
+  const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now, loot });
   /** Whether this call places the template with its scripts kept (scripts=keep): the developer's mode, for a template that does something. */
   const keepScriptsOf = async (template: string | undefined, signal?: AbortSignal): Promise<boolean> =>
     !!template && !isService() && callerNow()?.role === DEVELOPER_NAME && keepsScripts(true, await templateClass(template, signal).catch(() => undefined));
@@ -1193,6 +1219,8 @@ export function createGm(given: GmDeps) {
    */
   async function arcLines(store: Store, now: number, textMax: number, keep: (arc: Content) => boolean = () => true): Promise<string[]> {
     const out: string[] = [];
+    // who holds a war region a phase waits on, as last read (#499): the agent sees what the clock sees
+    const facts = await arcFacts();
     for (const run of await store.listArcRuns(["running", "suspended"])) {
       const arc = await store.getContent(run.arc);
       if (!arc || !keep(arc)) continue;
@@ -1207,7 +1235,7 @@ export function createGm(given: GmDeps) {
       // a character of the phase that offers one of them by itself (#500): the server opens the window, an agent does not start it for them
       const by = run.state === "running" && (await offersOnNow()) ? (phases[run.phase]?.world ?? []).filter((w) => w.offers && told.some((t) => t.id === w.offers?.story)) : [];
       const offering = by.map((w) => ` ${w.name ?? w.mobile ?? w.cast ?? "A character"} offers "${told.find((t) => t.id === w.offers?.story)?.title}" to whoever says "${w.offers?.word}" near it, and the server starts it on their Yes: do not start it for them as well.`).join("");
-      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}${offering}  (${arc.id})`, whereLabel(arc)));
+      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now, facts)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}${offering}  (${arc.id})`, whereLabel(arc)));
     }
     return out;
   }
@@ -1238,23 +1266,41 @@ export function createGm(given: GmDeps) {
 
   /** What the rules that write news need: whether characters are named (the News page's switch, else the configuration), and how to describe one who is not. */
   /**
-   * A phase's `until` names a resource type: nothing is invented, so it must be live in the resource
-   * report's newest reading. Without a report it cannot be checked, and is taken as written.
+   * A phase's `until` names a resource type or a war region: nothing is invented, so the type must be live in the
+   * resource report's newest reading and the region one of the game's war score table. What cannot be read now is
+   * taken as written.
    */
   async function untilProblems(phases: ReadonlyArray<Pick<ArcPhase, "title" | "until">>): Promise<string[]> {
     const out: string[] = [];
+    const regions = phases.some((ph) => ph.until?.kind === "war") && d.warRegionNames ? await d.warRegionNames().catch(() => undefined) : undefined;
     for (const [i, ph] of phases.entries()) {
-      for (const type of ph.until && ph.until.type !== "{type}" ? [ph.until.type] : []) {
+      const until = ph.until;
+      if (until?.kind === "war") {
+        out.push(...warUntilProblems(until.region, `phase ${i + 1} "${ph.title}"`, regions));
+        continue;
+      }
+      for (const type of until && until.type !== "{type}" ? [until.type] : []) {
         const live = d.liveType ? await d.liveType(type).catch(() => undefined) : undefined;
-        if (live === null) out.push(`phase ${i + 1} "${ph.title}" ends when ${conditionText(ph.until as NonNullable<typeof ph.until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`);
-        else if (live && ph.until?.planet && !live.planets.includes(ph.until.planet)) out.push(`phase ${i + 1} "${ph.title}" names ${live.name} on ${ph.until.planet}, and the report has it on ${live.planets.join(", ")} only`);
+        if (live === null) out.push(`phase ${i + 1} "${ph.title}" ends when ${conditionText(until as NonNullable<typeof until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`);
+        else if (live && until?.planet && !live.planets.includes(until.planet)) out.push(`phase ${i + 1} "${ph.title}" names ${live.name} on ${until.planet}, and the report has it on ${live.planets.join(", ")} only`);
       }
     }
     return out;
   }
 
-  /** The facts a phase's `until` is checked against; undefined (unknown) when the resource report has no reading. */
-  const arcFacts = async (): Promise<ResourceFacts | undefined> => (d.resourceFacts ? d.resourceFacts().catch(() => undefined) : undefined);
+  /** A theme's time that ends on who holds a war region names a region of the game's war score table (#499), as an arc's phase does. */
+  async function themeUntilProblems(theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> {
+    const until = whenOf(theme).when?.until;
+    if (until?.kind !== "war") return [];
+    const regions = d.warRegionNames ? await d.warRegionNames().catch(() => undefined) : undefined;
+    return warUntilProblems(until.region, "the theme", regions, "is out of force");
+  }
+
+  /** Who holds a war region, read through the bridge and kept (warfacts.ts, #499): one read a region in five minutes, never per player. */
+  const war = createWarFacts({ now: () => (d.now ? d.now() : Date.parse(d.iso())), read: bridgeWarReader({ needAnswer: (signal) => verbs.needAnswer("world action=gcw_status", "gcwStatus", signal), bridge: (_verb, params, signal) => d.bridge("world", params, signal) }) });
+
+  /** The facts an `until` is checked against: the resource report's newest reading (undefined: none) and who holds each war region, as last read. */
+  const arcFacts = async (): Promise<GameFacts | undefined> => ({ ...(d.resourceFacts ? await d.resourceFacts().catch(() => undefined) : undefined), ...(await war.facts()) });
 
   async function newsOptions(): Promise<NewsOptions> {
     let names = s.newsNames !== false;
@@ -1392,7 +1438,7 @@ export function createGm(given: GmDeps) {
   }
 
   /** One chronicle of a chain, checked: its texts and tasks, what it pays, and the quest that follows it. */
-  function chronicleSpec(p: Record<string, unknown>, depth: number, capped: boolean): ChronicleSpec {
+  function chronicleSpec(p: Record<string, unknown>, depth: number, capped: boolean, relics: ReadonlyMap<string, Relic>): ChronicleSpec {
     const where = depth ? `quest ${depth + 1} of the chain: ` : "";
     const title = oneLine(p.title, `${where}title`, 60);
     const text = block(p.text, `${where}text (the quest description)`, 500);
@@ -1418,6 +1464,18 @@ export function createGm(given: GmDeps) {
         title: oneLine(t.title, `${n} title`, 60),
         text: block(t.text, `${n} text`, 300),
       };
+      const type = relics.get(relic)?.type;
+      if (type === "saga_relic_retrieve_item") {
+        throw new Refusal(`${n}: the game never completes a retrieve relic. Use find=true without a relic and place the object with prop.`);
+      }
+      if (type === "saga_relic_perform") {
+        out.what = wholeIn(t.what, `${n} what (0 any performance, 1 dance, 2 music, 3 juggling)`, 0, 3, 0);
+        if (PERFORM_NEEDS_WAYPOINT.has(relic) && ![t.planet, t.x, t.z, t.place].every((v) => v !== undefined && v !== null)) {
+          throw new Refusal(`${n}: this perform relic needs its own waypoint. Give planet, x, z and place.`);
+        }
+      } else if (t.what !== undefined) {
+        throw new Refusal(`${n} what: only a perform relic takes a performance type`);
+      }
       if (t.count !== undefined && t.count !== null) out.count = wholeIn(t.count, `${n} count`, 1, 50);
       if (t.message !== undefined && t.message !== null) out.message = block(t.message, `${n} message`, 500);
       if (t.drop !== undefined && t.drop !== null) out.drop = wholeIn(t.drop, `${n} drop (percent)`, 1, 100);
@@ -1458,7 +1516,7 @@ export function createGm(given: GmDeps) {
     if (p.then !== undefined && p.then !== null) {
       if (typeof p.then !== "object" || Array.isArray(p.then)) throw new Refusal(`${where}then: the quest that follows, with the same fields as this one`);
       if (depth + 2 > CHRONICLE_CHAIN_MAX) throw new Refusal(`a chain is at most ${CHRONICLE_CHAIN_MAX} quests`);
-      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1, capped);
+      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1, capped, relics);
     }
     return { title, text, by, tasks, rewards, ...(choose ? { choose } : {}), ...(then ? { then } : {}) };
   }
@@ -1549,12 +1607,12 @@ export function createGm(given: GmDeps) {
   const grantPrefix = (player: string) => `${UNSETTLED_GRANT_PREFIX}${player.toLowerCase()}:`;
   const grantKey = (player: string, item: GiftItem) => `${grantPrefix(player)}${item.kind}:${item.name ?? ""}:${item.amount}`;
   const activeGrants = new Set<string>();
-  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number): Promise<void> {
+  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number, value?: number, text?: string): Promise<void> {
     const promise = was.promise ?? (await store.gifts({ ref: `grant:${was.id}`, states: ["promised"], limit: 1 }))[0]?.n;
     if (promise === undefined) return;
     const { item } = was;
     await store.settleGift(promise, made > 0 ? "given" : "dropped", d.iso(),
-      made > 0 && made !== item.amount ? { amount: made, value: creditValue(item.kind, made, item.name) } : undefined);
+      made > 0 && (value !== undefined || made !== item.amount) ? { amount: made, value: value ?? creditValue(item.kind, made, item.name), text } : undefined);
   }
 
   const unsettledNote = (id: string) => `not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown (request ${id})`;
@@ -1578,6 +1636,10 @@ export function createGm(given: GmDeps) {
   }
 
   async function finishLateGrant(store: Store, row: { k: string; v: string }, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string> {
+    if (was.loot) {
+      const lines = await settleLoot(store, row.k, row.v, was, player, ev, signal);
+      return [`not sent again: request ${was.id} has a result: ${formatEvent(ev)}`, ...lines].join("\n");
+    }
     const delivery = deliveryOf(was.item.amount, ev.ok !== false, ev.detail, ev.objects);
     const made = delivery.made ?? was.item.amount;
     await settleGrantGift(store, was, made);
@@ -1588,6 +1650,31 @@ export function createGm(given: GmDeps) {
     if (partial) lines.push(partial);
     if (ev.ok !== false && ev.objects?.length) lines.push(await inventoryReadBack(player, ev.objects, signal));
     return lines.join("\n");
+  }
+
+  async function settleLoot(store: Store, key: string, raw: string, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string[]> {
+    const delivery = lootDelivery(was.item.name!, was.item.amount, was.loot!, ev.ok, ev.detail, ev.objects);
+    if (!delivery) return [`the game did not return a checked list of the objects made. ${unsettledNote(was.id)}`];
+    const { drops, value } = delivery;
+    const made = drops.length;
+    const missing = drops.filter((drop) => drop.id === "0").length;
+    const notFindable = missing ? `${missing} of ${made} drop(s) were made but could not be found after stacking.` : "";
+    const text = [ev.detail, notFindable].filter(Boolean).join(" ");
+    await settleGrantGift(store, was, made, value, text);
+    const entry = journal.find((entry) => entry.id === was.id);
+    if (entry) {
+      entry.loot = { drops };
+      applyResult(entry, ev);
+      entry.detail = text;
+      if (!made) entry.undoable = false;
+      save();
+    }
+    await store.kvSwap(key, raw, undefined);
+    const lines = [made ? `recorded as given: ${made} of ${was.item.amount}, worth ${fmt(value)} credits` : "the game gave nothing, and nothing is recorded as given"];
+    if (notFindable) lines.push(notFindable);
+    const ids = [...new Set(drops.map((drop) => drop.id).filter((id) => id !== "0"))];
+    if (ids.length) lines.push(await inventoryReadBack(player, ids, signal, "reported"));
+    return lines;
   }
 
   /** An explicit developer decision after reading the visible inventory. An unreadable inventory keeps the claim. */
@@ -1605,10 +1692,10 @@ export function createGm(given: GmDeps) {
       const visible = /inventory (\d+) item\(s\):(.*)/.exec(inventory);
       if (!visible) throw new Refusal(`the game's inventory reply for ${player} could not be read; grant ${id} still stands`);
       const items = [...(visible[2] ?? "").matchAll(/ (\d+)=(\S+)/g)];
-      const matching = items.filter((item) => item[2] === was.item.name).map((item) => item[1]);
-      const read = `read back: ${player}'s inventory reports ${visible[1]} item(s), ${items.length} listed${was.item.name ? `; ${matching.length} match ${was.item.name}${matching.length ? ` (ids ${matching.join(", ")})` : ""}` : ""}. Delivery remains unknown from this inventory.`;
+      const matching = items.filter((item) => was.loot ? Object.hasOwn(was.loot.outcomes, item[2] ?? "") : item[2] === was.item.name).map((item) => item[1]);
+      const read = `read back: ${player}'s inventory reports ${visible[1]} item(s), ${items.length} listed${was.item.name ? `; ${matching.length} match ${was.loot ? "the table’s possible outcomes" : was.item.name}${matching.length ? ` (ids ${matching.join(", ")})` : ""}` : ""}. Delivery remains unknown from this inventory.`;
       const result = await grantResult(id, signal);
-      if (result) return `${read}\n${await finishLateGrant(store, row, was, player, result, signal)}`;
+      if (result && (!was.loot || lootDelivery(was.item.name!, was.item.amount, was.loot, result.ok, result.detail, result.objects))) return `${read}\n${await finishLateGrant(store, row, was, player, result, signal)}`;
       if (await store.kvGet(row.k) !== row.v) throw new Refusal(`grant ${id} changed while the inventory was read; ${read}`);
       await settleGrantGift(store, was, 0);
       if (!(await store.kvSwap(row.k, row.v, undefined))) throw new Refusal(`grant ${id} changed while the promise was released; ${read}`);
@@ -1620,19 +1707,19 @@ export function createGm(given: GmDeps) {
   }
 
   /** Are a grant's new objects in the character's inventory now (#557): the bridge's inventory lists the first 60. */
-  async function inventoryReadBack(player: string, ids: readonly string[], signal?: AbortSignal): Promise<string> {
+  async function inventoryReadBack(player: string, ids: readonly string[], signal?: AbortSignal, kind = "new"): Promise<string> {
     try {
       const text = await readVerb("inventory", { player: playerArg(player) }, signal);
       const listed = /inventory (\d+) item\(s\):(.*)/.exec(text);
-      if (!listed) return `read back: ${player}'s inventory answered in words this server does not read, so where the ${ids.length} new object(s) are is not known`;
+      if (!listed) return `read back: ${player}'s inventory answered in words this server does not read, so where the ${ids.length} ${kind} object(s) are is not known`;
       const have = new Set([...(listed[2] ?? "").matchAll(/(\d+)=/g)].map((m) => m[1]));
       const there = ids.filter((id) => have.has(id));
       const missing = ids.filter((id) => !have.has(id));
       const more = Number(listed[1]) > 60;
-      if (!missing.length) return `read back: all ${ids.length} new object(s) are in ${player}'s inventory (${ids.join(", ")})`;
-      return `read back: ${there.length} of ${ids.length} new object(s) are in ${player}'s inventory; ${missing.join(", ")} ${more ? "are not among the first 60 objects the game lists, so where they are is not known" : "are not there (moved, used or destroyed since)"}`;
+      if (!missing.length) return `read back: all ${ids.length} ${kind} object(s) are in ${player}'s inventory (${ids.join(", ")})`;
+      return `read back: ${there.length} of ${ids.length} ${kind} object(s) are in ${player}'s inventory; ${missing.join(", ")} ${more ? "are not among the first 60 objects the game lists, so where they are is not known" : "are not there (moved, used or destroyed since)"}`;
     } catch (e) {
-      return `read back: ${player}'s inventory could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so whether the ${ids.length} new object(s) arrived is not known`;
+      return `read back: ${player}'s inventory could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so whether the ${ids.length} ${kind} object(s) arrived is not known`;
     }
   }
 
@@ -1665,18 +1752,16 @@ export function createGm(given: GmDeps) {
     return { items, unknown: read.unknown };
   }
 
-  /** Use the same rates and tables for the whole admission and its promised payouts. */
-  async function chronicleBounds(player: string, tasks: readonly (readonly ChronicleXpTask[])[], signal?: AbortSignal) {
-    const [tables, rates] = await Promise.all([readChronicleXpTables(d, signal), nativeXpRates(player, signal)]);
-    return tasks.map((q) => chronicleXp(q, tables.relics, tables.tierOne, rates));
-  }
   const xpItems = (xp: { amount: number }): GiftItem[] => xp.amount > 0 ? [{ kind: "xp", name: GAME_QUEST_XP, amount: xp.amount }] : [];
   const nativeQuestXp = (title: string, xp: { amount: number }) => ({ what: `the game's own experience for completing "${title}"`, gifts: xpItems(xp), budgetOnly: true });
 
   async function storyQuestPayouts(player: string, plan: Plan, title: string, signal?: AbortSignal) {
     const quests = everyQuest(plan);
-    const tasks = quests.map((q) => chronicleSpec({ ...q, tasks: questTasks(q), by: plan.by }, 0, false).tasks);
-    const bounds = await chronicleBounds(player, tasks, signal);
+    const [tables, rates] = await Promise.all([readChronicleXpTables(d, signal), nativeXpRates(player, signal)]);
+    const bounds = quests.map((q) => {
+      const { tasks } = chronicleSpec({ ...q, tasks: questTasks(q), by: plan.by }, 0, false, tables.relics);
+      return chronicleXp(tasks, tables.relics, tables.tierOne, rates);
+    });
     const payouts = quests.flatMap((q, i) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]);
     return { quests, payouts, bounds };
   }
@@ -1687,6 +1772,10 @@ export function createGm(given: GmDeps) {
   }
 
   let parkStoryStart: Approvals["park"] | undefined;
+  /** The roles' per-call decision for a call the service makes by itself about one character (set by main.ts; #396). */
+  let serviceCheck: ((tool: string, args: Record<string, unknown>, player: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
+  /** Why the service may make no call of this tool by itself now: a person switched it off for the Game master (set by main.ts). */
+  let serviceOff: ((tool: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
   let refreshStoryCaller: ((saved: Caller, signal?: AbortSignal) => Promise<Caller>) | undefined;
   async function checkStoryStart(content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) {
     const args = { action: "start", plan: content.id, player };
@@ -1725,7 +1814,7 @@ export function createGm(given: GmDeps) {
   }
 
   function applyResult(entry: JournalEntry, ev: AgentEvent | undefined): void {
-    if (!ev) return;
+    if (!ev || (entry.loot && !entry.loot.drops)) return;
     entry.ok = ev.ok !== false;
     if (ev.objects?.length) entry.objects = ev.objects;
   }
@@ -1769,11 +1858,13 @@ export function createGm(given: GmDeps) {
     meaning?: (ev: AgentEvent) => string,
     resend?: () => Promise<BridgeReply>,
     params: Record<string, unknown> = {},
-  ): Promise<Placed> {
+  ): Promise<Placed & { event?: AgentEvent }> {
     let reply = first;
     accepted(method, reply);
     let e = record({ t: d.iso(), id: reply.id, ...entry });
-    let ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
+    // Loot settles after three seconds, plus dispatch and event polling.
+    const waitMs = entry.loot ? Math.max(s.resultWaitMs, 4500) : s.resultWaitMs;
+    let ev = await d.waitResult(reply.id, waitMs, signal);
     applyResult(e, ev);
     // bridge 10: a game server with no lease refuses what would be placed (scene, prop, spawn), in its exact words
     // (lease.ts LEASE_GATED). The lease is recovered once and the call sent once more, with a new id; a second refusal is
@@ -1785,7 +1876,7 @@ export function createGm(given: GmDeps) {
         reply = await resend();
         accepted(method, reply);
         e = record({ t: d.iso(), id: reply.id, ...entry });
-        ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
+        ev = await d.waitResult(reply.id, waitMs, signal);
         applyResult(e, ev);
         lapsed = ev?.ok === false && leaseRefused(method, params, "result", ev.detail);
       }
@@ -1796,13 +1887,14 @@ export function createGm(given: GmDeps) {
     if (ev && meaning) lines.push(meaning(ev));
     else if (!ev) {
       lines.push(
-        `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (events types=result, journal).` +
-          (entry.undoable ? " undo looks the objects up in the events file when it runs." : ""),
+        `no result within ${Math.round(waitMs / 1000)} s; it may still arrive (events types=result, journal).` +
+          (entry.undoable && !entry.loot ? " undo looks the objects up in the events file when it runs." : ""),
       );
     }
-    if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
+    if (entry.loot) lines.push("journalled");
+    else if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
     else lines.push("journalled (not undoable)");
-    return { text: lines.join("\n"), id: reply.id, ...(ev ? { ok: ev.ok !== false } : {}), ...(ev?.detail ? { detail: ev.detail } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
+    return { text: lines.join("\n"), id: reply.id, ...(ev ? { ok: ev.ok !== false, event: ev } : {}), ...(ev?.detail ? { detail: ev.detail } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
   }
 
   /** What a call that fills `out` answered (#543): the caller reads the typed result there. */
@@ -1861,11 +1953,11 @@ export function createGm(given: GmDeps) {
    * closes the open one before it opens another, and closes a bar at zero itself. Nothing is kept here: the bar is not
    * shown again after a logout, and the caller shows it again with elapsed.
    */
-  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer }): Promise<string> {
     if (how === "timer_close") {
       const page = p.page === undefined || p.page === null || p.page === "" ? undefined : nameArg(typeof p.page === "number" ? String(p.page) : p.page, TIMER_PAGE, "page: the page id narrate how=timer answered (a whole number), or leave it out to close whatever bar is open");
       await verbs.need("timer_close", signal);
-      return asyncVerb("timer_close", { player, page }, { tool: "narrate", player, detail: `countdown bar closed for ${player}${page ? ` (page ${page})` : ""}`, undoable: false }, signal, (ev) => closeSentence(readClose(ev.ok !== false, ev.detail ?? ""), player));
+      return asyncVerb("timer_close", { player, page }, { tool: "narrate", player, detail: `countdown bar closed for ${player}${page ? ` (page ${page})` : ""}`, undoable: false }, signal, (ev) => closeSentence((out ? (out.close = readClose(ev.ok !== false, ev.detail ?? "")) : readClose(ev.ok !== false, ev.detail ?? "")), player));
     }
     if (p.title !== undefined && p.title !== null && p.title !== "") throw new Refusal("title: the countdown bar has no title; say in text what the seconds count");
     const text = oneLine(p.text, "text (the bar's prompt)", NARRATE_MAX.timer);
@@ -1873,7 +1965,7 @@ export function createGm(given: GmDeps) {
     const elapsed = wholeIn(p.elapsed, "elapsed (the seconds already gone)", 0, seconds - 1, 0);
     await verbs.needAnswer("narrate how=timer", "narrateTimer", signal);
     const detail = `countdown bar for ${player}, ${seconds} s${elapsed ? ` (${elapsed} s already gone)` : ""}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`;
-    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => timerSentence(readTimer(ev.ok !== false, ev.detail ?? ""), player));
+    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => timerSentence((out ? (out.timer = readTimer(ev.ok !== false, ev.detail ?? "")) : readTimer(ev.ok !== false, ev.detail ?? "")), player));
   }
 
   interface EvalRun {
@@ -2686,6 +2778,33 @@ export function createGm(given: GmDeps) {
    */
   const fightsIn = (plan: Plan): boolean => everyQuest(plan).some((q) => q.steps.some(stagesFight));
 
+  /** The countdown bar of a phase's last hour (phasebar.ts, #396): shown by the service, by rule, to the phase's ledger. */
+  const phaseBar = createPhaseBar({
+    store: () => stories(),
+    now: () => (d.now ? d.now() : Date.parse(d.iso())),
+    online: async (signal) => (d.onlineNames ? d.onlineNames(signal) : undefined),
+    off: async (signal) => (serviceOff ? serviceOff("narrate", signal) : undefined),
+    decide: async (player, args, signal) => (serviceCheck ? serviceCheck("narrate", args, player, signal) : undefined),
+    show: async (player, text, seconds, elapsed, signal) => {
+      const out: { timer?: TimerAnswer } = {};
+      let said: string;
+      try {
+        said = await asService(() => api.narrate({ player, how: "timer", text, seconds, elapsed }, signal, out));
+      } catch (e) {
+        // this service's own refusal (a bridge without the timer, an argument it takes for wrong) does not pass by itself
+        if (e instanceof Refusal) return { kind: "refused", text: e.message };
+        throw e;
+      }
+      return out.timer ?? { kind: "unknown", text: said };
+    },
+    close: async (player, page, signal) => {
+      const out: { close?: CloseAnswer } = {};
+      const said = await asService(() => api.narrate({ player, how: "timer_close", page }, signal, out));
+      return out.close ?? { kind: "unknown", text: said };
+    },
+    log: (line) => console.error(`[swg-gamemaster] countdown bar: ${line}`),
+  });
+
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
@@ -2851,6 +2970,8 @@ export function createGm(given: GmDeps) {
       if (k === "badge") {
         name = nameArg(p.name, SLOT_NAME, "kind=badge needs name: the badge's collection slot name (letters, digits, _), such as bdg_community_live_event; find it with find under datatables/collection");
         if (p.count !== undefined && p.count !== null && p.count !== "" && Number(p.count) !== 1) throw new Refusal("kind=badge: a badge is held once, so count is 1 or left out");
+      } else if (k === "loot") {
+        name = nameArg(p.name, LOOT_NAME, "loot name: table or table:column from catalog kind=loot");
       } else if (k !== "frog" && k !== "credits") {
         if (typeof p.name !== "string" || !ITEM_NAME.test(p.name.trim())) {
           throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
@@ -2861,13 +2982,15 @@ export function createGm(given: GmDeps) {
           throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
         }
       }
+      if (k !== "loot" && p.level !== undefined) throw new Refusal("level is only for kind=loot");
+      const lootLevel = p.level === undefined ? undefined : wholeIn(p.level, "loot level", 1, LEVEL_MAX);
       let count: number | undefined;
       if (k === "credits") {
         count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
       } else if (k === "xp") {
         count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
       } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
-        count = wholeIn(p.count, "count", 1, GRANT_ITEM_MAX, 1);
+        count = wholeIn(p.count, "count", 1, k === "loot" ? LOOT_COUNT_MAX : GRANT_ITEM_MAX, 1);
       }
       const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
       const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
@@ -2885,6 +3008,20 @@ export function createGm(given: GmDeps) {
         }
         let sending = false;
         try {
+          if (k === "loot") {
+            const checked = await loot.check(name!, signal);
+            if (!("bound" in checked)) throw new Refusal(`loot ${name}: ${checked.why}`);
+            const info = await verbs.bridgeInfo(signal);
+            if (!info?.lootGrant || !hasVerb(info, "grant")) {
+              const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+              throw new Refusal(`a loot grant needs a game bridge that reports lootGrant=1 (${installed}). Nothing was given.`, 4);
+            }
+            const level = lootLevel ?? wholeIn(await levelOf(player, signal), "loot level", 1, LEVEL_MAX, 1);
+            const max = lootCountMax(name!, level, Object.keys(checked.bound.outcomes));
+            if (item.amount > max) throw new Refusal("count: at most " + max + " rolls of " + name + " fit in one answer");
+            item.value = checked.bound.worth * item.amount;
+            was.loot = { level, outcomes: checked.bound.outcomes };
+          }
           if (!developer && name && (k === "static_item" || k === "template")) {
             if ((factoryOf(name) === "static_item") !== (k === "static_item")) throw new Refusal(`kind=${k} does not match ${name}; use the kind shown by catalog kind=fit`);
             await needObjectFit(name, "give", signal);
@@ -2897,19 +3034,23 @@ export function createGm(given: GmDeps) {
             const promise = await recordGift(player, item, "promised", { ...from, source: from?.source ?? "tool", text: from?.text ?? detail, ref: `grant:${was.id}` });
             if (promise === undefined) throw new Refusal("the grant could not be recorded, so nothing was sent");
             was.promise = promise;
-            const reserved = JSON.stringify(was);
-            if (!(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
-            raw = reserved;
           }
+          const reserved = JSON.stringify(was);
+          if (reserved !== raw && !(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
+          raw = reserved;
           const method = k === "badge" ? "badge" : "grant";
-          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count };
+          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count, level: was.loot?.level, allow: was.loot && Object.keys(was.loot.outcomes).join(",") };
           const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
           sending = true;
           const reply = await d.bridge(method, params, signal);
           if (!reply.ok) sending = false; // the bridge explicitly refused the request
-          const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable }, signal);
+          const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable, ...(was.loot ? { loot: {} } : {}) }, signal);
           const lines = [sent.text];
           if (sent.ok === undefined) return `${sent.text}\n${unsettledNote(was.id)}`;
+          if (was.loot && sent.event) {
+            lines.push(...await settleLoot(store, key, raw, was, player, sent.event, signal));
+            return lines.join("\n");
+          }
           const delivery = deliveryOf(item.amount, sent.ok, sent.detail, sent.objects);
           const made = delivery.made ?? item.amount;
           await settleGrantGift(store, was, made);
@@ -3149,6 +3290,29 @@ export function createGm(given: GmDeps) {
         });
         return `${evalHead(r, `undo of ${target.id}, eval`)}\n${clipResult(r.text)}`;
       }
+      if (target.loot) {
+        const drops = target.loot.drops;
+        if (!drops) return `cannot undo ${target.id} until its loot result is checked. Repeat the original grant to read the result without rolling again.`;
+        const repeated = new Set<string>();
+        const seen = new Set<string>();
+        for (const { id } of drops) {
+          if (seen.has(id)) repeated.add(id);
+          seen.add(id);
+        }
+        const refused: string[] = [];
+        const safe: string[] = [];
+        for (const { id, outcome, units, stacks } of drops) {
+          if (id === "0") refused.push(`Cannot undo ${outcome} (${units} unit(s)): the game could not find the drop after stacking.`);
+          else if (repeated.has(id) || stacks || units > 1) refused.push(`Cannot undo ${outcome} (${units} unit(s) at ${id}): the bridge cannot remove just the units from this grant.`);
+          else safe.push(id);
+        }
+        if (safe.length) {
+          const oids = safe.join(",");
+          const undone = await sentVerb("destroy", { oids }, { tool: "undo", player: target.player, detail: `destroy ${oids} (loot grant ${target.id})`, undoable: false, undoes: target.id }, signal);
+          refused.push(undone.text);
+        }
+        return refused.join("\n");
+      }
       if (!target.objects?.length) {
         applyResult(target, await d.findResult(target.id, signal));
       }
@@ -3306,6 +3470,10 @@ export function createGm(given: GmDeps) {
         if (timing.length) throw new Refusal(`${scheduleRefusal(input.title, timing)}\nNothing was saved. Fix these and save again${old ? ` with id=${id}` : ""}.`);
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
         checked += await notUpNote(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)));
+      }
+      if (input.kind === "theme") {
+        const problems = await themeUntilProblems(input);
+        if (problems.length) throw new Refusal(`the theme names something this game does not have. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
       }
       if (input.kind === "event") {
         const hc = await holidayCheck(input.data);
@@ -3520,13 +3688,14 @@ export function createGm(given: GmDeps) {
         ].join("\n");
       }
       const news = await newsOptions();
-      await tickArcs(store, now, news, await arcFacts());
+      const facts = await arcFacts();
+      await tickArcs(store, now, news, facts);
       if (action === "list") {
         const runs = await store.listArcRuns(p.all === true ? undefined : ["running", "suspended"]);
         const lines: string[] = [];
         for (const run of runs) {
           const arc = await store.getContent(run.arc);
-          lines.push(`${run.arc}  ${arc ? `"${arc.title}"` : "(its content is gone)"}  ${arc ? standing(run, phasesOf(arc), now) : run.state}`);
+          lines.push(`${run.arc}  ${arc ? `"${arc.title}"` : "(its content is gone)"}  ${arc ? standing(run, phasesOf(arc), now, facts) : run.state}`);
         }
         const waiting = (await store.listContent({ kind: "arc", states: ["approved"] })).filter((c) => !runs.some((r) => r.arc === c.id));
         for (const c of waiting) {
@@ -3589,7 +3758,7 @@ export function createGm(given: GmDeps) {
       if (action === "read") {
         const log = await store.arcLog(id, 30);
         return [
-          `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
+          `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now, facts) : "not started"}`,
           arc.summary,
           // who it is for, as the service holds it (its sides and levels, #496); a line written before those is told as written
           `FOR: ${namesWho(arc.scope) ? `${whoWords(arc.scope)}${audienceOf(arc) ? `. As written: ${audienceOf(arc)}` : ""}` : (audienceOf(arc) ?? "everyone on the server")}`,
@@ -3757,6 +3926,8 @@ export function createGm(given: GmDeps) {
       const themes = await clockThemes(store, at, await arcFacts());
       // a theme's headline is news like any other: the terminals get the edition
       if (themes.length) void api.syncNews();
+      // the countdown bar of a phase's last hour, after the phases moved: shown, or closed when its phase ended early (#396)
+      await phaseBar.tick();
       return { ...done, lore, themes };
     },
 
@@ -4666,11 +4837,11 @@ export function createGm(given: GmDeps) {
       return readVerb("actor", params, signal, `actor ${oid} did not answer: it no longer exists (defeated, expired or removed) or the id is not an actor's. Nothing happened.`);
     },
 
-    /** narrate: free text to one player. Journalled like a tell. */
-    async narrate(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    /** narrate: free text to one player. Journalled like a tell. `out`: what the game answered the countdown bar, typed. */
+    async narrate(p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer }): Promise<string> {
       const player = playerArg(p.player);
       const how = oneOf(p.how, NARRATE_HOW, "how");
-      if (how === "timer" || how === "timer_close") return countdown(player, how, p, signal);
+      if (how === "timer" || how === "timer_close") return countdown(player, how, p, signal, out);
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > NARRATE_MAX[how]) {
         throw new Refusal(`text: 1 to ${NARRATE_MAX[how]} characters for how=${how}`);
       }
@@ -4708,7 +4879,8 @@ export function createGm(given: GmDeps) {
         if (action === "abandon" && sent.ok === true) await (await stories()).dropPromises(`chronicle:${oid}`, d.iso());
         return into(out, sent);
       }
-      const spec = chronicleSpec(p, 0, await capsNow());
+      const tables = await readChronicleXpTables(d, signal);
+      const spec = chronicleSpec(p, 0, await capsNow(), tables.relics);
       const { title, text, by, tasks } = spec;
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       let forArc: string | undefined;
@@ -4725,9 +4897,17 @@ export function createGm(given: GmDeps) {
       // game pays its own quest experience for each one completed too, whatever its rewards say (#543): counted beside.
       const chain: ChronicleSpec[] = [];
       for (let q: ChronicleSpec | undefined = spec; q; q = q.then) chain.push(q);
+      if (chain.some((q) => q.tasks.some((task) => task.what !== undefined))) {
+        const info = await verbs.bridgeInfo(signal);
+        if (!info?.chroniclePerform || !hasVerb(info, "chronicle")) {
+          const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+          throw new Refusal(`a perform relic needs a game bridge that reports chroniclePerform=1 (${installed}). No quest was written.`, 4);
+        }
+      }
       // `charged`: the arc a story the runner started for an arc's offer counts against (#500), never a call's argument
       const budgetArc = forArc ?? charged;
-      const bounds = await chronicleBounds(player, chain.map((q) => q.tasks), signal);
+      const rates = await nativeXpRates(player, signal);
+      const bounds = chain.map((q) => chronicleXp(q.tasks, tables.relics, tables.tierOne, rates));
       const [firstXp, ...laterXp] = bounds;
       const ownXp = xpItems(firstXp!);
       await holdToBudget(player, chain.flatMap((q, i) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]), budgetArc, signal, undefined, true);
@@ -4894,8 +5074,10 @@ export function createGm(given: GmDeps) {
           if (ev.who) await choices.reopen(ev.who, "spoke", signal);
           continue;
         }
+        if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);
         if (ev.type === "login" && ev.player) {
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
+          await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
           await api.wakeFor(ev.player.toLowerCase(), signal);
           // the windows to choose a reward that the logout closed, or that were never opened
           await choices.reopen(ev.player.toLowerCase(), "login", signal);
@@ -5029,6 +5211,18 @@ export function createGm(given: GmDeps) {
     },
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
+    /** The roles' decision for a call the service makes by itself about one character: the countdown bar (#396). */
+    onServiceCheck: (check: typeof serviceCheck, off?: typeof serviceOff) => {
+      serviceCheck = check;
+      serviceOff = off;
+    },
+
+    /** The graceful stop's part: every countdown bar the service opened is closed, by the deadline (#396). Never throws. */
+    closeBars: (signal?: AbortSignal, deadline?: number): Promise<string[]> => phaseBar.stop(signal, deadline),
+
+    /** The countdown bars the service has open now, by player (#396). */
+    barsOpen: () => phaseBar.open(),
+
     onStoryStartApproval: (park: Approvals["park"], refresh: typeof refreshStoryCaller) => {
       parkStoryStart = park;
       refreshStoryCaller = refresh;
@@ -5067,6 +5261,8 @@ export function createGm(given: GmDeps) {
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
+    /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). */
+    checkTheme: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> => themeUntilProblems(theme),
     checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
     /** The game's names by kind, for the forms' selects and for a check of one name that saves nothing (#432). */
     lookup,

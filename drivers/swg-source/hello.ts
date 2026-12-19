@@ -165,6 +165,10 @@ export interface BridgeInfo {
   leaseLeft?: number;
   interestCap?: number;
   reserved?: { gm: boolean; support: boolean };
+  /** The bridge can validate and roll a direct loot grant. */
+  lootGrant?: boolean;
+  /** The game can complete a perform relic from a bridge-written Chronicle. */
+  chroniclePerform?: boolean;
 }
 
 /** A game that does not answer `hello`: the verbs every bridge had before the scripts carried a version. */
@@ -193,6 +197,8 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const leaseLeft = Number(field("leaseLeft"));
   const interestCap = Number(field("interestCap"));
   const reserved = /^gm:([01]),support:([01])$/.exec(field("reserved") ?? "");
+  const lootGrant = flag(field("lootGrant"));
+  const chroniclePerform = flag(field("chroniclePerform"));
   return {
     boot,
     hello: true,
@@ -208,6 +214,8 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     ...(field("leaseLeft") !== undefined && Number.isInteger(leaseLeft) && leaseLeft >= 0 ? { leaseLeft } : {}),
     ...(field("interestCap") !== undefined && Number.isInteger(interestCap) && interestCap > 0 ? { interestCap } : {}),
     ...(reserved ? { reserved: { gm: reserved[1] === "1", support: reserved[2] === "1" } } : {}),
+    ...(lootGrant !== undefined ? { lootGrant } : {}),
+    ...(chroniclePerform !== undefined ? { chroniclePerform } : {}),
   };
 }
 

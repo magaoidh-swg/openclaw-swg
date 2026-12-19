@@ -274,6 +274,24 @@ describe("the report an agent reads", () => {
     expect(await odd.server.warRegions()).toEqual(byId);
   });
 
+  it("refuses a theme whose war rule names a region the game's table does not have, as it refuses an arc's (#499)", async () => {
+    const storyFile = join(mkdtempSync(join(tmpdir(), "swg-war-theme-")), "stories.db");
+    const { server, state } = await boot({ storyFile });
+    const theme = (region: string) => ({ kind: "theme", title: `Held ${region}`, summary: "The front.", text: "The front moves.", data: { schedule: { until: { kind: "war", region, side: "rebel", share: 60 } } } });
+    await expect(server.gm.draft(theme("gcw_region_naboo_99"))).rejects.toThrow(
+      "the theme names something this game does not have. Nothing was saved.\n1. the theme is out of force on who holds gcw_region_naboo_99, and the game's war score table has no such region: pick one it lists (the region picker, or world action=gcw_status planet=<planet>)",
+    );
+    expect(await server.gm.draft(theme("gcw_region_naboo_3"))).toMatch(/^draft \S+ saved \(theme/);
+    // the pages' check (the save route and the approval) asks the same
+    expect(await server.gm.checkTheme({ kind: "theme", data: JSON.stringify(theme("gcw_region_naboo_99").data), starts: undefined, ends: undefined } as never)).toHaveLength(1);
+    expect(await server.gm.checkTheme({ kind: "theme", data: JSON.stringify(theme("gcw_region_naboo_3").data), starts: undefined, ends: undefined } as never)).toEqual([]);
+    // a table that cannot be read takes the region as written; the service reads who holds it, and an unknown is never true
+    const dark = await boot({ storyFile: join(mkdtempSync(join(tmpdir(), "swg-war-theme-")), "stories.db") });
+    dark.state.tables = false;
+    expect(await dark.server.gm.draft(theme("gcw_region_naboo_99"))).toMatch(/^draft \S+ saved/);
+    expect(state.tables).toBe(true);
+  });
+
   it("stands without the game's resource tables: the class as the database names it, and rare not known", async () => {
     const { resources, state } = await boot();
     state.tables = false;

@@ -233,6 +233,17 @@ describe("a content entry's fields, described once", () => {
     walk(theme());
   });
 
+  it("an arc's phase and a theme that end on who holds a war region (#499)", () => {
+    const war = { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 60 };
+    const arcOnWar = arc();
+    const phases = arcOnWar.data.phases as Array<Record<string, unknown>>;
+    (phases[1] as Record<string, unknown>).until = war;
+    walk(arcOnWar);
+    const themeOnWar = theme();
+    (themeOnWar.data.schedule as Record<string, unknown>).until = war;
+    walk(themeOnWar);
+  });
+
   it("the entry's own fields: title, summary and text", () => {
     const common = commonFields() as Record<string, { maxLength: number }>;
     for (const key of ["title", "summary", "text"] as const) {

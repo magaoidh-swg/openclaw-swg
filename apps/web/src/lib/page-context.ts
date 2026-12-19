@@ -31,8 +31,13 @@ export interface PageDeclaration {
   entry?: string;
   /** The route is the page of a new entry (`/lore/new`). */
   fresh?: true;
-  /** The page tools it may offer the Writer: today the form tools of its forms. */
+  /** The page tools its forms may offer the Writer. Every page also offers MOVES, and a page with a list FILTER. */
   tools?: readonly string[];
+  /**
+   * The forms of the page that are not a lore entry's or a headline's (#481, step 5), by the kind a form names: what
+   * it is for, in words. The Studio tells the Writer these words, never what a browser says a form is.
+   */
+  forms?: Readonly<Record<string, string>>;
   /** The page can show a key or a password: its lists tell their counts and nothing else. */
   secrets?: true;
 }
@@ -40,13 +45,20 @@ export interface PageDeclaration {
 /** The form tools of a lore entry's form (lib/form-tools.ts, lib/arc-tools.ts, lib/story-tools.ts, lib/suggest.ts). */
 const LORE_TOOLS = ["set_fields", "add_phase", "change_phase", "remove_phase", "add_world_change", "change_world_change", "remove_world_change", "set_rewards", "set_arc_plan", "set_story", "suggest_field"] as const;
 
+/** The page tools that take the person to another page (lib/page-tools.ts): offered on every page but the Studio's. */
+export const MOVES = ["open_page", "open_entry"] as const;
+/** The page tool that sets a list's text filter (lib/page-tools.ts): offered on every page that tells a list. */
+export const FILTER = "set_filter";
+/** The page tool of a plain form (lib/page-form.ts): fills its fields, and shows a value that loosens the server as a proposal. */
+export const FILL = "fill_form";
+
 /** Every route of App.tsx that draws a page, by its pattern. A redirect is not a page. */
 export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/": { shows: ["list"] },
   "/setup": { own: { label: "Setup", group: "Setup", about: "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now." }, shows: [], secrets: true },
   "/approvals": { shows: ["list"] },
   "/tickets": { shows: ["list"] },
-  "/tickets/:id": { of: "/tickets", shows: ["list"], entry: "ticket" },
+  "/tickets/:id": { of: "/tickets", shows: ["list", "form"], entry: "ticket", tools: [FILL], forms: { ticket: "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). You write the note and the summary into the form; how it ended is shown to the person as a proposal. Nothing is added or closed by you: the person presses Add note or Close" } },
   "/arcs": { shows: ["list"] },
   "/arcs/:id": { of: "/arcs", shows: ["list"], entry: "arc" },
   "/stories": { shows: ["list"] },
@@ -62,11 +74,13 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/lore/new": { of: "/lore", shows: ["form"], entry: "lore entry", fresh: true, tools: LORE_TOOLS },
   "/lore/:id": { of: "/lore", shows: ["list", "form"], entry: "lore entry", tools: LORE_TOOLS },
   "/roadmap": { shows: ["list"] },
-  "/agents": { shows: ["list"] },
+  // one arc's dates, open beside the roadmap and not in a dialog, so the Writer's panel stays usable (#481 review)
+  "/roadmap/:id": { of: "/roadmap", shows: ["list", "form"], entry: "arc", tools: [FILL], forms: { arc_dates: "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save" } },
+  "/agents": { shows: ["list", "form"], tools: [FILL], forms: { name: "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save" } },
   "/agents/external": { shows: ["list"] },
-  "/rules": { shows: ["list"] },
+  "/rules": { shows: ["list", "form"], tools: [FILL], forms: { rules: "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it" } },
   "/activity": { shows: ["list"] },
-  "/tells": { shows: ["list"] },
+  "/tells": { shows: ["list", "form"], tools: [FILL], forms: { name: "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save" } },
   "/turns": { shows: ["list"] },
   "/changes": { shows: ["list"] },
   "/given": { shows: ["list"] },
@@ -74,7 +88,7 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/usage": { shows: ["list"] },
   "/events": { shows: ["list"] },
   "/audit": { shows: ["list"], secrets: true },
-  "/settings": { shows: ["list"], secrets: true },
+  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { arc_schedule: "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save" } },
   "/connect": { shows: ["list"], secrets: true },
   "/words": { shows: ["list"] },
   "/tools": { own: { label: "Tools", group: "Setup", about: "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call." }, shows: ["list"] },
@@ -162,6 +176,15 @@ export function routeAt(pathname: string): { route: string; param?: string } | u
   return found ? { route: found.route, ...(found.param !== undefined ? { param: found.param } : {}) } : undefined;
 }
 
+/** The page tools a route may offer: its forms', MOVES everywhere but the Studio's page, and FILTER where it tells a list. */
+export function toolsOf(route: string): string[] {
+  const page = PAGES[route];
+  if (!page) return [];
+  const moves = route === "/author" || route.startsWith("/author/") ? [] : MOVES;
+  const filter = page.shows.includes("list") ? [FILTER] : [];
+  return [...new Set([...(page.tools ?? []), ...moves, ...filter])].sort();
+}
+
 /** What the service tells the Writer a route is: from the menu, or the route's own words. Generated for the Studio. */
 export interface PageInfo {
   name: string;
@@ -169,6 +192,10 @@ export interface PageInfo {
   about: string;
   entry?: string;
   fresh?: true;
+  /** The page tools it may offer (toolsOf): the Studio takes no other from a request that names this route. */
+  tools: string[];
+  /** Its plain forms, by kind: what each is for (PageDeclaration.forms). */
+  forms?: Record<string, string>;
 }
 
 /** Every page by its route, as the Studio knows it (`bun run gen` writes apps/studio/src/studio/pages.json). */
@@ -186,9 +213,18 @@ export function registry(): Record<string, PageInfo> {
     Object.entries(PAGES).map(([route, page]) => {
       const own = words(route);
       if (!own) throw new Error(`${route}: not in the menu, and declares no words of its own`);
-      return [route, { name: own.label, group: own.group, about: own.about, ...(page.entry ? { entry: page.entry } : {}), ...(page.fresh ? { fresh: true as const } : {}) }];
+      return [route, { name: own.label, group: own.group, about: own.about, ...(page.entry ? { entry: page.entry } : {}), ...(page.fresh ? { fresh: true as const } : {}), tools: toolsOf(route), ...(page.forms ? { forms: { ...page.forms } } : {}) }];
     }),
   );
+}
+
+/** The entry an address's `:param` names, decoded; undefined when it does not decode. */
+export function entryParam(param: string): string | undefined {
+  try {
+    return decodeURIComponent(param);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The entry an address names, as it is told: decoded, and hidden unless it is the shape of an entry and no key. */
@@ -214,15 +250,15 @@ export function listWords(list: ListReport, secrets: boolean): string {
 }
 
 /** The form a page holds, in words. Its fields go with the request as `form`, as before. */
-export function formWords(form: { kind: string; entry?: string }): string {
-  const what = form.kind === "news" ? "a headline of the news" : form.entry ? `the lore entry ${form.entry}, of kind ${form.kind}` : `a new lore entry of kind ${form.kind}`;
+export function formWords(form: { kind: string; entry?: string }, plain?: string): string {
+  const what = plain ? `${form.kind.replace(/_/g, " ")}${form.entry ? ` (${form.entry})` : ""}` : form.kind === "news" ? "a headline of the news" : form.entry ? `the lore entry ${form.entry}, of kind ${form.kind}` : `a new lore entry of kind ${form.kind}`;
   return `a form is open: ${what}`;
 }
 
 /** What a page tells of what it shows: declared parts only, nothing secret, each bounded. */
 export function told(lists: readonly ListReport[], declared: PageDeclaration, form?: { kind: string; entry?: string }): PageShown["shows"] {
   const shows: PageShown["shows"] = [];
-  if (form && declared.shows.includes("form")) shows.push({ part: "form", name: "form", value: cut(unkeyed(formWords(form)), FACT_VALUE_MAX) });
+  if (form && declared.shows.includes("form")) shows.push({ part: "form", name: "form", value: cut(unkeyed(formWords(form, declared.forms?.[form.kind])), FACT_VALUE_MAX) });
   if (declared.shows.includes("list")) {
     for (const list of lists) {
       if (SECRET_NAME.test(list.name)) continue;
@@ -234,13 +270,14 @@ export function told(lists: readonly ListReport[], declared: PageDeclaration, fo
 
 /**
  * What a request tells the Writer of the page it comes from: undefined for an address that is no page.
- * `lists`: what the page's lists report now. `offered`: the page tools the open form lends.
+ * `lists`: what the page's lists report now. `offered`: the page tools offered now (the open form's, and the moves).
  */
 export function pageOf(pathname: string, lists: readonly ListReport[], form?: { kind: string; entry?: string }, offered: readonly string[] = []): PageShown | undefined {
   const at = routeAt(pathname);
   const declared = at ? PAGES[at.route] : undefined;
   if (!at || !declared) return undefined;
   const entry = declared.entry && at.param !== undefined ? entryOf(at.param) : undefined;
-  const tools = offered.filter((name) => TOOL_NAME.test(name) && declared.tools?.includes(name)).slice(0, TOOLS_MAX);
+  const may = toolsOf(at.route);
+  const tools = [...new Set(offered)].filter((name) => TOOL_NAME.test(name) && may.includes(name)).slice(0, TOOLS_MAX);
   return { route: at.route, ...(entry !== undefined ? { entry } : {}), shows: told(lists, declared, form), tools };
 }

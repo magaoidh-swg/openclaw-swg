@@ -21,8 +21,8 @@ export interface ScheduleForm {
   repeat?: "yearly";
   /** A theme: in force while this arc runs. */
   with?: string;
-  /** A theme: out of force when this fact of the game is true: a resource type gone (from a planet), or with so few days left. */
-  until?: { kind?: "resource"; type?: string; planet?: string; days?: number };
+  /** A theme: out of force when this fact of the game is true: a resource type gone (from a planet), or with so few days left; or a side holds a war region (#499). */
+  until?: { kind?: "resource" | "war"; type?: string; planet?: string; days?: number; region?: string; side?: "imperial" | "rebel"; share?: number };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -62,10 +62,14 @@ export function tidySchedule(s: ScheduleForm): ScheduleForm {
   if (isRecord(out.players) && out.players.min === undefined && out.players.max === undefined) delete out.players;
   if (isRecord(out.hold) && out.hold.playersBelow === undefined) delete out.hold;
   if (!out.during) delete out.endsWithEvent;
-  // a fact of the game is a resource type: without one there is no fact
+  // a fact of the game is a resource type, or a war region (#499): without one there is no fact, and only its own kind's fields stay
   if (isRecord(out.until)) {
-    if (typeof out.until.type !== "string" || !out.until.type.trim()) delete out.until;
-    else out.until = { ...out.until, kind: "resource" };
+    const u = out.until;
+    if (u.kind === "war") {
+      if (typeof u.region !== "string" || !u.region.trim()) delete out.until;
+      else out.until = { kind: "war", region: u.region, side: u.side === "rebel" ? "rebel" : "imperial", ...(typeof u.share === "number" ? { share: u.share } : {}) };
+    } else if (typeof u.type !== "string" || !u.type.trim()) delete out.until;
+    else out.until = { kind: "resource", type: u.type, ...(u.planet ? { planet: u.planet } : {}), ...(u.days !== undefined ? { days: u.days } : {}) };
   }
   return out as ScheduleForm;
 }

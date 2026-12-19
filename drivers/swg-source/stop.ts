@@ -6,8 +6,8 @@
  * planet), what the lease does not take back is given back (gm.giveBackAtStop: the weather, the war
  * score and the login message this service set) and the lease is given up on every game server process
  * (bridge 10, `lease action=off`, lease.ts `offAll`, each after its renewal in flight): the game then
- * observes no player and removes what the bridge placed within 30 s. Every line they answer is logged,
- * and the process exits.
+ * observes no player and removes what the bridge placed within 30 s. Beside them every countdown bar the
+ * service opened is closed (gm.closeBars, #396). Every line they answer is logged, and the process exits.
  * It exits by the deadline whatever the game does: a backstop of STOP_GRACE_MS past it ends the wait
  * for a clear or an off that does not return; a process that did not hear the off loses the lease at
  * its ttl (15 minutes at most).
@@ -27,6 +27,8 @@ export interface StopDeps {
   leaseOff?: (signal: AbortSignal, deadline: number) => Promise<string[]>;
   /** Gives back the weather, the war score and the login message this service set, by the deadline (gm.giveBackAtStop). */
   giveBack?: (signal: AbortSignal, deadline: number) => Promise<string[]>;
+  /** Closes the countdown bars the service opened, by the deadline (gm.closeBars); undefined when the service has no game. */
+  bars?: (signal: AbortSignal, deadline: number) => Promise<string[]>;
   /** Stops the HTTP server taking requests; it is not waited for. */
   close: () => void;
   log: (line: string) => void;
@@ -55,7 +57,7 @@ export async function gracefulStop(o: StopDeps): Promise<void> {
     } catch {
       // a server already closed: the stop goes on
     }
-    if (!o.clear && !o.leaseOff) {
+    if (!o.clear && !o.leaseOff && !o.bars) {
       o.log("news: this service has no game: nothing to clear");
       return;
     }
@@ -77,7 +79,14 @@ export async function gracefulStop(o: StopDeps): Promise<void> {
           else for (const line of lines) o.log(`give back: ${line}`);
         })
       : Promise.resolve();
-    await Promise.all([news, lease, back]);
+    // the countdown bars beside the news, by the same deadline: neither waits for the other
+    const bars = o.bars
+      ? Promise.race([o.bars(ac.signal, deadline).catch((e: unknown) => [`the bars could not be closed: ${e instanceof Error ? e.message : String(e)}`]), backstop]).then((lines) => {
+          if (lines === "late") o.log("countdown bar: the close did not return by the deadline; each bar closes at zero or at logout");
+          else for (const line of lines) o.log(`countdown bar: ${line}`);
+        })
+      : Promise.resolve();
+    await Promise.all([news, lease, back, bars]);
   } finally {
     clearTimeout(timer);
     o.exit(0);

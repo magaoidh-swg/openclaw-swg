@@ -338,7 +338,7 @@ export function SetupPage() {
                               {offered.note}
                             </p>
                           ) : null}
-                          <NameForm list={list} agent={m.name} suggest={offered.name} onSaved={() => names.reload()} />
+                          <NameForm key={m.name} list={list} agent={m.name} suggest={offered.name} onSaved={() => names.reload()} />
                         </>
                       )}
                     </div>

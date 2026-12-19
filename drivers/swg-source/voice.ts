@@ -20,7 +20,7 @@
  * server it knows only from its own blocks, and to say so in character otherwise. Whether a model keeps to that is
  * tried from the Settings page (the Studio's exam, apps/studio/src/studio/exam.py).
  */
-import { phasesOf, type ResourceFacts } from "../../packages/core/arc.js";
+import { phasesOf, type GameFacts } from "../../packages/core/arc.js";
 import { inForceOf, themesNow } from "../../packages/core/themes.js";
 import type { WriteNews } from "../../packages/core/news.js";
 import { CANON_STATES, type Store } from "../../packages/core/store.js";
@@ -126,7 +126,7 @@ export interface VoiceDeps {
   /** What the resource report says of a planet's ground and market, as lines, with the types a player named in `asked`. Unset: the character is told nothing of it. */
   resources?: (planet: string, asked: string) => Promise<string[]>;
   /** The resource report's newest reading, for a theme that is out of force when a fact of the game is true (#486). Unset: such a theme is not in force. */
-  resourceFacts?: () => Promise<ResourceFacts | undefined>;
+  resourceFacts?: () => Promise<GameFacts | undefined>;
   /** Have the character say the line to whoever spoke. Not ok, with why in a person's words, when the game would not say it. */
   say: (actor: string, text: string, player: string) => Promise<{ ok: true } | { ok: false; why: string }>;
 }

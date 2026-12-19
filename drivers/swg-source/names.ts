@@ -12,6 +12,7 @@
  */
 import { createNameCache, distinct, NAME_CLOSE_MAX, NAME_SAFE, nameWord, rewardRefs, uncheckedNote, unknownSentence, worldRefs, type NameKind, type NameRef, type NameVerdict } from "../../packages/core/names.js";
 import { FIND_TARGET } from "./bridge.js";
+import { LOOT_TABLES } from "./loot.js";
 import { Refusal } from "./parse.js";
 import { CHOICE_TARGET, MESSAGE_TARGET, NOTICE_TARGET, REHEARSAL_TARGET, SCENE_TARGET } from "./storyrun.js";
 
@@ -46,6 +47,7 @@ export const NAME_SOURCES: Record<NameKind, readonly Source[]> = {
   template: [{ folder: GAME, ext: ".tpf", strip: /\.iff$/, shown: ".iff" }],
   // a lair type is a table of datatables/npc_lair/, as the lair's own script opens it (npc_lair.java:96-97)
   lair: [{ folder: `${GAME}/datatables/npc_lair`, ext: ".tab", shown: "" }],
+  loot: [], // Names are reviewed table/column pairs. The grant checks live data after looking for a pending result.
 };
 
 /** awk: is the name in that column (exit 0), or not (exit 1). Anything else: the table could not be read. Rows 1 and 2 are the column names and types. */
@@ -105,6 +107,9 @@ export function createNames(d: NamesDeps): Names {
   }
 
   async function look(kind: NameKind, name: string, signal?: AbortSignal): Promise<NameVerdict> {
+    if (kind === "loot") {
+      return (LOOT_TABLES as readonly string[]).includes(name) ? { state: "known" } : { state: "unknown", close: [] };
+    }
     const at = d.mainPath;
     if (!at) return { state: "unchecked", why: "this server cannot read the game's tables" };
     // never hand a lookup anything but a plain name: the tool's own check says what is wrong with the rest
@@ -167,7 +172,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const record = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const one = (kind: NameKind, name: string): NameRef[] => (name ? [{ kind, name }] : []);
 
-const GRANT_KIND: Record<string, NameKind> = { skill: "skill", xp: "xp", buff: "buff", badge: "badge" };
+const GRANT_KIND: Record<string, NameKind> = { skill: "skill", xp: "xp", buff: "buff", badge: "badge", loot: "loot" };
 
 /** Targets of tasks only this server completes: a find, a scene, a choice, a plain message, a notice, and the task that holds a whole rehearsal's quest open (never completed). No creature has these names. */
 const RUNNER_TARGETS: ReadonlySet<string> = new Set([FIND_TARGET, SCENE_TARGET, CHOICE_TARGET, MESSAGE_TARGET, NOTICE_TARGET, REHEARSAL_TARGET]);

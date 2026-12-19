@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, rewardText, type ArcReward, type ArcView, type LedgerLine, type LedgerPaid } from "@/lib/api";
 import { regionWords, type WarRegion } from "@/lib/arc-form";
-import { byRuleWords, endedWords, factWords, PLACE_WORDS, placeWords } from "@/lib/arcs";
+import { byRuleWords, endedWords, factWords, PLACE_WORDS, placeWords, untilWords } from "@/lib/arcs";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { serveOf } from "@/lib/serve";
@@ -109,8 +109,9 @@ const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number], r
     : `${w.kind === "object" ? w.template : `${(w.count ?? 1) > 1 ? `${w.count} x ` : ""}${w.mobile ?? `cast ${w.cast}`}`}${w.name ? ` "${w.name}"` : ""} on ${w.planet} at ${w.x} ${w.z}`;
 
 /** "ends after 7 day(s), or at 30 raiders defeated", or "ends when it is advanced". */
-const endsBy = (p: ArcView["phases"][number]) => {
-  const by = [p.days ? `after ${p.days} day(s)` : undefined, p.count ? `at ${p.count} ${p.counts}${p.atLeastDays ? ` (not before ${p.atLeastDays} day(s))` : ""}` : undefined, p.until ? `when ${p.until.type} ${p.until.days !== undefined ? `has ${p.until.days} day(s) left or fewer` : "is gone"}${p.until.planet ? ` on ${p.until.planet}` : ""}` : undefined].filter(Boolean);
+const endsBy = (p: ArcView["phases"][number], regions: readonly WarRegion[] = []) => {
+  const fact = untilWords(p.until, (name) => regionWords(regions, name));
+  const by = [p.days ? `after ${p.days} day(s)` : undefined, p.count ? `at ${p.count} ${p.counts}${p.atLeastDays ? ` (not before ${p.atLeastDays} day(s))` : ""}` : undefined, fact ? `when ${fact}` : undefined].filter(Boolean);
   return `ends ${by.length ? by.join(", or ") : "when it is advanced"}`;
 };
 
@@ -235,7 +236,7 @@ export function ArcPage() {
   };
   const detail = useLoad(() => api.get<ArcView>(`arcs/${id}`), [id]);
   // the game's names for the war regions its phases name, asked for only when one does
-  const named = detail.data?.phases.some((p) => p.world?.some((w) => w.region)) ?? false;
+  const named = detail.data?.phases.some((p) => p.world?.some((w) => w.region) || p.until?.kind === "war") ?? false;
   const regions = useLoad(() => (named ? api.warRegions().then((r) => r.regions, () => [] as WarRegion[]) : Promise.resolve([] as WarRegion[])), [named]);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
@@ -332,7 +333,7 @@ export function ArcPage() {
                         <Badge variant={now ? "default" : "secondary"}>{i + 1}</Badge>
                         <span className="font-medium">{p.title}</span>
                         {now ? <Badge>{a.run?.state === "suspended" ? "suspended" : "now"}</Badge> : past ? <Badge variant="outline">over</Badge> : null}
-                        <span className="text-sm text-muted-foreground">{endsBy(p)}</span>
+                        <span className="text-sm text-muted-foreground">{endsBy(p, regions.data ?? [])}</span>
                       </div>
                       <p className="mt-1 text-sm whitespace-pre-wrap">{p.text}</p>
                       {p.rewards?.length ? <p className="mt-1 text-sm text-muted-foreground">Pays everyone who took part: {p.rewards.map(rewardText).join(", ")}</p> : null}

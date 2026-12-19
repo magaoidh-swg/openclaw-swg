@@ -145,7 +145,12 @@ export function parseEventLine(line: string): AgentEvent | undefined {
   if (typeof v.index === "number" && Number.isInteger(v.index)) ev.index = v.index;
   if (typeof v.resource === "string" && /^[A-Za-z0-9_]{0,60}$/.test(v.resource)) ev.resource = v.resource;
   for (const k of ["x", "z", "density", "points"] as const) if (typeof v[k] === "number" && Number.isFinite(v[k])) ev[k] = v[k];
-  if (Array.isArray(v.objects)) {
+  const lootResult = ev.type === "result" &&
+    (ev.detail?.startsWith("rolled loot ") || ev.detail?.startsWith("loot grant refused: "));
+  if (lootResult) {
+    // The ordered list must match every pair, including duplicate IDs and zero.
+    if (Array.isArray(v.objects) && v.objects.every((o) => typeof o === "string")) ev.objects = v.objects;
+  } else if (Array.isArray(v.objects)) {
     ev.objects = v.objects.filter((o) => typeof o === "string" || typeof o === "number").map(String).filter((o) => /^-?\d+$/.test(o));
   }
   return ev;
@@ -233,12 +238,12 @@ export function isNamed(list: readonly string[], name: string): boolean {
   return list.some((x) => x.trim().toLowerCase() === n);
 }
 
-export const GRANT_KINDS = ["static_item", "template", "credits", "skill", "xp", "buff", "badge", "frog"] as const;
+export const GRANT_KINDS = ["static_item", "template", "loot", "credits", "skill", "xp", "buff", "badge", "frog"] as const;
 export type GrantKind = (typeof GRANT_KINDS)[number];
 /** Kinds that make objects in the inventory; undo destroys them. Credits, skills, xp and buffs are not undoable. */
-export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "frog"];
+export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "loot", "frog"];
 /** Kinds whose `count` is a number of objects. For credits and xp it is the amount. */
-export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
+export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template", "loot"];
 
 /** A datatable name, skill, buff, xp type or object template path. */
 export const ITEM_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
@@ -442,6 +447,8 @@ export interface JournalEntry {
   ok?: boolean;
   /** Object ids the result reported (grant, spawn). */
   objects?: string[];
+  /** Loot waits for a checked result before its drops can be used. */
+  loot?: { drops?: import("./loot.js").LootDrop[] };
   /** Whether undo can reverse it (by destroying `objects`, or for an eval by running `undoCode`). */
   undoable: boolean;
   /** For an undo: the id it reverses. */

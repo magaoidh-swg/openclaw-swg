@@ -15,8 +15,9 @@ from strands import tool
 from strands.models import Model
 from strands.tools.tools import PythonAgentTool
 from strands.types.tools import ToolResult, ToolSpec, ToolUse
+from test_runner import ScriptedToolModel, Step
 
-from studio.agent import CLOSING, LOOKED_CLOSING, StrandsRunner, system_prompt
+from studio.agent import CLOSING, LOOKED_CLOSING, StrandsRunner, ToolFinished, system_prompt
 from studio.config import Settings
 from studio.forms import LOOKING, FormState, Looking, OfferedTool, PageTools, tools_for
 from studio.models import ModelChoice
@@ -218,7 +219,7 @@ def test_only_the_studio_pages_turn_holds_a_tool_that_saves() -> None:
     assert "draft" not in LOOKING
     held = next(t for t in looked if t.tool_name == "story")
     assert isinstance(held, Looking)
-    assert held.tool_spec["inputSchema"]["json"]["properties"]["action"]["enum"] == ["read", "list", "brief"]
+    assert held.tool_spec["inputSchema"]["json"]["properties"]["action"]["enum"] == ["read", "list"]
     # a form's turn: what looks and the form tools, even where the page would draft
     form = PageTools({"set_fields": OfferedTool(description="Sets.", parameters={})}, FormState(kind="theme"))
     assert names(tools_for(every, form, saves=True)) == ["lore", "set_fields", "story"]
@@ -233,14 +234,35 @@ def test_only_the_studio_pages_turn_holds_a_tool_that_saves() -> None:
     assert "holds no tool that saves" in NO_PAGE
 
 
+def test_what_a_turn_that_may_not_save_holds_is_the_audited_reads_and_nothing_else() -> None:
+    # Each handler was read (#481 review): what is here is a pure read. story brief replaces a brief, approval expires
+    # approvals before it reads, arc list and read catch the arcs' clock up, resources refresh stores a reading and
+    # richest keeps what it found: none is held from the panel or a form.
+    assert dict(LOOKING) == {
+        "guide": None,
+        "online": None,
+        "situation": None,
+        "inspect": None,
+        "lore": None,
+        "catalog": None,
+        "find": None,
+        "read": None,
+        "resources": frozenset({"", "report", "type", "changes", "density"}),
+        "arc": frozenset({"roadmap"}),
+        "story": frozenset({"read", "list"}),
+        "news": frozenset({"", "read"}),
+    }
+
+
 async def test_a_tool_held_to_its_reads_refuses_a_write_and_runs_a_read() -> None:
-    held = Looking(story, frozenset({"read", "list", "brief"}))
+    held = Looking(story, cast("frozenset[str]", LOOKING["story"]))
     STORY_CALLS.clear()
-    use: ToolUse = {"toolUseId": "t1", "name": "story", "input": {"action": "note", "text": "x"}}
-    events = [event async for event in held.stream(use, {})]
-    result = cast("dict[str, Any]", events[-1])["tool_result"]
-    assert result["status"] == "error"
-    assert "not offered on this turn" in result["content"][0]["text"]
+    for write in ({"action": "note", "text": "x"}, {"action": "brief", "story": "s1", "brief": "Rewritten."}):
+        use: ToolUse = {"toolUseId": "t1", "name": "story", "input": write}
+        events = [event async for event in held.stream(use, {})]
+        result = cast("dict[str, Any]", events[-1])["tool_result"]
+        assert result["status"] == "error"
+        assert "not offered on this turn" in result["content"][0]["text"]
     assert STORY_CALLS == []
     use = {"toolUseId": "t2", "name": "story", "input": {"action": "read", "id": 3}}
     events = [event async for event in held.stream(use, {})]
@@ -315,3 +337,26 @@ async def test_a_turn_from_the_panel_on_a_list_reads_the_link_as_data_and_holds_
     assert sorted(model.requests[0]["specs"]) == ["draft", "lore", "story"]
     assert model.requests[0]["messages"][-1]["content"] == [{"text": "Write a theme."}]
     assert LOOKED_CLOSING != CLOSING
+
+
+async def test_the_writers_brief_from_the_panel_is_refused_before_it_reaches_the_driver() -> None:
+    """The review's blocker: the panel could replace a story's brief with no person's save. The real agent, a
+    scripted model that calls story action=brief from a story's page, and the driver's tool as a recorder."""
+    model = ScriptedToolModel(
+        [
+            Step(tool="story", args={"action": "brief", "story": "s1", "brief": "Rewritten by the Writer."}),
+            Step(text="I could not."),
+        ]
+    )
+    runner = StrandsRunner(SETTINGS, tools=[lore, draft, story], model=model)
+    STORY_CALLS.clear()
+    sent = page(route="/stories/:id", entry="s1", shows=[], tools=[])
+    events = [event async for event in runner.run([], "Rewrite this story's brief.", CHOICE, seen=sent)]
+    finished = [event for event in events if isinstance(event, ToolFinished)]
+    assert [(event.call_id, event.is_error) for event in finished] == [("t1", True)]
+    assert "not offered on this turn" in finished[0].result
+    # nothing reached the driver's tool
+    assert STORY_CALLS == []
+    # the Writer was never offered the action
+    spec = next(s for s in model.prompts[0]["specs"] if s["name"] == "story")
+    assert spec["inputSchema"]["json"]["properties"]["action"]["enum"] == ["read", "list"]

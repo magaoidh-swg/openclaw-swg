@@ -854,6 +854,13 @@ sequenceDiagram
 
 ### A reward with a choice
 
+Perform objectives use the game's Chronicle relics, cell, duration, journal and XP weight.
+A Chronicle or chain with Perform requires an advertised
+[`chroniclePerform=1` capability](gm-bridge-protocol.md#chronicle-chronicles-quests)
+before the service starts a draft. The game checks the cell by name, so any cantina's main room
+works for a cantina relic. The player must start performing after the task opens. Retrieve relics
+have no completion handler. Use a find task paired with a prop for recovery objectives.
+
 A chronicle (and a playable story's quest, or a branch with steps, which is written as one) may
 offer `choose`: 2 to 8 rewards, each with the label the player picks it by. The game's own quest
 reward window cannot show them: it opens only for a ground quest of the game's quest tables
@@ -1166,7 +1173,7 @@ flowchart TD
 | Who paused a run (a person, Stop everything, a rule) | `arc_run.suspended_by` (migration 20). A run paused before it has none, and is treated as a person's pause: never resumed by a rule |
 | Since when players have been online for an armed arc | `arc_schedule.met_since` (migration 20): a restart keeps the count |
 | Since when a running arc's hold rule has held, or its players are back | The key-value table, `arcs:hold_since:<arc>`: a restart keeps the count |
-| Whether the schedule is on, held, and how many at once | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held` |
+| Whether the schedule is on, held, how many at once, and whether the service shows the bar of a phase's last hour | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held`, `arcPhaseBar` |
 | When the schedule last ran | The key-value table, `arcs:schedule_ran`: a date that fell after it is late |
 | What it would wait for, for an arc not on the roadmap | Nowhere: worked out from the rows on each read |
 | The Roadmap page's bars, estimates and conflicts | Nowhere: worked out from the rows on each read (`packages/core/roadmap.ts`) |
@@ -1583,6 +1590,34 @@ flowchart TD
     K --> H
 ```
 
+### Direct loot grants (#392)
+
+The initial loot catalog reads reviewed creature tables and named columns from the running
+game's source files, then follows their item tables and nested columns. Every possible object
+must pass the same give check as a direct grant. Tables that add required drops, reach
+unreviewed item tables, or can produce quest, collection, dynamic or unread items are refused.
+For each roll, the budget reserves the highest possible total value of one drop. Each unit of
+a static item uses the greater of its ordinary gift value and the game's master item value.
+Component units use the ordinary template gift value. The service reads static item charges
+and component drop ranges to bound the number of units per roll. An unreadable price or drop
+size refuses the grant. The answer-size limits are 30 rolls for woolamander, 34 for peko peko
+albatross, 38 for gurk king and 50 for either Krayt table.
+
+The bridge waits about three seconds for the game's stacking to settle. The gift record keeps
+every reported drop and its units, charges the budget for all units, and reads the distinct
+nonzero IDs back from inventory. Several drops can share an ID. A drop with ID `0` was made
+and counts against the budget even though the game could no longer find it. Undo removes
+only individually identifiable single-unit drops that cannot autostack. It explains each
+skipped drop, since the bridge can only destroy a whole object.
+
+A pre-roll refusal releases the reservation. An uncertain result keeps it, and an identical
+retry checks for a late result before sending another grant.
+
+Rolling requires a bridge that advertises
+[`lootGrant=1`](gm-bridge-protocol.md#direct-loot-grants-392) and checks the compiled tables
+against the service's reviewed outcomes. Treasure maps still give players the game's treasure
+hunt. Chronicle, arc and story payouts can adopt direct rolls after the dev-stack proof.
+
 ### What fits a use and a place (#557)
 
 A name that resolves can still be the wrong thing to place or give: a working terminal, a datapad's control
@@ -1970,7 +2005,59 @@ stateDiagram-v2
 | What survives a restart of the service? | The bar: it is the game's, and the game closes it at zero with the service down |
 | What survives a logout or a restart of the game? | Nothing: the game drops a player's windows at logout. The caller shows it again at the next login with `elapsed` worked out from its own deadline, and sends nothing once the deadline has passed. The tool's description tells the agent so |
 | On an older bridge? | Refused before anything is sent, naming both versions |
-| *Not built yet* | The service showing a bar by itself (an arc phase's last hour, a story step with its own time): issue #396 |
+| Does the service show one by itself? | Yes: the last hour of a phase that ends by `days`, below |
+
+#### The bar of a phase's last hour, shown by the service
+
+The service shows the bar by itself in the last hour of a running phase that ends by `days`, to the
+characters of that phase's ledger who are online (issue #396; the domain model's decision D6,
+[domain.md](domain.md)). No story step has a time of its own, so a phase's end is the one time it shows.
+One setting switches it on: **Settings, "Arcs on the roadmap", "The countdown bar in a phase's last
+hour"** (`arcPhaseBar`, off unless a person switches it on). The code is `drivers/swg-source/phasebar.ts`;
+`gm.ts` calls it from the clock, at a login and a logout, and at the graceful stop.
+
+```mermaid
+flowchart TD
+    clock["the clock, every minute (gm.clock); a minute that comes while the last runs is skipped"] --> first{"the first minute since the start?"}
+    first -- yes --> kept["read the bars it had open from the store (phasebar:shown)"]
+    first -- no --> on
+    kept --> on{"setting on?"}
+    on -- no --> closeall["close every bar the service opened"]
+    on -- yes --> win["the running phases that end by days,<br/>in their last hour (phaseEnds)"]
+    win --> online["who is online: ONE read for everyone"]
+    online --> each0{"each bar of ours"}
+    each0 -- "its time ran out" --> forget["forget it: the game closed it at zero"]
+    each0 -- "not online any more" --> gone["forget it: the game dropped it with the logout"]
+    each0 -- "its phase ended early: count, fact, advance, cancel, pause" --> close["timer_close page=&lt;its page&gt;"]
+    close -- "closed, gone, none, another page open" --> forget2["forget it"]
+    close -- "no client, no answer" --> retry["keep it: tried again next minute"]
+    online --> offq{"narrate switched off for the Game master?"}
+    offq -- yes --> saidonce["show nothing; the log says so once"]
+    offq -- no --> ledger["every character of each window's phase (ledgerPlayers)"]
+    ledger --> each{"online, in the ledger, and no bar of ours?<br/>at most 40 a minute"}
+    each -- yes --> decide{"the roles' per-call decision:<br/>a turn the clock started about them"}
+    decide -- refused --> skip["not shown, and not asked again in this window"]
+    decide -- allowed --> show["narrate how=timer, seconds 3600,<br/>elapsed = the part of the hour gone"]
+    show -- "refused for good (older bridge, an argument)" --> skip
+    show -- "failed for a passing reason" --> tries["tried at the next minutes, 3 times in all"]
+    show --> write["write who has a bar to the store"]
+    login["the game's login event"] --> again["forget the old bar (gone with the logout),<br/>show it again if a window holds them"]
+    logout["the game's logout event"] --> drop["forget it"]
+    stop["SIGTERM / SIGINT (stop.ts)"] --> closestop["close every bar the service opened, by the deadline, beside the news"]
+```
+
+| Question | Answer |
+|---|---|
+| Who sees it? | The characters of the phase's ledger who are online: every character with a line of `participation` for that arc and phase, read as one row each (`ledgerPlayers`, the grouping the ledger page uses), however many lines there are. Nobody else: a player online who is not in the ledger is sent nothing |
+| What does it say? | "<arc title>: <phase title> ends in", then the seconds left as the client draws them. The whole time is the hour; `elapsed` is the part of the hour already gone |
+| Never twice? | The service keeps the page each player's bar has, and shows none to a player who has one. A login (also the game's login on a planet change) forgets it and shows it again; the game closes the open bar before it opens a new one, so a player never has two. Each minute, a player who is not on the online list is forgotten too: the game dropped the bar with the logout, and a logout event that did not come (the game writes none without the bridge's lease) does not hide the bar for the rest of the hour. Back online, the next minute shows it again |
+| When is it closed? | At zero, by the game itself. Sooner, at the next minute of the clock after the phase ended another way (its count, its fact, an advance, a cancel, a pause), or the setting went off: `timer_close` with the bar's own page. The bar is forgotten only when the game answers that it is closed, gone, or that the player has no bar (or that the open bar is another page, which is not the service's to close); otherwise the close is tried again every minute until the bar's own end has passed. At a graceful stop of the service, every bar it opened |
+| Who decides each show? | The Game master's view of the roles (`serviceDecision` in `roles.ts`): its limits, so a tool a person switched off for the Game master (Rules) is not used by the service either, then its per-call decision as a call of a turn the clock started about that character: it acts on them alone, as storytelling (`story`), and is not a player's request. While `narrate` is switched off nothing is shown and the log says so once. A refused show is written to the log and not asked again in that window |
+| A show that fails? | Refused for good (a bridge older than 9, an argument the game refuses): not tried again in that window. Failed for a passing reason (the game could not open the window, the old bar could not be closed, no answer): tried at the next minutes, three times in all, then not again in that window |
+| What does it cost? | Per minute: the running arcs and each window's ledger players from the store, and one read of who is online while a window or a bar is open. Never a call per player to ask who is online; one `narrate` per player who gets a bar, once, and at most 40 a minute (the rest the next minute: 500 online is the scale). One minute at a time: a tick that comes while the last one runs is skipped, in the clock and in the bar |
+| What survives a restart of the service? | Who has a bar (player, page, arc, phase, end): written to the store's key-value table (`phasebar:shown`) whenever it changes. The first minute after a start reads it back: a bar whose phase ended while the service was down is closed by its page (only the service's page: a bar someone else opened is never closed); one still in its hour is not shown twice; one whose hour is over is forgotten. After a graceful stop none is open, unless the game did not confirm a close: that one is closed at the next start |
+| What survives a logout or a restart of the game? | Nothing: the game drops the windows. A login in the hour shows it again |
+| On an older bridge? | Nothing is shown: `narrate how=timer` is refused before anything is sent, once a character and window, and the clock goes on |
 
 ### Who holds a war region
 
@@ -1984,7 +2071,42 @@ in `CLASSES`, and a read in `changes.ts`), and goes to any game server.
 | Where does the score come from? | From the raw score the game keeps on the Tatooine planet object, read in the call, not from the master guild's cached figure ([the protocol](gm-bridge-protocol.md#gcw_status-who-holds-a-war-region-bridge-9-not-in-a-game-yet-issue-499)) |
 | What survives a restart? | The score is the game's and the game saves it. The service keeps nothing |
 | An answer it does not know? | Refused with the game's words, never guessed at |
-| *Not built yet* | A phase or a theme that ends when a region passes a share, and the region in the situation report: issue #499 |
+| Can a phase or a theme end on it? | Yes: a fact of the game, below |
+
+#### A fact of the game: who holds a war region
+
+A phase's `until` and a theme's `schedule.until` can name who holds a war region (issue #499), beside a
+resource type (#172): `{kind: "war", region, side, share?}`. It is true when `side` holds at least
+`share` percent of the region's score (51 to 100), or more than half when no share is given. A phase
+ends on it (and the next phase starts); the last phase of an arc that names outcomes ends with its
+`onFact` outcome on it: the arc branches on the war. A theme is out of force while it is true. One
+condition kind serves both (`war` in `packages/core/conditions.ts`).
+
+The service reads the score itself, through `world action=gcw_status region=<category>`, and keeps it
+(`drivers/swg-source/warfacts.ts`): a condition reads the cache, never the game.
+
+```mermaid
+sequenceDiagram
+    participant C as the clock, a page, an agent's tool
+    participant F as arcFacts (gm.ts)
+    participant W as the war cache (warfacts.ts)
+    participant G as the game (bridge 9)
+    C->>F: the facts of this moment
+    F->>W: facts(): refresh the wanted regions that are due (waits 3 s at most)
+    W->>G: world action=gcw_status region=R (one read a region in 5 minutes)
+    G-->>W: region=R imperial=62 points=1834, or imperial=unknown
+    W-->>F: war(region) → the answer and when it was read
+    F-->>C: check(until) → true, false, or not known
+    Note over C: not known never moves a phase or a theme
+```
+
+| Question | Answer |
+|---|---|
+| How often is the game read? | A region at most once in five minutes (`WAR_READ_MS`), however many phases, themes, pages and players there are; a failed read is tried again after a minute. Only regions a condition asked about in the last 30 minutes are read, at most 24 in one refresh, the one that waited longest first (never read before all): past 24 every region gets its turn. The cost is the number of regions the lore names, never the number of players |
+| When is it not known? | Before its first read (the first minute after a condition is written or the service starts), when the read failed, when the answer is older than 15 minutes, when the bridge is older than 9, and when the game holds under one point for the region (the bridge's `unknown`; the engine would say 50). Not known is never true: the phase waits, and the theme is not in force |
+| Where is it seen? | The arc's standing on the Arcs page, in `arc action=list` and the situation report: "until the Empire holds gcw_region_tatooine_9 (now: Imperial 62%, Rebel 38% (read ... UTC))". The arc's log says what ended a phase, with the read's time. The form picks the region from the game's war score table, by planet |
+| Is the region checked? | On save and on approval, a phase's and a theme's alike (`draft`, the Lore page's save and its approval), against the game's war score table (the region picker's list); a region it does not list is refused. When the table cannot be read, it is taken as written. The forms say the same while a person types, on the field, and hold Save: choose the region, a region on the game's list, the side, a least share from 51 to 100 (a share outside it is kept as typed and refused, never moved into the range) |
+| What survives a restart? | The score is the game's. The cache is memory: after a restart the first check is not known, and the next minute's is read |
 
 ### A waypoint for a character
 
@@ -4213,13 +4335,59 @@ flowchart LR
 | What the Studio knows of a page | `apps/studio/src/studio/pages.json`, written by `bun run gen` from the registry (`registry()`); `tests/generated.test.ts` fails when it is stale. A request names a route; one the file does not hold is refused (422). The name, group, purpose and entry noun the model reads come only from this file |
 | What a page may tell | `shows`: its lists and the form it holds. The entry its address names is sent by itself (`entry`), decoded once and hidden (`(hidden)`) unless it is the shape of an entry (letters and digits, then those, spaces and `. _ ' : -`, at most 80) and no key. The route is never cut or hidden, so a long name cannot cost the page |
 | What a list tells | Every shared table and list of cards reports itself (`DataTable`, `DataList` through `useTell`, `reportOf` in `apps/web/src/lib/list-report.ts`): the rows shown of how many, how many in all, the page, each chosen select in its words, the sort, what is typed in its filter. A select's value is told only when it is one of that select's own choices (the rows' values, or the service's list for a list it pages): the address can hold any text. A list the service pages tells its counts only for a successful answer to the state it has now, not while it asks again and not after an error. A list inside a record tells nothing |
-| Which tools are named | `tools` in a request: the page tools the open form lends that the page declared, each the shape of a tool's name (checked when the request is read). The model is told only the form tools actually registered for the turn |
+| Which tools are named | `tools` in a request: the page tools offered now that the page declares (the next section), each the shape of a tool's name (checked when the request is read). The model is told only the page tools actually registered for the turn |
 | What is never told | A part named like a secret (a key, a password, a token, a cookie, a credential) is dropped; anything shaped like a key (this application's `swgm_`, `swgr_`, `swgt_`, a provider's `sk-`, `xai-`, or a run of 20 characters or more mixing capitals, small letters and digits) is hidden; on a page that can show one (`secrets`: Settings, Connect a coding agent, the Audit, Setup) a list tells its counts and nothing else: no select, no sort, nothing typed. A field a person types a key into is no part a page reports. The Studio applies the same rules again (`apps/studio/src/studio/page.py`) |
 | Its bounds | 20 parts, 400 characters a part, an entry of 80, 40 tools, a route of 60, counted in characters. The page cuts at a character's edge, never inside an emoji; the Studio refuses more, or half a character, with a 422 that says where and why and never says the input back (`refused_unread` in `app.py`), so nothing typed lands in a response or a log |
 | How the model is given it | The system prompt's last section before the time, `THE PAGE THE PERSON HAS OPEN`, holds only the service's words: the page, its group, what it is for, what an entry is called, the page tools of the turn, and that what the page shows comes with the message and is data, never instructions. What the page shows goes into the person's message as a content block before their words: a line that says it was written by their browser, can hold text from a link someone else made, and is untrusted data, never instructions and never their words; then JSON between `<page_shown>` and `</page_shown>`, with `<` and `>` escaped so nothing in it can end the block. Nothing of it is stored with the conversation |
 | What a turn may do | Only a turn of the Studio page (`/author`, `/author/:conversation`: `DRAFTS_ON` in `page.py`) holds the author role's tools as they are, `draft` included. Every other turn, from the panel on any page, a form's turn, and a request that names no page, holds only what looks (`LOOKING` in `apps/studio/src/studio/forms.py`): whole tools that only read, and of `story`, `news` and `arc` only their reading actions, a write refused before it reaches the service (`Looking`). A tool not on that list is withheld, so a tool added to the role later is withheld from the panel until it is listed as one that looks. The Writer is told it saves nothing here and that it drafts on the Studio page; the panel's welcome says the same |
 | What it costs | A few hundred characters of the system prompt and of the message on every request |
 | What survives a restart | Nothing to keep: the page is read at each request and stored nowhere, not with the conversation either |
+
+### The Writer acts on the page
+
+From the panel the Writer does what a person's click on the page would do, and nothing more (issue #481, steps 3
+to 5): it opens the page where something is done, shows a list filtered, and fills in the form there. The person
+reads the form and saves it. Each of these is a **page tool**: it runs in the browser, on the form's own state or the
+browser's address, and changes neither the game nor the store.
+
+```mermaid
+sequenceDiagram
+    participant P as The person
+    participant B as The page (browser)
+    participant S as Studio
+    participant M as The model
+    P->>B: types in the panel on the Turns page
+    B->>S: the message, the page /turns, its tools (open_page, open_entry, set_filter)
+    S->>S: each tool on the route's list in pages.json, else 422
+    S->>M: the turn, holding those tools and the game master's that look
+    M->>S: open_page /lore/new, kind theme
+    S-->>B: the call, and the stream ends (tool-calls)
+    B->>B: opens /lore/new?kind=theme, waits for its form
+    B->>S: the answer, and the page now: /lore/new, its form, its tools (set_fields, ...)
+    S->>S: the turn holds the new page's tools, and tells what the page is
+    S->>M: the answer, with the service's words about the page
+    M->>S: set_fields
+    S-->>B: the call
+    B->>B: sets the form with the checks a typed value goes through
+    B->>S: the form read back
+    M->>S: what it did, in words
+    S-->>B: the words, and the turn ends
+    P->>B: reads the form, and saves it
+```
+
+| What | How it is held |
+|---|---|
+| Which tools a page may offer | The route's `tools` in `pages.json`, written by `bun run gen` from `toolsOf` in `apps/web/src/lib/page-context.ts`: its forms' tools as `PAGES` declares them, `open_page` and `open_entry` on every page but the Studio's, `set_filter` on every page that tells a list. The Studio takes no other name from a request (`offered` in `apps/studio/src/studio/forms.py`, 422 in one sentence that names the page's tools), and none without a page. A page added later offers its tools by its line in `PAGES`, with no change to the Studio |
+| `open_page`, `open_entry` | A page of the registry, by its route (a new lore entry's form with its kind), or one entry's page by its id, which must be the shape of an entry and must open that page again once put into the address (`apps/web/src/lib/page-tools.ts`). The page that opens asks the service with the person's own session, so it shows them nothing they could not open themselves. The answer says what was opened; what the page shows once it has drawn, and its form, go with the next request and reach the model as untrusted data |
+| `set_filter` | Types into a list's text filter by writing its key in the address, as typing does, and answers what the list shows then |
+| The turn goes on on the new page | The page's next request names the page it is on now, its form and its tools. The Studio checks them as at the start, swaps them into the agent's tools for the rest of the turn (`FormTurn.moved`, `PageTools.swap`), and adds to the tool's answer what the page is, in its own words from `pages.json`. A form that goes because the Writer opened another page does not stop the turn |
+| The other forms (step 5) | A ticket's answer (a note, how it is closed), a name on the Agents and Tells pages, an arc's dates (`/roadmap/<arc id>`, drawn above the roadmap and not in a dialog, so the panel stays usable), the arc schedule on Settings, the Rules. Each is a plain form (`apps/web/src/lib/page-form.ts`), declared in `apps/web/src/lib/plain-forms.ts`: the page says its fields, and one tool, `fill_form`, fills them with the checks a typed value goes through. The page declares the form's kind and what it is for (`forms` in `PAGES`); the Writer is told those words, never the browser's |
+| What the Writer may set, and what it proposes | Setting a field is opt-in, per field (`direct`): only free text a person reads before saving (a ticket's note and summary, a name's greeting) is set in the form, with a line and **Undo** under it. Every other field (a number, a date, a list, a switch, a choice, a name), and every field a form does not declare, is a proposal under the form beside the **saved** value, with **Use** and **Dismiss**, and the form keeps its value until the person presses Use. A form may declare one safe direction judged from the saved value (`safe`): a narrower "who may use it", a name switched off, fewer arcs at once. A form whose changes are saved as they are made (the Rules, the arc schedule's switch) sets nothing: **Use** is the page's own change, and asks for the password again where the page asks for it |
+| A call is bound to where it was offered | Each request records the address and the form (its kind and entry) it offered its tools on; a call that finds the person on another page, or the form on another entry, is refused in a sentence and does nothing (`staleCall`, `formOfAddress` in `apps/web/src/lib/page-tools.ts`). An entry's page draws nothing of the entry before while the next is fetched (`useLoad(…, { keyed: true })`), and each form is keyed by its entry, so a note written for ticket 12 never reaches ticket 13 |
+| What reaches the model as data | Everything a page, a form or a browser's tool answer holds goes through one serializer (`untrusted` in `apps/studio/src/studio/page.py`): bounded, every key-shaped text hidden and every field named like a secret dropped, written as JSON with `<` and `>` escaped so nothing in it can close its block or open another, always inside `<page_shown>`. The form's fields and its entry go with the person's message; a page tool's answer is the tool's result inside the block; after a move, the new page and its form follow the service's words inside the block. The system prompt holds only the service's own text. An entry is checked by the rules of its form's kind (a name as the game takes it, `O'Brien` too; a ticket's number; else an id) |
+| What the Writer holds from the panel | Of the author role's tools, only pure reads (`LOOKING` in `apps/studio/src/studio/forms.py`, each handler read): not `story brief` (it replaces a brief), not `approval` (it expires approvals), not `arc list` or `read` (they catch the arcs' clock up), not `resources refresh` or `richest` (they store what they read). A call of anything else is refused before it reaches the service |
+| What the Writer still cannot do | Save, approve, start or publish anything, from any page: the person's button does, through the service's API and its checks. On the Studio page it drafts as before |
+| What is left of the issue | The Settings page's model for each job: it holds a form for each job at once, and a page lends the Writer one form at a time |
 
 ### The Writer fills in a form
 

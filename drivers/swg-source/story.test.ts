@@ -1,6 +1,7 @@
 // story on the store (on disk and in memory), and the notes scene and
 // chronicle leave in a story. The store itself: packages/core/store.test.ts.
 import { rulesetFrom } from "../../packages/core/ruleset.ts";
+import { LOOT_ROOT } from "./loot.js";
 import { CUSTOM_BASE } from "../../packages/core/ruleset.fixture.ts";
 import { mkdtempSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -46,7 +47,8 @@ import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES, WORDS_ROLES } from "./roles.ts";
 import { bars as roadmapBars } from "../../packages/core/roadmap.ts";
 import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
-import { answerQuestRead, fakeQuestFiles } from "./quest-items.fixture.js";
+import { answerQuestRead, fakeQuestFiles, QUEST_XP } from "./quest-items.fixture.js";
+import { chronicleRelics, chronicleXp, RELIC_TABLE } from "./quest-xp.js";
 import { QUEST_LIST_DIR, QUEST_TASK_DIR, QUEST_XP_TABLE } from "./quest-items.js";
 
 // The made-up game's tier-1 rows for the comm, go and hunt relics, with its 1x rate.
@@ -102,6 +104,8 @@ const BANK_TEMPLATE = "object/tangible/terminal/terminal_bank.iff";
 const STIM_TEMPLATE = "object/tangible/medicine/instant_stimpack/stimpack_generic_a.iff";
 const HOUSE_TEMPLATE = "player/player_house_tatooine_small_style_01";
 const ITEM_TEMPLATES: Record<string, string> = {
+  item_consumable_drop_agi_lvl70_01_02: "object/tangible/npe/npe_generic_uniform_box.iff",
+  weapon_rifle_drop_lvl70_02_01: "object/tangible/npe/npe_generic_uniform_box.iff",
   item_stimpack_a_02_01: STIM_TEMPLATE,
   item_stimpack_a: STIM_TEMPLATE,
   item_medpack: STIM_TEMPLATE,
@@ -116,6 +120,7 @@ const ITEM_TEMPLATES: Record<string, string> = {
   weapon_rifle_02_01: "object/weapon/ranged/rifle/rifle_e11.iff",
 };
 const INERT_TPF = new Set([
+  "object/tangible/component/armor/bone_fragment_woolamander_harrower",
   "object/intangible/vendor/generic_vendor_control_device",
   "object/static/structure/general/camp_fire",
   "object/static/structure/general/camp_tent_s01",
@@ -226,6 +231,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
   let file = Buffer.alloc(0);
+  let pendingLoot: { at: number; result: string } | undefined;
   // the results world.grantLost held back reach the events file at last
   world.release = () => {
     file = Buffer.concat([file, ...world.lostResults.splice(0).map((l) => Buffer.from(l))]);
@@ -237,6 +243,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
     image: "swgnge-swg:test",
     logs: logFrames([{ ts: "2026-12-16T06:01:00.000000000Z", text: "Cluster swg is ready for players." }]),
     onExec(cmd): ExecReply | undefined {
+      // who is online, from the chat server's log, when a test asks for it (more.chatOnline): everyone in \`online\`
+      if (more.chatOnline === true && cmd[0] === "grep" && cmd.some((c) => c.includes("LOGINAVATAR"))) return { code: 0, stdout: online.map((n) => `2026-12-16 06:02:00,000 INFO LOGINAVATAR request received ${n}@SOE+SWG+swg\n`).join("") };
+      if (more.chatOnline === true && cmd[0] === "sqlite3") return { code: 0, stdout: "" };
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
         if (cmd[5] === "game enumerate") return { code: 0, stdout: `4, 280, 10.0.0.3, database\n${Object.entries(world.zones).map(([zone, pid]) => `${pid}, ${Number(pid) + 287}, 10.0.0.3, ${zone}\n`).join("")}` };
         const line = /^game (any|\d+) runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
@@ -254,11 +263,11 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         // is always held. eval is 0 for a game whose options say its scripts are a later bridge's, else 1 unless more.eval says
         if (m[1] === "hello") {
           const old = Number(more.helloBridge ?? 10);
-          if (old < 10) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=${old} verbs=${[...BRIDGE_ONE, ...(old >= 3 ? ["place"] : [])].join(",")} eval=1 scene=tatooine\n` };
+          if (old < 10) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=${old} verbs=${[...BRIDGE_ONE, ...(old >= 3 ? ["place"] : [])].join(",")} eval=1 scene=tatooine${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}\n` };
           const pid = line[1] === "any" ? (world.zones.tatooine ?? "13") : (line[1] ?? "");
           const left = more.bridge10 === true ? Math.max(0, (ten.leased.get(pid) ?? 0) - world.clock) : 900;
           const evalOn = more.eval ?? (["bridge10", "bridge9", "bridge8", "detaching", "placeSight", "placeVerb"].some((k) => more[k] === true) ? 0 : 1);
-          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine detached=1 builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1\n` };
+          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine detached=1 builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}\n` };
         }
         if (m[1] === "weather") {
           // as the game answers it (issue #213): kept in the planet object's script variable, so a new process of the planet starts clear
@@ -595,6 +604,24 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const where = m[1] === "inspect" && planet
           ? ` scene=${planet} x=${more.stands ? -4890 : (more.privateHouse ? 1998 : 3470)} y=12 z=${more.stands ? 4100 : (more.privateHouse ? 2000 : -4850)} indoors=${more.stands === "indoors"}` : "";
         // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
+        if (m[1] === "grant" && params.kind === "loot" && more.lootGrant) {
+          const refusal = typeof more.lootFailure === "string" ? more.lootFailure : undefined;
+          const outcomes = refusal ? [] : (more.lootMakes as string[] | undefined ?? ["item_medpack"]);
+          const made = (more.lootDrops as Array<[string, string, number]> | undefined) ??
+            outcomes.slice(0, Number(params.count)).map((name): [string, string, number] => [String(++world.next), name, 1]);
+          const player = params.player ?? "";
+          const given = new Map(world.given.get(player));
+          for (const [id, name] of made) {
+            if (id !== "0" && !world.inventory.get(player)?.[Number(id) - 8000]) given.set(id, name);
+          }
+          world.given.set(player, [...given]);
+          const detail = refusal ?? `rolled loot ${params.name} L${params.level} x${made.length} of ${params.count}:${made.map(([id, name, units]) => ` ${id}=${name}:${units}`).join("")}`;
+          const result = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: !refusal, detail, objects: made.map(([id]) => id) })}\n`;
+          if (world.grantLost) world.lostResults.push(result);
+          else if (typeof more.lootDelay === "number") pendingLoot = { at: tick + more.lootDelay, result };
+          else file = Buffer.concat([file, Buffer.from(result)]);
+          return { code: 0, stdout: `OK ${params.id} accepted\n` };
+        }
         if (m[1] === "inventory") {
           // what a test put there counts from 8000; what a grant made (world.grantMakes) carries the ids the grant answered
           const items: Array<[string, string]> = [...(world.inventory.get(params.player ?? "") ?? []).map((item, i): [string, string] => [String(8000 + i), item]), ...(world.given.get(params.player ?? "") ?? [])];
@@ -621,7 +648,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const asked = Number(params.count ?? 1);
         const madeIds = grantsObjects ? Array.from({ length: Math.min(asked, world.grantMakes ?? 0) }, () => String(++world.next)) : undefined;
         if (madeIds) world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...madeIds.map((id): [string, string] => [id, params.name ?? ""])]);
-        const said = madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
+        const performTask = m[1] === "chronicle" && params.action === "task" && params.what !== undefined;
+        const said = performTask ? `task 1 added: perform ${params.relic}` : madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
         const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? objects })}\n`;
         // world.grantLost: the game did the grant, and its result is not in the events file until the test puts it there
         if (m[1] === "grant" && world.grantLost) world.lostResults.push(resultLine);
@@ -633,6 +661,11 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       // the made-up ground quests' tables and strings: which items a quest gives (quest-items.fixture.ts)
       const questRead = answerQuestRead(cmd, (relative) => `/swg-main/${relative}`, more.questFiles as ReturnType<typeof fakeQuestFiles> | undefined);
       if (questRead) return questRead;
+      if (cmd[0] === "cat" && cmd[2]?.includes(`${LOOT_ROOT}/`)) {
+        const path = cmd[2].split(`${LOOT_ROOT}/`)[1] ?? "";
+        const table = (more.lootFiles as Record<string, string> | undefined)?.[path];
+        return { code: table === undefined || world.tablesDown ? 1 : 0, stdout: table ?? "" };
+      }
       // the game's logging configuration (the audit report): as a test gives it, or not there
       if (cmd[0] === "cat" && /exe\/linux\/(localOptions|logServerTargets)\.cfg$/.test(cmd[2] ?? "")) {
         const logging = more.logging as Record<string, string> | undefined;
@@ -667,7 +700,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const name = cmd.find((arg) => arg.startsWith("n="))?.slice(2);
         const key = cmd.includes("c=1") ? name : Object.keys(ITEM_TEMPLATES).find((key) => ITEM_TEMPLATES[key] === name);
         const object = key ? ITEM_TEMPLATES[key] : undefined;
-        return { code: world.tablesDown ? 2 : 0, stdout: object ? `${key}\t${object}\t\t0\t0\t\n` : "" };
+        const consumable = key === "item_consumable_drop_agi_lvl70_01_02";
+        const value = key === "weapon_rifle_drop_lvl70_02_01" ? "8700" : consumable ? String(more.lootConsumableValue ?? 2610) : "";
+        return { code: world.tablesDown ? 2 : 0, stdout: object ? [key, object, "", "0", "0", "", "", consumable ? "3" : "", "", value, consumable ? "object.autostack" : ""].join("\t") + "\n" : "" };
       }
       // a folder of the game's listed whole (#432): its lair types; no other folder holds anything in this game
       if (cmd[0] === "find") return world.tablesDown ? { code: 2, stdout: "", stderr: "find: no such directory" } : { code: 0, stdout: cmd[1]?.endsWith("/npc_lair") ? `${cmd[1]}/bantha_herd.tab\n${cmd[1]}/bandit_camp.tab\n` : "" };
@@ -684,6 +719,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (cmd[0] === "ls") return { code: 0, stdout: "crime_scene_cleanup.tab\nlegacy_head_start.tab\n" };
       }
       if (cmd[0] === "sh" && cmd[2]?.includes("SIZE")) {
+        if (pendingLoot && tick >= pendingLoot.at) {
+          file = Buffer.concat([file, Buffer.from(pendingLoot.result)]);
+          pendingLoot = undefined;
+        }
         const offset = Number(cmd[5]);
         const body = offset < file.length ? file.subarray(offset, offset + Number(cmd[6])) : Buffer.alloc(0);
         return { code: 0, stdout: Buffer.concat([Buffer.from(`SIZE ${file.length} 100\n`), body]) };
@@ -3018,6 +3057,39 @@ describe("names checked against the game", () => {
     expect(calls.filter((c) => c.method === "chronicle").map((c) => c.params.action)).toEqual(["draft", "task", "task", "start"]);
   });
 
+  it("sends the numeric perform type through chronicle task on a bridge that advertises support", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { helloBridge: 10, chroniclePerform: true });
+    const task = { relic: "relic_perform_eisley_cantina", title: "Cantina set", text: "Perform in the cantina." };
+    const quest = { player: "kira", action: "create", title: "An evening set", text: "Play a set." };
+    for (const [relic, what] of [[task.relic, undefined], ["custom_cantina_set", 2]] as const) {
+      const start = calls.length;
+      await server.gm.chronicle({ ...quest, tasks: [{ ...task, relic, what }] });
+      const sent = calls.slice(start).filter((c) => c.method === "chronicle");
+      expect(sent.map((c) => c.params.action)).toEqual(["draft", "task", "start"]);
+      const { id: _id, ...wire } = sent[1]!.params;
+      expect(wire).toEqual({ player: "kira", action: "task", ...task, relic, what: String(what ?? 0) });
+    }
+  });
+
+  it("refuses unsupported or invalid perform and retrieve tasks before drafting any part of a chain", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { helloBridge: 10 });
+    const task = { relic: "relic_perform_eisley_cantina", title: "Cantina set", text: "Perform in the cantina." };
+    const quest = { player: "kira", action: "create", title: "An evening set", text: "Play a set.", tasks: [task] };
+    await expect(server.gm.chronicle(quest)).rejects.toThrow(/chroniclePerform=1.*the game runs bridge 10/);
+    await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, what: 4 }] })).rejects.toThrow(/whole number from 0 to 3/);
+    await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "relic_perform_named_message", what: 2 }] })).rejects.toThrow(/only a perform relic/);
+    for (const relic of ["relic_perform_darklighter_estate", "relic_perform_kaadara_cantina"]) {
+      await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic }] })).rejects.toThrow(/needs its own waypoint/);
+    }
+    for (const relic of ["saga_test_retrieve_item_01", "custom_recovery"]) {
+      await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic }] })).rejects.toThrow(/never completes a retrieve relic.*find=true/);
+    }
+    await expect(server.gm.chronicle({
+      ...quest, tasks: [{ ...task, relic: "relic_comm_message_box", message: "Welcome." }], then: quest,
+    })).rejects.toThrow(/chroniclePerform=1/);
+    expect(calls.filter((c) => c.method === "chronicle")).toEqual([]);
+  });
+
   it("a quest, a badge, a collection and a prop's object are looked up too", async () => {
     const { server, calls } = await boot();
     await expect(server.gm.quest({ player: "kira", action: "grant", name: "quest/crime_lord" })).rejects.toThrow('the game has no quest named "crime_lord". Names with "crime": crime_scene_cleanup.');
@@ -3891,6 +3963,51 @@ describe("approvals: a risky action waits for a person", () => {
   describe("the ruleset: nobody is given what they did not earn under Official (#323)", () => {
     const asTurn = (s: Awaited<ReturnType<typeof service>>, role: string, asker: string, name: string, args: Record<string, unknown>) =>
       runTool(roleOptions(s.options, roleNamed(role)!, s.context), name, args, { id: "t1", client: "runner", asker, asked: true });
+
+    it.each([
+      ["official", {}, 2000, "refused"],
+      ["personal", {}, 1, "given"],
+      ["testing", {}, 1, "given"],
+      ["custom", { forSelf: "everyone", askedGifts: "no" }, 2000, "refused"],
+      ["custom", { forSelf: "everyone" }, 1999, "held"],
+      ["custom", { forSelf: "everyone" }, 2000, "given"],
+      ["custom", { forSelf: "everyone", caps: "off" }, 1, "given"],
+    ])("decides a requested loot roll under %s (%s, budget %s)", async (ruleset, rules, budgetCharacterDay, expected) => {
+      const s = await service(undefined, { ...LOOT_GAME, ruleset, rules: { ...CUSTOM_BASE, ...rules }, budgetCharacterDay });
+      const answer = await asTurn(s, "gamemaster", "kira", "grant", LOOT_ARGS);
+      if (expected === "refused") {
+        expect(answer.text).toContain("gives nothing because it was asked");
+        expect(await s.store.approvals({})).toEqual([]);
+      } else if (expected === "held") {
+        expect(answer.text).toMatch(/^waiting for approval/);
+        expect(answer.text).toContain("2,000");
+      } else {
+        expect(answer.isError, answer.text).toBe(false);
+        expect(answer.text).toContain("recorded as given: 1 of 2");
+      }
+      expect(s.sent("grant")).toHaveLength(expected === "given" ? 1 : 0);
+    });
+
+    it.each(["official", "personal", "testing", "custom"])("writes a perform Chronicle as earned story work under %s", async (ruleset) => {
+      const s = await service(undefined, { ruleset, helloBridge: 10, chroniclePerform: true });
+      const quest = {
+        player: "kira", action: "create", title: "Cantina set", text: "Perform in the cantina.",
+        tasks: [{ relic: "relic_perform_eisley_cantina", title: "Play a set", text: "Play inside.", what: 2 }],
+      };
+      const answer = await asTurn(s, "gamemaster", "kira", "chronicle", quest);
+      expect(answer.isError, answer.text).toBe(false);
+      expect(s.sent("chronicle").map((c) => c.params.action)).toEqual(["draft", "task", "start"]);
+      const relics = chronicleRelics(String(fakeQuestFiles().get(RELIC_TABLE)));
+      const bound = chronicleXp(quest.tasks, relics, (level) => {
+        const row = QUEST_XP.find((q) => Number(q.LEVEL) === level);
+        return row && Number(row.TIER_1_EXPERIENCE);
+      }, { multiplier: 1, gcwPercent: 15 });
+      expect(bound).toEqual({ amount: 1664, unknown: [] });
+      const gifts = await s.store.gifts({ player: "kira", limit: 10 });
+      expect(gifts.filter((gift) => gift.kind === "xp")).toEqual([
+        expect.objectContaining({ state: "promised", amount: bound.amount, value: 167 }),
+      ]);
+    });
 
     it("a person's grant: held like an agent's under Official, held to the table when approved, free for a test character and under Testing", async () => {
       const s = await service(undefined, { ruleset: "official", testCharacters: ["Testa"] });
@@ -9070,6 +9187,348 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     // and every other way of narrate: this service drives no older bridge half-way
     await expect(server.gm.narrate({ player: "kira", how: "box", title: "A note", text: "Meet me at the well." })).rejects.toThrow(one);
     expect(sentOf(calls)).toEqual([]);
+  });
+});
+
+const LOOT_NAME = "creature/krayt_dragon_low";
+const LOOT_ARGS = { player: "kira", kind: "loot", name: LOOT_NAME, count: 2 };
+const LOOT_FILES = {
+  [`loot_types/${LOOT_NAME}.tab`]: "strItems\tstrRequiredItems\r\ns\ts\r\nconsumables/field_supplies\t\r\n",
+  "loot_items/consumables/field_supplies.tab": "strItemType\r\ns\r\nresource\r\nitem_medpack\r\n",
+};
+const LOOT_GAME = { lootFiles: LOOT_FILES, lootGrant: true, helloBridge: 10 };
+
+describe("direct loot grants (#392)", () => {
+  it("lists a checked table and refuses the roll on Bridge 10", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { lootFiles: LOOT_FILES, helloBridge: 10 });
+    expect((await server.gm.lookup.search("loot", "krayt_dragon_low", 20)).rows).toEqual([
+      { id: LOOT_NAME, label: "Krayt dragon low", detail: "Up to 1,000 credits' worth per roll" },
+    ]);
+    await expect(server.gm.grant(LOOT_ARGS)).rejects.toThrow(/lootGrant=1.*the game runs bridge 10/);
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+  });
+
+  it("keeps a partial result for read-back, the gift record and undo", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, LOOT_GAME);
+    const out = await asPerson("operator", () => server.gm.grant(LOOT_ARGS));
+    const roll = calls.find((c) => c.method === "grant")!;
+    expect(roll.params).toEqual({ id: roll.params.id, ...LOOT_ARGS, count: "2", level: "34", allow: "item_medpack,resource" });
+    expect(out).toContain(`rolled loot ${LOOT_NAME} L34 x1 of 2: 9001=item_medpack:1`);
+    expect(out).toContain("all 1 reported object(s) are in kira's inventory (9001)");
+    const store = await sharedStore({ file }, {});
+    expect(await store.gifts({ player: "kira", states: ["given"] })).toEqual([
+      expect.objectContaining({ kind: "loot", name: LOOT_NAME, amount: 1, value: 1000 }),
+    ]);
+    await server.gm.undo(roll.params.id);
+    expect(calls.find((c) => c.method === "destroy")?.params.oids).toBe("9001");
+  });
+
+  it("waits for stacking and records every drop, including shared and missing ids", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const consumable = "item_consumable_drop_agi_lvl70_01_02";
+    const store = await sharedStore({ file }, {});
+    const { server, calls, world } = await boot(file, ["kira"], true, {
+      ...LOOT_GAME, lootDelay: 3100,
+      lootDrops: [["8000", consumable, 3], ["8000", consumable, 3], ["0", consumable, 3], ["9001", "item_medpack", 1], ["9002", consumable, 3]],
+      lootFiles: { ...LOOT_FILES, "loot_items/consumables/field_supplies.tab": LOOT_FILES["loot_items/consumables/field_supplies.tab"] + consumable + "\n" },
+    });
+    world.inventory.set("kira", [consumable]);
+    const out = await asPerson("operator", () => server.gm.grant({ ...LOOT_ARGS, count: 5 }));
+    const roll = calls.find((call) => call.method === "grant")!;
+    const pairs = `8000=${consumable}:3 8000=${consumable}:3 0=${consumable}:3 9001=item_medpack:1 9002=${consumable}:3`;
+    expect(out).toContain(`rolled loot ${LOOT_NAME} L34 x5 of 5: ${pairs}`);
+    expect(out).toContain("recorded as given: 5 of 5, worth 32,320 credits");
+    expect(out).toContain("1 of 5 drop(s) were made but could not be found after stacking");
+    expect(out).toContain("all 3 reported object(s) are in kira's inventory (8000, 9001, 9002)");
+    expect(await store.gifts({ player: "kira", states: ["given"] })).toEqual([
+      expect.objectContaining({ amount: 5, value: 32320, text: expect.stringContaining(pairs) }),
+    ]);
+    const undone = await server.gm.undo(roll.params.id);
+    expect(undone.match(/3 unit\(s\) at 8000/g)).toHaveLength(2);
+    expect(undone).toContain("the game could not find the drop after stacking.");
+    expect(undone).toContain("(3 unit(s) at 9002): the bridge cannot remove just the units from this grant.");
+    expect(calls.filter((call) => call.method === "destroy").map((call) => call.params.oids)).toEqual(["9001"]);
+  }, 10000);
+
+  it("reserves for the most valuable full stack and refuses counts above the table's answer bound", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const name = "creature/ris_armor_components:woolamander";
+    const rifle = "weapon_rifle_drop_lvl70_02_01";
+    const { server, calls, world } = await boot(file, ["kira"], true, {
+      ...LOOT_GAME, lootMakes: [rifle], lootConsumableValue: 3000, resultWaitMs: 30,
+      lootFiles: {
+        "component_data.tab": "template\tstringArg\tmin\tmax\ns\ts\tf\tf\nobject/tangible/component/armor/bone_fragment_woolamander_harrower.iff\tamount\t6\t8\n",
+        "loot_types/creature/ris_armor_components.tab": "woolamander\ns\nweapons/ris\n",
+        "loot_items/weapons/ris.tab": "strItemType\ns\n" + rifle + "\nitem_consumable_drop_agi_lvl70_01_02\nobject/tangible/component/armor/bone_fragment_woolamander_harrower.iff\n",
+      },
+    });
+    const args = { ...LOOT_ARGS, name, level: 90 };
+    const store = await sharedStore({ file }, {});
+    await expect(server.gm.grant({ ...args, level: 91 })).rejects.toThrow(/loot level.*1 to 90/);
+    await expect(server.gm.grant({ ...args, count: 31 })).rejects.toThrow("at most 30 rolls of " + name + " fit in one answer");
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+    expect(await store.gifts({ player: "kira" })).toEqual([]);
+    const roll = () => asPerson("operator", () => server.gm.grant(args));
+    world.grantLost = true;
+    expect(await roll()).toContain("counted against the budgets");
+    expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "promised", value: 18000 })]);
+    world.release();
+    expect(await roll()).toContain("recorded as given: 1 of 2, worth 8,700 credits");
+    expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "given", value: 8700 })]);
+  }, 10000);
+
+  it.each([
+    ["loot grant refused: player offline: no longer connected", true],
+    ["loot grant refused: count: at most 1 rolls of " + LOOT_NAME + " fit in one answer", true],
+    ["exception: roll interrupted", false],
+  ])("settles only an explicit pre-roll refusal (%s)", async (lootFailure, settled) => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { ...LOOT_GAME, lootFailure });
+    const roll = () => asPerson("operator", () => server.gm.grant(LOOT_ARGS));
+    const out = await roll();
+    expect(out).toContain(lootFailure);
+    expect(out).toContain(settled ? "the game gave nothing" : "counted against the budgets");
+    const store = await sharedStore({ file }, {});
+    expect(await store.gifts({ player: "kira" })).toEqual(settled ? [] : [expect.objectContaining({ state: "promised", value: 2000 })]);
+    if (!settled) {
+      expect(await roll()).toContain("not sent again");
+      expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    }
+  });
+
+  it("settles a late roll without resending and drops an empty roll", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const { server, world, calls } = await boot(file, ["kira"], true, { ...LOOT_GAME, resultWaitMs: 30, lootMakes: [] });
+    const store = await sharedStore({ file }, {});
+    const roll = () => asPerson("operator", () => server.gm.grant({ ...LOOT_ARGS, level: 25 }));
+    world.grantLost = true;
+    expect(await roll()).toContain("counted against the budgets until its result is read");
+    expect(await store.gifts({ player: "kira", states: ["promised"] })).toEqual([
+      expect.objectContaining({ amount: 2, value: 2000 }),
+    ]);
+    await expect(roll()).rejects.toThrow(/Sending it again could give it twice/);
+    world.release();
+    expect(await roll()).toContain("the game gave nothing");
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    expect(await store.gifts({ player: "kira", states: ["given", "promised"] })).toEqual([]);
+  }, 10000);
+
+  it("leaves an unexpected result unsettled and gives no second roll", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { ...LOOT_GAME, lootMakes: ["item_fixture_terminal"] });
+    const roll = () => asPerson("operator", () => server.gm.grant(LOOT_ARGS));
+    expect(await roll()).toContain("did not return a checked list");
+    const id = calls.find((call) => call.method === "grant")!.params.id;
+    expect(await server.gm.undo(id)).toContain("until its loot result is checked");
+    expect(calls.filter((call) => call.method === "destroy")).toEqual([]);
+    expect(await roll()).toContain("not sent again");
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    const store = await sharedStore({ file }, {});
+    expect(await store.gifts({ player: "kira", states: ["promised"] })).toEqual([expect.objectContaining({ value: 2000 })]);
+  });
+
+  it.each(["item_fixture_terminal", "item_fixture_unread", "item_quest_datapad"])("refuses a table that can roll %s", async (item) => {
+    const { server, calls } = await boot(undefined, ["kira"], true, {
+      ...LOOT_GAME, lootFiles: { ...LOOT_FILES, "loot_items/consumables/field_supplies.tab": `strItemType\ns\nitem_medpack\n${item}\n` },
+    });
+    await expect(server.gm.grant(LOOT_ARGS)).rejects.toThrow(`the table can roll`);
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+  });
+});
+
+describe("the service's own countdown bar of a phase's last hour (#396)", () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const bars = (calls: Array<{ method: string; params: Record<string, string>; target?: string }>) =>
+    calls.filter((c) => c.method === "timer_close" || (c.method === "narrate" && c.params.how === "timer")).map((c) => (c.method === "timer_close" ? `close ${c.params.player} ${c.params.page}` : `show ${c.params.player} ${c.params.seconds} elapsed=${c.params.elapsed} "${c.params.text}"`));
+  const event = (type: "login" | "logout", player: string) => {
+    const ev = { ts: new Date(tick).toISOString(), type, player, oid: "2", scene: "tatooine" };
+    return { ...ev, raw: JSON.stringify(ev) };
+  };
+  /** An arc of one day and a count, started now, with kira and vess in its ledger. tobin is online and is not. */
+  async function running(file: string, server: Awaited<ReturnType<typeof boot>>["server"]) {
+    const store = await sharedStore({ file }, {});
+    const draft = { kind: "arc", title: "The Pass", summary: "Hold the pass.", text: "Raiders push on the pass.", data: { phases: [{ title: "Hold the pass", text: "Hold it for a day.", days: 1, count: 6, counts: "raiders defeated" }, { title: "After", text: "The pass is quiet." }] } };
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(draft))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", new Date(tick).toISOString());
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    const started = Date.parse((await store.getArcRun(id))?.phaseStarted ?? "");
+    for (const player of ["kira", "vess"]) await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player, text: "held the pass" }));
+    return { store, id, started };
+  }
+
+  it("is off by default; on, it is shown once in the last hour to the ledger online, again at a login, and closed when the phase ends early", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-bar-")), "stories.db");
+    const online = ["kira", "tobin"];
+    const { server, calls, world } = await boot(file, online, false, { bridge9: true, chatOnline: true });
+    const { store, id, started } = await running(file, server);
+    tick = started + DAY - 30 * 60_000;
+    // the setting is off unless a person switches it on: nothing is shown
+    await server.gm.clock();
+    expect(bars(calls)).toEqual([]);
+    await store.setSetting("arcPhaseBar", "on", "operator", new Date(tick).toISOString());
+    await server.gm.clock();
+    // kira is in the ledger and online; tobin is online and not in it; vess is in it and offline
+    expect(bars(calls)).toEqual([expect.stringMatching(/^show kira 3600 elapsed=18\d\d "The Pass: Hold the pass ends in"$/)]);
+    const page = world.bar.get("kira") ?? "";
+    expect(page).not.toBe("");
+    expect([...server.gm.barsOpen().keys()]).toEqual(["kira"]);
+    // never shown twice: the next minutes send nothing
+    await server.gm.clock();
+    await server.gm.clock();
+    expect(bars(calls)).toHaveLength(1);
+    // the bar goes with a logout; at the login it is shown again with the time already gone
+    world.barGone = true;
+    await server.gm.gameEvents([event("logout", "kira")]);
+    expect(server.gm.barsOpen().has("kira")).toBe(false);
+    tick += 10 * 60_000;
+    await server.gm.gameEvents([event("login", "Kira")]);
+    expect(bars(calls).slice(1)).toEqual([expect.stringMatching(/^show kira 3600 elapsed=(24|25)\d\d "The Pass: Hold the pass ends in"$/)]);
+    // vess logs in during the hour: hers too
+    online.push("vess");
+    await server.gm.gameEvents([event("login", "vess")]);
+    expect(bars(calls).slice(2)).toEqual([expect.stringMatching(/^show vess 3600 elapsed=/)]);
+    // the phase ends early by its count: each open bar is closed at the next minute, by its page
+    const open = { kira: world.bar.get("kira"), vess: world.bar.get("vess") };
+    await server.gm.arc({ action: "count", arc: id, n: 6 });
+    await server.gm.clock();
+    expect(bars(calls).slice(3).sort()).toEqual([`close kira ${open.kira}`, `close vess ${open.vess}`]);
+    expect(server.gm.barsOpen().size).toBe(0);
+    expect(world.bar.size).toBe(0);
+    // the next phase has no days: no bar
+    await server.gm.clock();
+    expect(bars(calls)).toHaveLength(5);
+  });
+
+  it("is closed when the arc is cancelled and when the service stops gracefully, and the roles decide each show", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-bar-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira", "vess"], false, { bridge9: true, chatOnline: true });
+    const { store, id, started } = await running(file, server);
+    await store.setSetting("arcPhaseBar", "on", "operator", new Date(tick).toISOString());
+    // each show goes through the Game master's per-call decision as a turn the clock started about that character
+    const asked: string[] = [];
+    const gamemaster = roleNamed("gamemaster");
+    server.gm.onServiceCheck(async (tool, args, player) => {
+      asked.push(`${tool} ${String(args.how)} ${player}`);
+      if (player === "vess") return "a test's refusal for vess";
+      return gamemaster ? refusal(gamemaster, tool, args, undefined, undefined, false, { asker: player, asked: false }) : "no role";
+    });
+    tick = started + DAY - 20 * 60_000;
+    await server.gm.clock();
+    expect(asked.sort()).toEqual(["narrate timer kira", "narrate timer vess"]);
+    expect(bars(calls)).toEqual([expect.stringMatching(/^show kira 3600 /)]);
+    // a refused show is not asked again every minute
+    await server.gm.clock();
+    expect(asked).toHaveLength(2);
+    // the arc is cancelled: closed at the next minute
+    await asPerson("operator", () => server.gm.arc({ action: "cancel", arc: id, text: "a test" }));
+    await server.gm.clock();
+    expect(bars(calls).slice(1)).toEqual([expect.stringMatching(/^close kira \d+$/)]);
+    expect(world.bar.size).toBe(0);
+
+    // another arc in its last hour, and the service stops: its bars are closed beside the news, by the deadline
+    const second = await running(file, server);
+    tick = second.started + DAY - 5 * 60_000;
+    server.gm.onServiceCheck(async () => undefined);
+    await server.gm.clock();
+    expect(world.bar.size).toBe(2);
+    const lines: string[] = [];
+    await gracefulStop({ waitMs: 2000, clear: (signal, deadline) => server.gm.clearNews(signal, deadline), bars: (signal, deadline) => server.gm.closeBars(signal, deadline), close: () => undefined, log: (line) => void lines.push(line), exit: () => void lines.push("exit") });
+    expect(world.bar.size).toBe(0);
+    expect(lines.filter((l) => l.startsWith("countdown bar:")).sort()).toEqual([expect.stringMatching(/^countdown bar: kira: the bar of .* phase 1 is closed \(the service stops\)$/), expect.stringMatching(/^countdown bar: vess: the bar of .* phase 1 is closed \(the service stops\)$/)].sort());
+    expect(lines.at(-1)).toBe("exit");
+  });
+
+  it("an older bridge shows nothing and keeps nothing open", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-bar-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], false, { helloBridge: 8, chatOnline: true });
+    const { store, started } = await running(file, server);
+    await store.setSetting("arcPhaseBar", "on", "operator", new Date(tick).toISOString());
+    tick = started + DAY - 10 * 60_000;
+    await server.gm.clock();
+    expect(bars(calls)).toEqual([]);
+    expect(server.gm.barsOpen().size).toBe(0);
+  });
+});
+
+describe("who holds a war region, as a fact a phase and a theme read (#499)", () => {
+  const reads = (calls: Array<{ method: string; params: Record<string, string> }>) => calls.filter((c) => c.method === "world" && c.params.action === "gcw_status").map((c) => c.params.region);
+  async function arcOn(file: string, server: Awaited<ReturnType<typeof boot>>["server"], title: string, until: Record<string, unknown>, onFact?: string) {
+    const store = await sharedStore({ file }, {});
+    const outcomes = onFact ? [{ id: "taken", label: "The Empire took it" }, { id: "held", label: "The Rebels held" }] : undefined;
+    const draft = { kind: "arc", title, summary: "War.", text: "The front moves.", data: { ...(outcomes ? { outcomes } : {}), phases: [{ title: "The push", text: "Push.", until, ...(onFact ? { onFact, onTime: "held", days: 30 } : {}) }, ...(onFact ? [] : [{ title: "After", text: "Quiet." }])] } };
+    const saved = await server.gm.draft(draft);
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id, saved).not.toBe("");
+    await store.setContentState(id, "approved", "operator", new Date(tick).toISOString());
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    return { store, id };
+  }
+
+  it("a phase ends on it when true, waits when false or not known, and many phases cost one read a region", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], false, { bridge9: true });
+    // the made-up game: the Empire holds gcw_region_tatooine_9 at 62%; gcw_region_tatooine_1 has no score
+    const empire = await arcOn(file, server, "Bestine Falls", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" });
+    const also = await arcOn(file, server, "Bestine Watch", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 60 });
+    const rebels = await arcOn(file, server, "Bestine Holds", { kind: "war", region: "gcw_region_tatooine_9", side: "rebel" });
+    const strong = await arcOn(file, server, "Bestine Crushed", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 70 });
+    const unknown = await arcOn(file, server, "The Empty Field", { kind: "war", region: "gcw_region_tatooine_1", side: "imperial" });
+    const phase = async (id: string) => (await empire.store.getArcRun(id))?.phase;
+    // the first minute asks; nothing moves on a fact that has not been read
+    await server.gm.clock();
+    await server.gm.clock();
+    expect([await phase(empire.id), await phase(also.id), await phase(rebels.id), await phase(strong.id), await phase(unknown.id)]).toEqual([1, 1, 0, 0, 0]);
+    // one read a region however many phases name it, and no second read inside five minutes
+    expect(reads(calls).sort()).toEqual(["gcw_region_tatooine_1", "gcw_region_tatooine_9"]);
+    await server.gm.clock();
+    expect(reads(calls)).toHaveLength(2);
+    // the log says what ended it, with the read's time; the others say why they wait
+    expect(await server.gm.arc({ action: "read", arc: empire.id })).toMatch(/the Empire holds gcw_region_tatooine_9 \(the war score read \d{4}-\d\d-\d\dT\d\d:\d\dZ\)/);
+    const list = await server.gm.arc({ action: "list" });
+    expect(list).toMatch(/until the Rebels hold gcw_region_tatooine_9 \(now: Imperial 62%, Rebel 38% \(read .* UTC\)\)/);
+    expect(list).toMatch(/until the Empire holds at least 70% of gcw_region_tatooine_9 \(now: Imperial 62%/);
+    expect(list).toContain("until the Empire holds gcw_region_tatooine_1 (now: the game holds no score for gcw_region_tatooine_1");
+    // five minutes on, each region is read once more
+    tick += 5 * 60_000 + 1;
+    await server.gm.clock();
+    expect(reads(calls)).toHaveLength(4);
+  });
+
+  it("the last phase branches on it, and an older bridge leaves every war fact not known", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { bridge9: true });
+    const branch = await arcOn(file, server, "The Siege", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" }, "taken");
+    await server.gm.clock();
+    await server.gm.clock();
+    const run = await branch.store.getArcRun(branch.id);
+    expect(run?.state).toBe("ended");
+    expect(run?.outcome).toBe("taken");
+
+    const old = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const eight = await boot(old, ["kira"], false, { helloBridge: 8 });
+    const waits = await arcOn(old, eight.server, "Bestine Falls", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" });
+    for (let i = 0; i < 3; i++) await eight.server.gm.clock();
+    expect((await waits.store.getArcRun(waits.id))?.phase).toBe(0);
+    expect(reads(eight.calls)).toEqual([]);
+    expect(await eight.server.gm.arc({ action: "list" })).toContain("until the Empire holds gcw_region_tatooine_9 (now: who holds gcw_region_tatooine_9 is not known yet");
+  }, 30_000);
+
+  it("a theme goes out of force on it, and is not in force while it is not known", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { bridge9: true });
+    const store = await sharedStore({ file }, {});
+    const saved = await server.gm.draft({ kind: "theme", title: "Rebel Bestine", summary: "Rebel flags.", text: "Rebel flags hang in Bestine.", data: { schedule: { until: { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" } } } });
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id, saved).not.toBe("");
+    await store.setContentState(id, "approved", "operator", new Date(tick).toISOString());
+    const first = await server.gm.clock();
+    // not read yet: not known, so not in force
+    expect(first.themes.map((t) => t.text).join(" ")).not.toContain("came into force");
+    await server.gm.clock();
+    const situation = await server.gm.situation({ player: "kira" }).catch((e: unknown) => String(e));
+    expect(situation).not.toContain("Rebel flags hang in Bestine");
   });
 });
 

@@ -32,6 +32,7 @@ import {
   type LookupKind,
 } from "../../packages/core/catalog.js";
 import { NAME_SOURCES, type Names } from "./names.js";
+import type { createLoot } from "./loot.js";
 
 const GAME = "dsrc/sku.0/sys.server/compiled/game";
 
@@ -76,6 +77,7 @@ export interface LookupDeps {
   mainPath?: (relative: string) => string;
   /** The name check the tools use (names.ts): what `one` asks. */
   names: Pick<Names, "check">;
+  loot?: Pick<ReturnType<typeof createLoot>, "search" | "one">;
   now?: () => number;
 }
 
@@ -166,6 +168,7 @@ export function createLookup(d: LookupDeps): Lookup {
       const at = d.mainPath;
       try {
         let rows: CatalogRow[] | undefined;
+        if (kind === "loot" && d.loot) return await d.loot.search(q, max, signal);
         if (kind === "mood") rows = shipped;
         else if (!at) rows = undefined;
         else if (kind === "xp") rows = await xp(at, signal);
@@ -183,6 +186,7 @@ export function createLookup(d: LookupDeps): Lookup {
     async one(kind, id, signal) {
       const name = id.trim();
       if (!LOOKUP_ID.test(name)) return { state: "unknown", close: [] };
+      if (kind === "loot" && d.loot) return d.loot.one(name, signal);
       const spec = LOOKUP_KINDS[kind];
       if (!("checks" in spec)) {
         const hit = fixedRows(kind)?.find((r) => r.id === name);

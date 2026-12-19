@@ -1,7 +1,7 @@
 // The schedule at work: armed arcs start, expire and are missed by the clock, on both stores.
 import { afterAll, describe, expect, it } from "vitest";
 import { advanceArc, phasesOf } from "./arc.ts";
-import { ARCS_AT_ONCE_KEY, armArc, armProblem, clockArcs, disarmArc, heldValue, lateWords, roadmapState, SCHEDULE_HELD_KEY, SCHEDULE_ON_KEY, scheduleSettings, startProblem, type ClockDeps } from "./arc-clock.ts";
+import { ARCS_AT_ONCE_KEY, PHASE_BAR_KEY, armArc, armProblem, clockArcs, disarmArc, heldValue, lateWords, roadmapState, SCHEDULE_HELD_KEY, SCHEDULE_ON_KEY, scheduleSettings, startProblem, type ClockDeps } from "./arc-clock.ts";
 import { checkContent } from "./content.ts";
 import { openStore, type Store } from "./store.ts";
 
@@ -28,13 +28,14 @@ async function approved(store: Store, id: string, o: { starts?: number; ends?: n
 
 describe("the schedule's words and settings", () => {
   it("reads its settings: on unless switched off, two at once unless set, held by Stop everything", () => {
-    expect(scheduleSettings({})).toEqual({ on: true, atOnce: 2 });
+    expect(scheduleSettings({})).toEqual({ on: true, atOnce: 2, bar: false });
+    expect(scheduleSettings({ [PHASE_BAR_KEY]: { value: "on", by: "operator", updated: iso(T0) } }).bar).toBe(true);
     const s = scheduleSettings({
       [SCHEDULE_ON_KEY]: { value: "off", by: "operator", updated: iso(T0) },
       [ARCS_AT_ONCE_KEY]: { value: "3", by: "operator", updated: iso(T0) },
       [SCHEDULE_HELD_KEY]: { value: heldValue("Stop everything: a bad night"), by: "operator", updated: iso(T0) },
     });
-    expect(s).toEqual({ on: false, atOnce: 3, onBy: "operator", onSince: iso(T0), held: { why: "Stop everything: a bad night", by: "operator", since: iso(T0) } });
+    expect(s).toEqual({ on: false, atOnce: 3, bar: false, onBy: "operator", onSince: iso(T0), held: { why: "Stop everything: a bad night", by: "operator", since: iso(T0) } });
     expect(scheduleSettings({ [ARCS_AT_ONCE_KEY]: { value: "0", by: "x", updated: "" } }).atOnce).toBe(2);
   });
 

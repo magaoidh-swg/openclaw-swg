@@ -21,7 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ARC_LIMITS, ARC_REWARD_KINDS, ARC_SLOTS, ARC_WEATHERS, ARC_WORLD_KINDS, arcProblems, fillSlots, insertAt, missingList, previewSample, regionLabel, regionPlanet, regionsOf, type ArcProblem, type LiveType, type WarRegion } from "@/lib/arc-form";
-import { atRichest, PATTERN_SLOTS, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
+import { atRichest, PATTERN_SLOTS, setRichest, untilFrom, warUntilFrom, type Pattern } from "@/lib/arcs";
+import { WarUntilFields } from "@/components/war-until";
 import { asShown, dataOf, detailsOf, EMPTY_PHASE, outcomeAdded, outcomeLabelled, outcomesChanged, outcomesOf, patternChanged, patternSet, phaseAdded, phaseChanged, phaseRemoved, phasesOf, rewardChanged, withPhases, worldChanged, worldPatched } from "@/lib/form-changes";
 import { api, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type WorldSpec } from "@/lib/api";
 import { EVENT_TOKEN_OPTIONS } from "@/lib/attendance";
@@ -849,12 +850,76 @@ function WorldEditor({ at, phase, world, pattern, stories, onChange }: { at: str
 
 // ---------------------------------------------------------------- the phases
 
-/** A phase's resource rule: it ends when a resource type is gone, or has few days left. The type is picked, never typed. */
+/**
+ * A phase's fact of the game: it ends when a resource type is gone or has few days left, or when a side holds a war
+ * region (#499). The type and the region are picked, never typed.
+ */
 function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: number; p: ArcPhase; pattern: boolean; onChange: (until: ArcPhase["until"]) => void }) {
+  const [kind, setKind] = useState<"resource" | "war">(p.until?.kind ?? "resource");
+  const shown = p.until?.kind ?? kind;
+  const pick = (
+    <Select
+      value={shown}
+      onValueChange={(v) => {
+        setKind(v as "resource" | "war");
+        if (p.until && p.until.kind !== v) onChange(undefined);
+      }}
+    >
+      <SelectTrigger className="w-56" aria-label={`Phase ${phase + 1} fact of the game`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="resource">the resource type</SelectItem>
+        <SelectItem value="war">who holds a war region</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+  if (shown === "war") return <WarUntilRow at={at} phase={phase} p={p} pick={pick} onChange={onChange} />;
+  return <ResourceUntilRow at={at} phase={phase} p={p} pattern={pattern} pick={pick} onChange={onChange} />;
+}
+
+/** A phase's war rule (#499): it ends when a side holds a war region, read by the service from the game's score every few minutes. */
+function WarUntilRow({ at, phase, p, pick, onChange }: { at: string; phase: number; p: ArcPhase; pick: React.ReactNode; onChange: (until: ArcPhase["until"]) => void }) {
+  const { regions } = useArcLists();
+  const value: Partial<NonNullable<ReturnType<typeof warUntilFrom>>> = p.until?.kind === "war" ? p.until : {};
+  // the side and the least share say what is wrong with them under the row too (a share outside 51 to 100 is kept as typed and refused)
+  const side = useWhy(`${at}.until.side`);
+  const share = useWhy(`${at}.until.share`);
+  return (
+    <Row>
+      <Words>Or when</Words>
+      {pick}
+      <Words>says:</Words>
+      <Field path={`${at}.until.region`}>
+        {(invalid) => (
+          <WarUntilFields
+            label={(what) => `Phase ${phase + 1} war ${what}`}
+            regions={regions}
+            value={value}
+            invalid={(what) => (what === "region" ? invalid : what === "side" ? side !== undefined : share !== undefined)}
+            onChange={(patch) => onChange(warUntilFrom("region" in patch ? patch.region : value.region, patch.side ?? value.side, "share" in patch ? patch.share : value.share))}
+          />
+        )}
+      </Field>
+      {[side, share].map((why) =>
+        why ? (
+          <p key={why} role="alert" className="basis-full text-xs text-destructive">
+            {why}
+          </p>
+        ) : null,
+      )}
+      <Words>(not known, never true: the phase waits)</Words>
+    </Row>
+  );
+}
+
+/** A phase's resource rule: it ends when a resource type is gone, or has few days left. The type is picked, never typed. */
+function ResourceUntilRow({ at, phase, p, pattern, pick, onChange }: { at: string; phase: number; p: ArcPhase; pattern: boolean; pick: React.ReactNode; onChange: (until: ArcPhase["until"]) => void }) {
   const { live, ready } = useArcLists();
-  const how = p.until?.days !== undefined ? "days" : "gone";
-  const type = p.until?.type ?? "";
-  const set = (patch: { type?: string; how?: "gone" | "days"; days?: number; planet?: string }) => onChange(untilFrom(patch.type ?? type, patch.how ?? how, "days" in patch ? patch.days : p.until?.days, "planet" in patch ? (patch.planet ?? "") : (p.until?.planet ?? "")));
+  const until = p.until?.kind === "resource" ? p.until : undefined;
+  const how = until?.days !== undefined ? "days" : "gone";
+  const type = until?.type ?? "";
+  const set = (patch: { type?: string; how?: "gone" | "days"; days?: number; planet?: string }) => onChange(untilFrom(patch.type ?? type, patch.how ?? how, "days" in patch ? patch.days : until?.days, "planet" in patch ? (patch.planet ?? "") : (until?.planet ?? "")));
   const choices: Choice[] = [
     ...(pattern ? [{ value: "{type}", label: "the new type", note: "the type this arc is drafted for" }] : []),
     ...(type && type !== "{type}" && !live.some((t) => t.name === type) ? [{ value: type, label: type, note: "not a live type now" }] : []),
@@ -862,7 +927,8 @@ function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: n
   ];
   return (
     <Row>
-      <Words>Or when the resource type</Words>
+      <Words>Or when</Words>
+      {pick}
       <Field path={`${at}.until.type`}>
         {(invalid) =>
           choices.length ? (
@@ -872,7 +938,7 @@ function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: n
           )
         }
       </Field>
-      {p.until ? (
+      {until ? (
         <>
           <Select value={how} onValueChange={(v) => set({ how: v as "gone" | "days" })}>
             <SelectTrigger className="w-48" aria-label={`Phase ${phase + 1} resource rule`}>
@@ -883,13 +949,13 @@ function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: n
               <SelectItem value="days">has days left, at most</SelectItem>
             </SelectContent>
           </Select>
-          {how === "days" ? <Num path={`${at}.until.days`} label={`Phase ${phase + 1} resource days left`} className="w-20" min={1} max={ARC_LIMITS.untilDays} placeholder="2" value={p.until.days} onChange={(days) => set({ days })} /> : null}
+          {how === "days" ? <Num path={`${at}.until.days`} label={`Phase ${phase + 1} resource days left`} className="w-20" min={1} max={ARC_LIMITS.untilDays} placeholder="2" value={until.days} onChange={(days) => set({ days })} /> : null}
           <Words>{how === "days" ? `(1 to ${ARC_LIMITS.untilDays}) on` : "on"}</Words>
-          {pattern && p.until.planet === "{planet}" ? null : (
-            <Field path={`${at}.until.planet`}>{() => <PlanetSelect label={`Phase ${phase + 1} resource planet`} none="every planet" className="w-36" value={p.until?.planet} onChange={(planet) => set({ planet })} />}</Field>
+          {pattern && until.planet === "{planet}" ? null : (
+            <Field path={`${at}.until.planet`}>{() => <PlanetSelect label={`Phase ${phase + 1} resource planet`} none="every planet" className="w-36" value={until?.planet} onChange={(planet) => set({ planet })} />}</Field>
           )}
           {pattern ? (
-            <Tick label={`Phase ${phase + 1} resource on the new type's planet`} checked={p.until.planet === "{planet}"} onChange={(on) => onChange({ ...(p.until as NonNullable<ArcPhase["until"]>), planet: on ? "{planet}" : undefined })}>
+            <Tick label={`Phase ${phase + 1} resource on the new type's planet`} checked={until.planet === "{planet}"} onChange={(on) => onChange({ ...until, planet: on ? "{planet}" : undefined })}>
               the new type&apos;s planet
             </Tick>
           ) : null}
@@ -1046,7 +1112,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
 
 // ---------------------------------------------------------------- how it can end
 
-/** The ways an arc can end, and which one its last phase gives on its count, on time and on its resource rule. */
+/** The ways an arc can end, and which one its last phase gives on its count, on time and on its fact of the game. */
 function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unknown>; phases: ArcPhase[]; onChange: (rest: Record<string, unknown>, phases: ArcPhase[]) => void }) {
   const outcomes: ArcOutcome[] = outcomesOf(rest);
   const last = phases.length - 1;
@@ -1062,7 +1128,7 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
   const rules = [
     ["onCount", lastPhase?.count !== undefined, "its count is reached", "The outcome on its count"],
     ["onTime", lastPhase?.days !== undefined, "its days run out", "The outcome when its days run out"],
-    ["onFact", lastPhase?.until !== undefined, "its resource rule is true", "The outcome on its resource rule"],
+    ["onFact", lastPhase?.until !== undefined, "its fact of the game is true", "The outcome on its fact of the game"],
   ] as const;
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">

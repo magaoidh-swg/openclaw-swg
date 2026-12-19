@@ -291,11 +291,14 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `data.schedule.follows[].afterDays` | whole number | no | 0 to 365 | Days more. |
 | `data.schedule.during` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is. |
 | `data.schedule.with` | text | no | the shape `cast`: `^[a-z0-9-]{3,60}$` | A theme: the id of an arc of the lore; the theme is in force while that arc runs. |
-| `data.schedule.until` | fields of its own | no | its own fields, in the rows below | A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer. |
-| `data.schedule.until.kind` | one of a list | yes | `resource` | - |
-| `data.schedule.until.type` | text | yes | the shape `resourceType`: `^[A-Za-z0-9_]{1,60}$` | The resource type's name as the resource report gives it, such as Oxaxis. |
-| `data.schedule.until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Gone from this planet; left out, from every planet. |
-| `data.schedule.until.days` | whole number | no | 1 to 21 | Days left or fewer; left out, gone. |
+| `data.schedule.until` | fields of its own | no | its own fields, in the rows below | A theme: out of force when this fact of the game is true: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share). |
+| `data.schedule.until.kind` | one of a list | yes | `resource`, `war` | - |
+| `data.schedule.until.type` | text | no | the shape `resourceType`: `^[A-Za-z0-9_]{1,60}$` | resource: the resource type's name as the resource report gives it, such as Oxaxis. |
+| `data.schedule.until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | resource: gone from this planet; left out, from every planet. |
+| `data.schedule.until.days` | whole number | no | 1 to 21 | resource: days left or fewer; left out, gone. |
+| `data.schedule.until.region` | text | no | the shape `region`: `^[a-z0-9_]{3,64}$` | war: the war region as the game's score names it, such as gcw_region_tatooine_9. |
+| `data.schedule.until.side` | one of a list | no | `imperial`, `rebel` | war: the side that holds it. |
+| `data.schedule.until.share` | whole number | no | 51 to 100 | war: the least share of the region's score, in percent; left out, more than half. |
 | `data.schedule.repeat` | one of a list | no | `yearly` | Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve. |
 | `data.headlines` | fields of its own | no | its own fields, in the rows below | A theme: what the news says when it comes into force and when it goes out of it. Both optional; without one, nothing is said. |
 | `data.headlines.begins` | text | no | 1 to 200 characters | The headline when the theme comes into force: one line of up to 200 characters. |
@@ -632,11 +635,14 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `counts` | text | no | 1 to 60 characters | What is counted, in a few words: up to 60 characters. |
 | `atLeastDays` | number | no | above 0 to 60 | With count: the phase does not end on its count before that many days. Never more than days. |
 | `rewards` | list of fields of its own | no | up to 5 of them | Paid to everyone in the phase's ledger when it ends. Its fields: the table "A reward". |
-| `until` | fields of its own | no | its own fields, in the rows below | Ends the phase on a fact of the game: a resource type is gone, or has days left or fewer. |
-| `until.kind` | one of a list | yes | `resource` | - |
-| `until.type` | text | yes | the shape `resourceType`: `^[A-Za-z0-9_]{1,60}$` | The resource type's name as the resource report gives it, such as Oxaxis. |
-| `until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | Gone from this planet; left out, from every planet. |
-| `until.days` | whole number | no | 1 to 21 | Days left or fewer; left out, gone. |
+| `until` | fields of its own | no | its own fields, in the rows below | Ends the phase on a fact of the game: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share). |
+| `until.kind` | one of a list | yes | `resource`, `war` | - |
+| `until.type` | text | no | the shape `resourceType`: `^[A-Za-z0-9_]{1,60}$` | resource: the resource type's name as the resource report gives it, such as Oxaxis. |
+| `until.planet` | text | no | the shape `resourcePlanet`: `^[a-z][a-z0-9_]{1,31}$` | resource: gone from this planet; left out, from every planet. |
+| `until.days` | whole number | no | 1 to 21 | resource: days left or fewer; left out, gone. |
+| `until.region` | text | no | the shape `region`: `^[a-z0-9_]{3,64}$` | war: the war region as the game's score names it, such as gcw_region_tatooine_9. |
+| `until.side` | one of a list | no | `imperial`, `rebel` | war: the side that holds it. |
+| `until.share` | whole number | no | 51 to 100 | war: the least share of the region's score, in percent; left out, more than half. |
 | `world` | list of fields of its own | no | up to 8 of them | What the phase puts into the world while it runs. Its fields: the table "A world change". |
 | `stories` | list of text | no | up to 5 of them; each: the shape `cast`: `^[a-z0-9-]{3,60}$` | The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story. |
 | `countBy` | one of a list | no | `story` | story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories. |
@@ -1182,10 +1188,10 @@ check and no second clock.
   repeat were approved with that written on them: nothing is spent and nothing is placed that the
   approval did not cover, so they come back alone. An arc's dates, its followers and its budget
   move from year to year, so its next year is a draft a person approves.
-- **A fact of the game is one list**, `Condition` in `conditions.ts`. `resource` is the one there
-  is. The next is who holds a war region, read with the native the push already calls
-  (`getGcwImperialScorePercentile`). A fact added once serves a phase's end and a theme's time
-  alike.
+- **A fact of the game is one list**, `Condition` in `conditions.ts`: `resource` (#172) and `war`,
+  who holds a war region (#499, built), read by the service with bridge 9's `world action=gcw_status`
+  from the raw score and cached for five minutes (`drivers/swg-source/warfacts.ts`). A fact added once
+  serves a phase's end and a theme's time alike.
 - **A person's switch is not part of when.** An arc has "on the roadmap" (armed, disarmed). #486
   gives a theme On and Off. They are the same idea on the same page: a person's yes for the clock.
   They do not share a table. A theme's switch is the record `theme_turn` (5.12), not a field of
@@ -1496,14 +1502,14 @@ client or the game's database.
 | 5 | #482 | The three templates go; one rule for how much of a setting and a theme is told; the configuration's line is the fallback; no kind changes its name. **Built** (4.1, 4.2, 4.7; store migration 46) | D1, D4, D5 | G9, G11, G12 | After 3, so that a theme has its time before the form says what tells it from a setting |
 | 6 | #497 | A phase names its playable stories and counts by them. **Built** (4.10, 5.4, section 6) | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
 | 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
-| 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
+| 8 | #499 | A fact of the game: who holds a war region, as a condition. **Built** (a phase's and a theme's `until` of kind `war`, read by the service every five minutes; game-master.md, "A fact of the game: who holds a war region") | D3 | G8 | After 2 |
 | 9 | #500 | A phase's character offers a playable story to whoever says its word; the player's Yes starts it. **Built** (G5), behind a switch that is off by default | D5 | G5 | After 6. The study decided who may be handed a quest unasked: only on their own Yes |
 | 10 | #394 | The edition is cleared by the planet's state: when the service stops, when a planet is switched off, once when it starts | D6 | | Any time: the service only |
 | 11 | #400 | A reward of kind `treasure_map`, its tier chosen from the character's level when it is paid | D6 | | After 1. The hunt itself is seen when a player plays one |
 | 12 | #395 | The terminal calls out a new headline, by a stamp the service sends with the edition | D6 | | After 10, so that no edition is left to call out for when the game master is off. After its spike |
 | 13 | #398 | A world change of kind `theater` | D6 | | After its spike, which decides which tables the catalog lists |
 | 14 | #397 | A cast entry's greeting and topics, in the game's conversation window | D6 | | After its spike. A scene uses it once 7 is built |
-| 15 | #396 | The last hour of a phase that ends by `days`, as the game's countdown bar, behind a setting | D6 | | After its spike |
+| 15 | #396 | The last hour of a phase that ends by `days`, as the game's countdown bar, behind a setting. **Built** (`arcPhaseBar`, off by default; game-master.md, "The bar of a phase's last hour") | D6 | | After its spike |
 
 ## 12. Not verified
 

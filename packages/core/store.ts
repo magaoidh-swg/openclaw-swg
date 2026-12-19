@@ -974,6 +974,8 @@ export interface Store {
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
   participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
+  /** Every character in one phase of an arc's ledger, once each, however many lines they have (the ledger page's grouping; no row cap). */
+  ledgerPlayers(arc: string, phase: number): Promise<string[]>;
   /** One page of an arc's ledger (issue #489): a row for each character in each phase, with its payout. */
   ledgerPage(scope: LedgerFilter, narrow: LedgerNarrow, ask: PageAsk): Promise<Paged<LedgerLine>>;
   /** The phases (counted from 1, as a person counts them) and the payouts' states, counted over the arc's ledger. */
@@ -1063,7 +1065,7 @@ export interface Store {
   /** Record a gift, or a quest's promised reward. Returns its number. */
   addGift(g: Omit<Gift, "n">): Promise<number>;
   /** A promise was kept (given, now) or was not (dropped). */
-  settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number }): Promise<void>;
+  settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number; text?: string }): Promise<void>;
   /** The promised rewards of this quest are not paid: the quest was abandoned. Returns how many. */
   dropPromises(ref: string, now: string): Promise<number>;
   /** Newest first. */
@@ -3765,6 +3767,11 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map((r) => ({ ...r, phase: Number(r.phase), amount: Number(r.amount) }));
     },
 
+    async ledgerPlayers(arc, phase) {
+      const rows = await db.all<{ player: string }>("select player from participation where arc = ? and phase = ? group by player order by player", [arc, phase]);
+      return rows.map((r) => r.player);
+    },
+
     async ledgerPage(scope, narrow, ask) {
       const more = ledgerWords(ask.q);
       if (narrow.phase !== undefined) {
@@ -4128,7 +4135,7 @@ function build(db: Db, kind: string, where: string): Store {
 
     async settleGift(n, state, now, made) {
       if (state === "given" && made) {
-        await db.run("update gift set state = 'given', amount = ?, value = ?, ts = ?, updated = ? where n = ? and state = 'promised'", [made.amount, made.value, now, now, n]);
+        await db.run("update gift set state = 'given', amount = ?, value = ?, text = coalesce(?, text), ts = ?, updated = ? where n = ? and state = 'promised'", [made.amount, made.value, made.text ?? null, now, now, n]);
         return;
       }
       // A reward that is paid counts on the day it was paid; one that was dropped keeps the day it was promised.
