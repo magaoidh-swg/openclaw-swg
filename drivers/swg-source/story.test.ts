@@ -1327,6 +1327,40 @@ describe("arc", () => {
     expect((await store.arcLog(id, 20)).map((l) => l.text).join("\n")).toContain(`NOT placed: ${where}`);
   });
 
+  it("the schedule clock does not start an arc Official would refuse for stock loot, and starts it when the profile allows (#566)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-clock-loot-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { ruleset: "personal" });
+    const store = await sharedStore({ file }, {});
+    const at = "2026-12-19T12:00:00.000Z";
+    const row = { kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: "stock" };
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raiders' Hoard", summary: "S", text: "x", data: { phases: [{ title: "The hoard", text: "x", world: [row] }] } }))?.[1] ?? "";
+    expect(id).not.toBe("");
+    await store.setContentState(id, "approved", "operator", at);
+    expect(await asPerson("operator", () => server.gm.arc({ action: "schedule", arc: id }))).toContain("is on the roadmap");
+    await store.setSetting("ruleset", "official", "operator", at);
+    const named = `the arc "The Raiders' Hoard" places creatures that drop their own loot, and Official gives only what was earned`;
+    const first = await server.gm.clock(Date.parse(at));
+    expect(first.schedule).toEqual([]);
+    expect(await store.getArcRun(id)).toBeUndefined();
+    expect(await store.getArcSchedule(id)).toMatchObject({ state: "armed" });
+    expect((await store.getArcSchedule(id))?.status).toContain(named);
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain(named);
+    expect(await server.gm.arc({ action: "list" })).toContain(named);
+    expect((await store.listNews()).filter((h) => h.sourceId === id)).toEqual([]);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place")).toEqual([]);
+    const logOnce = (await store.arcLog(id, 20)).filter((l) => l.text.includes("waits:") && l.text.includes("drop their own loot"));
+    expect(logOnce).toHaveLength(1);
+    const second = await server.gm.clock(Date.parse(at) + 60_000);
+    expect(second.schedule).toEqual([]);
+    expect(await store.getArcRun(id)).toBeUndefined();
+    expect((await store.getArcSchedule(id))?.status).toContain(named);
+    expect((await store.arcLog(id, 20)).filter((l) => l.text.includes("waits:") && l.text.includes("drop their own loot"))).toHaveLength(1);
+    await store.setSetting("ruleset", "personal", "operator", at);
+    expect((await server.gm.clock(Date.parse(at) + 120_000)).schedule.map((m) => m.text)).toEqual(['"The Raiders\' Hoard" started by its schedule']);
+    expect(await store.getArcRun(id)).toMatchObject({ state: "running" });
+    expect((await store.listNews()).some((h) => h.sourceId === id && h.text.includes("The Raiders' Hoard"))).toBe(true);
+  });
+
   it("a world change by hand whose creatures drop their own loot is put back only with a person behind it, under the ruleset in force (#566)", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-hand-loot-")), "stories.db");
     const { server, calls, world } = await boot(file, ["kira"], true);
@@ -4291,10 +4325,24 @@ describe("approvals: a risky action waits for a person", () => {
       const id = s.id(held.text);
       await s.store.setSetting("ruleset", "official", "operator", new Date(tick).toISOString());
       expect((await s.agent(tool, p)).text).toContain(stockRefusal);
+      expect(await s.store.approvals({ states: ["waiting"] })).toEqual([]);
+      const closed = await s.store.getApproval(id);
+      expect(closed).toMatchObject({ state: "expired", decidedBy: "the service" });
+      expect(closed?.result).toContain("closed by a rule-profile change");
+      expect(closed?.result).toContain(stockRefusal);
+      await expect(s.approvals.approve(id, "operator")).rejects.toThrow(/was closed by the service before anybody decided/);
+      expect([...s.sent("spawn"), ...s.sent("scene"), ...s.sent("world"), ...s.sent("lair")]).toEqual([]);
+    });
+
+    it("an approval replay of a stock-loot call after switching to Official still places nothing", async () => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE } });
+      const p = { player: "kira", mobile: "thug", loot: "stock", xp: "none" };
+      const held = await s.agent("spawn", p);
+      const id = s.id(held.text);
+      await s.store.setSetting("ruleset", "official", "operator", new Date(tick).toISOString());
       const settled = await s.approvals.approve(id, "operator");
       expect(settled).toMatchObject({ state: "failed", result: expect.stringContaining(stockRefusal) });
-      expect(await s.store.approvals({ states: ["waiting"] })).toEqual([]);
-      expect([...s.sent("spawn"), ...s.sent("scene"), ...s.sent("world"), ...s.sent("lair")]).toEqual([]);
+      expect(s.sent("spawn")).toEqual([]);
     });
 
     it.each(["start", "schedule"])("refuses arc %s with stock loot under a policy that otherwise parks every change", async (action) => {

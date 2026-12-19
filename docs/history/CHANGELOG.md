@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- A retry that Official refuses for stock loot closes the waiting approval of that same call with the refusal.
+- The schedule clock does not start an arc Official would refuse for stock loot: it stays on the roadmap with the reason.
 - **A story's quests and steps, and an arc's phases, fold to one line each** (#590). The story form (its
   quests, their steps, a choice's answers, a scene's cast and beats, rewards), a story's outline "What happens,
   step by step", the arc form's phases and an arc's page show each part as a line that opens with a button: its
@@ -18,7 +20,6 @@ a release gives that heading its version and starts an empty one.
   sends beside each problem of a story or an arc the path to its part (checkPlan, the reward table, a scene's
   cast entry, the game's names and places, an arc's phase). A failed Run on the Tools page opens the row its
   refusal names, or every list when it names none. A row moved or taken out keeps what is open inside it.
-
 - Official refuses stock loot on creature placement before an approval can be requested.
 - The Writer remembers which values it proposed on other forms and whether the person used or dismissed them.
 - Handback reports the read for each game server process and describes the bridge's clean, handback mode and resume.

@@ -354,6 +354,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
         claim: (call) => (approvals as Approvals).claim(call),
         withCall: (call, run) => (approvals as Approvals).withCall(call, run),
         settle: (call, claim, result) => (approvals as Approvals).settle(call, claim, result),
+        refuseWaiting: (call, why) => (approvals as Approvals).refuseWaiting(call, why),
       },
     };
     approvals = createApprovals({
@@ -509,6 +510,52 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
     expect(now.size).toBe(1);
     expect(await waiting()).toEqual([...now]);
     expect([...now][0]).not.toBe([...ids][0]);
+  });
+
+  it("a retry that preflight refuses closes every waiting approval of the same call with the refusal, and nothing runs", async () => {
+    const { store, reached, agent, id, waiting, approvals } = await setup();
+    const old = id((await agent({ player: "kira", count: 500 })).text);
+    expect(await waiting()).toEqual([old]);
+    // the same call, now refused before any approval: the waiting row is closed with that refusal
+    const refuse = "Official gives only what was earned";
+    const blocked: ToolDefinition = {
+      name: "pay",
+      description: "Pays credits.",
+      parameters: { type: "object", properties: {} },
+      preflight: async () => refuse,
+      execute: async (_id, p) => {
+        reached.push(p);
+        return textResult(`paid ${String(p.count)}`);
+      },
+    };
+    const gated: Approvals = approvals;
+    const retry = await runTool(
+      {
+        name: "test",
+        version: "0.0.0",
+        instructions: "",
+        tools: [blocked],
+        approvals: {
+          policy: () => "risky",
+          park: (call, reason, claimed) => gated.park(call, reason, claimed),
+          ranByPerson: (call, person, reasons, result) => gated.ranByPerson(call, person, reasons, result),
+          claim: (call) => gated.claim(call),
+          withCall: (call, run) => gated.withCall(call, run),
+          settle: (call, claim, result) => gated.settle(call, claim, result),
+          refuseWaiting: (call, why) => gated.refuseWaiting(call, why),
+        },
+      },
+      "pay",
+      { player: "kira", count: 500 },
+      { id: "1", client: "an-agent", role: (await store.getApproval(old))!.role },
+    );
+    expect(retry.text).toContain(refuse);
+    expect(reached).toEqual([]);
+    expect(await waiting()).toEqual([]);
+    expect(await store.getApproval(old)).toMatchObject({ state: "expired", decidedBy: "the service" });
+    expect((await store.getApproval(old))?.result).toContain("closed by a rule-profile change");
+    expect((await store.getApproval(old))?.result).toContain(refuse);
+    await expect(gated.approve(old, "operator")).rejects.toThrow(/was closed by the service before anybody decided/);
   });
 
   it("keeps one approval number across 50 concurrent retries, and one replacement after a rules change", async () => {

@@ -181,6 +181,11 @@ export interface ClockDeps {
    * Unset: never known, and an arc that needs players waits.
    */
   online?: () => Promise<number | undefined>;
+  /**
+   * Why this arc must not start now under the rules in force (an arc whose creatures drop their own loot, under
+   * Official); undefined when it may. Asked after `startProblem`, before anything is started or posted.
+   */
+  cannotStart?: (arc: Content) => Promise<string | undefined>;
 }
 
 /** The facts of this minute, as the conditions read them. */
@@ -375,6 +380,12 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
           const status = problem.replace(/^arc \S+ (cannot start: )?/, "");
           if (status !== row.status) await store.addArcLog(arc.id, "schedule", `waits: ${status}`, now);
           await put(store, row, { status }, now);
+          continue;
+        }
+        const blocked = await deps.cannotStart?.(arc);
+        if (blocked) {
+          if (blocked !== row.status) await store.addArcLog(arc.id, "schedule", `waits: ${blocked}`, now);
+          await put(store, row, { status: blocked }, now);
           continue;
         }
         const phases = phasesOf(arc);
