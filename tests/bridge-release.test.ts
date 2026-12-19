@@ -2,7 +2,7 @@
 // bridge/install.sh run on a made-up stock checkout. Every name is made up; nothing is read from the real forks.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -105,13 +105,38 @@ describe("a release of the GM bridge", () => {
     expect(install("--check", f.main)).toMatchObject({ status: 0, stdout: expect.stringContaining("installed: GM bridge 7") });
     expect(install(f.main).status).toBe(0);
     expect(readFileSync(join(f.main, "dsrc", PATCHED[1] as string), "utf8").match(/\^gm\$/g)).toHaveLength(1);
+
+    const script = join(f.main, "dsrc", ADDED[0] as string);
+    unlinkSync(script);
+    expect(install("--check", f.main)).toMatchObject({
+      status: 1,
+      stdout: expect.stringContaining("not installed: 1 part(s) to add"),
+    });
+    expect(install(f.main).status).toBe(0);
+
+    const patched = PATCHED[1] as string;
+    write(join(f.main, "dsrc"), patched, "edited outside the installer\r\n");
+    const drift = install("--check", f.main);
+    expect(drift).toMatchObject({
+      status: 1,
+      stdout: expect.stringContaining("not installed: 1 part(s) differ from this release"),
+      stderr: expect.stringContaining("The dsrc patch does not match this checkout."),
+    });
+    expect(drift.stderr).toContain(patched);
+    expect(readFileSync(join(f.main, "dsrc", patched), "utf8")).toBe("edited outside the installer\r\n");
   });
 
   it.skipIf(!posix)("changes nothing when a part would not apply: another version of a script is there", () => {
     const f = fork();
     const r = rel.release({ dsrc: f.dsrc, ref: "gm-bridge-7", out: join(f.at, "out"), manifest: f.manifest });
     write(join(f.main, "dsrc"), ADDED[0] as string, "an older bridge\r\n");
-    const run = spawnSync("sh", [join(r.folder, "install.sh"), f.main], { encoding: "utf8" });
+    const installer = join(r.folder, "install.sh");
+    const check = spawnSync("sh", [installer, "--check", f.main], { encoding: "utf8" });
+    expect(check).toMatchObject({
+      status: 1,
+      stdout: expect.stringContaining("not installed: 1 part(s) differ from this release"),
+    });
+    const run = spawnSync("sh", [installer, f.main], { encoding: "utf8" });
     expect(run.status).toBe(1);
     expect(run.stdout).toContain("DIFFERENT    sku.0/sys.server/compiled/game/script/gm/gm_bridge.java");
     expect(run.stderr).toContain("nothing was changed");
