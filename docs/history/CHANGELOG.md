@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Agents page's names, prompts and lessons use the shared table** (#489). Each agent's names in game, the names kept from before, a name's prompt versions, its latest runs, and its lessons are the shared list or table inside the agent's tab: just their rows while they fit on one page, and a text filter, selects, a sort and pages once they do not. The Writer's job prompts and lesson scopes are the same. Read whole: names, versions and lessons are written by people, not by the game's traffic. No store migration. Nothing in the game.
+
 - **Fishing and gambling studies** (#559, #560). The [fishing study](../proposals/fishing.md)
   identifies where the game knows what it caught. The [gambling study](../proposals/gambling.md)
   explains why to leave payout announcements out. Neither changes play.
