@@ -46,9 +46,9 @@ from studio.page import ANSWER_HEADING, PageState, registry, untrusted
 # The page tools that take the person to another page, and the one that filters a list (apps/web/src/lib/page-tools.ts).
 MOVES = frozenset({"open_page", "open_entry"})
 FILTER_TOOL = "set_filter"
-# Read turns, including form turns, hold only the author role's tools (drivers/swg-source/roles.ts), those whose handler is a pure read; of those that also write, only
-# the actions that are (an action left out is the tool's default, which is a read where "" is listed). A tool not named
-# here is withheld, draft first: a tool added to the role later is withheld until it is listed here as one that looks.
+# A read turn holds only the author role's read tools (drivers/swg-source/roles.ts). For tools that also write,
+# only the read actions are allowed. An omitted action takes the tool's default, which is a read where "" is listed.
+# New tools stay unavailable to read turns until their read actions are listed here.
 # Audited against the handlers (#481 review), and left out because they write, however little:
 # - story brief (replaces a story's brief), open, note, close, archive;
 # - approval (expires the approvals whose time ran out before it reads);
