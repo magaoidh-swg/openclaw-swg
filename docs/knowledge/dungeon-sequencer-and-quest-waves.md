@@ -33,7 +33,7 @@ The game also has a cutscene sequencer and a ground-quest wave task with separat
   active ground-quest task data for targets, delays and guards. Its utterance becomes a prose
   string ID (`script/quest/task/ground/wave_event_on_creature.java:21–36`).
 
-**What it means here.** Scene `wait` and `ambush` beats already schedule timed entrances near
+**What it means for us.** Scene `wait` and `ambush` beats already schedule timed entrances near
 a player (`drivers/swg-source/storyrun.ts:453–525`). A fight can outlast its next timed entrance.
 The runner handles defeat and expiry separately, and advances a finished fight when at least one
 tracked fighter was defeated (`drivers/swg-source/storyrun.ts:1277–1292`).

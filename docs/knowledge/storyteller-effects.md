@@ -18,7 +18,7 @@ null and admits an empty non-null list. The location native sends a message to t
 specified clients with no object creation
 (`src:engine/server/library/serverScript/src/shared/ScriptMethodsClientEffect.cpp:462–493`).
 
-**What it means here.** An immediate scene effect can use the native directly with the
+**What it means for us.** An immediate scene effect can use the native directly with the
 shipped effect names and a checked recipient list. The current scene beat schema covers
 speech, emotes, narration, waiting and ambushes
 (`drivers/swg-source/tools.ts:538–550`, `drivers/swg-source/storyrun.ts:496–515`).

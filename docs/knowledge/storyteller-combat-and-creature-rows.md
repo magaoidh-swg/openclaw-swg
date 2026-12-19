@@ -17,7 +17,7 @@ Their base levels are 1 except for the level-100 vendor. All 93 leave `lootTable
 42 `yes` entries and four `instant` entries. For example, the two Tusken raiders differ in
 level, social group and loot fields (`datatables/mob/creatures.tab:5045,5434`).
 
-**What it means here.** Choose ordinary mobiles for general scene fights and world NPCs.
+**What it means for us.** Choose ordinary mobiles for general scene fights and world NPCs.
 The direct spawn path uses the mobile row without adding `storytellerid`. At level zero
 `world` uses the row's base level, while `scene` defaults to the player's level
 (`script/gm/gm_world.java:68–104`, `script/gm/gm_bridge_player.java:1031–1069`).

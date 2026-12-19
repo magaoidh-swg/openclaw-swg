@@ -24,7 +24,7 @@ also honors the template's persistence flag. The torch inherits `persistByDefaul
 `object/tangible/furniture/base/furniture_base.tpf:15` and `object/tangible/base/tangible_base.tpf:1`.
 Restart behavior in a running game is *unverified*.
 
-**What it means here.** Use `world` or `prop` for approved scenery. A local run of the driver
+**What it means for us.** Use `world` or `prop` for approved scenery. A local run of the driver
 reader against the server and shared template chains found 159 scenery and six working
 templates among the 165 prop rows. Two examples of the scripted set are
 `object/tangible/storyteller/event_props/pr_anniversary_nyms_main.tpf:15` and
