@@ -8,7 +8,7 @@ import { createServer as createHttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { asCaller, asPerson, asService } from "../../packages/core/approvals.ts";
@@ -1367,7 +1367,7 @@ describe("an arc's phase and its playable stories", () => {
     const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.count ?? ""}`.trim());
     const story = /draft (\S+) saved/.exec(await server.gm.draft(crate))?.[1] ?? "";
     // a phase names only an approved playable story of the lore
-    await expect(server.gm.draft(crates([story]))).rejects.toThrow(/names the story .*, which is draft: a person approves it on the Lore page first/);
+    await expect(server.gm.draft(crates([story]))).rejects.toThrow(/names the story .*, which is draft: a person approves it on the Server lore page first/);
     await expect(server.gm.draft(crates(["no-such-story"]))).rejects.toThrow(/names the story no-such-story, which is not in the lore/);
     await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
     // nor one played outside where the arc applies
@@ -2003,7 +2003,7 @@ describe("a playable story", () => {
     expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "commoner", name: "Sera Venn" });
   });
 
-  it("a story's step list names a cast entry by its title, on the Lore page and in story action=read, and says when the entry is gone (#524)", async () => {
+  it("a story's step list names a cast entry by its title, on the Server lore page and in story action=read, and says when the entry is gone (#524)", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-cast-name-")), "stories.db");
     const { server } = await boot(file, ["kira"]);
     const store = await sharedStore({ file }, {});
@@ -2044,7 +2044,7 @@ describe("a playable story", () => {
     const http = await serveHttp({ name: "test", version: "0.0.0", instructions: "", role: "developer", tools: [] }, { port: 0, host: "127.0.0.1", token: "t".repeat(32), web });
     closers.push(() => new Promise((done) => http.close(() => done(undefined))));
     const outline = async () => ((await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/content/${id}`)).json()) as { outline?: string }).outline ?? "";
-    // the Lore page's "What happens, step by step"
+    // the Server lore page's "What happens, step by step"
     const page = await outline();
     expect(page).toContain(`Cast: Mara Venn [cast ${mara}]`);
     expect(page).toContain('Mara Venn: "You came."');
@@ -2937,7 +2937,7 @@ describe("world", () => {
       const signal = /draft (\S+) saved/.exec(reply)?.[1] ?? "";
       expect(signal).not.toBe("");
       expect((await store.getContent(signal))?.state).toBe("draft");
-      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Lore and Roadmap pages before approving it:");
+      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Server lore and Roadmap pages before approving it:");
       expect(reply).toContain(`- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).  (${watch})`);
       expect(reply).toContain("- This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should.");
       expect(reply).toContain(`send the draft again with id=${signal}`);
@@ -5913,7 +5913,7 @@ describe("approvals: a risky action waits for a person", () => {
       await end(s.n, { state: "done", reply: "A person is being asked." });
       await approvals.refuse(plan, "operator", "ask again tomorrow");
       await woken(s, plan, "(the plan of ticket 1) in turn");
-      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Lore page
+      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Server lore page
       const author = roleNamed("author")?.tools;
       expect(Array.isArray(author) && author.filter((tool: string) => changesSomething(tool, {}) && tool !== "story" && tool !== "arc")).toEqual([]);
     });
@@ -6354,7 +6354,7 @@ describe("approvals: a risky action waits for a person", () => {
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: true, limits: limitsOf({}) }, "upgrade", new Date().toISOString());
       await tell("mira", "draft a theme about a spice shortage", "Writer");
       expect((await store.tells({ from: "mira" }))[0]).toMatchObject({ to: "Writer", decision: "refused", reason: "external" });
-      expect(told.at(-1)).toBe("Writer -> mira: Writer is not in the game: Writer works in this server's web application (the Studio), with the people who write the world.");
+      expect(told.at(-1)).toBe("Writer -> mira: Writer is not in the game: Writer works in this server's web application (the Writers' room), with the people who write the world.");
       expect(await claim()).toBeUndefined();
       // switched on in the store by hand, the runner still runs no turn as the Writer: it is not inside
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", new Date().toISOString());
@@ -8026,7 +8026,7 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     expect(filled.phases[0]?.world?.[0]).toMatchObject({ planet: "naboo", x: -4100, z: 3900 });
     expect(filled.from).toEqual({ pattern: "rush-pattern", type: "Oxaxis", planet: "naboo" });
     expect(game.calls.filter((c) => c.method === "resource")).toMatchObject([{ target: "10", params: { action: "richest", type: "Oxaxis", scene: "naboo" } }]);
-    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Lore page`);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Server lore page`);
     // one draft of a pattern waits at a time, and a type is drafted once
     expect(await game.server.gm.draftFromPatterns()).toEqual([]);
     await store.setContentState(id ?? "", "archived", "operator", new Date(NOW).toISOString());
@@ -8045,7 +8045,7 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     const draft = await store.getContent(id ?? "");
     expect(draft).toMatchObject({ kind: "arc", state: "draft", title: "The Oxaxis rush on naboo" });
     expect(Object.keys(JSON.parse(draft?.data ?? "{}")).sort()).toEqual(["from", "phases"]);
-    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo: it waits for a person on the Lore page. Left out of the draft: data.tone, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page`);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo: it waits for a person on the Server lore page. Left out of the draft: data.tone, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Server lore page`);
     // the pattern itself is as it was
     expect(JSON.parse((await store.getContent("rush-pattern"))?.data ?? "{}")).toEqual(pattern);
   });
@@ -8618,7 +8618,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
   /**
    * The made-up game with what stands between the Writer and a saved arc: the author's tools (what the Writer looks
    * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
-   * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
+   * wires them, and the form as the Server lore page holds it, with its tools run as the page runs them.
    */
   async function page(kind: "arc" | "story" | "cast" = "arc", open: Partial<LoreDraft> = {}) {
     const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");
@@ -9752,12 +9752,12 @@ describe("a character of a phase offers its story to whoever says its word (#500
   };
 
   /** A running arc whose first phase places Dravis, who offers its story; the switch on unless a test says off. */
-  async function offering(o: { more?: Record<string, unknown>; rewards?: unknown[]; steps?: unknown[]; off?: boolean; world?: (story: string) => unknown[]; file?: string } = {}) {
+  async function offering(o: { more?: Record<string, unknown>; rewards?: unknown[]; steps?: unknown[]; off?: boolean; world?: (story: string) => unknown[]; file?: string; databaseUrl?: string } = {}) {
     const file = o.file ?? join(mkdtempSync(join(tmpdir(), "swg-offer-")), "stories.db");
     const online = ["kira", "tobin", "vess", "orla"];
-    const game = await boot(file, online, true, { protectedCharacters: ["vess"], ...o.more });
+    const game = await boot(file, online, true, { protectedCharacters: ["vess"], databaseUrl: o.databaseUrl, ...o.more });
     game.world.manyQuests = true;
-    const store = await sharedStore({ file }, {});
+    const store = await sharedStore({ file, databaseUrl: o.databaseUrl }, {});
     const story = /draft (\S+) saved/.exec(await game.server.gm.draft(crate(o.rewards, o.steps)))?.[1] ?? "";
     await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
     if (!o.off) await game.server.gm.setOffers(true);
@@ -9881,6 +9881,32 @@ describe("a character of a phase offers its story to whoever says its word (#500
     expect(o.asks()).toHaveLength(2);
     expect(o.starts()).toEqual(["kira"]);
     expect((await o.log()).at(-1)).toMatch(/tobin rests from offers/);
+  });
+
+  it("refuses an offer when its reservation is missing before the story starts", async () => {
+    const o = await offering();
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    const id = o.asks()[0]?.ask ?? "";
+    expect(id).toMatch(/^qo-/);
+    const reserve = vi.spyOn(o.store, "reserveStoryStart").mockResolvedValueOnce(true);
+    try {
+      await o.server.gm.gameEvents([o.yes(id)]);
+      expect(reserve).toHaveBeenCalledOnce();
+      expect(o.starts()).toEqual([]);
+      expect((await o.log()).at(-1)).toMatch(/reservation.*missing/);
+    } finally {
+      reserve.mockRestore();
+    }
+  });
+
+  it("sweeps expired unattached offer reservations on the clock", async () => {
+    const o = await offering();
+    const ts = new Date(tick - 2000).toISOString();
+    const expires = new Date(tick - 1000).toISOString();
+    const start = { player: "kira", plan: o.story, offer: "qo-expired", arc: o.arc, ts, expires, version: 1, role: "service", client: "", caller: "{}", value: 100 };
+    expect(await o.store.reserveStoryStart(start)).toBe(true);
+    await o.server.gm.clock();
+    expect(await o.store.dropStoryStart(start.player, start.plan, start.offer)).toBe(false);
   });
 
   it("keeps a walk away read from the game's event file against the open offer (S1)", async () => {
@@ -10050,6 +10076,116 @@ describe("a character of a phase offers its story to whoever says its word (#500
     await Promise.all([o.server.gm.gameEvents([o.yes(k)]), o.server.gm.gameEvents([o.yes(t, "tobin")])]);
     expect(o.starts()).toHaveLength(1);
     expect((await o.log()).some((l) => /and it was not started: its rewards are over for (kira|tobin): .*arc/.test(l))).toBe(true);
+    expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
+  });
+
+  it.each([
+    ["SQLite", undefined] as const,
+    ...(process.env.TEST_DATABASE_URL ? [["PostgreSQL", process.env.TEST_DATABASE_URL] as const] : []),
+  ])("admits only one of two Yeses handled by independent services on %s", async (_backend, url) => {
+    const one = 100 + GO_QUEST_VALUE;
+    const budgetArc = Math.floor(one * 1.5);
+    let databaseUrl: string | undefined;
+    if (url) {
+      const { default: pg } = await import("pg");
+      const schema = "offer_" + Math.random().toString(36).slice(2, 10);
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      try {
+        await admin.query("create schema " + schema);
+      } finally {
+        await admin.end();
+      }
+      const there = new URL(url);
+      there.searchParams.set("options", "-c search_path=" + schema);
+      databaseUrl = there.toString();
+    }
+    const o = await offering({ databaseUrl, rewards: [{ kind: "credits", count: 100 }], more: { budgetArc } });
+    const other = await boot(o.file, ["kira", "tobin"], true, { databaseUrl, budgetArc });
+    await o.server.gm.gameEvents([o.heard("kira", "crate"), o.heard("tobin", "crate")]);
+    expect(o.asks()).toHaveLength(2);
+    const [k, t] = [o.asks()[0]?.ask ?? "", o.asks()[1]?.ask ?? ""];
+    await Promise.all([o.server.gm.gameEvents([o.yes(k)]), other.server.gm.gameEvents([o.yes(t, "tobin")])]);
+    const stages = await Promise.all([o.question(k), o.question(t)]);
+    expect(stages.map((q) => q?.offer?.stage).sort()).toEqual(["refused", "started"]);
+    expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
+    expect(await o.store.gifts({ arc: o.arc, states: ["dropped"] })).toEqual([]);
+  });
+
+  it.each([true, false])("checks the arc again when inserting a plain start (online: %s)", async (online) => {
+    const budgetArc = 10_000;
+    const o = await offering({ rewards: [{ kind: "credits", count: 100 }], more: { budgetArc } });
+    if (!online) o.online.splice(o.online.indexOf("kira"), 1);
+    const insert = o.store.reserveStoryStart.bind(o.store);
+    const reserve = vi.spyOn(o.store, "reserveStoryStart").mockImplementationOnce(async (start, limits) => {
+      // A second service committed a start after the budget read.
+      expect(start.value).toBeLessThanOrEqual(budgetArc);
+      expect(await insert({ ...start, player: "tobin", value: budgetArc })).toBe(true);
+      return insert(start, limits);
+    });
+    try {
+      await expect(asPerson("operator", () => o.server.gm.story({ action: "start", plan: o.story, player: "kira" }))).rejects.toThrow(/budget/);
+      expect(o.starts()).toEqual([]);
+      expect(reserve).toHaveBeenCalledOnce();
+      expect(await o.store.queuedStoryStarts("kira")).toEqual([]);
+    } finally {
+      reserve.mockRestore();
+    }
+  });
+
+  it("checks the arc again when updating a queued start at login", async () => {
+    const budgetArc = 10_000;
+    const o = await offering({ rewards: [{ kind: "credits", count: 100 }], more: { budgetArc } });
+    o.online.splice(o.online.indexOf("kira"), 1);
+    const args = { action: "start", plan: o.story, player: "kira" };
+    // Give the queued row a smaller bound so login has to raise it.
+    const insert = o.store.reserveStoryStart.bind(o.store);
+    const queued = vi.spyOn(o.store, "reserveStoryStart").mockImplementationOnce((start, limits) => insert({ ...start, value: 1 }, limits));
+    try {
+      expect(await asPerson("operator", () => o.server.gm.story(args))).toContain("next log in");
+    } finally {
+      queued.mockRestore();
+    }
+    expect(await o.store.queuedStoryStarts("kira")).toMatchObject([{ value: 1 }]);
+    const resize = o.store.resizeStoryStart.bind(o.store);
+    const reserve = vi.spyOn(o.store, "resizeStoryStart").mockImplementationOnce(async (...update) => {
+      // Another payout reached the ledger after login rechecked the queued start.
+      await o.store.addGift({ ts: new Date(tick).toISOString(), role: "service", client: "", player: "tobin",
+        kind: "credits", amount: budgetArc - 1, value: budgetArc - 1, arc: o.arc, source: "arc", state: "given", text: "" });
+      return resize(...update);
+    });
+    try {
+      o.online.push("kira");
+      const login = { ts: new Date(tick).toISOString(), type: "login", player: "kira", oid: "2", scene: "tatooine" };
+      await o.server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+      expect(reserve).toHaveBeenCalledOnce();
+      expect(o.starts()).toEqual([]);
+      // A fixture with no approval desk keeps the old reservation for another login.
+      expect(await o.store.queuedStoryStarts("kira")).toMatchObject([{ value: 1 }]);
+      expect(await o.store.budgetGiftSum({ arc: o.arc }, undefined, login.ts)).toBe(budgetArc);
+    } finally {
+      reserve.mockRestore();
+    }
+  });
+
+  it("includes an unpaid story reservation separately in the audit", async () => {
+    const o = await offering();
+    const ts = new Date(tick).toISOString();
+    const start = { player: "kira", plan: o.story, ts, version: 1, role: "service", client: "", caller: "{}", value: 100 };
+    expect(await o.store.reserveStoryStart(start)).toBe(true);
+    expect((await o.server.gm.auditReport(1)).given.budget).toMatchObject({ spent: 100, reserved: 100, given: 0 });
+    expect(await o.server.gm.audit({ days: 1 })).toContain("100 reserved for story starts");
+  });
+
+  it("holds a plain story start when its arc is out of budget", async () => {
+    const one = 100 + GO_QUEST_VALUE;
+    const o = await offering({ rewards: [{ kind: "credits", count: 100 }], more: { budgetArc: one } });
+    await asPerson("operator", () => o.server.gm.story({ action: "start", plan: o.story, player: "kira" }));
+    expect(o.starts()).toEqual(["kira"]);
+    const args = { action: "start", plan: o.story, player: "tobin" };
+    const caller = { tool: "story", args, role: "gamemaster", client: "", policy: "risky" as const, passed: [] };
+    await expect(asCaller(caller, () => o.server.gm.story(args))).rejects.toThrow(/arc/);
+    expect(o.starts()).toEqual(["kira"]);
     expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
   });
 

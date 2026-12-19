@@ -31,7 +31,7 @@ source for how Strands is used, and this skill does not repeat it.
   `offered` in `forms.py`), and on such a turn the Writer does not hold `draft`. The agent still never saves and
   never approves. A page that changes in the middle of a turn brings its own tools: `FormTurn.moved` swaps them into
   the agent's registry (`PageTools.swap`) and tells the Writer what the page is from `pages.json`.
-- **Only the Studio page's turn saves** (#481). `tools_for(..., saves=...)` in `forms.py` gives the role's tools as
+- **Only the Writers' room's turn saves** (#481). `tools_for(..., saves=...)` in `forms.py` gives the role's tools as
   they are only to a turn whose request names a route of `DRAFTS_ON` in `page.py` (`/author`,
   `/author/:conversation`). Every other turn (the panel on any page, a form's turn, a request with no page) holds
   only `LOOKING`: tools whose handler is a pure read, and of `story`, `news`, `arc` and `resources` only the actions that are (each handler read: `story brief`, `approval`, `arc list`/`read` and `resources refresh`/`richest` write, so they are not there) (`Looking`
@@ -145,7 +145,7 @@ source for how Strands is used, and this skill does not repeat it.
 
 ## Form tools: a turn that spans two requests
 
-Every form of the Lore, for a new entry and a saved one, and the News page's headline form have a
+Every form of the Server lore, for a new entry and a saved one, and the News page's headline form have a
 box, **Describe what you want**: the Writer fills in the form, the person reads it, edits it and
 saves it (issue #433). The box types into the Writer's panel (#481): an ask from a form is a turn of
 the person's one conversation, and so is what is typed in the panel while the form is open.
@@ -287,8 +287,8 @@ No test calls a real model, and none needs a key.
   first" typed into a field makes the first suggestion one the form refuses. Start it beside the service to try a form's turn in a browser; its head says how. The
   service must be listening first, and `STUDIO_MODEL_PROVIDER=ollama` needs a
   `STUDIO_MODEL_BASE_URL` (any address: it is never called) or `/studio/info` says not ready.
-- **The Studio page's chat with that trial** (the model choice of a conversation, #483): a message typed on the
-  Studio page comes with no form, and the scripted model answers it with one fixed sentence, which is enough for
+- **The Writers' room's chat with that trial** (the model choice of a conversation, #483): a message typed on the
+  Writers' room comes with no form, and the scripted model answers it with one fixed sentence, which is enough for
   a conversation with messages and for reading back what it keeps (`GET /studio/conversations/<id>`, `choice`).
   To have a second provider to change to with no key anywhere, give "Another OpenAI-compatible server" an address
   as the Settings page would, by a row in the trial's own database

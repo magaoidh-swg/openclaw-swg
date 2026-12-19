@@ -356,7 +356,7 @@ export { REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPha
 export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "arc"] as const;
 /** The three template kinds, retired (#482): an entry of them is archived and read only. */
 export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_template"] as const;
-/** Every kind the store holds, in the order the Lore list sorts them. */
+/** Every kind the store holds, in the order the Server lore list sorts them. */
 export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
 
 /** Where a story the server runs stands. */
@@ -1091,10 +1091,16 @@ export interface Gift {
   text: string;
 }
 
-/** A budget and how it stands. */
-export interface BudgetLeft {
-  budget: number;
+export interface BudgetGiftAmounts {
   spent: number;
+  given: number;
+  promised: number;
+  reserved: number;
+}
+
+/** A budget and how it stands. */
+export interface BudgetLeft extends BudgetGiftAmounts {
+  budget: number;
   left: number;
   /** An arc: what one character who takes part in every phase is paid. */
   cost?: number;
@@ -1118,9 +1124,9 @@ export interface Given {
   gifts: Gift[];
   budgets: { characterDay: number; arc: number; agentDay: number };
   today: {
-    characters: Array<{ player: string; spent: number; left: number }>;
-    agents: Array<{ role: string; client: string; agent?: string; agentName?: string; spent: number; left: number }>;
-    arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }>;
+    characters: Array<{ player: string; left: number } & BudgetGiftAmounts>;
+    agents: Array<{ role: string; client: string; agent?: string; agentName?: string; left: number } & BudgetGiftAmounts>;
+    arcs: Array<{ arc: string; title: string; state: string; left: number } & BudgetGiftAmounts>;
   };
 }
 
@@ -1313,6 +1319,7 @@ export interface AuditReport {
   since: string;
   days: number;
   given: {
+    budget: BudgetGiftAmounts;
     byGiver: Array<{ giver: string; gifts: number; value: number }>;
     recent: Array<{ ts: string; giver: string; player: string; what: string; value: number; source: string; state: string }>;
   };

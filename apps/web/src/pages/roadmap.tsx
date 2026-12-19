@@ -548,7 +548,7 @@ export function RoadmapPage() {
                   { id: "start", label: "Earliest first", reverse: "Latest first", value: (b) => b.from ?? b.estimatedFrom ?? b.window?.from },
                   { id: "title", label: "By title, A to Z", reverse: "By title, Z to A", value: (b) => b.title },
                 ]}
-                empty={`No arc in ${d.year}. Write one on the Lore page, with a not before date in this year.`}
+                empty={`No arc in ${d.year}. Write one on the Server lore page, with a not before date in this year.`}
               >
                 {(rows) => (
                   <ul className="flex flex-col divide-y rounded-lg border">

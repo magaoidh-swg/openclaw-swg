@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
+  and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
+  reservation on first start. Capped starts check character, agent and arc budgets atomically
+  wherever they apply, including offline starts and their recalculation at login. The runner
+  attaches the matching reservation before it writes a quest. The service clock clears expired
+  unattached offers. Budget views and the audit include unpaid reservations separately.
+- **Story content, the Writers' room and Server lore** (#512). The menu's group Write is now **Story
+  content**, the Studio page is the **Writers' room** and the Lore page is **Server lore**: Star Wars
+  has its own lore, and these pages hold what this server adds to it. The words change everywhere a
+  person reads them (the menu, page titles, the Glossary, with new entries for Story content, the
+  Writers' room, Server lore and the Studio service, the messages of the service and the Studio, the
+  tool descriptions, the Writer's and the review job's prompts where they name the pages, the
+  documents). The addresses stay (`/author`, `/lore`), and so do the code's names (`studio`, `lore`,
+  the `apps/studio` image): no release or deploy step changes. The program that holds the models is
+  still called the Studio service where a page or a message means it.
 - **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
   value of one roll, including all charges or stack units. The service enforces each table’s
   roll limit and waits for stacking to settle. It records every drop and its units, including

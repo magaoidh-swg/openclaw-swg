@@ -550,8 +550,8 @@ The same web application, showing what this driver's tools and parts make possib
 operator made), **Approvals** (the parked calls, decided by a person), **Given** (every gift, and
 the budgets), **Modes** (the developer and staff modes, their policies), **Agents** (one for each
 mode, with its switch and keys), **Characters**, **Tools** (each tool explained, and run from the
-page when the operator's actions are on), Settings and the Glossary. The lore, the
-Studio, arcs, stories and tickets are not shown: this driver has no tools for them. The tools
+page when the operator's actions are on), Settings and the Glossary. Server lore, the
+Writers' room, arcs, stories and tickets are not shown: this driver has no tools for them. The tools
 that run code on the game server or stop it (`eval`, `lua`, `console`, `script`, `override`,
 `restart`) are not run from the page; they stay with an agent that holds the token, and its
 risky calls wait on the Approvals page.

@@ -118,7 +118,7 @@ flowchart TB
 
 | Layer | Kept in | Written by | Checked by |
 |---|---|---|---|
-| 1. The lore | The store's table `content`, with every version in `content_history` (`packages/core/store.ts`, migration 4; `scope` migration 32) | A person on the Lore page, the Writer through `draft`, an in-game agent through `draft` (drafts only) | `checkDraft` (`packages/core/content-check.ts`): shape, then the game's names, then where it applies, then when it runs |
+| 1. The lore | The store's table `content`, with every version in `content_history` (`packages/core/store.ts`, migration 4; `scope` migration 32) | A person on the Server lore page, the Writer through `draft`, an in-game agent through `draft` (drafts only) | `checkDraft` (`packages/core/content-check.ts`): shape, then the game's names, then where it applies, then when it runs |
 | 2. Records | The store's own tables and its key-value table | The clock (`clock()` in `drivers/swg-source/gm.ts`, each minute), the story runner, the tools | Each tool's own guard: mode, budget, approval (`packages/core/approvals.ts`, `budget.ts`) |
 | 3. What agents are told | Nowhere: built on each read from layers 1 and 2 | `lore`, `situation` (`drivers/swg-source/gm.ts`), `voice.ts` | The service filters by state, by time and by planet |
 | 4. The game | The game's memory, and for four things its own database. An item given is the player's and saved with them, a treasure map too (D6) | The bridge's verbs (`dsrc/script/gm/gm_bridge.java:21-57`) | The bridge refuses what the game does not have |
@@ -191,7 +191,7 @@ headlines.
   entry the service made is edited and saved again with them. Their shape is not checked.
 - **An entry saved before a save refused such a key keeps it.** No migration touches the store.
   The entry is read, listed, told to agents, approved, archived and copied as it is. Its next save
-  is refused with the sentence above, and nothing is written. The Lore page lists each such field
+  is refused with the sentence above, and nothing is written. The Server lore page lists each such field
   with what it holds and a button that takes it out ("Fields this entry cannot keep"), and its
   save button waits until none is left. Three readers still meet such a field: a character that
   answers by itself is told its cast entry's (`details`, `drivers/swg-source/voice.ts`); a draft
@@ -261,13 +261,13 @@ No field of its own: a save refuses any field in `data`.
 6. **Told**, by the one rule for a setting and a theme (D5, #482): its **summary** with every
    `situation` on its planets (`setting: <title>: <summary>`, for everywhere too); its **whole
    text** in `lore` (under SETTING, with its title) and to a character that answers by itself
-   (first in WHAT EVERYONE KNOWS, the block cut at 3,000 characters, `EVERYONE_MAX`). The Lore
+   (first in WHAT EVERYONE KNOWS, the block cut at 3,000 characters, `EVERYONE_MAX`). The Server lore
    form says so beside it (`KINDS.setting`, `apps/web/src/lib/kinds.ts`).
 
 **The configuration's line is the fallback only** (D1, #482). The service's configuration may hold
 one line called `setting` (`drivers/swg-source/tools.ts`, `settings.setting`). `lore` prints it
 first under SETTING, and `situation` last under its own heading, **only while the lore has no
-approved setting for everywhere** (`configSettingTold`, `packages/core/content.ts`). The Lore page
+approved setting for everywhere** (`configSettingTold`, `packages/core/content.ts`). The Server lore page
 shows it as "Setting from the configuration", and whether it is told now (`GET /api/lore/setting`).
 A theme with no time is always in force, but it is told as a theme (4.2).
 
@@ -321,7 +321,7 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
      condition that cannot be read is never taken for true**: a theme whose schedule no longer
      passes, whose event or arc nobody could look up, or whose fact has no reading (the resource
      report has none) is not in force, and the page and the clock's line say why.
-   - **Its switch**, On and Off, is a person's, on the Lore page and the Roadmap (`POST
+   - **Its switch**, On and Off, is a person's, on the Server lore page and the Roadmap (`POST
      /api/content/<id>/switch`). Off takes it out of force at once and keeps its time and its
      text; On brings it back with its time unchanged. It is not a state and not a field of the
      entry (a save would be a new version): it is the record `theme_turn` (5.12). A theme never
@@ -435,7 +435,7 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 6. **Told.** `lore`: under SERVER EVENTS, "running" or "upcoming" with its line. `situation`:
    "event" or "upcoming event" with title, dates and summary. An event that comes back every year
    is told with the dates of the window it is in or that comes next, and ", every year". A
-   character that answers by itself is not told of events. To a person: the Lore list says of an
+   character that answers by itself is not told of events. To a person: the Server lore list says of an
    event in canon whether it is in force ("in force until 2027-01-06", "out of its time: comes
    back 2027-12-20"; `forceWords`), and the Roadmap shows its windows of the year shown and of the
    next (`windows`), from the same function.
@@ -570,7 +570,7 @@ entry, a save, a copy or a tool's `kind` argument takes (`CONTENT_KINDS`).
   copy (`POST /api/content/<id>/copy`), and any state but `archived` (`POST
   /api/content/<id>/state`). The refusal is one sentence: it names the kind and what to write
   instead.
-- **Read**: the Lore page lists them under their own heading, "(retired)", and opens one read
+- **Read**: the Server lore page lists them under their own heading, "(retired)", and opens one read
   only, with its words and its history. Archived, it is in no read an agent makes.
 - **What is left of the idea**: a copy ("Tell it again", for every kind) and an arc pattern (4.10,
   D4), shown as its own card, "Arc pattern", beside the form and on the list.
@@ -942,10 +942,10 @@ the numbers are the setting `voice:past`). Told only to a character that answers
 |---|---|
 | For | "Has a person switched this theme off, and what did the clock last see of it?" |
 | Fields | `theme` (its id), `switched` (`on` or `off`), `switched_by`, `switched_at`, `force` (`in` or `out`: what the clock last saw), `since` (when it saw it turn), `cause` (what turned it, in a word: `date`, `event`, `arc`, `fact`, `person`, `limit`, `lore`, `unknown`), `why` (the same in a sentence, as the activity has it), `updated`. A theme with no row is on and was never seen in force |
-| Written by | A person's switch (`switchTheme`, on the Lore page and the Roadmap: a line in the activity by `operator`), and the clock (`turnTheme`, only while the row still says what it was read as, so two clocks write one turn; `noteTheme`, when a theme that stays out is out for another reason) |
+| Written by | A person's switch (`switchTheme`, on the Server lore page and the Roadmap: a line in the activity by `operator`), and the clock (`turnTheme`, only while the row still says what it was read as, so two clocks write one turn; `noteTheme`, when a theme that stays out is out for another reason) |
 | Relations | The theme. In force is never stored here as the truth: it is computed on each read (4.2) |
 | In the game | Nothing |
-| Told | Not told to agents. The Lore page and the Roadmap show the switch, who set it and when |
+| Told | Not told to agents. The Server lore page and the Roadmap show the switch, who set it and when |
 
 ## 6. Relations: what is checked, and what happens when one end goes
 
@@ -1011,10 +1011,10 @@ which calls the shared check first.
 
 | Kind | Fields | Checked by | Read by |
 |---|---|---|---|
-| `event` | `starts`, `ends`, and `data.schedule`: `repeat` | `checkWhen`, on every save | `inForce`: `lore`, `situation`, the holiday sync, the attendance sync, the clock's end, the Lore list, the Roadmap; an arc's `during` |
+| `event` | `starts`, `ends`, and `data.schedule`: `repeat` | `checkWhen`, on every save | `inForce`: `lore`, `situation`, the holiday sync, the attendance sync, the clock's end, the Server lore list, the Roadmap; an arc's `during` |
 | `arc` | `starts`, `ends`, and `data.schedule`: the shared `repeat`, `during`, `follows`, `maxDays`; its own `endsWithEvent`, `startBy`, `players`, `notWith`, `hold` | `checkSchedule`: `checkWhen`, then its own words | The arc clock, through `Condition` |
 | An arc's phase | `days`, `count`, `atLeastDays`, `until` (a fact of the game: `kind: resource`) | `checkArc` | `phaseOver` |
-| `theme` | `starts`, `ends`, and `data.schedule`: `repeat`, `during`, `with`, `follows`, `maxDays`, `until` | `checkWhen`, on every save; the names it holds against the lore (`themeProblemsIn`) | `inForce`, through `standings` (`packages/core/themes.ts`): `lore`, `situation`, a character that answers by itself, the themes' clock, the Lore list, the Roadmap |
+| `theme` | `starts`, `ends`, and `data.schedule`: `repeat`, `during`, `with`, `follows`, `maxDays`, `until` | `checkWhen`, on every save; the names it holds against the lore (`themeProblemsIn`) | `inForce`, through `standings` (`packages/core/themes.ts`): `lore`, `situation`, a character that answers by itself, the themes' clock, the Server lore list, the Roadmap |
 | Every other kind | `starts`, `ends` may be saved | Nothing | Nothing: `inForce` answers "in force" while it is in canon |
 
 A condition that cannot be read is never taken for true: `inForce` answers "unknown" with the
@@ -1073,7 +1073,7 @@ flowchart LR
 | G9 | **Closed (#482): the three templates are retired.** Every entry of them is archived and read only (store migration 46); the chooser offers seven kinds | 4.7 |
 | G10 | **Closed (#494): a field in `data` that the kind does not have is refused**, for every kind, by name (section 3). Left of it: an entry saved before keeps such a field until a person takes it out, and the two fields the service writes (`seen`, `from`) are taken with any shape. The check and the placement of a cast entry read `data.mobile` (`worldRefs`, `packages/core/names.ts`; `putIn`, `drivers/swg-source/gm.ts`), and `data.creature` is refused with that name | `checkContent`, `packages/core/content.ts`; `tests/generated.test.ts` holds the tables to what a save takes |
 | G11 | **Closed (#486, #482): a setting and a theme are told by one rule**: the summary with every `situation` on their planets, the whole text in `lore` and to a character that answers by itself, said on the form. A theme is told whether or not a setting applies there | 4.1, 4.2; `everyoneKnows` |
-| G12 | **Closed (#482): the setting is in one place.** The configuration's line is told only while the lore has no approved setting for everywhere, and the Lore page shows it as from the configuration | 4.1; `configSettingTold`, `packages/core/content.ts` |
+| G12 | **Closed (#482): the setting is in one place.** The configuration's line is told only while the lore has no approved setting for everywhere, and the Server lore page shows it as from the configuration | 4.1; `configSettingTold`, `packages/core/content.ts` |
 | G13 | **The end of an arc proposes nothing.** What follows exists only if a person wrote and armed it before | No code |
 | G14 | **Three things are called a story**: the lore's playable story, one character's story record, and a story's run | 4.6, 5.8, 5.9 |
 | G15 | **What happened here knows arcs only**, and only characters that answer by themselves are told | `happenedHere` |
@@ -1102,7 +1102,7 @@ setting; a setting is what is always true, a theme is what is true now and has a
 | `story` | Stays | The one kind the game plays from start to end with no model |
 | `arc` | Stays, with its pattern inside it | Phases, world changes, the ledger, payouts, outcomes |
 | `story_template`, `scene_template`, `chronicle_template` | **Go** (D4) | No field, nothing runs one, the game has no system for one |
-| The configuration's one line `setting` | **Becomes the fallback only**: printed while the lore has no approved setting for everywhere, and shown on the Lore page as "from the configuration" | One place for the setting (G12) |
+| The configuration's one line `setting` | **Becomes the fallback only**: printed while the lore has no approved setting for everywhere, and shown on the Server lore page as "from the configuration" | One place for the setting (G12) |
 
 - **Not merged: an event and an arc.** An event is a date the game itself can act on (a holiday, a
   gathering at a herald). An arc is a story in phases with a ledger. They share one vocabulary of
@@ -1182,7 +1182,7 @@ check and no second clock.
 
 - **In force is computed, not stored**, for a theme and an event: approved, and its time has come.
   The clock writes one thing: `ended`, when an entry's time cannot come again (its `ends` has
-  passed and it does not repeat), with a line in the activity. So the Lore list stops showing a
+  passed and it does not repeat), with a line in the activity. So the Server lore list stops showing a
   past event as approved (G2). An arc keeps `active` and `ended` as today, because it has a run.
 - **Every year means two things, and the difference is deliberate.** A theme and an event that
   repeat were approved with that written on them: nothing is spent and nothing is placed that the
@@ -1523,7 +1523,7 @@ client or the game's database.
   [the note](../knowledge/a-characters-account-is-in-players.md).
 - **The war score decays and is saved**: from the bridge's own comment (`gm_bridge.java:851-853`);
   the engine's code for it was not read.
-- **What the Lore page offers for `active`** on a kind other than an arc was not read: the route
+- **What the Server lore page offers for `active`** on a kind other than an arc was not read: the route
   takes any of the five states for any kind.
 - **A character already standing when its cast entry is archived** stays until its zone restarts:
   read from `syncWorldNow` and `putIn`, which check the entry only when placing. Not tried.

@@ -30,7 +30,6 @@ import {
   OFFER_PURPOSE,
   OFFER_QUIET_MAX,
   OFFER_QUIET_MS,
-  OFFER_RESERVE_REF,
   OFFER_REST_KEY,
   OFFER_RESUME_MS,
   offerPurpose,
@@ -42,7 +41,7 @@ import {
   type OfferFacts,
   type OfferVerdict,
 } from "../../packages/core/offers.js";
-import { everyQuest, type Plan } from "../../packages/core/plan.js";
+import type { Plan } from "../../packages/core/plan.js";
 import { namesWho, notFor, type Who, type WhoVerdict } from "../../packages/core/scope.js";
 import { CANON_STATES, STORY_OPEN_MAX, type Content, type Store, type WorldChange } from "../../packages/core/store.js";
 import { OFFERS_ID, type WorldSpec } from "../../packages/core/world.js";
@@ -61,8 +60,8 @@ export interface OfferDeps {
   held: (player: string, plan: Plan, signal?: AbortSignal) => Promise<string | undefined>;
   /** Why the story's quests are over the reward table or a budget (the arc's too) for this character; empty when not, or the caps are off. */
   over: (player: string, plan: Plan, title: string, arc: string, signal?: AbortSignal) => Promise<string[]>;
-  /** Promise what each quest of the story may pay (`everyQuest`), carrying the arc, under `${ref}:<k>`: the acceptance's hold on the budgets until each quest is written. */
-  reserve: (player: string, plan: Plan, title: string, arc: string, ref: string, signal?: AbortSignal) => Promise<void>;
+  /** Check the payout bound and reserve it for this question; return the reason when refused. */
+  reserve: (player: string, plan: Plan, story: Content, arc: string, question: string, expires: string) => Promise<string | undefined>;
   /** The Chronicles in the character's journal, as the game says it; undefined when it cannot. */
   chronicles: (player: string, signal?: AbortSignal) => Promise<number | undefined>;
   /** Whether a window of this server is open for the character now. */
@@ -116,8 +115,6 @@ export function createOffers(d: OfferDeps) {
    * (nothing read, nothing logged). At most OFFER_QUIET_MAX pairs, the oldest let go first.
    */
   const quiet = new Map<string, number>();
-  /** One serialised step at a time for each arc: an acceptance's check of the arc's budget and its promise (#500). */
-  const arcTurns = new Map<string, Promise<unknown>>();
   let switchSeen: { at: number; on: boolean } | undefined;
 
   async function on(): Promise<boolean> {
@@ -143,16 +140,6 @@ export function createOffers(d: OfferDeps) {
     quiet.delete(key);
     quiet.set(key, Date.parse(d.iso()) + OFFER_QUIET_MS);
     while (quiet.size > OFFER_QUIET_MAX) quiet.delete(quiet.keys().next().value as string);
-  }
-
-  function serial<T>(arc: string, work: () => Promise<T>): Promise<T> {
-    const next = (arcTurns.get(arc) ?? Promise.resolve()).then(work, work);
-    const settled = next.catch(() => undefined);
-    arcTurns.set(arc, settled);
-    void settled.then(() => {
-      if (arcTurns.get(arc) === settled) arcTurns.delete(arc);
-    });
-    return next;
   }
 
   /** The change's arc's running phase that names the story, and the story, approved; undefined when any is not so. */
@@ -208,7 +195,7 @@ export function createOffers(d: OfferDeps) {
     v = step(held ? { held } : {});
     if (!v.offer) return v;
     const chronicles = await d.chronicles(player, signal);
-    v = step({ over: await d.over(player, s.plan, s.story.title, s.arc.id, signal), chronicles });
+    v = step({ over: asked ? [] : await d.over(player, s.plan, s.story.title, s.arc.id, signal), chronicles });
     return v.offer ? { offer: true, ...(chronicles !== undefined ? { chronicles } : {}) } : v;
   }
 
@@ -220,22 +207,6 @@ export function createOffers(d: OfferDeps) {
     await store.kvSet(OFFER_REST_KEY(player), new Date(Date.parse(d.iso()) + ms).toISOString());
   }
 
-  /** Let go what an acceptance promised for each quest of the story (a refusal, or before it is promised again). */
-  async function release(store: Store, ref: string, plan: Plan | undefined): Promise<void> {
-    const n = plan && Array.isArray(plan.quests) ? everyQuest(plan).length : 0;
-    for (let k = 0; k < n; k++) await store.dropPromises(`${ref}:${k}`, d.iso()).catch(() => undefined);
-  }
-
-  /** The plan of an offer's story as the lore holds it now, for letting go of what was reserved; undefined when it is gone. */
-  async function planOf(store: Store, story: string): Promise<Plan | undefined> {
-    try {
-      const c = await store.getContent(story);
-      return c ? (JSON.parse(c.data) as Plan) : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   /** A run this offer's Yes already started (a stop came between the start and its record): its story, among the player's latest. */
   async function startedBy(store: Store, player: string, question: string): Promise<string | undefined> {
     for (const kept of await store.listStories({ player, limit: 10 })) if ((await d.runner.run(kept.id))?.offer === question) return kept.id;
@@ -245,38 +216,32 @@ export function createOffers(d: OfferDeps) {
   /** The start, claimed by this caller (stage `starting`): every check again, the arc's check and promise in one step, the start online only. */
   async function start(store: Store, q: Question, bound: OfferBound): Promise<void> {
     const player = q.player.toLowerCase();
-    const ref = OFFER_RESERVE_REF(q.id);
-    let plan: Plan | undefined;
+    const expires = new Date(Date.parse(bound.accepted ?? q.ended ?? q.asked) + OFFER_RESUME_MS).toISOString();
     const refuse = async (why: string) => {
-      await release(store, ref, plan ?? (await planOf(store, bound.story)));
+      await store.dropStoryStart(player, bound.story, q.id);
       await d.moveOffer(q.id, ["starting"], { stage: "refused" });
       await rest(store, player, restAfter("not_started"));
       await arcLog(store, bound.arc, `${player} said yes to the offer of ${bound.story} (question ${q.id}), and it was not started: ${why}`);
       await d.notice(q.player, q.title, `This story cannot start now: ${why}.`).catch(() => false);
     };
     try {
-      if (Date.parse(d.iso()) - Date.parse(bound.accepted ?? q.ended ?? q.asked) > OFFER_RESUME_MS) return await refuse("the Yes is too old to start it now");
+      if (d.iso() >= expires) return await refuse("the Yes is too old to start it now");
       if (!(await on())) return await refuse("characters do not offer stories on this server now");
       const s = await standing(store, await store.getWorldChange(bound.change), bound);
       if (!s) return await refuse("the phase that offered it is over, or its character or story is gone");
-      plan = s.plan;
       if (await store.kvGet(OFFER_LEFT_KEY(q.id))) return await refuse(`${player} walked away from ${s.spec.name ?? "the character"}`);
       const live = await d.actorLive(s.change, bound.actor);
       if (live !== true) return await refuse(live === false ? "the character that offered it is not the one in the game now" : "the game could not say whether the character that offered it is still there");
       if (!(await d.online(player))) return await refuse(`${player} is not in the game`);
-      // the arc's check and its promise, one step for each arc: two Yeses are never both inside the same remaining amount
-      const checked = await serial(s.arc.id, async () => {
-        await release(store, ref, s.plan);
-        const v = await verdict(store, s, player, true);
-        if (v.offer) await d.reserve(player, s.plan, s.story.title, s.arc.id, ref);
-        return v;
-      });
+      const checked = await verdict(store, s, player, true);
       if (!checked.offer) return await refuse(checked.why);
+      const reason = await d.reserve(player, s.plan, s.story, s.arc.id, q.id, expires);
+      if (reason) return await refuse(reason);
       // after every await above: the switch, the phase and the character again, and the player still in the game
       if (!(await on())) return await refuse("characters do not offer stories on this server now");
       if (!(await standing(store, await store.getWorldChange(bound.change), bound))) return await refuse("the phase that offered it is over, or its character or story is gone");
       if (!(await d.online(player))) return await refuse(`${player} left the game while it was checked`);
-      const story = await asService(() => d.runner.startNow(s.story.id, player, { arc: s.arc.id, offer: q.id, reserved: ref }));
+      const story = await asService(() => d.runner.startNow(s.story.id, player, { arc: s.arc.id, offer: q.id, version: s.story.version, expires }));
       await d.moveOffer(q.id, ["starting"], { stage: "started", run: story });
       await arcLog(store, bound.arc, `${player} said yes to the offer of "${s.story.title}" (question ${q.id}): "${s.story.title}" started for ${player} as story ${story}`);
     } catch (e) {
@@ -368,6 +333,7 @@ export function createOffers(d: OfferDeps) {
       const player = q.player.toLowerCase();
       const bound = q.offer;
       if (q.state !== "answered" || q.answer !== "yes") {
+        await store.dropStoryStart(player, bound.story, q.id);
         await rest(store, player, restAfter(q.state === "answered" ? "no" : q.state === "closed" ? "closed" : "no_answer"));
         await arcLog(store, bound.arc, `${player} ${q.state === "answered" ? "said no to" : q.state === "closed" ? "closed the window of" : "did not answer"} the offer of ${bound.story} (question ${q.id}): nothing was started`);
         return;

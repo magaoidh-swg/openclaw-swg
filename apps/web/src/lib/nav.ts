@@ -25,7 +25,7 @@ export const RECORDS: NavItem[] = [
   { to: "/turns", needs: "turns", label: "Turns", about: "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs." },
   { to: "/changes", needs: "changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
   { to: "/given", needs: "budgets", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
-  { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve." },
+  { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Writer's replies, each with a copy of what it was about. Where this server has the Studio service, Review feedback turns it into lessons and prompt versions for you to approve." },
   { to: "/usage", needs: "usage", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost." },
   { to: "/events", needs: "events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
   { to: "/audit", needs: "audit", label: "Audit", about: `For the owner alone: ${AUDIT_HOLDS}.` },
@@ -59,11 +59,11 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     ],
   },
   {
-    group: "Write",
-    about: "What is written for this server's world, by you and by the Writer.",
+    group: "Story content",
+    about: "The stories, arcs and lore this server plays out, written by you and by the Writer.",
     items: [
-      { to: "/author", needs: "studio", label: "Studio", about: "Tell the Writer what you want written. It saves drafts for you to approve." },
-      { to: "/lore", needs: "lore", label: "Lore", about: "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems." },
+      { to: "/author", needs: "studio", label: "Writers' room", about: "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve." },
+      { to: "/lore", needs: "lore", label: "Server lore", about: "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems." },
       { to: "/roadmap", needs: "arcs", label: "Roadmap", about: "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year." },
     ],
   },
@@ -72,7 +72,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     about: "Who works on this server, and what the server allows at all.",
     items: [
       { to: "/agents", needs: "agents", label: "In-game agents", about: "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons." },
-      { to: "/agents/external", needs: "agents", label: "External agents", about: "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent." },
+      { to: "/agents/external", needs: "agents", label: "External agents", about: "The agents that work outside the game, a tab each: the Writer in the Writers' room. Coding agents and test runners connect with a key on Connect a coding agent." },
       { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list." },
     ],
   },

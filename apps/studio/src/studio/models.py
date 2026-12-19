@@ -97,8 +97,8 @@ class JobKind(BaseModel):
 
 JOBS: dict[JobId, JobKind] = {
     "chat": JobKind(
-        label="Studio chat",
-        help="Talking with you in the Studio: questions, themes, events, characters, places.",
+        label="Writers' room chat",
+        help="Talking with you in the Writers' room: questions, themes, events, characters, places.",
         max_tokens=16000,
     ),
     "story": JobKind(
@@ -369,7 +369,8 @@ class ModelChoice(BaseModel):
     max_tokens: int = 16000
     thinking: Thinking = "default"
     # Where the choice came from: "settings" (the page), "environment" (the server's variables), "chat" (the
-    # person chose it in the Studio's chat, for one conversation), or "agent" (the agent's own model, the Agents page).
+    # person chose it in the Writers' room chat, for one conversation), or "agent" (the agent's own model, the Agents
+    # page).
     source: Literal["settings", "environment", "chat", "agent"] = "settings"
 
 
@@ -379,7 +380,7 @@ THINKING: tuple[Thinking, ...] = ("default", "on", "off")
 
 
 class ChatChoice(BaseModel):
-    """The model a person chose in the Studio's chat for one conversation. Stored with the conversation.
+    """The model a person chose in the Writers' room chat for one conversation. Stored with the conversation.
 
     Its values are plain text here: `picked` checks each one and refuses what is wrong with one sentence, where a
     check of its type would answer with a list a person cannot read.

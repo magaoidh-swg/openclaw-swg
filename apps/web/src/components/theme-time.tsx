@@ -1,8 +1,8 @@
-// "When it is in force": a theme's time on the Lore page (#486), in dates, pickers and numbers. The words are
+// "When it is in force": a theme's time on the Server lore page (#486), in dates, pickers and numbers. The words are
 // the schedule every timed kind shares (packages/core/when.ts): from and until, every year, during an event,
 // with an arc, after an arc, until a fact of the game. All of them must hold at once. Nothing here is JSON a
 // person types; the service checks it on save and again when the theme is approved. And the theme's switch, On
-// and Off, on the Lore page and the Roadmap: a person's, and not a field of the entry.
+// and Off, on the Server lore page and the Roadmap: a person's, and not a field of the entry.
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriterMark } from "@/components/writer-mark";

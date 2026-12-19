@@ -173,7 +173,7 @@ def test_a_model_that_cannot_be_called_says_what_is_missing() -> None:
         build_model(ModelChoice(job="chat", provider="anthropic", model="claude-sonnet-5-5"))
     with pytest.raises(ValueError, match="has no address"):
         build_model(ModelChoice(job="chat", provider="ollama", model="qwen3:14b"))
-    with pytest.raises(ValueError, match="no model is chosen for studio chat"):
+    with pytest.raises(ValueError, match="no model is chosen for writers' room chat"):
         build_model(ModelChoice(job="chat", provider="ollama", model="", base_url="http://ollama:11434"))
     assert from_environment(SETTINGS, "chat").source == "environment"
     assert set(PROVIDERS) == {"anthropic", "openai", "xai", "compatible", "ollama"}

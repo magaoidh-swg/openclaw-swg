@@ -77,7 +77,7 @@ function behaves(name: string, open: () => Promise<Store>) {
       const s = await get();
       const arc = await approved(s, id("arm"), { starts: T0 + DAY });
       await s.setContentState(arc.id, "draft", "operator", iso(T0));
-      expect(await armProblem(s, (await s.getContent(arc.id))!)).toMatch(/is draft: a person approves it on the Lore page before it can go on the roadmap/);
+      expect(await armProblem(s, (await s.getContent(arc.id))!)).toMatch(/is draft: a person approves it on the Server lore page before it can go on the roadmap/);
       await s.setContentState(arc.id, "approved", "operator", iso(T0));
       const back = (await s.getContent(arc.id))!;
       expect(await armArc(s, back, "operator", iso(T0))).toMatchObject({ state: "armed", armedBy: "operator", armedVersion: back.version });

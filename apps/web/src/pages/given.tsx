@@ -7,7 +7,7 @@ import { Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, type BudgetLeft, type Gift, type Given } from "@/lib/api";
+import { api, type BudgetGiftAmounts, type BudgetLeft, type Gift, type Given } from "@/lib/api";
 import { giftText, num, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { SERVED } from "@/lib/served";
@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 import { roleWord } from "@/lib/team";
 
 /** How much of a budget is used: a bar, and the numbers in words. */
-export function BudgetBar({ label, spent, budget, hint }: { label: string; spent: number; budget: number; hint?: string }) {
+export function BudgetBar({ label, amount, budget, hint }: { label: string; amount: BudgetGiftAmounts; budget: number; hint?: string }) {
+  const { spent, given, promised, reserved } = amount;
   const part = budget > 0 ? Math.min(1, spent / budget) : 1;
   const over = spent > budget;
   return (
@@ -31,6 +32,9 @@ export function BudgetBar({ label, spent, budget, hint }: { label: string; spent
       <div className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${Math.round(part * 100)}% of the budget used`}>
         <div className={cn("h-full", over ? "bg-destructive" : part > 0.8 ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.round(part * 100)}%` }} />
       </div>
+      {reserved || promised ? (
+        <p className="text-xs text-muted-foreground">{num(given)} given · {num(promised)} promised · {num(reserved)} reserved for story starts</p>
+      ) : null}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
@@ -41,7 +45,7 @@ export function BudgetCard({ title, of, hint }: { title: string; of: BudgetLeft;
   return (
     <Card>
       <CardContent className="pt-6">
-        <BudgetBar label={title} spent={of.spent} budget={of.budget} hint={hint} />
+        <BudgetBar label={title} amount={of} budget={of.budget} hint={hint} />
       </CardContent>
     </Card>
   );
@@ -183,7 +187,7 @@ export function GivenPage() {
   return (
     <Page
       title="Given"
-      hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards, arc payouts and what an event's attendance paid, with the budgets and what is left of each. Counted in credits' worth: credits as they are, 10 experience = 1, an object or a badge = 1,000 (a holiday's coin = 100), a skill = 5,000, a buff = 100."
+      hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards, arc payouts and what an event's attendance paid. Budgets also count rewards reserved for story starts. Counted in credits' worth: credits as they are, 10 experience = 1, an object or a badge = 1,000 (a holiday's coin = 100), a skill = 5,000, a buff = 100."
       actions={
         <Select
           value={days}
@@ -244,13 +248,13 @@ export function GivenPage() {
                 <CardContent className="flex flex-col gap-4">
                   {g.today.characters.length || g.today.agents.length || g.today.arcs.length ? null : <p className="text-sm text-muted-foreground">Nothing was given today, and no arc is running.</p>}
                   {g.today.characters.slice(0, 8).map((c) => (
-                    <BudgetBar key={`c-${c.player}`} label={`${c.player}, today`} spent={c.spent} budget={g.budgets.characterDay} />
+                    <BudgetBar key={`c-${c.player}`} label={`${c.player}, today`} amount={c} budget={g.budgets.characterDay} />
                   ))}
                   {g.today.agents.map((a) => (
-                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? (a.agentName ?? a.agent) : a.role === "operator" ? "A person here" : a.role === "service" ? "This application's own payouts" : roleWord(a.role)}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "What this application pays by itself: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
+                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? (a.agentName ?? a.agent) : a.role === "operator" ? "A person here" : a.role === "service" ? "This application's own payouts" : roleWord(a.role)}, today`} amount={a} budget={g.budgets.agentDay} hint={a.role === "service" ? "What this application pays by itself: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
                   ))}
                   {g.today.arcs.map((a) => (
-                    <BudgetBar key={`arc-${a.arc}`} label={`Arc: ${a.title} (${a.state}), in all`} spent={a.spent} budget={g.budgets.arc} />
+                    <BudgetBar key={`arc-${a.arc}`} label={`Arc: ${a.title} (${a.state}), in all`} amount={a} budget={g.budgets.arc} />
                   ))}
                 </CardContent>
               </Card>

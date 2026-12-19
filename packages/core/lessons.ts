@@ -59,9 +59,9 @@ export function nameScope(scope: string): { name: string; tool?: string } | unde
   return m ? { name: m[1] as string, ...(m[2] ? { tool: m[2] } : {}) } : undefined;
 }
 
-/** A scope in words: "every job of the Studio", "the story job", "Support", "Support's use of ticket". */
+/** A scope in words: "every job", "the story job", "Support", "Support's use of ticket". */
 export function scopeWords(scope: string): string {
-  if (scope === "all") return "every job of the Studio";
+  if (scope === "all") return "every job";
   if (scope === "names") return "every name in game";
   const job = /^job:([a-z]+)$/.exec(scope)?.[1];
   if (job) return `the ${job} job`;

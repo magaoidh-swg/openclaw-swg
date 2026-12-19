@@ -68,7 +68,7 @@ export function castEntryProblem(entry: CastEntry | undefined, id: string, plane
   if (entry.scope?.planets.length && planet && !entry.scope.planets.includes(planet)) {
     const where = entry.scope.planets.join(", ");
     return placed
-      ? `the character ${id} is for ${where}, not ${planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Lore page`
+      ? `the character ${id} is for ${where}, not ${planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Server lore page`
       : `the character ${id} is for ${where}, not ${planet}`;
   }
   const data = readData(entry.data);

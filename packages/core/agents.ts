@@ -106,9 +106,9 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   {
     mode: "author",
     name: "Writer",
-    about: "Writes with you in the web application: the Studio chat, Write a story, an arc, a season. It reads the game and the lore and saves drafts; a draft reaches the game only once you approve it. It is not reached from the game.",
+    about: "Writes with you in the web application: the Writers' room chat, Write a story, an arc, a season. It reads the game and the lore and saves drafts; a draft reaches the game only once you approve it. It is not reached from the game.",
     runs: "here",
-    reached: "works in this server's web application (the Studio), with the people who write the world",
+    reached: "works in this server's web application (the Writers' room), with the people who write the world",
   },
   { mode: "reviewer", name: "Reviewer", about: "The review job: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. Not listed with the agents: it is the button Review feedback on the Feedback page, with its switch beside it (#327).", runs: "here", hidden: true, reached: "is the button Review feedback on the Feedback page of this server's web application" },
   // The two keys of the page Connect a coding agent (#332): not agents a player talks to, but a coding agent or a test runner you run.

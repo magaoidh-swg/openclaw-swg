@@ -1,7 +1,7 @@
 """An ask that comes with a form (#480, #481): a turn of the person's one conversation, stored as theirs.
 
 Before the Writer's panel each form's box kept a conversation to itself, whose asks were stored with a part that
-says so. Those are still not listed on the Studio page and are forgotten a day after their last ask.
+says so. Those are still not listed in the Writers' room and are forgotten a day after their last ask.
 
 The database is real: set TEST_DATABASE_URL to a PostgreSQL the tests may write to.
 """
@@ -130,7 +130,7 @@ async def test_an_ask_from_a_form_is_a_turn_of_the_persons_conversation(
     # on a page with no form the same conversation goes on
     await asks(client, carried, "And now tell me about the lore.")
 
-    # every one is listed on the Studio page, also one in which every ask came with a form
+    # every one is listed in the Writers' room, also one in which every ask came with a form
     only_forms = await made(client, "New conversation")
     await asks(client, only_forms, "A cantina in Mos Eisley.", form=True)
     assert {mine, carried, empty, only_forms} <= set(await listed(client))
