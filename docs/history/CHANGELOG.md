@@ -6,6 +6,9 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Identical approval requests keep one number** (#566). Concurrent agent calls wait for the
+  same call to finish checking and parking its approval. A rules change creates one replacement.
+
 - **The service speaks the final GM bridge 10** (#566). Bridge 10 only in its final form: a bridge 10
   whose `hello` lacks `scripted=refuse`, `payout=`, `handbackClean=1` or `handbackMode=` is refused
   like an older bridge, and the Records page and the health check say which mark is missing.

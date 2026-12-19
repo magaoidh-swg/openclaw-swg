@@ -220,6 +220,8 @@ export interface ApprovalsOptions {
 
 export interface Approvals {
   policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
+  /** Run identical agent calls one at a time, including the gap between claim and park or settle. */
+  withCall<T>(call: ApprovalCall, run: () => Promise<T>): Promise<T>;
   /** Keep a call for a person (after `claim`, with what it claimed). Returns what the agent reads. */
   park(call: ApprovalCall, reason: string, claimed?: Claim): Promise<string>;
   /**
@@ -328,6 +330,7 @@ export function approvalText(a: Approval): string {
 }
 
 export function createApprovals(o: ApprovalsOptions): Approvals {
+  const calls = new Map<string, Promise<unknown>>();
   const now = o.now ?? Date.now;
   const iso = () => new Date(now()).toISOString();
 
@@ -392,6 +395,20 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
 
   return {
     policy: o.policy,
+
+    async withCall(call, run) {
+      // A claim closes the waiting row until the tool runs or parks again. Another retry must
+      // wait for that outcome. Each store transaction can still end before any tool work runs.
+      const key = callKey(call);
+      const previous = calls.get(key) ?? Promise.resolve();
+      const next = previous.then(run, run);
+      calls.set(key, next);
+      try {
+        return await next;
+      } finally {
+        if (calls.get(key) === next) calls.delete(key);
+      }
+    },
 
     park: async (call, reason, claimed) => {
       const a = await ask(call, reason, claimed);

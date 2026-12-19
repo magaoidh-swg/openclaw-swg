@@ -4,7 +4,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { APPROVALS_WAITING_MAX, ApprovalProblem, approvalText, asPerson, asService, callerNow, createApprovals, NeedsApproval, needsApproval, needsPerson, type Approvals } from "./approvals.ts";
 import { runTool, type McpOptions } from "./mcp.ts";
 import { openStore, type Approval, type ApprovalTx, type Store } from "./store.ts";
@@ -319,6 +319,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
   // the parked call the way the service does: through runTool, with the person and the approval behind it
   async function setup(wrap?: (store: Store) => Store) {
     const real = await openIt();
+    onTestFinished(() => real.close());
     const store = wrap ? wrap(real) : real;
     const role = `pay${run}${++n}`;
     const rules = { ruleset: "Official", cap: 100 as number | undefined };
@@ -350,6 +351,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
         park: (call, reason, claimed) => (approvals as Approvals).park(call, reason, claimed),
         ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result),
         claim: (call) => (approvals as Approvals).claim(call),
+        withCall: (call, run) => (approvals as Approvals).withCall(call, run),
         settle: (call, claim, result) => (approvals as Approvals).settle(call, claim, result),
       },
     };
@@ -502,6 +504,62 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
     expect(now.size).toBe(1);
     expect(await waiting()).toEqual([...now]);
     expect([...now][0]).not.toBe([...ids][0]);
+  });
+
+  it("keeps one approval number across 50 concurrent retries, and one replacement after a rules change", async () => {
+    let signalParking!: () => void;
+    let resumeParking!: () => void;
+    const parking = new Promise<void>((resolve) => { signalParking = resolve; });
+    const resume = new Promise<void>((resolve) => { resumeParking = resolve; });
+    let pause = false;
+    const { store, role, rules, agent, id, reached } = await setup((real) => ({
+      ...real,
+      async expireApprovals(now) {
+        if (pause) {
+          pause = false;
+          signalParking();
+          await resume;
+        }
+        return real.expireApprovals(now);
+      },
+    }));
+    const args = { player: "kira", count: 500 };
+    const old = id((await agent(args)).text);
+    const waiting = async () => (await store.approvals({ role, states: ["waiting"] })).filter((a) => a.args === JSON.stringify(args)).map((a) => a.id);
+    pause = true;
+    const first = agent(args);
+    await parking;
+    const concurrent = Array.from({ length: 49 }, () => agent(args));
+    // An unrelated call can still park while the first retry is between claiming and parking.
+    try {
+      expect((await agent({ player: "kira", count: 600 })).text).toMatch(/^waiting for approval \d+/);
+    } finally {
+      resumeParking();
+    }
+    const same = await Promise.all([first, ...concurrent]);
+    expect(new Set(same.map((r) => id(r.text)))).toEqual(new Set([old]));
+    expect(await waiting()).toEqual([old]);
+
+    rules.cap = 200;
+    const replaced = await Promise.all(Array.from({ length: 50 }, () => agent(args)));
+    const [fresh] = await waiting();
+    expect(fresh).toBeGreaterThan(old);
+    expect(new Set(replaced.map((r) => id(r.text)))).toEqual(new Set([fresh]));
+    expect((await store.approvals({ role })).filter((a) => a.args === JSON.stringify(args)).map((a) => a.state)).toEqual(["waiting", "expired"]);
+    expect(reached).toEqual([]);
+  });
+
+  it("a replacement ask that overlaps a person's approval returns that decision without parking another call", async () => {
+    let approve: () => Promise<void> = async () => undefined;
+    const { store, role, approvals, waiting, reached } = await setup(beforeClose(() => approve()));
+    const call = { tool: "pay", args: { player: "kira", count: 500 }, role, client: "an-agent" };
+    const old = await approvals.ask(call, "above the cap of 100");
+    approve = async () => void (await approvals.approve(old.id, "operator"));
+    const reply = await approvals.ask(call, "above the cap of 200");
+    expect(reply).toMatchObject({ id: old.id, state: "done", decidedBy: "operator" });
+    expect(await waiting()).toEqual([]);
+    expect(reached).toEqual([call.args]);
+    expect((await store.approvals({ role })).map((a) => a.id)).toEqual([old.id]);
   });
 
   it("matches a call by its arguments whatever the order of their keys", async () => {

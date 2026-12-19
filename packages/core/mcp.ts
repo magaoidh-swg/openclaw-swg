@@ -79,6 +79,8 @@ export async function offeredNow(o: McpOptions, turn?: TurnOf): Promise<Offered>
 export interface ApprovalGate {
   /** The role's policy as it stands now: it can change between two calls. */
   policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
+  /** Run identical agent calls one at a time until each finishes running or parking. */
+  withCall?<T>(call: ApprovalCall, run: () => Promise<T>): Promise<T>;
   /** Does this call change something that waits for a person under the policy `all`? */
   changes?(tool: string, args: Record<string, unknown>, role: string): boolean;
   /** Keep the call for a person (with what `claim` claimed for it); returns what the agent reads. */
@@ -293,12 +295,21 @@ export async function runTool(
     }
   }
   const role = by.role ?? o.role ?? "gm";
-  const gate = o.approvals;
-  // The policy is read inside the try: until it is known, the strictest stands.
-  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn, ...(by.asked ? { asked: true } : {}) } : {}) };
   // The turn goes with the call itself: a call is parked in the catch below, outside asCaller, where
   // callerNow() knows no turn, and an approval without its turn wakes nobody when a person decides (#248).
   const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) };
+  const run = () => dispatchTool(o, by, asked, tool, unprepared, started);
+  if (tool && unprepared === undefined && by.person === undefined && by.approval === undefined && o.approvals?.withCall) {
+    return o.approvals.withCall(asked, run);
+  }
+  return run();
+}
+
+async function dispatchTool(o: McpOptions, by: Parameters<typeof runTool>[3], asked: ApprovalCall, tool: ToolDefinition | undefined, unprepared: string | undefined, started: number) {
+  const { tool: name, args, role } = asked;
+  const gate = o.approvals;
+  // The policy is read inside the try: until it is known, the strictest stands.
+  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn, ...(by.asked ? { asked: true } : {}) } : {}) };
   let content: Array<{ type: "text"; text: string }>;
   /** What the claim of the same call's approvals came to, for an agent's call (never a person's, never an approved run). */
   let claim: Claim | undefined;
