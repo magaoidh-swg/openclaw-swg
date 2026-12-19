@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { serveHttp, type McpOptions } from "../core/mcp.ts";
 import { sharedStore } from "../core/store.ts";
 import { rulesetPlan, rulesetView, saveRuleset, webRuleset, type RulesetSettings } from "../core/ruleset-now.ts";
-import { AS_BEFORE, capsHeld, DEVELOPER, OFFICIAL, PRESETS, RELAXED, RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "../core/ruleset.ts";
+import { AS_BEFORE, capsHeld, DEVELOPER, OFFICIAL, PRESETS, RELAXED, RELAXED_BEFORE, rulesetFrom, SWITCH_IDS, type SwitchId } from "../core/ruleset.ts";
 import { capsOf, capsOffLine, grouped, looserLine, loosens, profileLines, rulesSource, upgradeNote, type RulesView } from "../../apps/web/src/lib/rules.ts";
 import { budgetLine, creditsWorth } from "../../apps/web/src/lib/payout.ts";
 import { createWeb } from "./api.ts";
@@ -61,7 +61,7 @@ describe("the ruleset in the data API", () => {
     expect(view).toMatchObject({ actions: true, open: false, ruleset: "custom", from: "saved", by: "upgrade" });
     expect(view.rulesets.map((r: { id: string }) => r.id)).toEqual(["official", "relaxed", "developer", "custom"]);
     expect(Object.fromEntries(view.switches.map((s: { id: string; value: string }) => [s.id, s.value]))).toEqual(AS_BEFORE);
-    for (const s of view.switches) expect(s).toMatchObject({ title: expect.any(String), group: expect.any(String), whenRefused: expect.any(String), sets: { official: s.values[0].value, developer: s.values.at(-1).value } });
+    for (const s of view.switches) expect(s).toMatchObject({ title: expect.any(String), group: expect.any(String), whenRefused: expect.any(String), sets: { official: OFFICIAL[s.id as SwitchId], developer: DEVELOPER[s.id as SwitchId] } });
   });
 
   it("reads a fresh store as Official, and the configuration's until a person saves one", async () => {
@@ -101,14 +101,14 @@ describe("the ruleset in the data API", () => {
 
   it("tightens with no password asked, and records who and when in the activity log", async () => {
     const { post, store } = await start({ password: PASSWORD, upgraded: true });
-    const r = await post({ switches: { sandbox: "nobody" } });
+    const r = await post({ switches: { forSelf: "nobody" } });
     expect(r.status).toBe(200);
     const body = await json(r);
-    expect(body).toMatchObject({ ruleset: "custom", by: "upgrade", line: "the ruleset stays Custom; Who may use the Sandbox: Nobody" });
-    expect(body.switches.find((s: { id: string }) => s.id === "sandbox").value).toBe("nobody");
-    expect((await store.settings())["ruleset.sandbox"]).toMatchObject({ value: "nobody", by: "operator" });
+    expect(body).toMatchObject({ ruleset: "custom", by: "upgrade", line: "the ruleset stays Custom; What a player may ask for themselves: Nobody" });
+    expect(body.switches.find((s: { id: string }) => s.id === "forSelf").value).toBe("nobody");
+    expect((await store.settings())["ruleset.forSelf"]).toMatchObject({ value: "nobody", by: "operator" });
     const [call] = await store.calls({ tool: "ruleset" });
-    expect(call).toMatchObject({ role: "operator", client: "web", tool: "ruleset", result: "the ruleset stays Custom; Who may use the Sandbox: Nobody" });
+    expect(call).toMatchObject({ role: "operator", client: "web", tool: "ruleset", result: "the ruleset stays Custom; What a player may ask for themselves: Nobody" });
     expect(call?.args).not.toContain("password");
     // Official: tighter still
     expect((await post({ ruleset: "official" })).status).toBe(200);
@@ -119,7 +119,7 @@ describe("the ruleset in the data API", () => {
     const { post, store } = await start({ password: PASSWORD, upgraded: true });
     const asked = await post({ ruleset: "developer" });
     expect(asked.status).toBe(403);
-    expect(await json(asked)).toEqual({ error: "Type the web application's password again to loosen this server's ruleset (Who may use the Sandbox; Reward caps and budgets; Rehearsing a draft in game).", again: true });
+    expect(await json(asked)).toEqual({ error: "Type the web application's password again to loosen this server's ruleset (What a player may ask for themselves; Reward caps and budgets; Rehearsing a draft in game).", again: true });
     expect((await post({ ruleset: "developer", password: "wrong horse battery" })).status).toBe(403);
     expect((await store.settings()).ruleset?.value).toBe("custom");
     // Relaxed loosens one switch of a server as it behaved before rulesets, so it asks too
@@ -129,7 +129,7 @@ describe("the ruleset in the data API", () => {
     expect(done.status).toBe(200);
     expect((await store.settings()).ruleset).toMatchObject({ value: "developer", by: "operator" });
     // Custom's rows go with it: Developer sets every switch
-    expect((await store.settings())["ruleset.sandbox"]).toBeUndefined();
+    expect((await store.settings())["ruleset.forSelf"]).toBeUndefined();
     // a switch of Custom toward Developer's value asks too
     expect((await post({ ruleset: "official" })).status).toBe(200);
     expect((await post({ ruleset: "custom", switches: { code: "on" } })).status).toBe(403);
@@ -138,7 +138,7 @@ describe("the ruleset in the data API", () => {
 
   it("on an open deployment refuses to loosen, says what to set, and goes back to the configuration with no password", async () => {
     const { post, store } = await start({ upgraded: true, settings: { ruleset: "developer" } });
-    const r = await post({ switches: { sandbox: "everyone" } });
+    const r = await post({ switches: { forSelf: "everyone" } });
     expect(r.status).toBe(403);
     const body = await json(r);
     expect(body.open).toBe(true);
@@ -155,8 +155,8 @@ describe("the ruleset in the data API", () => {
 
   it("refuses a change that is not one, and a change when the operator's actions are off", async () => {
     const { post } = await start({ password: PASSWORD, upgraded: true });
-    const bad = await post({ switches: { sandbox: "friends" } });
-    expect([bad.status, (await json(bad)).error]).toEqual([400, "Who may use the Sandbox is one of nobody, team, everyone."]);
+    const bad = await post({ switches: { forSelf: "friends" } });
+    expect([bad.status, (await json(bad)).error]).toEqual([400, "What a player may ask for themselves is one of nobody, team, everyone."]);
     const off = await start({ password: PASSWORD, upgraded: true, actions: false });
     expect(await off.get()).toMatchObject({ actions: false });
     expect((await off.post({ ruleset: "official" })).status).toBe(403);
@@ -228,15 +228,15 @@ describe("the Rules page's rules", () => {
   it("lists on each profile's card what it allows and refuses, from the service's lines, for the switches this server shows", () => {
     const v = view();
     const card = (id: string, of = v) => profileLines(of, of.rulesets.find((r) => r.id === id)!).map((l) => `${l.allowed ? "+" : "-"}${l.switch}`);
-    expect(card("official")).toEqual(["-sandbox", "-adminLevel", "-askedGifts", "-byHand", "-agentGives", "-caps", "-code", "-rehearsals", "-testList"]);
-    expect(card("relaxed")).toEqual(["+sandbox", "+adminLevel", "+askedGifts", "+byHand", "+agentGives", "-caps", "-code", "+rehearsals", "+testList"]);
-    expect(card("developer").every((l) => l.startsWith("+"))).toBe(true);
+    expect(card("official")).toEqual(["-forSelf", "-forOthers", "+forWorld", "-adminLevel", "-askedGifts", "-byHand", "-agentGives", "-caps", "-code", "-rehearsals", "-testList"]);
+    expect(card("relaxed")).toEqual(["+forSelf", "-forOthers", "+forWorld", "+adminLevel", "+askedGifts", "+byHand", "+agentGives", "-caps", "-code", "+rehearsals", "+testList"]);
+    expect(card("developer").filter((l) => l.startsWith("-"))).toEqual(["-forOthers"]);
     // Custom's list is this server's switches as they stand, and none while another profile is chosen
-    expect(card("custom")).toEqual(["+sandbox", "+adminLevel", "+askedGifts", "+byHand", "+agentGives", "-caps", "+code", "-rehearsals", "+testList"]);
+    expect(card("custom")).toEqual(["+forSelf", "-forOthers", "+forWorld", "+adminLevel", "+askedGifts", "+byHand", "+agentGives", "-caps", "+code", "-rehearsals", "+testList"]);
     expect(card("custom", view({}, "official"))).toEqual([]);
     // a server with no stories and no Tester key shows neither switch, on any card
     const fewer = { ...v, switches: v.switches.filter((s) => s.id !== "rehearsals" && s.id !== "testList") };
-    for (const id of ["official", "relaxed", "developer", "custom"]) expect(card(id, fewer)).toHaveLength(7);
+    for (const id of ["official", "relaxed", "developer", "custom"]) expect(card(id, fewer)).toHaveLength(9);
     // only Developer says what still holds
     expect(v.rulesets.filter((r) => r.holds?.length).map((r) => r.id)).toEqual(["developer"]);
   });
@@ -258,17 +258,17 @@ describe("the Rules page's rules", () => {
   it("puts the switches under their headings, leaves an empty heading out, and says which values loosen", () => {
     const v = view();
     expect(grouped(v).map((g) => [g.title, g.switches.map((s) => s.id)])).toEqual([
-      ["Who agents answer", ["sandbox", "adminLevel"]],
+      ["Who agents answer", ["forSelf", "forOthers", "forWorld", "adminLevel"]],
       ["Gifts", ["askedGifts", "byHand", "agentGives", "caps"]],
       ["Development and testing", ["code", "rehearsals", "testList"]],
     ]);
     expect(grouped({ ...v, switches: v.switches.filter((s) => s.group !== "testing") }).map((g) => g.id)).toEqual(["answers", "gifts"]);
     // every value has its tick or cross and its phrase
     for (const s of v.switches) for (const x of s.values) expect([typeof x.allowed, typeof x.line]).toEqual(["boolean", "string"]);
-    const sandbox = v.switches[0];
-    if (!sandbox) throw new Error("no switch");
-    expect([loosens(sandbox, "everyone"), loosens(sandbox, "nobody"), loosens(sandbox, "team")]).toEqual([true, false, false]);
-    expect(OFFICIAL.sandbox).toBe(sandbox.sets?.official);
+    const forSelf = v.switches[0];
+    if (!forSelf) throw new Error("no switch");
+    expect([loosens(forSelf, "everyone"), loosens(forSelf, "nobody"), loosens(forSelf, "team")]).toEqual([true, false, false]);
+    expect(OFFICIAL.forSelf).toBe(forSelf.sets?.official);
   });
 });
 

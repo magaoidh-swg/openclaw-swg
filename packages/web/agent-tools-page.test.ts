@@ -36,7 +36,7 @@ describe("the Rules page's rules for an agent's tools", () => {
     // every tool of the agent is under exactly one heading
     expect(support.flatMap((g) => g.tools.map((t) => t.name)).sort()).toEqual(agent(v, "support").tools.map((t) => t.name).sort());
     // a long agent and a short one: the Game Master has headings the Writer has not
-    expect(groupedTools(v, agent(v, "gamemaster")).map((g) => g.id)).toEqual(["reads", "messages", "characters", "world", "stories", "tickets"]);
+    expect(groupedTools(v, agent(v, "gamemaster")).map((g) => g.id)).toEqual(["reads", "messages", "gifts", "characters", "world", "stories", "tickets"]);
     expect(groupedTools(v, agent(v, "author")).map((g) => g.id)).toEqual(["reads", "writing"]);
     // a heading the service did not send: its tools stand under the last one, and none is lost
     const odd = { ...agent(v, "author"), tools: [...agent(v, "author").tools, { name: "new_thing", about: "New.", group: "unheard", on: true }] };

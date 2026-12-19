@@ -186,7 +186,7 @@ export async function testListChange(settings: ModeSettings, next: unknown): Pro
 }
 
 /** What the roles' limits ask of this server. */
-export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds" | "templateClass"> = {}): RoleContext {
+export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds" | "templateClass" | "team"> = {}): RoleContext {
   return { testCharacters: () => testCharactersNow(settings), rules: () => rulesetNow(settings), toolsOff: (mode) => toolsOffNow(settings, mode), questItem, ...game };
 }
 
@@ -217,6 +217,7 @@ export async function modesView(
     return {
       name: role.name,
       title: role.title,
+      ...(role.inside ? { inGame: true } : {}),
       summary: role.summary,
       purpose: role.purpose,
       tools: role.tools === "all" ? [...allTools] : [...role.tools],

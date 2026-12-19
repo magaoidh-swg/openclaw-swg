@@ -225,6 +225,8 @@ export interface WebTool {
 export interface WebMode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): this application's runner answers a name bound to it. */
+  inGame?: boolean;
   summary: string;
   /** Who it is for, and what for. */
   purpose: string;
@@ -402,7 +404,9 @@ export interface WebOptions {
     chatName: string;
     chatNames?: string[];
     actions: boolean;
-    /** Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name. */
+    /**
+     * Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name.
+     */
     modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; folded?: string; prompt?: string; tools?: string[]; events?: boolean }>;
     /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. */
     words?: Readonly<Record<string, string>>;
@@ -693,13 +697,13 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
   const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
-  /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
-  const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
+  /** The ruleset's switches about names (#324, #510): what a player may ask for themselves, and whether a name may be the team's alone. */
+  const nameRulesOf = async (): Promise<{ forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
     const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
-    const sandbox = of("sandbox");
+    const forSelf = of("forSelf");
     const adminLevel = of("adminLevel");
-    return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
+    return { ...(forSelf === "nobody" || forSelf === "team" || forSelf === "everyone" ? { forSelf } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
   };
 
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
@@ -1616,7 +1620,14 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      const saved = await store.tellNames();
+      // which names the game hands over (#510): the service cannot read the game's chat configuration, only see a tell come
+      const heard: Record<string, string> = {};
+      for (const n of saved) {
+        const last = (await store.tells({ name: n.name, limit: 1 }))[0];
+        if (last) heard[n.name.toLowerCase()] = last.ts;
+      }
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], heard, modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: saved });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");

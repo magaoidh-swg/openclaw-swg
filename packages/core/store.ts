@@ -167,6 +167,12 @@ export interface Turn {
   about?: string;
   /** Its answer is not sent to the player, and they get no notices: a turn the game started, not the player. */
   quiet: boolean;
+  /**
+   * A player asked for it (#510): their tell started it, or it is an answer in a window or a person's decision that
+   * continues a turn a tell started. Only such a turn may make a request for its player; a turn the game or the clock
+   * started never does.
+   */
+  asked: boolean;
   /** What its model use cost in US dollars, when the runner knew the price. */
   cost?: number;
 }
@@ -185,6 +191,8 @@ export interface QueuedTurn {
   about?: string;
   /** Its answer is not sent to the player, and they get no notices. */
   quiet?: boolean;
+  /** A player asked for it: a tell, or an answer or a decision that continues a turn a tell started (#510). */
+  asked?: boolean;
   /** Added to a queued turn of the same kind in the lane instead of a turn of its own (tells, and what a scene sensed). */
   merge?: boolean;
 }
@@ -1945,7 +1953,46 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: templatesRetired(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
     postgres: templatesRetired(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
   },
+  // 47: the Sandbox is merged into the Game master (issue #510). No backwards compatibility (AGENTS.md): only what the
+  // feature needs.
+  // - The ruleset's switch `ruleset.sandbox` (who may use the Sandbox) becomes what a player may ask for themselves
+  //   (`ruleset.forSelf`, the same value), with the two switches it did not have: another player never
+  //   (`forOthers: nobody`), the world as the Game master always could ask (`forWorld: everyone`). Each keeps who saved
+  //   the choice and when. A store with no such row (a profile, or nothing chosen) is not touched.
+  // - On a server that has the Game master (an agent row of `gamemaster`: the swg-source driver), every name of the
+  //   Sandbox becomes the Game master's with what it was; one whose Sandbox agent was switched off is switched off. The
+  //   Sandbox's agent rows (the product's, and any made by hand for it) and its settings (its tools switched off, its
+  //   policy) are deleted: the mode is gone there. Its calls in the log keep its id; a call parked under it is refused
+  //   when approved, as for any role that is gone.
+  // - On a server without the Game master (Core3, whose one agent in game is the staff mode), nothing moves: the staff
+  //   mode is the Game master, and its agent row is named so.
+  // - A turn says whether a player asked for it (`asked`): a tell, or an answer or a decision that continues one. Only
+  //   such a turn makes a request. A turn of before is taken for one nobody asked for.
+  // Literal values, never imported. Rows of the tables of 13, 15 and 16.
+  {
+    id: 47,
+    sqlite: sandboxMerged(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: sandboxMerged(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
 ];
+
+/** Migration 47's statements (#510). */
+function sandboxMerged(now: string): string[] {
+  const merged = `exists (select 1 from agent where defined = 'gamemaster')`;
+  const sandbox = `from setting s where s.k = 'ruleset.sandbox'`;
+  return [
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forSelf', s.v, s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forOthers', 'nobody', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forWorld', 'everyone', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `delete from setting where k = 'ruleset.sandbox'`,
+    `update name set is_on = 0, updated_by = 'upgrade', updated = ${now} where mode = 'staff' and is_on = 1 and ${merged} and exists (select 1 from agent where defined = 'staff' and off is not null)`,
+    `update name set mode = 'gamemaster' where mode = 'staff' and ${merged}`,
+    `delete from setting where k in ('agent.tools.off.staff', 'mode.policy.staff') and ${merged}`,
+    `delete from agent where (defined = 'staff' or role = 'staff') and ${merged}`,
+    `update agent set name = 'Game master' where defined = 'staff' and name = 'Sandbox'`,
+    `alter table turn add column asked integer not null default 0`,
+  ];
+}
 
 /** Migration 46's two statements: the history line first, while the state it moved from is still there to read. */
 function templatesRetired(now: string): string[] {
@@ -2580,9 +2627,9 @@ type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
   created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null; tokens_cached: number | string | null;
   model: string | null; agent: string | null; stopped_by: string | null; prompt: string | null; lessons: string | null;
-  source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null;
+  source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null; asked: number | string | null;
 };
-const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost";
+const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost, asked";
 
 function toTurn(r: TurnRow): Turn {
   let tells: number[] = [];
@@ -2621,6 +2668,7 @@ function toTurn(r: TurnRow): Turn {
     ...(r.source !== null ? { source: r.source } : {}),
     ...(r.about !== null ? { about: r.about } : {}),
     quiet: Number(r.quiet ?? 0) === 1,
+    asked: Number(r.asked ?? 0) === 1,
     ...(r.cost !== null ? { cost: Number(r.cost) } : {}),
   };
 }
@@ -4013,9 +4061,9 @@ function build(db: Db, kind: string, where: string): Store {
         if (rows[0]) return { turn: toTurn(rows[0]), added: false };
       }
       const rows = await db.all<TurnRow>(
-        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated, source, about, quiet) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?)
+        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated, source, about, quiet, asked) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?, ?)
          on conflict (source) do nothing returning ${TURN_COLUMNS}`,
-        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify(t.tell === undefined ? [] : [t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now, t.source ?? null, t.about ?? null, t.quiet ? 1 : 0],
+        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify(t.tell === undefined ? [] : [t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now, t.source ?? null, t.about ?? null, t.quiet ? 1 : 0, t.asked ? 1 : 0],
       );
       if (rows[0]) return { turn: toTurn(rows[0]), added: true };
       // two readers of one event at once: the other one's turn

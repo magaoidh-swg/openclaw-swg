@@ -1204,6 +1204,18 @@ export function createGm(d: GmDeps) {
     return seen.length ? `the game reported ${seen.length} thing(s) they did since the phase began` : undefined;
   }
 
+  /**
+   * Something given through the game's own systems rather than by grant (#510): a quest granted or completed (the game
+   * pays its own reward), a badge, a collection's slot. Held to the reward table and the budgets before it is sent, as a
+   * grant is, and recorded as given once the game did not refuse it.
+   */
+  async function givenByTheGame(player: string, item: GiftItem, what: string, send: () => Promise<string>, signal?: AbortSignal): Promise<string> {
+    await holdToBudget(player, [{ what, gifts: [item] }], undefined, signal);
+    const out = await send();
+    if (!/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) await recordGift(player, item, "given", { source: "tool", text: what });
+    return out;
+  }
+
   /** The reply must be OK; an ERROR means nothing was done. */
   function accepted(method: string, reply: BridgeReply): void {
     if (!reply.ok) throw new Refusal(`the bridge refused ${method}: ${reply.text || "no reason given"}`, 4);
@@ -1962,7 +1974,10 @@ export function createGm(d: GmDeps) {
       const name = p.name.trim().toLowerCase().replace(/^quest\//, "");
       if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
       guardProtected(player, `quest ${action} on ${player}`);
-      return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail: `quest ${action} ${name} for ${player}`, undoable: false }, signal);
+      const detail = `quest ${action} ${name} for ${player}`;
+      // a quest granted or completed pays what the game's own quest pays (#510): held and recorded as a gift
+      if (action === "grant" || action === "complete") return givenByTheGame(player, { kind: "quest", name, amount: 1 }, `quest ${action} ${name}`, () => asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail, undoable: false }, signal), signal);
+      return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail, undoable: false }, signal);
     },
 
     async faction(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -1988,7 +2003,9 @@ export function createGm(d: GmDeps) {
       const name = nameArg(p.name, SLOT_NAME, "name: the badge's collection slot name (letters, digits, _); find it with find under datatables/collection");
       if (action === "has") return readVerb("badge", { player, action, name }, signal);
       guardProtected(player, `badge ${action} on ${player}`);
-      return asyncVerb("badge", { player, action, name }, { tool: "badge", player, detail: `badge ${action} ${name} for ${player}`, undoable: false }, signal);
+      const sent = () => asyncVerb("badge", { player, action, name }, { tool: "badge", player, detail: `badge ${action} ${name} for ${player}`, undoable: false }, signal);
+      // a badge given is a gift, as grant kind=badge is (#510)
+      return action === "grant" ? givenByTheGame(player, { kind: "badge", name, amount: 1 }, `badge ${name}`, sent, signal) : sent();
     },
 
     async collection(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -1998,7 +2015,8 @@ export function createGm(d: GmDeps) {
       if (action !== "add") return readVerb("collection", { player, action, name }, signal);
       const count = wholeIn(p.count, "count", 1, 1000, 1);
       guardProtected(player, `a collection change on ${player}`);
-      return asyncVerb("collection", { player, action, name, count }, { tool: "collection", player, detail: `collection add ${count} to ${name} for ${player}`, undoable: false }, signal);
+      // a collection's slot given may complete it, and the game pays a complete collection's reward (#510): a gift
+      return givenByTheGame(player, { kind: "collection", name, amount: 1 }, `collection ${name}`, () => asyncVerb("collection", { player, action, name, count }, { tool: "collection", player, detail: `collection add ${count} to ${name} for ${player}`, undoable: false }, signal), signal);
     },
 
     async objvar(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -3768,11 +3786,11 @@ export function createGm(d: GmDeps) {
     endedRehearsals: () => runner.endedRehearsals(),
 
     /**
-     * The line a turn of a mode that steers rehearsals (the Sandbox, the developer) is given when the player who asked
+     * The line a turn of a mode that steers rehearsals (the Game master, the developer) is given when the player who asked
      * has one running (#357), so that "again" and "over here" are read as the rehearsal. Undefined: none, or another mode.
      */
     async rehearsalAside(player: string, mode: string): Promise<string | undefined> {
-      if (mode !== "staff" && mode !== "developer") return undefined;
+      if (mode !== "gamemaster" && mode !== "developer") return undefined;
       const who = player.toLowerCase();
       const run = (await runner.rehearsals()).find((r) => r.player === who);
       if (!run?.rehearsal) return undefined;

@@ -206,8 +206,12 @@ export interface Wake {
   merge?: boolean;
   /** The name it is for, when the event chose one (a name that ticked the event's kind, issue #264); else the first answered here for its mode. */
   to?: string;
-  /** The turn this answers, when it answers one: its lane, and whether that turn's answer was sent to the player. */
-  of?: { name: string; mode: string; player: string; lane: string; quiet: boolean };
+  /**
+   * The turn this answers, when it answers one: its lane, whether that turn's answer was sent to the player, and whether
+   * a player asked for it (#510): an answer or a decision that continues a turn a tell started may make that player's
+   * requests, and one that continues a turn the game started may not.
+   */
+  of?: { name: string; mode: string; player: string; lane: string; quiet: boolean; asked?: boolean };
 }
 
 /** Why an event started no turn, for the service's log. Undefined: it may start one. */

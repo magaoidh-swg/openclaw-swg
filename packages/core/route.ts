@@ -76,7 +76,7 @@ export const NAME_CHARACTERS_MAX = 50;
 export const NAMES_MAX = 20;
 
 /** Why a tell was not routed. */
-export const TELL_REFUSALS = ["no_name", "off", "waiting", "not_allowed", "self", "empty", "ruleset"] as const;
+export const TELL_REFUSALS = ["no_name", "off", "waiting", "not_allowed", "self", "empty", "ruleset", "external"] as const;
 export type TellRefusal = (typeof TELL_REFUSALS)[number];
 
 export const TELL_DECISIONS = ["routed", "refused"] as const;
@@ -106,33 +106,63 @@ export interface Routing {
   said?: string;
 }
 
+/** An agent that is not told in game (#510), as a tell to one of its names is answered: its name, and where it is reached. */
+export interface ExternalAgent {
+  name: string;
+  reached: string;
+}
+
 /**
- * What the server's ruleset says about names and tells (#324): the widest a Sandbox name may be, whether a
- * name may be for the team alone, and which modes are the Sandbox (the role's `forStaff`). Read from the
- * ruleset as it stands (tellRules); unset in a test of the routing alone: nothing is held, as before rulesets.
+ * What the server's ruleset says about names and tells (#324): what a player may ask for themselves (`forSelf`), whether
+ * a name may be for the team alone, and the modes that do nothing but requests (the role's `forStaff`: Core3's Game
+ * master), whose names the first is held to where they are saved and told. And the agents that are not told in game,
+ * by mode (#510): a tell to one of their names is refused with where they are reached. Read from the ruleset as it
+ * stands (tellRules); unset in a test of the routing alone: nothing is held, as before rulesets.
  */
 export interface TellRules {
   ruleset: RulesetNow["ruleset"];
-  sandbox: "nobody" | "team" | "everyone";
+  forSelf: "nobody" | "team" | "everyone";
   adminLevel: "yes" | "no";
-  sandboxModes: readonly string[];
+  forStaffModes: readonly string[];
+  external?: Readonly<Record<string, ExternalAgent>>;
 }
 
 /** The rules of names and tells as the ruleset stands now. */
-export const tellRules = (now: Pick<RulesetNow, "ruleset" | "switches">, sandboxModes: readonly string[]): TellRules => ({ ruleset: now.ruleset, sandbox: now.switches.sandbox, adminLevel: now.switches.adminLevel, sandboxModes });
+export const tellRules = (now: Pick<RulesetNow, "ruleset" | "switches">, forStaffModes: readonly string[], external?: Readonly<Record<string, ExternalAgent>>): TellRules => ({
+  ruleset: now.ruleset,
+  forSelf: now.switches.forSelf,
+  adminLevel: now.switches.adminLevel,
+  forStaffModes,
+  ...(external ? { external } : {}),
+});
+
+/**
+ * Is this character on the told name's own list (#510)? A name for a list of characters is a person's choice of who
+ * the team is for it: one of them is on the team. A name for everyone or for the game's admins says nothing of the
+ * character: whether they are an admin is asked of the game (`RoleContext.team`), never read from the name's access.
+ */
+export const onList = (name: TellName | undefined, player: string): boolean => name !== undefined && name.access === "list" && name.characters.includes(characterKey(player));
 
 const rulesetOf = (rules: Pick<TellRules, "ruleset">) => `this server's ruleset (${RULESET_WORDS[rules.ruleset].label})`;
 
 /** Why the ruleset refuses a tell to this name; undefined when it does not. */
 function rulesetRefusal(name: TellName, rules: TellRules): { note: string; said: string } | undefined {
-  const sandbox = rules.sandboxModes.includes(name.mode);
-  if (sandbox && rules.sandbox === "nobody") return { note: `${name.name} is the Sandbox's, and ${rulesetOf(rules)} lets nobody use the Sandbox`, said: `${name.name} is not available on this server: its rules let nobody ask for things for themselves.` };
-  if (sandbox && rules.sandbox === "team" && name.access === "everyone") return { note: `${name.name} is the Sandbox's for everyone, and ${rulesetOf(rules)} lets the team alone use the Sandbox`, said: `${name.name} is not available on this server: its rules let only the server's team ask for things for themselves.` };
+  const sandbox = rules.forStaffModes.includes(name.mode);
+  if (sandbox && rules.forSelf === "nobody") return { note: `${name.name}'s agent does nothing but requests, and ${rulesetOf(rules)} lets nobody ask for things for themselves`, said: `${name.name} is not available on this server: its rules let nobody ask for things for themselves.` };
+  if (sandbox && rules.forSelf === "team" && name.access === "everyone") return { note: `${name.name}'s agent does nothing but requests, the name is for everyone, and ${rulesetOf(rules)} lets the team alone ask for things for themselves`, said: `${name.name} is not available on this server: its rules let only the server's team ask for things for themselves.` };
   if (!sandbox && rules.adminLevel === "no" && name.access !== "everyone") return { note: `${name.name} is for ${name.access === "staff" ? "the game's admins" : "the characters on its list"} only, and under ${rulesetOf(rules)} every name is for everyone: a name for the team would give the team a way players do not have`, said: `${name.name} is not available on this server: its rules give the team no way players do not have.` };
   return undefined;
 }
 
 export const findName = (names: readonly TellName[], to: string): TellName | undefined => names.find((n) => characterKey(n.name) === characterKey(to));
+
+/** The agent that is not told in game whose name, or whose kept name, this tell went to; undefined for any other. */
+function externalOf(to: string, name: TellName | undefined, rules?: TellRules): ExternalAgent | undefined {
+  const away = rules?.external;
+  if (!away) return undefined;
+  if (name) return away[name.mode];
+  return Object.values(away).find((a) => characterKey(a.name) === characterKey(to));
+}
 
 /** Does the decision for this tell depend on what the game says about its sender? Only then is the game asked. */
 export function needsSender(tell: { from: string; to: string; text: string }, names: readonly TellName[]): boolean {
@@ -148,12 +178,15 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   const known = name ? { name: name.name, mode: name.mode } : {};
   // A name's own tell is never a player's: nothing an agent sends may start a turn.
   if (isSelf(tell.from, tell.to, names)) return { decision: "refused", reason: "self", ...known, note: `${tell.from} is a name of this server, not a player` };
+  // An agent that is not told in game (#510): a name kept for it, or its own name, is answered with where it is reached.
+  const away = externalOf(tell.to, name, rules);
+  if (away) return { decision: "refused", reason: "external", ...known, note: `${tell.to} is ${away.name}'s, which is not told in game`, said: `${name?.name ?? tell.to} is not in the game: ${away.name} ${away.reached}.` };
   if (!name) return { decision: "refused", reason: "no_name", note: `no name ${tell.to || "(none)"} is set up on the Agents page` };
   if (!name.on) return { decision: "refused", reason: "off", ...known, note: `${name.name} is switched off` };
   // kept from before every name was answered here (issue #229): nothing answers it until a person saves it
   if (!name.answers) return { decision: "refused", reason: "waiting", ...known, note: `${name.name} was answered outside this application before an update, and waits for a person to choose its mode and save it on the Agents page` };
   if (!tell.text.trim()) return { decision: "refused", reason: "empty", ...known, note: "the tell had no text" };
-  // The ruleset before who the sender is: under Official the Sandbox answers nobody, whoever asks (#324).
+  // The ruleset before who the sender is: under Official an agent that does nothing but requests (Core3's Game master) answers nobody, whoever asks (#324, #510).
   const ruled = rules ? rulesetRefusal(name, rules) : undefined;
   if (ruled) return { decision: "refused", reason: "ruleset", ...known, note: ruled.note, said: ruled.said };
   if (name.access === "staff" && sender.admin !== true) {
@@ -187,6 +220,8 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
  * no text, a name that waits for a person: nothing speaks for it until a person saves it).
  */
 export function refusalAnswer(routing: Routing, name: TellName | undefined): string | undefined {
+  // an agent that is not in game is said to be elsewhere, by a name kept for it or by its own (#510)
+  if (routing.decision === "refused" && routing.reason === "external") return routing.said;
   if (routing.decision !== "refused" || !name || !name.answers) return undefined;
   if (routing.reason === "off") return `${name.name} is not available right now.`;
   if (routing.reason === "ruleset") return routing.said;
@@ -218,12 +253,12 @@ export interface NameRules {
   ownerOnly: readonly string[];
   /** Modes this application can answer a name with (its runner): a name is bound to one of them. */
   inside: readonly string[];
-  /** Modes that give the one who asks what they ask for: never bound to a name everyone may use. */
+  /** Modes that do nothing but give the one who asks what they ask for (`forStaff`): bound no wider than `forSelf`. */
   staffOnly?: readonly string[];
   /** The game's events a name may choose to start its turns (issue #264): the driver's own kinds; none for a driver whose events are fixed. */
   eventKinds?: readonly string[];
-  /** The ruleset's switches about names (#324): the widest a Sandbox name may be (unset: the team), and whether a name may be for the team alone (unset: yes). */
-  sandbox?: TellRules["sandbox"];
+  /** The ruleset's switches about names (#324): what a player may ask for themselves, the widest a name of a mode that does nothing but requests may be (unset: the team), and whether a name may be for the team alone (unset: yes). */
+  forSelf?: TellRules["forSelf"];
   adminLevel?: TellRules["adminLevel"];
   /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. Unset: none. */
   words?: Readonly<Record<string, string>>;
@@ -244,12 +279,12 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   if (rules.ownerOnly.includes(mode) && access === "everyone") {
     throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: that mode holds every tool, and a player's words must never reach it. Choose staff or a list of characters, or another mode.`);
   }
-  // The Sandbox gives the one who asks what they ask for: the ruleset says the widest one of its names may be (#324).
+  // A mode that does nothing but give the one who asks what they ask for: the ruleset says the widest one of its names may be (#324, #510).
   if ((rules.staffOnly ?? []).includes(mode)) {
-    const widest = rules.sandbox ?? "team";
-    if (widest === "nobody") throw new NameProblem(`${name} cannot be bound to the Sandbox: this server's ruleset lets nobody use it (the Rules page). Choose another agent, or change the ruleset first.`);
+    const widest = rules.forSelf ?? "team";
+    if (widest === "nobody") throw new NameProblem(`${name} cannot be bound to the ${mode} mode: it does nothing but what a player asks for themselves, and this server's ruleset lets nobody ask for that (the Rules page). Choose another agent, or change the ruleset first.`);
     if (widest === "team" && access === "everyone") {
-      throw new NameProblem(`${name} cannot be bound to the Sandbox for everyone: it gives the one who asks what they ask for, and this server's ruleset lets the team alone use it, so any player could ask it for credits. Choose staff (the game's own admins) or a list of characters, or let everyone use the Sandbox on the Rules page.`);
+      throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: it does nothing but give the one who asks what they ask for, and this server's ruleset lets the team alone ask for things for themselves, so any player could ask it for credits. Choose staff (the game's own admins) or a list of characters, or let everyone ask for themselves on the Rules page.`);
     }
   } else if (rules.adminLevel === "no" && access !== "everyone") {
     throw new NameProblem(`Under this server's ruleset every name is for everyone: a name for the team would give the team a way players do not have. Choose everyone for ${name}, or let the admin level count on the Rules page.`);

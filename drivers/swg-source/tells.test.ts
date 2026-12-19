@@ -84,7 +84,7 @@ describe("the intake of tells under the ruleset (#324)", () => {
   const GM: TellName = { name: "GM", mode: "staff", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) };
   const asRuleset = (ruleset: "official" | "relaxed" | "developer" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "official" ? OFFICIAL : ruleset === "relaxed" ? RELAXED : ruleset === "developer" ? DEVELOPER : AS_BEFORE), ...switches } }, ["staff"]);
 
-  it("under Official a tell to the Sandbox name is refused with a sentence, also from an admin; under Relaxed, Developer and as before it is answered", async () => {
+  it("under Official a tell to a name of an agent that does nothing but requests (Core3's Game master) is refused with a sentence, also from an admin; under Relaxed, Developer and as before it is answered", async () => {
     for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["relaxed", "routed"], ["developer", "routed"], ["custom", "routed"]] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
@@ -95,11 +95,23 @@ describe("the intake of tells under the ruleset (#324)", () => {
       expect(await shown()).toEqual([`mira -> GM: ${expected}`]);
       // the refused admin is told why, once; the routed tell is for the runner (no desk here: recorded only)
       expect(g.sent).toEqual(ruleset === "official" ? ["mira: GM is not available on this server: its rules let nobody ask for things for themselves."] : []);
-      if (ruleset === "official") expect((await store.tells())[0]?.note).toBe("GM is the Sandbox's, and this server's ruleset (Official) lets nobody use the Sandbox");
+      if (ruleset === "official") expect((await store.tells())[0]?.note).toBe("GM's agent does nothing but requests, and this server's ruleset (Official) lets nobody ask for things for themselves");
     }
   });
 
-  it("under Developer a player who is not an admin reaches a Sandbox name for everyone; under Relaxed and under Custom for the team that name is refused", async () => {
+  it("routes a tell to a Game Master name under every ruleset: it tells stories too, and the service refuses each request by its rule (#510)", async () => {
+    for (const ruleset of ["official", "relaxed", "developer", "custom"] as const) {
+      const g = game();
+      const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
+      await store.saveTellName({ ...GM, mode: "gamemaster", access: "everyone" }, "operator", iso(NOW));
+      await intake.round();
+      g.tell("kira", "tell me a story", "GM", clock.now);
+      expect(await intake.round()).toBe(1);
+      expect(await shown()).toEqual(["kira -> GM: routed"]);
+    }
+  });
+
+  it("under Developer a player who is not an admin reaches such a name for everyone; under Relaxed and under Custom for the team that name is refused", async () => {
     const open: TellName = { ...GM, name: "Genie", access: "everyone" };
     for (const [ruleset, expected] of [["developer", "routed"], ["relaxed", "refused (ruleset)"], ["custom", "refused (ruleset)"]] as const) {
       const g = game();

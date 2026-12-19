@@ -206,8 +206,9 @@ AGENT_ROLE = r"^[a-z]{2,20}$"
 
 # What this product recommends for each agent, with the reasons of docs/proposals/agents-review.md section 6.4: a
 # fast, cheap model at low effort where a player waits and a person or the service checks the result (Support's plan
-# is approved by a person; the Sandbox's typed calls are held to caps), a stronger one where a mistake costs the world
-# and nobody reads it before it runs (the Game Master writes quests and improvises characters' lines alone).
+# is approved by a person; the typed calls of Core3's Game master (`staff`) are held to caps), a stronger one where a
+# mistake costs the world and nobody reads it before it runs (the Game Master writes quests and improvises characters'
+# lines alone).
 RECOMMENDED_AGENTS: dict[ProviderId, dict[str, tuple[str, Effort]]] = {
     "anthropic": {
         "support": ("claude-haiku-5-5", "low"),

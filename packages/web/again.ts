@@ -45,7 +45,7 @@ export interface AgainRefusal {
 const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD in this application's configuration, and this page asks for it (or SWG_MCP_WEB=private, only when nobody but the owner can reach this page)";
 
 /** The pages' word for a role in a refusal (as roleWord in apps/web/src/lib/team.ts): "the Game Master", "the Tester key". */
-const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Sandbox", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
+const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Game Master", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
 
 /** A connection key that opens the game to whoever holds it, on a deployment with no password. */
 export const openKeyRefusal = (agent: string, variable: string): string =>
@@ -59,7 +59,7 @@ export const openPolicyRefusal = (mode: string): string =>
 export const openRulesetRefusal = (switches: readonly string[]): string =>
   `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, relaxed, developer or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
 
-/** The pages' word for a mode's agent in a sentence: "the Sandbox"; the mode's id when the pages have no word for it. */
+/** The pages' word for a mode's agent in a sentence: "the Game Master"; the mode's id when the pages have no word for it. */
 export const agentNamed = (mode: string): string => ROLE_NAMED[mode] ?? mode;
 
 /**

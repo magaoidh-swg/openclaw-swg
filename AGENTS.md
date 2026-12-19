@@ -44,7 +44,7 @@ trust.
 | What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
 | Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
 | Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
-| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval), **Sandbox** (id `staff`: what the one who asks asks for, for them; who may ask is the server's ruleset) | **Game master** (stories inside what is approved and inside a budget; a name of it may be set to start words only, which runs as the `narrator` role), **Writer** (id `author`: drafts, in the web application only, never reached from the game), and **a character's voice** (words only, and no token: it is not a mode) |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (one agent in game, reached by `/tell gm`: what a player asks for, as far as the server's Rules allow by who it touches, and stories inside what is approved and inside a budget; a name of it may be set to start words only, which runs as the `narrator` role; the Sandbox, id `staff`, is merged into it, #510, and on Core3 the Game master keeps that id), **Writer** (id `author`: drafts, in the web application only, never reached from the game), and **a character's voice** (words only, and no token: it is not a mode) |
 
 One instance of the application serves one game server. A second server gets a second instance.
 
@@ -69,15 +69,20 @@ One instance of the application serves one game server. A second server gets a s
    the service holds for every key it comes with. A key carries one role, and the agent is never
    told about tools outside it. The log, the approvals and the budgets name the agent, also for a
    key of the configuration. The service keeps a key's hash, never the key. Text from a player must never reach an agent that holds
-   administrator tools: which mode a player's tell would reach is decided by the service from the
+   administrator tools wider than the server's ruleset allows: which mode a player's tell would reach is decided by the service from the
    name that was told and what the game says about the sender (`packages/core/route.ts`), and a
-   mode that holds every tool cannot be bound to a name everyone may use. One that gives the one
-   who asks what they ask for (`forStaff`, the Sandbox, id `staff`) is bound no wider than the
-   server's ruleset lets it (`packages/core/ruleset.ts`): nobody under Official, the team, or
-   everyone only when a person chose Developer or a Custom Sandbox for everyone, which asks for the
-   password again (the profiles are Official, Relaxed, Developer and Custom); `checkName` refuses
-   a wider name and `routeTell` refuses a tell to a name that is wider than the ruleset
-   allows. A turn of this
+   mode that holds every tool cannot be bound to a name everyone may use. The Game master, which a
+   player reaches, does what a player asks only as far as the ruleset lets it, decided by the service
+   on every call of a turn by what the call does and who it touches (#510, `packages/core/ruleset.ts`,
+   `touchRefusal` in `packages/core/roles.ts`, each tool's class in the driver's `roles.ts`): a
+   request for the one who asked (`forSelf`), a call that touches another player (`forOthers`), or a
+   change for everyone (`forWorld`); a refused call names the rule and is never parked, and a request
+   is made only in a turn a player's tell started (or an answer that continues it), never in one the
+   game or the clock started. A switch is looser only when a person chose Developer or a Custom
+   value, which asks for the password again (the profiles are Official, Relaxed, Developer and
+   Custom). A mode that does nothing but requests (`forStaff`: Core3's Game master, id `staff`) is
+   bound no wider than `forSelf` lets it: `checkName` refuses a wider name and `routeTell` refuses a
+   tell to a name that is wider than the ruleset allows. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
    (`packages/core/turns.ts`). Each driver's roles are in its `roles.ts`

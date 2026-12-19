@@ -23,7 +23,7 @@ import { openTicketsBlock, TURN_TICKETS_MAX } from "./ticket.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
 import { characterKey } from "./tells.js";
 import { liveText, nameSlot } from "./prompts.js";
-import { findName, turnMode, type TellName } from "./route.js";
+import { findName, onList, turnMode, type TellName } from "./route.js";
 import type { Approval, Store, Tell, Turn } from "./store.js";
 import {
   dayStart,
@@ -299,6 +299,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         ...(w.about ? { about: w.about } : {}),
         // what answers a turn whose answer was sent is sent too; everything else the game started is quiet
         quiet: w.of ? w.of.quiet : true,
+        // a player asked for it only when it continues a turn a player's tell started (#510): the game's own events never
+        asked: w.of?.asked === true,
         merge: w.merge === true,
       },
       iso(),
@@ -322,7 +324,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       if ((await store.laneTurnsSince(lane, since)) >= name.limits.perDay) return { refused: notQueued("per_day", name.name) };
       if (name.limits.dayTokens > 0 && (await store.nameTokensSince(name.name, since)) >= name.limits.dayTokens) return { refused: notQueued("day_tokens", name.name) };
       if (name.limits.dayCost > 0 && (await store.nameCostSince(name.name, since)) * 100 >= name.limits.dayCost) return { refused: notQueued("day_cost", name.name) };
-      const { turn } = await store.queueTurn({ kind: "tell", name: name.name, mode, player: tell.from, lane, tell: tell.n, text: tell.text }, iso());
+      const { turn } = await store.queueTurn({ kind: "tell", name: name.name, mode, player: tell.from, lane, tell: tell.n, text: tell.text, asked: true }, iso());
       return { turn };
     },
 
@@ -349,7 +351,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         source: `approval:${a.id}`,
         about: `approval ${a.id}`,
         text: `(decided ${a.id}) This is not a tell. You asked for approval ${a.id} (${what}) in turn ${asked.n}. ${a.decidedBy ?? "A person"} ${how}`.slice(0, 2000),
-        of: { name: asked.name, mode: asked.mode, player: asked.player, lane: asked.lane, quiet: asked.quiet },
+        of: { name: asked.name, mode: asked.mode, player: asked.player, lane: asked.lane, quiet: asked.quiet, asked: asked.asked },
       });
     },
 
@@ -459,6 +461,10 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const view = deps.view(t.mode);
       if (!view) return undefined;
       const limits = await limitsFor(t.name);
+      // Who the turn is for, and whether that player asked for it (#510): only a turn a tell started, or an answer or a
+      // decision that continues one, makes a request. On the team: the told name lists them; the game's admins are asked
+      // through the roles' context on the call that needs it. Never what the name's access is.
+      const turnOf = { asker: t.player, turn: t.n, ...(t.asked ? { asked: true } : {}), ...(t.asked && onList(findName(await names(), t.name), t.player) ? { team: true } : {}) };
       const options: McpOptions = {
         ...view,
         // Every call of the turn is counted by the service, and the one over the limit ends it.
@@ -470,7 +476,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
             await close(now, "over_limit", `it made more than its ${limits.calls} tool calls`);
             return `turn ${t.n} has made its ${limits.calls} tool calls, and it is over: this call was not made`;
           }
-          return view.limits?.(tool, args, signal, { ...by, asker: t.player, turn: t.n });
+          const { asked: _asked, team: _team, ...rest } = by ?? {};
+          return view.limits?.(tool, args, signal, { ...rest, ...turnOf });
         },
       };
       return { ...(agent ? { agent: { id: agent.id, name: agent.name } } : {}), options, asker: t.player, turn: t.n };
