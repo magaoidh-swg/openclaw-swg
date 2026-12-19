@@ -13,7 +13,7 @@
 // This file is the part that knows no game: what a plan may say, how it reads, and which names in
 // it must exist in a game. A driver checks those names and runs the plan
 // (drivers/swg-source/storyrun.ts).
-import { aboveTable, LEVEL_MAX, rewardGifts, rewardTable } from "./budget.js";
+import { aboveTable, LEVEL_MAX, rewardGifts, rewardTable, type GiftOption } from "./budget.js";
 import { WORLD_CAST } from "./world.js";
 
 export const PLAN_QUESTS_MAX = 5;
@@ -35,6 +35,9 @@ export const PLAN_BEATS_MAX = 40;
 export const PLAN_WAIT_MAX = 30;
 export const PLAN_REWARDS_MAX = 5;
 export const PLAN_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
+/** A reward with a choice (#402): how many rewards the player picks one of, in the game's list window. */
+export const PLAN_PICKS_MIN = 2;
+export const PLAN_PICKS_MAX = 8;
 export const PLAN_TOUGHNESS = ["normal", "elite", "boss"] as const;
 /** The gestures an actor can make in a beat, and the animation each one plays. */
 export const PLAN_EMOTES = { laugh: "laugh", nod: "nod_head_once", shake_head: "shake_head_no", shrug: "shrug_shoulders", bow: "bow", wave: "wave1", point: "point_accusingly" } as const;
@@ -64,8 +67,9 @@ const ITEM = /^[A-Za-z0-9_./:-]{1,200}$/;
  */
 export const PLAN_FIELDS = {
   story: ["for", "by", "level", "quests"],
-  quest: ["title", "text", "steps", "rewards"],
+  quest: ["title", "text", "steps", "rewards", "choose"],
   reward: ["kind", "name", "count"],
+  pick: ["label", "kind", "name", "count"],
   message: ["kind", "title", "text", "message", "speaker"],
   go: ["kind", "title", "text", "planet", "x", "z", "place"],
   hunt: ["kind", "title", "text", "planet", "x", "z", "place", "creature", "count", "spawn", "name", "level"],
@@ -75,13 +79,18 @@ export const PLAN_FIELDS = {
   cast: ["id", "creature", "cast", "name", "count", "level", "toughness", "fights", "enters"],
   beat: ["actor", "say", "emote", "narrate", "wait", "ambush"],
   choice: ["kind", "title", "text", "question", "options"],
-  option: ["label", "title", "text", "steps", "rewards", "ends"],
+  option: ["label", "title", "text", "steps", "rewards", "choose", "ends"],
 } as const satisfies Record<string, readonly string[]>;
 
 export interface PlanReward {
   kind: (typeof PLAN_REWARD_KINDS)[number];
   name?: string;
   count?: number;
+}
+
+/** One reward of a reward with a choice: the line the player picks in the window, and what it pays (#402). */
+export interface PlanPick extends PlanReward {
+  label: string;
 }
 
 export interface PlanPlace {
@@ -144,6 +153,8 @@ export interface PlanOption {
   steps: PlanBranchStep[];
   /** What finishing the branch pays. */
   rewards: PlanReward[];
+  /** And one of these, which the player picks in a list window when the branch is done (#402). */
+  choose?: PlanPick[];
   /** true: the story ends after this branch. false: it goes on with the next quest of the plan. */
   ends: boolean;
 }
@@ -155,6 +166,8 @@ export interface PlanQuest {
   text: string;
   steps: PlanStep[];
   rewards: PlanReward[];
+  /** And one of these, which the player picks in a list window when the quest is done (#402). */
+  choose?: PlanPick[];
 }
 
 export interface Plan {
@@ -257,13 +270,46 @@ export function checkPlan(data: unknown): Plan {
       const reward = obj(rawReward);
       if (!reward) return bad(`${r}: an object with kind, and name or count`);
       only(reward, r, "reward");
-      if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
-      const kind = reward.kind as PlanReward["kind"];
-      if (kind === "credits") return rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
-      const name = named(reward.name, `${r} name`, ITEM, kind === "static_item" ? "the item's name" : kind === "xp" ? "the xp type" : "the buff's name");
-      if (kind === "xp") return rewards.push({ kind, name, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
-      return rewards.push({ kind, name, ...(kind === "static_item" && given(reward.count) ? { count: whole(reward.count, `${r} count`, 1, 1000) } : {}) });
+      readReward(reward, r, rewards);
     });
+  };
+  /** One reward's kind, name and count, checked; pushed onto `rewards` when it is good. */
+  const readReward = (reward: Record<string, unknown>, r: string, rewards: PlanReward[]): void => {
+    if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
+    const kind = reward.kind as PlanReward["kind"];
+    if (kind === "credits") {
+      rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
+      return;
+    }
+    const name = named(reward.name, `${r} name`, ITEM, kind === "static_item" ? "the item's name" : kind === "xp" ? "the xp type" : "the buff's name");
+    if (kind === "xp") {
+      rewards.push({ kind, name, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
+      return;
+    }
+    rewards.push({ kind, name, ...(kind === "static_item" && given(reward.count) ? { count: whole(reward.count, `${r} count`, 1, 1000) } : {}) });
+  };
+
+  /** A reward with a choice: 2 to 8 rewards, each with the line the player picks it by, and each checked as a reward is. */
+  const readChoose = (raw: unknown, of: string): PlanPick[] | undefined => {
+    if (!given(raw)) return undefined;
+    if (!Array.isArray(raw) || raw.length < PLAN_PICKS_MIN || raw.length > PLAN_PICKS_MAX) {
+      bad(`${of} choose: a list of ${PLAN_PICKS_MIN} to ${PLAN_PICKS_MAX} rewards the player picks one of, each {label, kind, name, count}`);
+      return undefined;
+    }
+    const picks: PlanPick[] = [];
+    raw.forEach((rawPick, pi) => {
+      const r = `${of} choose ${pi + 1}`;
+      const pick = obj(rawPick);
+      if (!pick) return bad(`${r}: an object with label, kind, and name or count`);
+      only(pick, r, "pick");
+      const label = line(pick.label, `${r} label (the line the player picks in the window)`, PLAN_OPTION_MAX);
+      if (label.includes("|")) bad(`${r} label: it cannot hold the character | (the game separates the answers with it)`);
+      if (label && picks.some((x) => x.label.toLowerCase() === label.toLowerCase())) bad(`${r} label: "${label}" is there twice`);
+      const one: PlanReward[] = [];
+      readReward(pick, r, one);
+      if (one[0]) picks.push({ label, ...one[0] });
+    });
+    return picks;
   };
 
   const root = obj(data);
@@ -423,7 +469,9 @@ export function checkPlan(data: unknown): Plan {
                 const branchTasks = made.steps.reduce((n, x) => n + (x.kind === "scene" ? 2 : 1), 0);
                 if (branchTasks > PLAN_TASKS_MAX) bad(`${o}: its steps need ${branchTasks} journal tasks and the game allows ${PLAN_TASKS_MAX} (a scene takes two)`);
                 readRewards(option.rewards, o, made.rewards);
-                if (made.rewards.length && !made.steps.length) bad(`${o}: rewards are paid when the branch's steps are done, and it has none. Put the reward on the quest, or give the branch a step`);
+                const choose = readChoose(option.choose, o);
+                if (choose) made.choose = choose;
+                if ((made.rewards.length || choose) && !made.steps.length) bad(`${o}: rewards are paid when the branch's steps are done, and it has none. Put the reward on the quest, or give the branch a step`);
                 options.push(made);
               });
             }
@@ -441,10 +489,23 @@ export function checkPlan(data: unknown): Plan {
       bad(`${q} step ${choiceAt + 1}: a choice is the last step of its quest. The game fixes a quest's tasks when it is written, so what follows an answer is a branch (the option's steps), and what follows every branch is the next quest of the plan: move the steps after the choice there`);
     }
     readRewards(quest.rewards, q, out.rewards);
+    const choose = readChoose(quest.choose, q);
+    if (choose) out.choose = choose;
     plan.quests.push(out);
   });
   if (problems.length) throw new PlanProblem(problems);
   return plan;
+}
+
+/** The options of a reward with a choice as the budgets read them; undefined for none. */
+export function pickOptions(choose: readonly PlanPick[] | undefined): GiftOption[] | undefined {
+  return choose?.length ? choose.map((p) => ({ label: p.label, gifts: rewardGifts([p]) })) : undefined;
+}
+
+/** Above the table: what a quest or a branch pays, each reward it lets the player choose taken with its rewards. */
+function paysAbove(what: string, pays: { rewards: PlanReward[]; choose?: PlanPick[] }, limit: ReturnType<typeof rewardTable>): string[] {
+  if (!pays.choose?.length) return aboveTable(what, "a character", rewardGifts(pays.rewards), limit);
+  return pays.choose.flatMap((p) => aboveTable(`${what} with the reward "${p.label}"`, "a character", rewardGifts([...pays.rewards, p]), limit));
 }
 
 /**
@@ -456,8 +517,8 @@ export function planRewardProblems(plan: Plan): string[] {
   const limit = rewardTable(plan.level);
   const out: string[] = [];
   plan.quests.forEach((quest, qi) => {
-    out.push(...aboveTable(`quest ${qi + 1} ("${quest.title}")`, "a character", rewardGifts(quest.rewards), limit));
-    choiceOf(quest)?.options.forEach((option, oi) => out.push(...aboveTable(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, "a character", rewardGifts(option.rewards), limit)));
+    out.push(...paysAbove(`quest ${qi + 1} ("${quest.title}")`, quest, limit));
+    choiceOf(quest)?.options.forEach((option, oi) => out.push(...paysAbove(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, option, limit)));
   });
   return out.map((line) => `${line}: lower the reward, or the story's level if it is written for higher`);
 }
@@ -472,8 +533,8 @@ export function unlevelledRewardProblems(plan: Plan): string[] {
   const limit = rewardTable(1);
   const out: string[] = [];
   plan.quests.forEach((quest, qi) => {
-    out.push(...aboveTable(`quest ${qi + 1} ("${quest.title}")`, "a character", rewardGifts(quest.rewards), limit));
-    choiceOf(quest)?.options.forEach((option, oi) => out.push(...aboveTable(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, "a character", rewardGifts(option.rewards), limit)));
+    out.push(...paysAbove(`quest ${qi + 1} ("${quest.title}")`, quest, limit));
+    choiceOf(quest)?.options.forEach((option, oi) => out.push(...paysAbove(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, option, limit)));
   });
   return out.map((line) => `${line}. The story names no level, so it is held to the table for level 1, the lowest: give the level it is written for as data.level (beside quests), or lower the reward`);
 }
@@ -498,7 +559,7 @@ export function choiceOf(quest: PlanQuest): Extract<PlanStep, { kind: "choice" }
 export function branchQuest(quest: PlanQuest, option: number): PlanQuest | undefined {
   const picked = choiceOf(quest)?.options[option];
   if (!picked) return undefined;
-  return { title: picked.title ?? picked.label.slice(0, TITLE_MAX), text: picked.text ?? `${quest.title}: you chose "${picked.label}".`.slice(0, QUEST_TEXT_MAX), steps: picked.steps, rewards: picked.rewards };
+  return { title: picked.title ?? picked.label.slice(0, TITLE_MAX), text: picked.text ?? `${quest.title}: you chose "${picked.label}".`.slice(0, QUEST_TEXT_MAX), steps: picked.steps, rewards: picked.rewards, ...(picked.choose ? { choose: picked.choose } : {}) };
 }
 
 /** Every quest a plan can write into a journal: its quests, and after each one the branches of its choice that have steps. */
@@ -517,13 +578,16 @@ export function planRefs(plan: Plan): PlanRefs {
       if (step.kind === "find" && step.thing.template) sets.templates.add(step.thing.template);
       if (step.kind === "scene") for (const c of step.cast) if (c.creature) sets.creatures.add(c.creature);
     }
-    for (const r of quest.rewards) {
+    for (const r of [...quest.rewards, ...(quest.choose ?? [])]) {
       if (r.kind === "static_item" && r.name) sets.items.add(r.name);
       if (r.kind === "buff" && r.name) sets.buffs.add(r.name);
     }
   }
   return { planets: [...sets.planets], creatures: [...sets.creatures], items: [...sets.items], buffs: [...sets.buffs], relics: [...sets.relics], templates: [...sets.templates] };
 }
+
+/** A reward with a choice, in a line a person reads. */
+export const chooseLine = (choose: readonly PlanPick[]): string => `And one reward the player picks in a list window when it is done: ${choose.map((p, i) => `${String.fromCharCode(97 + i)}) "${p.label}" (${rewardLine(p)})`).join("; ")}`;
 
 const rewardLine = (r: PlanReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
@@ -555,6 +619,7 @@ export function stepOutline(step: PlanStep, titles?: ReadonlyMap<string, string>
         lines.push(`     ${si + 1}. [${branchStep.kind}] ${branchStep.title}: ${first ?? ""}`, ...rest.map((l) => `      ${l}`));
       });
       if (option.rewards.length) lines.push(`     Pays: ${option.rewards.map(rewardLine).join(", ")}`);
+      if (option.choose?.length) lines.push(`     ${chooseLine(option.choose)}`);
     });
     return lines;
   }
@@ -604,7 +669,8 @@ export function planOutline(plan: Plan, titles?: ReadonlyMap<string, string>): s
       const [first, ...rest] = stepOutline(step, titles);
       out.push(`  ${si + 1}. [${step.kind}] ${step.title}: ${first ?? ""}`, ...rest.map((l) => `   ${l}`));
     });
-    out.push(quest.rewards.length ? `  Pays: ${quest.rewards.map(rewardLine).join(", ")}` : "  Pays nothing.");
+    out.push(quest.rewards.length ? `  Pays: ${quest.rewards.map(rewardLine).join(", ")}` : quest.choose?.length ? "  Pays nothing else." : "  Pays nothing.");
+    if (quest.choose?.length) out.push(`  ${chooseLine(quest.choose)}`);
   });
   return out.join("\n");
 }
