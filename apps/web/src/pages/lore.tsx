@@ -1,5 +1,5 @@
 // The lore: what people and the Writer have written about the world, and its state.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -9,6 +9,9 @@ import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
 import { forEveryone, levelsProblem, outsidePlanets, planetsBadge, takesWho, whereOptions, whoBadge, whoOptions } from "@/lib/scope";
 import { Group } from "@/components/schema-form";
+import { Part, PartsBar, PartsTelling } from "@/components/parts";
+import { changedParts, firstWords, outlineParts, told as toldAfter, type PartsTold } from "@/lib/parts";
+import { PartsToldContext, revealNamed, useParts } from "@/lib/parts-state";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
@@ -625,8 +628,12 @@ const STORY_PARTS = STORY_FIELDS.map((name) => `data.${name}`);
 function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: string; all?: Record<string, FieldSpec>; problem?: FieldProblem; onChange: (data: string) => void }) {
   const studio = useHas()("studio");
   const written = useWriterSet(STORY_PARTS);
-  const [chosen, setChosen] = useState<boolean>();
-  const open = chosen ?? written;
+  // a refused save, a problem or a change of the Writer's that names a quest opens the steps, after the person's own choice: its parts open in them (#590)
+  const told = useContext(PartsToldContext);
+  const [chosen, setChosenAt] = useState<{ open: boolean; seq: number }>();
+  const setChosen = (next: boolean) => setChosenAt({ open: next, seq: told.seq });
+  const toldOpens = told.seq > (chosen?.seq ?? 0) && told.texts.some((t) => /quest \d/i.test(t));
+  const open = toldOpens || (chosen?.open ?? written);
   const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.level ? { level: all.level } : {}), ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
   return (
     <div className="flex flex-col gap-3">
@@ -680,6 +687,9 @@ function KindCard({ kind, pattern = false }: { kind: ContentKind; pattern?: bool
   );
 }
 
+/** A line of "Still needed" that names a part of a list that folds: a phase, a quest, a step. */
+const NAMES_A_PART = /\b(phase|quest|step|option|cast|beat) \d/i;
+
 function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string; own?: string[]; onSaved: (c: Content) => void }) {
   // The form is held in a store outside React (lib/form-store.ts): a form tool the Writer calls changes it from there.
   const [store] = useState(() => createFormStore(initial));
@@ -688,6 +698,9 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const turn = useStore(store, (state) => state.turn);
   const marks = useStore(store, (state) => state.marks);
   const [saving, setSaving] = useState(false);
+  // what the form tells its folding lists (#590): the parts a refusal names, or the Writer changed, open
+  const [told, setTold] = useState<PartsTold>({ texts: [], seq: 0 });
+  const tell = useCallback((texts: readonly string[]) => setTold((last) => toldAfter(last, texts)), []);
   const set = store.getState().set;
   const dated = draft.kind === "event";
   const example = KINDS[draft.kind].example;
@@ -772,6 +785,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   /** The Writer calls a form tool: the form's rules, then the service's check that saves nothing (lib/form-tools.ts). */
   async function writerRuns(tool: string, args: unknown): Promise<string> {
     if (tool === "suggest_field") return writerSuggests(args);
+    const before = store.getState().draft.data;
     const done = await applied({
       now: () => store.getState().draft,
       build: (form) => (tool === "set_fields" ? setFields(form, args, lists) : tool === "set_story" ? setStory(form, args, storyData, lists) : arcTool(tool, form, args, lists)),
@@ -779,8 +793,10 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     });
     if (!done.ok) {
       store.getState().refuse(refusedLine(done.problems));
+      tell(done.problems);
       throw new Error(refusedAnswer(done.problems));
     }
+    tell(changedParts(detailsOf(before), detailsOf(done.draft.data)));
     // a tool of an arc's rows and set_story say what they did in their own words; set_fields names the fields it set
     store.getState().write(done.draft, done.line ?? setLine(done.set));
     return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
@@ -793,12 +809,15 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
       toast.success(id ? "Saved as a new version" : "Draft created");
       onSaved(saved);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      const why = e instanceof Error ? e.message : String(e);
+      toast.error(why);
+      tell([why]);
     } finally {
       setSaving(false);
     }
   }
   return (
+    <PartsTelling told={told}>
     <WriterMarks marks={marks}>
     <SuggestingFields value={suggesting}>
     <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
@@ -966,9 +985,25 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
                 <li>Still needed:</li>
                 {needed.map((label) => (
                   <li key={label}>
-                    <Badge variant="outline" className="h-auto text-left whitespace-normal">
-                      {label}
-                    </Badge>
+                    {NAMES_A_PART.test(label) ? (
+                      // a line that names a part opens it and goes there (#590)
+                      <Badge asChild variant="outline" className="h-auto cursor-pointer text-left whitespace-normal hover:bg-muted">
+                        <button
+                          type="button"
+                          title="Open it and go there"
+                          onClick={() => {
+                            tell([label]);
+                            revealNamed(label);
+                          }}
+                        >
+                          {label}
+                        </button>
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="h-auto text-left whitespace-normal">
+                        {label}
+                      </Badge>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -979,6 +1014,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     </div>
     </SuggestingFields>
     </WriterMarks>
+    </PartsTelling>
   );
 }
 
@@ -1148,6 +1184,55 @@ function RehearseStory({ content }: { content: Content }) {
   );
 }
 
+/** A story's outline, its quests and their steps folding to one line each (#590); the text whole when it cannot be cut. */
+function StoryOutline({ outline }: { outline: string }) {
+  const cut = useMemo(() => outlineParts(outline), [outline]);
+  const quests = useParts(cut?.quests.length ?? 0, "quest");
+  if (!cut) {
+    return (
+      <Card>
+        <CardContent className="text-sm leading-relaxed whitespace-pre-wrap">{outline}</CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        {cut.head.length ? <p className="text-muted-foreground">{cut.head.join(" ")}</p> : null}
+        <PartsBar parts={quests} label="Quests" />
+        {cut.quests.map((q, i) => (
+          <Part key={i} parts={quests} i={i} name="Quest" line={{ title: q.title, facts: [`${q.steps.length} ${q.steps.length === 1 ? "step" : "steps"}: ${q.steps.map((st) => st.kind).join(" → ")}`, ...q.pays] }}>
+            <OutlineSteps quest={q} />
+          </Part>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The steps of one quest of a story's outline, each folding to its first line. */
+function OutlineSteps({ quest }: { quest: NonNullable<ReturnType<typeof outlineParts>>["quests"][number] }) {
+  const steps = useParts(quest.steps.length, "step");
+  return (
+    <div className="flex flex-col gap-2">
+      {quest.text.length ? <p className="leading-relaxed whitespace-pre-wrap">{quest.text.join("\n")}</p> : null}
+      <PartsBar parts={steps} label="Steps" />
+      {quest.steps.map((st, i) => {
+        // "The well: Travel at The well (tatooine 10, 20)." The title before the first colon, what happens after it
+        const colon = st.line.indexOf(": ");
+        const title = colon > 0 ? st.line.slice(0, colon) : st.line;
+        const first = colon > 0 ? st.line.slice(colon + 2) : "";
+        return (
+          <Part key={i} parts={steps} i={i} name="Step" line={{ title, kind: st.kind, facts: first ? [firstWords(first, 160)] : [] }}>
+            <div className="leading-relaxed whitespace-pre-wrap">{[first, ...st.more].filter(Boolean).join("\n")}</div>
+          </Part>
+        );
+      })}
+      {quest.pays.length ? <p className="text-muted-foreground">{quest.pays.join(" ")}</p> : null}
+    </div>
+  );
+}
+
 export function LoreItemPage() {
   const { id = "" } = useParams();
   // keyed: another entry's form is never drawn from the one before (#481 review)
@@ -1221,9 +1306,7 @@ export function LoreItemPage() {
           {c.kind === "event" ? <EventAttendance id={c.id} /> : null}
           {c.kind === "story" && outline ? (
             <Section title="What happens, step by step">
-              <Card>
-                <CardContent className="text-sm leading-relaxed whitespace-pre-wrap">{outline}</CardContent>
-              </Card>
+              <StoryOutline outline={outline} />
             </Section>
           ) : null}
           {isRetired(c.kind) ? (

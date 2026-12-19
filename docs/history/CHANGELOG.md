@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A story's quests and steps, and an arc's phases, fold to one line each** (#590). The story form (its
+  quests, their steps, a choice's answers, a scene's cast and beats, rewards), a story's outline "What happens,
+  step by step", the arc form's phases and an arc's page show each part as a line that opens with a button: its
+  number, kind and title, and folded, what plays out (who, where, what the player must do, what it pays). A list
+  of four or more opens folded with its first part open (an arc's page: the phase that runs); a shorter one opens
+  whole. Each list has Collapse all and Expand all. What is wrong inside a folded part is counted on its line
+  ("1 to fix", "2 to fill in"), and a refused save, a problem of the Writer's, a change the Writer made and a line
+  of "Still needed" that names a part open it. Kept while you stay on the page; nothing is stored.
+
 - **Identical approval requests keep one number** (#566). Concurrent agent calls wait for the
   same call to finish checking and parking its approval. A rules change creates one replacement.
 

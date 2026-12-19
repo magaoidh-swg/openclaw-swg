@@ -2,7 +2,6 @@
 // of a lore entry. A list gets rows with Add and Remove, a group gets its own fields, and a group with no fixed
 // fields gets rows of a name and a value. Fields that belong to another action or kind are left out.
 import { useState, type ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CatalogSelect } from "@/components/catalog-select";
@@ -11,6 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SceneCastFields } from "@/components/scene-cast";
+import { Part, PartsBar } from "@/components/parts";
+import { marksOfWords, partLine } from "@/lib/parts";
+import { useParts } from "@/lib/parts-state";
+import { shapeProblems } from "@/lib/story-tools";
 import { catalogKindOf } from "@/lib/catalog";
 import { fieldsShown, isRecord, keepShown, oneOf, type FieldSpec } from "@/lib/schema";
 
@@ -81,46 +84,63 @@ function Control({ id, name, spec, required, value, onChange, chosen, planet }: 
   return <Input id={id} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value || undefined)} />;
 }
 
-/** A list: one row for each entry, in order. */
+/** A list: one row for each entry, in order. A list of groups (a story's quests, steps, answers, cast, beats) folds: each row to one line (#590). */
 function Rows({ id, name, spec, value, onChange, chosen, planet }: Omit<ControlProps, "required">) {
   const rows = Array.isArray(value) ? (value as unknown[]) : [];
   const item = spec.items ?? { type: "string" };
   const grouped = item.type === "object" || item.type === "array";
   const one = oneOf(name);
+  const parts = useParts(grouped ? rows.length : 0, one);
   const write = (next: unknown[]) => onChange(next.length ? next : undefined);
   const move = (from: number, to: number) => {
     const next = [...rows];
     const [row] = next.splice(from, 1);
     next.splice(to, 0, row);
+    parts.moved(from, to);
     write(next);
   };
   const full = spec.maxItems !== undefined && rows.length >= spec.maxItems;
+  const Name = one.charAt(0).toUpperCase() + one.slice(1);
   return (
     <div className="flex flex-col gap-2">
+      {grouped ? <PartsBar parts={parts} label={name.replaceAll("_", " ")} /> : null}
       {rows.map((row, i) => {
-        const title = isRecord(row) && typeof row.title === "string" ? row.title : "";
         const remove = (
-          <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${one} ${i + 1}`} onClick={() => write(rows.filter((_, n) => n !== i))}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Remove ${one} ${i + 1}`}
+            onClick={() => {
+              parts.removed(i);
+              write(rows.filter((_, n) => n !== i));
+            }}
+          >
             Remove
           </Button>
         );
         return grouped ? (
-          <div key={i} className="flex flex-col gap-3 rounded-md border p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">
-                {one} {i + 1}
-              </Badge>
-              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{title}</span>
-              <Button type="button" variant="ghost" size="sm" disabled={i === 0} aria-label={`Move ${one} ${i + 1} up`} onClick={() => move(i, i - 1)}>
-                Up
-              </Button>
-              <Button type="button" variant="ghost" size="sm" disabled={i === rows.length - 1} aria-label={`Move ${one} ${i + 1} down`} onClick={() => move(i, i + 1)}>
-                Down
-              </Button>
-              {remove}
-            </div>
+          <Part
+            key={i}
+            parts={parts}
+            i={i}
+            name={Name}
+            line={partLine(one, row)}
+            marks={marksOfWords(shapeProblems(item, row))}
+            actions={
+              <>
+                <Button type="button" variant="ghost" size="sm" disabled={i === 0} aria-label={`Move ${one} ${i + 1} up`} onClick={() => move(i, i - 1)}>
+                  Up
+                </Button>
+                <Button type="button" variant="ghost" size="sm" disabled={i === rows.length - 1} aria-label={`Move ${one} ${i + 1} down`} onClick={() => move(i, i + 1)}>
+                  Down
+                </Button>
+                {remove}
+              </>
+            }
+          >
             <Control id={`${id}-${i}`} name={name} spec={item} required value={row} planet={planet} onChange={(v) => write(rows.map((old, n) => (n === i ? (v ?? {}) : old)))} />
-          </div>
+          </Part>
         ) : (
           <div key={i} className="flex items-center gap-2">
             <Control id={`${id}-${i}`} name={one} spec={item} required value={row} chosen={chosen} onChange={(v) => write(rows.map((old, n) => (n === i ? (v ?? "") : old)))} />
@@ -129,7 +149,16 @@ function Rows({ id, name, spec, value, onChange, chosen, planet }: Omit<ControlP
         );
       })}
       <div>
-        <Button type="button" variant="outline" size="sm" disabled={full} onClick={() => write([...rows, grouped ? {} : ""])}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={full}
+          onClick={() => {
+            if (grouped) parts.added();
+            write([...rows, grouped ? {} : ""]);
+          }}
+        >
           Add {/^[aeiou]/.test(one) ? "an" : "a"} {one}
         </Button>
         {full ? <span className="ml-2 text-xs text-muted-foreground">No more than {spec.maxItems}.</span> : null}

@@ -10,6 +10,10 @@ import { PlanetSelect } from "@/components/planet-picker";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { WriterMark } from "@/components/writer-mark";
+import { Part, PartsBar } from "@/components/parts";
+import { inside, marksOf, phaseLine } from "@/lib/parts";
+import { useParts } from "@/lib/parts-state";
+import { WriterMarksContext } from "@/lib/writer-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1035,6 +1039,10 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
   const caps = capsOf(rules.data);
   const write = (next: ArcPhase[]) => onChange(dataOf(withPhases(rest, next)));
   const change = (i: number, patch: Partial<ArcPhase>) => write(phaseChanged(phases, i, patch));
+  // the phases fold to one line each (#590); a phase the Writer set opens
+  const writerMarks = useContext(WriterMarksContext);
+  const marked = phases.map((_, i) => Object.keys(writerMarks).some((k) => k === `data.phases.${i}` || k.startsWith(`data.phases.${i}.`)));
+  const parts = useParts(phases.length, "phase", { marked });
   return (
     <FormContext.Provider value={form}>
       <div className="flex flex-col gap-3">
@@ -1042,24 +1050,38 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
           <Label>Phases</Label>
           <p className="text-xs text-muted-foreground">One runs at a time, in this order. A phase with no ending rule ends when you or an agent advance it.</p>
         </div>
+        <PartsBar parts={parts} label="Phases" />
         {phases.map((p, i) => {
           const at = `data.phases.${i}`;
           return (
-            <div key={i} className="flex flex-col gap-3 rounded-lg border p-3">
-              <div className="flex items-start gap-2">
-                <Badge variant="secondary" className="mt-1.5">
-                  {i + 1}
-                </Badge>
-                <Field path={`${at}.title`} className="flex-1">
-                  {(invalid) => <Input aria-label={`Phase ${i + 1} title`} aria-invalid={invalid} placeholder="The raids" maxLength={ARC_LIMITS.phaseTitle} value={p.title} onChange={(e) => change(i, { title: e.target.value })} />}
-                </Field>
-                <span className="mt-1.5 empty:hidden">
-                  <WriterMark part={at} />
-                </span>
-                <Button type="button" variant="ghost" size="sm" disabled={phases.length < 2} onClick={() => write(phaseRemoved(phases, i))}>
+            <Part
+              key={i}
+              parts={parts}
+              i={i}
+              name="Phase"
+              line={phaseLine(p)}
+              marks={marksOf(inside(form.problems, at))}
+              extra={<WriterMark part={at} />}
+              actions={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove phase ${i + 1}`}
+                  disabled={phases.length < 2}
+                  onClick={() => {
+                    parts.removed(i);
+                    write(phaseRemoved(phases, i));
+                  }}
+                >
                   Remove
                 </Button>
-              </div>
+              }
+            >
+              <div className="flex flex-col gap-3">
+              <Field path={`${at}.title`}>
+                {(invalid) => <Input aria-label={`Phase ${i + 1} title`} aria-invalid={invalid} placeholder="The raids" maxLength={ARC_LIMITS.phaseTitle} value={p.title} onChange={(e) => change(i, { title: e.target.value })} />}
+              </Field>
               <Field path={`${at}.text`}>
                 {(invalid) => (
                   <Textarea
@@ -1095,11 +1117,21 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
               <StoriesEditor at={at} phase={i} p={p} onChange={(patch) => change(i, patch)} />
               <RewardsEditor at={at} phase={i} rewards={p.rewards ?? []} table={table.data?.levels ?? []} held={caps.held} onChange={(rewards) => change(i, { rewards })} />
               <WorldEditor at={at} phase={i} world={p.world ?? []} pattern={pattern} stories={p.stories ?? []} onChange={(world) => change(i, { world })} />
-            </div>
+              </div>
+            </Part>
           );
         })}
         <div>
-          <Button type="button" variant="outline" size="sm" disabled={phases.length >= ARC_LIMITS.phases} onClick={() => write(phaseAdded(phases, { ...EMPTY_PHASE }))}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={phases.length >= ARC_LIMITS.phases}
+            onClick={() => {
+              parts.added();
+              write(phaseAdded(phases, { ...EMPTY_PHASE }));
+            }}
+          >
             Add a phase
           </Button>
         </div>

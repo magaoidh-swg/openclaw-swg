@@ -6,6 +6,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { DataList, DataTable, type Column, type ListSort } from "@/components/data-table";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
+import { Part, PartsBar } from "@/components/parts";
+import { useParts } from "@/lib/parts-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +21,6 @@ import { useLoad } from "@/lib/live";
 import { serveOf } from "@/lib/serve";
 import { SERVED } from "@/lib/served";
 import type { TableFilter } from "@/lib/table";
-import { cn } from "@/lib/utils";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { WorldBadge } from "@/pages/world";
 import { BudgetCard, GiftsTable } from "@/pages/given";
@@ -221,6 +222,64 @@ const rewardsOf = (json: string): string => {
   }
 };
 
+/** An arc's phases, each folding to one line (#590): a long arc opens on the phase that runs, or its first. */
+function PhaseList({ a, live, regions }: { a: ArcView; live: boolean; regions: readonly WarRegion[] }) {
+  const parts = useParts(a.phases.length, "phase", { active: live ? a.run?.phase : undefined });
+  return (
+    <div className="flex flex-col gap-2">
+      <PartsBar parts={parts} label="Phases" />
+      {a.phases.map((p, i) => {
+        const now = live && a.run?.phase === i;
+        const past = a.run !== undefined && (a.run.phase > i || a.run.state === "ended");
+        return (
+          <Part
+            key={i}
+            parts={parts}
+            i={i}
+            name="Phase"
+            tone={now ? "now" : past ? "past" : undefined}
+            line={{ title: p.title, facts: [...(now && p.count ? [`${a.run?.count ?? 0} of ${p.count} ${p.counts ?? ""}`.trim()] : []), endsBy(p, regions), ...(p.rewards?.length ? [`pays ${p.rewards.map(rewardText).join(", ")}`] : []), ...(p.stories?.length ? [`${p.stories.length} ${p.stories.length === 1 ? "story" : "stories"}`] : []), ...(p.world?.length ? [`${p.world.length} ${p.world.length === 1 ? "world change" : "world changes"}`] : [])] }}
+            extra={now ? <Badge>{a.run?.state === "suspended" ? "suspended" : "now"}</Badge> : past ? <Badge variant="outline">over</Badge> : null}
+          >
+            <p className="text-sm text-muted-foreground">{endsBy(p, regions)}</p>
+            <p className="mt-1 text-sm whitespace-pre-wrap">{p.text}</p>
+            {p.rewards?.length ? <p className="mt-1 text-sm text-muted-foreground">Pays everyone who took part: {p.rewards.map(rewardText).join(", ")}</p> : null}
+            {p.stories?.length ? <PhaseStories stories={(a.stories ?? []).filter((n) => n.phase === i)} countBy={p.countBy} /> : null}
+            {p.world?.length ? (
+              <div className="mt-2 text-sm">
+                <p className="text-muted-foreground">While it runs, the world holds:</p>
+                <ul className="mt-1 flex flex-col gap-1">
+                  {p.world.map((w, n) => {
+                    const row = (a.world ?? []).filter((c) => c.phase === i && c.key.endsWith(`:${n}`)).at(-1);
+                    return (
+                      <li key={n} className="flex flex-wrap items-baseline gap-2">
+                        {row ? <WorldBadge state={row.state} result={row.result} /> : <Badge variant="outline">when it begins</Badge>}
+                        <span>{row?.text ?? worldLine(w, regions)}</span>
+                        {row?.state === "failed" && row.result ? <span className="text-destructive">{row.result}</span> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+            {now && p.count ? (
+              <div className="mt-2">
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full bg-primary" style={{ width: `${Math.min(100, Math.round(((a.run?.count ?? 0) / p.count) * 100))}%` }} />
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {a.run?.count ?? 0} of {p.count} {p.counts}
+                </p>
+              </div>
+            ) : null}
+          </Part>
+        );
+      })}
+      {a.phases.length ? null : <Empty>This arc has no phases yet. Add them in the lore.</Empty>}
+    </div>
+  );
+}
+
 export function ArcPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -323,53 +382,7 @@ export function ArcPage() {
             ) : null}
 
             <Section title="Phases">
-              <div className="flex flex-col gap-2">
-                {a.phases.map((p, i) => {
-                  const now = live && a.run?.phase === i;
-                  const past = a.run !== undefined && (a.run.phase > i || a.run.state === "ended");
-                  return (
-                    <div key={i} className={cn("rounded-lg border p-3", now && "border-primary bg-primary/5", past && "opacity-60")}>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant={now ? "default" : "secondary"}>{i + 1}</Badge>
-                        <span className="font-medium">{p.title}</span>
-                        {now ? <Badge>{a.run?.state === "suspended" ? "suspended" : "now"}</Badge> : past ? <Badge variant="outline">over</Badge> : null}
-                        <span className="text-sm text-muted-foreground">{endsBy(p, regions.data ?? [])}</span>
-                      </div>
-                      <p className="mt-1 text-sm whitespace-pre-wrap">{p.text}</p>
-                      {p.rewards?.length ? <p className="mt-1 text-sm text-muted-foreground">Pays everyone who took part: {p.rewards.map(rewardText).join(", ")}</p> : null}
-                      {p.stories?.length ? <PhaseStories stories={(a.stories ?? []).filter((n) => n.phase === i)} countBy={p.countBy} /> : null}
-                      {p.world?.length ? (
-                        <div className="mt-2 text-sm">
-                          <p className="text-muted-foreground">While it runs, the world holds:</p>
-                          <ul className="mt-1 flex flex-col gap-1">
-                            {p.world.map((w, n) => {
-                              const row = (a.world ?? []).filter((c) => c.phase === i && c.key.endsWith(`:${n}`)).at(-1);
-                              return (
-                                <li key={n} className="flex flex-wrap items-baseline gap-2">
-                                  {row ? <WorldBadge state={row.state} result={row.result} /> : <Badge variant="outline">when it begins</Badge>}
-                                  <span>{row?.text ?? worldLine(w, regions.data ?? [])}</span>
-                                  {row?.state === "failed" && row.result ? <span className="text-destructive">{row.result}</span> : null}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      ) : null}
-                      {now && p.count ? (
-                        <div className="mt-2">
-                          <div className="h-2 overflow-hidden rounded-full bg-muted">
-                            <div className="h-full bg-primary" style={{ width: `${Math.min(100, Math.round(((a.run?.count ?? 0) / p.count) * 100))}%` }} />
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {a.run?.count ?? 0} of {p.count} {p.counts}
-                          </p>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                {a.phases.length ? null : <Empty>This arc has no phases yet. Add them in the lore.</Empty>}
-              </div>
+              <PhaseList a={a} live={live} regions={regions.data ?? []} />
             </Section>
 
             <Section title="What you can do">
