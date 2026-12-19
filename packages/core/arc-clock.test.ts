@@ -356,6 +356,28 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect(await placeOf(rich.id)).toBe("disarmed");
       expect(await logOf(rich.id)).toContain("[schedule] taken off the roadmap by the clock: it is draft now, no longer approved");
     });
+
+    it("does not start an armed arc the rules in force refuse, writes the reason once, and starts it when they allow", async () => {
+      const s = await get();
+      const held = await approved(s, id("heldloot"));
+      await armArc(s, held, "operator", iso(T0));
+      const why = `the arc "${held.title}" places creatures that drop their own loot, and Official gives only what was earned`;
+      let refuse = true;
+      const blocked: ClockDeps = { ...deps, cannotStart: async () => (refuse ? why : undefined) };
+      const tick = async (at: number) => clockArcs(s, at, blocked);
+      expect((await tick(T0)).schedule).toEqual([]);
+      expect(await s.getArcRun(held.id)).toBeUndefined();
+      expect(await placeOf(held.id)).toBe("armed");
+      expect(await statusOf(held.id)).toBe(why);
+      expect((await logOf(held.id)).match(/\[schedule\] waits:/g)).toHaveLength(1);
+      expect((await tick(T0 + MIN)).schedule).toEqual([]);
+      expect(await statusOf(held.id)).toBe(why);
+      expect((await logOf(held.id)).match(/\[schedule\] waits:/g)).toHaveLength(1);
+      expect((await s.listNews()).filter((n) => n.sourceId === held.id)).toEqual([]);
+      refuse = false;
+      expect((await tick(T0 + 2 * MIN)).schedule.map((m) => m.what)).toEqual(["started"]);
+      expect(await s.getArcRun(held.id)).toMatchObject({ state: "running" });
+    });
   });
 }
 

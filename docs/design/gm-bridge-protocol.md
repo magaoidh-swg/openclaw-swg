@@ -1785,7 +1785,9 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
   `lair` with `loot=stock` is refused under a ruleset that refuses the gift, and otherwise waits for
   a person while caps are held (its creatures come back after every kill); the person is kept with
   the change. An arc whose world change has `loot=stock` is refused, naming each such row, when it
-  is approved on the web, put on the roadmap or started under a ruleset that refuses the gift. And
+  is approved on the web, put on the roadmap or started under a ruleset that refuses the gift. The
+  schedule clock applies the same refusal before it starts the arc or posts its news: the arc stays
+  on the roadmap, and its status says why. And
   at **every placement and put-back** the rule is asked again under the ruleset in force then: a
   change it now refuses is **not placed** (its state `failed` with the reason, and on an arc's log
   `NOT placed: …`), as a template that now carries scripts of its own is not placed; while caps are

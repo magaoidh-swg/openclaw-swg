@@ -20,7 +20,7 @@ export type ToolDefinition = {
    * returns is what every check sees, what a parked call keeps and what the tool runs with. Throws a sentence to refuse.
    */
   prepare?(params: Record<string, unknown>): Record<string, unknown>;
-  /** Checks a rule that binds every role before any limit or policy can request approval. */
+  /** Checks a rule that binds every role before any limit or policy can request approval. A refusal also closes every waiting approval of the same call. */
   preflight?(params: Record<string, unknown>, signal?: AbortSignal): Promise<string | undefined>;
   /** Returns the text the agent reads. A refusal is text starting with `error: `, not a throw. */
   execute(id: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult> | ToolResult;

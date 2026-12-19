@@ -101,6 +101,8 @@ export interface ApprovalGate {
   claim?(call: ApprovalCall): Promise<Claim>;
   /** The claimed call ran: each claimed approval says what it answered, and stays closed. */
   settle?(call: ApprovalCall, claim: Claim, result: { text: string; isError: boolean }): Promise<void>;
+  /** Preflight refused this call: every waiting approval of the same call is closed with the refusal. */
+  refuseWaiting?(call: ApprovalCall, why: string): Promise<void>;
 }
 
 export interface HttpOptions {
@@ -321,8 +323,14 @@ async function dispatchTool(o: McpOptions, by: Parameters<typeof runTool>[3], as
   } else {
     try {
       // A tool can refuse a call under a rule that binds every role, before any approval can be requested.
+      // The refusal still closes every waiting approval of this same call, so none stays on the page.
       const blocked = await tool.preflight?.(args, by.signal);
-      if (blocked !== undefined) throw new Error(blocked);
+      if (blocked !== undefined) {
+        if (gate?.refuseWaiting && by.person === undefined && by.approval === undefined) {
+          await gate.refuseWaiting(asked, blocked).catch((e: unknown) => console.error(`[mcp] cannot close a waiting approval the rules now refuse: ${e instanceof Error ? e.message : String(e)}`));
+        }
+        throw new Error(blocked);
+      }
       const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}), ...(by.asked ? { asked: true } : {}), ...(by.team ? { team: true } : {}), role, ...(by.person !== undefined ? { person: by.person } : {}) });
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";

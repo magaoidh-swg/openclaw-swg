@@ -241,6 +241,11 @@ export interface Approvals {
   claim(call: ApprovalCall): Promise<Claim>;
   /** The claimed call ran (or failed) under the rules in force now: each claimed approval says so, and stays closed. */
   settle(call: ApprovalCall, claim: Claim, result: { text: string; isError: boolean }): Promise<void>;
+  /**
+   * Preflight refused this call: every waiting approval of the same call is closed with the refusal, oldest first,
+   * so none stays on the Approvals page for a call the rules in force now refuse.
+   */
+  refuseWaiting(call: ApprovalCall, why: string): Promise<void>;
   get(id: number): Promise<Approval | undefined>;
   list(filter?: ApprovalFilter): Promise<Approval[]>;
   /** A person says yes: the parked call runs now, once, with its parked arguments. */
@@ -457,6 +462,18 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       const ran = `the retry finished at ${t}${result.isError ? " with an error" : " without waiting for approval"}. It answered: ${firstLine(result.text)}. This approval was not run`;
       await store.approvalsOfCall(callKey(call), async (tx) => {
         for (const c of claim.claimed) await tx.reword(c.id, APPROVAL_CLOSER, c.said, ran, t);
+      });
+    },
+
+    async refuseWaiting(call, why) {
+      const store = await o.store();
+      // Most calls have no approval: they are not made to wait for the lock.
+      if (!(await ofCall({ of: (c, states) => store.callApprovals(c, states) }, call, ["waiting"])).some((a) => a.ticket === undefined)) return;
+      const t = iso();
+      const said = `closed by a rule-profile change when checked at ${t}: ${ended(why)} This approval was not run`;
+      await store.approvalsOfCall(callKey(call), async (tx) => {
+        const waiting = (await ofCall(tx, call, ["waiting"])).filter((a) => a.ticket === undefined).sort((a, b) => a.created.localeCompare(b.created) || a.id - b.id);
+        for (const a of waiting) await tx.close(a.id, APPROVAL_CLOSER, said, t);
       });
     },
 
