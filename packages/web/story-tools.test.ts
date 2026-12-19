@@ -122,7 +122,7 @@ describe("set_story", () => {
   it("takes a choice with its branches, each branch's steps held to the same description", () => {
     const choice = { kind: "choice", title: "Whose side", text: "Decide.", question: "Whom do you help?", options: [{ label: "The farmers", steps: [go] }, { label: "Nobody", ends: true }] };
     expect(refusal({ quests: [quest({ steps: [choice] })] })).toEqual([]);
-    expect(refusal({ quests: [quest({ steps: [{ ...choice, options: [{ label: "The farmers", steps: [{ ...choice }] }, { label: "Nobody" }] }] })] })[0]).toMatch(/^quest 1, step 1, option 1, step 1: kind: one of message, go, hunt, find, scene\.$/);
+    expect(refusal({ quests: [quest({ steps: [{ ...choice, options: [{ label: "The farmers", steps: [{ ...choice }] }, { label: "Nobody" }] }] })] })[0]).toMatch(/^quest 1, step 1, option 1, step 1: kind: one of message, go, hunt, find, scene, notice\.$/);
     expect(refusal({ quests: [quest({ steps: [{ ...choice, options: [{ label: "The farmers" }] }] })] })).toEqual(["quest 1, step 1: options: 2 to 8 of them, not 1."]);
   });
 

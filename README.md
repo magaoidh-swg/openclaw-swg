@@ -35,7 +35,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 53 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 55 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 23 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each `eval` change with its undo (the staff mode's typed tools are journalled, with no undo); a staff mode with typed tools only (look up, warp on their planet or to another the server has loaded, revive, grant within the budgets, spawn and clear) for the team's own requests, answered in game by this application's runner when the service reads the game's agent inbox; the game's own events (a death, a badge, a help ticket, a login with something open) start quiet turns of a name that chose them; risky calls wait on the Approvals page; the web application with the activity log, approvals, what was given, modes, agents and the Tools page ([the driver](docs/core3.md)) |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side

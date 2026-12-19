@@ -96,7 +96,7 @@ describe("the forms the verbs of bridge 1 added", () => {
   it("a story's step editor shows a choice's question and options, and a branch's steps take every kind but another choice", () => {
     const data = props("draft").data as unknown as Nested;
     const step = (data.properties.quests?.items.properties.steps as unknown as { items: { required: string[]; properties: Record<string, FieldSpec> } }).items;
-    expect(step.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene", "choice"]);
+    expect(step.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene", "choice", "notice"]);
     expect(fieldsShown(step.properties, step.required, { kind: "choice" })).toEqual(["kind", "title", "text", "question", "options"]);
     // a choice's fields are not shown on any other step
     expect(fieldsShown(step.properties, step.required, { kind: "go" })).not.toContain("question");
@@ -104,7 +104,10 @@ describe("the forms the verbs of bridge 1 added", () => {
     const option = (step.properties.options as unknown as { items: { properties: Record<string, FieldSpec> } }).items;
     expect(names(option)).toEqual(["label", "title", "text", "ends", "steps", "rewards", "choose"]);
     const branch = (option.properties.steps as unknown as { items: { required: string[]; properties: Record<string, FieldSpec> } }).items;
-    expect(branch.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene"]);
+    expect(branch.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene", "notice"]);
+    // a notice step (#556, #558) shows what the game is to notice, and none of it on any other step
+    expect(fieldsShown(step.properties, step.required, { kind: "notice" })).toEqual(["kind", "title", "text", "notice", "quest", "task", "with", "slot", "value"]);
+    expect(fieldsShown(step.properties, step.required, { kind: "go" })).not.toContain("slot");
     expect(fieldsShown(branch.properties, branch.required, { kind: "hunt" })).toEqual(fieldsShown(step.properties, step.required, { kind: "hunt" }));
     expect(names(branch)).not.toContain("options");
   });

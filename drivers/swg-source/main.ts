@@ -339,6 +339,8 @@ async function main(): Promise<void> {
           // What the game's bridge said it is (hello), and what this service uses that it lacks. Null while the game or its
           // bridge does not answer: the setup page tells that from a driver with no bridge (#364).
           bridge: (await game?.gm.bridgeView().catch(() => undefined)) ?? null,
+          // bridge 10: the lease on each game server process, and whether the game master is switched off in the game (#539)
+          lease: (await game?.gm.leaseView().catch(() => undefined)) ?? null,
           // What the Now page warns about: a character that answers by itself and has said all it may this hour.
           voiceCeilings: await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
             .then((store) => voiceCeilings(store, Date.now()))
@@ -425,6 +427,19 @@ async function main(): Promise<void> {
               }
             : {}),
         },
+        // The bridge's lease and its switch, and what the bridge left: the Setup page (#539, #540).
+        ...(game
+          ? {
+              bridgeLease: {
+                view: async () => (await game?.gm.leaseView()) ?? null,
+                ...(webActions ? { set: async (on: boolean, why: string | undefined) => game?.gm.setLease(on, why, OPERATOR_ROLE) } : {}),
+              },
+              handback: async (player: string | undefined, from: number | undefined) => {
+                if (!game) throw new Error("this server has no game to ask");
+                return game.gm.handbackView({ ...(player ? { player } : {}), ...(from !== undefined ? { from } : {}) });
+              },
+            }
+          : {}),
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
         resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }), classes: async () => (await game?.resources.classes()) ?? [] },
         // A theme that is out of force when a fact of the game is true reads the same reading the arcs' phases do (#486).
@@ -533,6 +548,9 @@ async function main(): Promise<void> {
         void game?.gm.syncEvents().then((did) => did.forEach((line) => console.error(`[swg-gamemaster] event: ${line}`)));
         // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
         void game?.gm.syncNews();
+        // bridge 10: the lease on each game server process, renewed every five minutes for fifteen; a planet that started
+        // since is leased now, and while the game master is switched off in the game none is held (lease.ts, #539).
+        void game?.lease.round();
         // While the News page's switch is on, a model writes each new rule-made headline again, for a person to publish.
         void game?.gm.rewriteNews();
         // A question nobody answered in its time is recorded as "no answer": the game says nothing when a player logs out.
@@ -569,10 +587,17 @@ async function main(): Promise<void> {
   const stop = () => {
     if (stopping) return;
     stopping = true;
+    // the lease's latch before any shutdown work: no renewal starts from now on (lease.ts)
+    game?.lease.latch();
     const gm = game?.gm;
+    const lease = game?.lease;
     void gracefulStop({
       waitMs: NEWS_CLEAR_WAIT_MS,
       ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline), bars: (signal: AbortSignal, deadline: number) => gm.closeBars(signal, deadline) } : {}),
+      // bridge 10: the latch first, then the lease given up on every game server process and what it does not take back
+      // given back (the weather, the war score, the login message), in the same deadline (#539)
+      ...(lease ? { latch: () => lease.latch(), leaseOff: (signal: AbortSignal, deadline: number) => lease.offAll(signal, deadline) } : {}),
+      ...(gm ? { giveBack: (signal: AbortSignal, deadline: number) => gm.giveBackAtStop(signal, deadline) } : {}),
       close: () => http.close(),
       log: (line) => console.error(`[swg-gamemaster] ${line}`),
       exit: (code) => process.exit(code),

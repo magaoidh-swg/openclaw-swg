@@ -20,7 +20,22 @@ export const PLAN_QUESTS_MAX = 5;
 /** Steps in one quest. A scene takes two journal tasks (the way there, and the scene), so ten steps always fit the game's twelve. */
 export const PLAN_STEPS_MAX = 10;
 export const PLAN_TASKS_MAX = 12;
-export const PLAN_STEP_KINDS = ["message", "go", "hunt", "find", "scene", "choice"] as const;
+export const PLAN_STEP_KINDS = ["message", "go", "hunt", "find", "scene", "choice", "notice"] as const;
+/**
+ * What a notice step waits for the game to notice (bridge 10, `interest`; #556, #558): a step of one of the game's own
+ * ground quests completed, the player in a group with another player present (a named one, when `with` is given), or a
+ * collection slot of theirs crossing a value. The story goes on only when the game reports it.
+ */
+export const PLAN_NOTICE_KINDS = ["task", "group", "collection"] as const;
+export type PlanNoticeKind = (typeof PLAN_NOTICE_KINDS)[number];
+/** A ground quest as the bridge takes it, and a step of one: its number from 0 (at most 15), or its TASK_NAME. */
+const NOTICE_QUEST = /^[a-z0-9_/]{1,100}$/;
+const NOTICE_TASK = /^([0-9]|1[0-5]|[A-Za-z][A-Za-z0-9_]{0,63})$/;
+/** A collection slot as the bridge takes it (a row of the game's collection table). */
+const NOTICE_SLOT = /^[a-z0-9_]{1,100}$/;
+/** Another character's first name, as the bridge's group interest takes it. */
+const NOTICE_WITH = /^[a-z'-]{2,40}$/;
+export const PLAN_NOTICE_VALUE_MAX = 1_000_000;
 export type PlanStepKind = (typeof PLAN_STEP_KINDS)[number];
 export const PLAN_HUNT_MAX = 30;
 /** A choice: how many options, how long an option's line in the window, and how long the question. */
@@ -79,6 +94,7 @@ export const PLAN_FIELDS = {
   cast: ["id", "creature", "cast", "name", "count", "level", "toughness", "fights", "enters"],
   beat: ["actor", "say", "emote", "narrate", "wait", "ambush"],
   choice: ["kind", "title", "text", "question", "options"],
+  notice: ["kind", "title", "text", "notice", "quest", "task", "with", "slot", "value"],
   option: ["label", "title", "text", "steps", "rewards", "choose", "ends"],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -140,7 +156,14 @@ export type PlanBranchStep =
   | (StepBase & PlanPlace & { kind: "go" })
   | (StepBase & PlanPlace & { kind: "hunt"; creature: string; count: number; name?: string; level?: number; spawn: boolean })
   | (StepBase & PlanPlace & { kind: "find"; thing: { name: string; text: string; letter?: string; template?: string } })
-  | (StepBase & PlanPlace & { kind: "scene"; cast: PlanCast[]; beats: PlanBeat[] });
+  | (StepBase & PlanPlace & { kind: "scene"; cast: PlanCast[]; beats: PlanBeat[] })
+  | (StepBase & PlanNotice);
+
+/** What a notice step waits for (`PLAN_NOTICE_KINDS`). */
+export type PlanNotice =
+  | { kind: "notice"; notice: "task"; quest: string; task: string }
+  | { kind: "notice"; notice: "group"; with?: string }
+  | { kind: "notice"; notice: "collection"; slot: string; value?: number };
 
 /** One answer to a choice, and what follows from it. */
 export interface PlanOption {
@@ -344,6 +367,27 @@ export function checkPlan(data: unknown): Plan {
             const message = block(step.message, `${s} message (what is said to the player)`, MESSAGE_MAX);
             const speaker = given(step.speaker) ? named(step.speaker, `${s} speaker`, RELIC, "a comm relic, such as relic_comm_trandoshan_male (leave it out for a plain window)") : undefined;
             steps.push({ kind: "message", ...base, message, ...(speaker ? { speaker } : {}) });
+            break;
+          }
+          case "notice": {
+            const what = step.notice;
+            if (what === "task") {
+              const quest = named(step.quest, `${s} quest`, NOTICE_QUEST, "one of the game's own ground quests, such as quest/naboo_theed_herald (a-z, 0-9, _ and /)");
+              const task = named(typeof step.task === "number" ? String(step.task) : step.task, `${s} task`, NOTICE_TASK, "the quest's step: its number from 0 to 15, or its TASK_NAME");
+              for (const extra of ["with", "slot", "value"] as const) if (given(step[extra])) bad(`${s} ${extra}: only for notice=${extra === "with" ? "group" : "collection"}`);
+              steps.push({ kind: "notice", ...base, notice: "task", quest: quest.replace(/^quest\//, ""), task });
+            } else if (what === "group") {
+              const withName = given(step.with) ? named(typeof step.with === "string" ? step.with.toLowerCase() : step.with, `${s} with`, NOTICE_WITH, "another character's first name (leave it out for anyone)") : undefined;
+              for (const extra of ["quest", "task", "slot", "value"] as const) if (given(step[extra])) bad(`${s} ${extra}: only for notice=${extra === "quest" || extra === "task" ? "task" : "collection"}`);
+              steps.push({ kind: "notice", ...base, notice: "group", ...(withName ? { with: withName } : {}) });
+            } else if (what === "collection") {
+              const slot = named(step.slot, `${s} slot`, NOTICE_SLOT, "a collection slot the game shows players, a row of its collection table (collection action=status lists a collection's slots)");
+              const value = given(step.value) ? whole(step.value, `${s} value`, 1, PLAN_NOTICE_VALUE_MAX) : undefined;
+              for (const extra of ["quest", "task", "with"] as const) if (given(step[extra])) bad(`${s} ${extra}: only for notice=${extra === "with" ? "group" : "task"}`);
+              steps.push({ kind: "notice", ...base, notice: "collection", slot, ...(value !== undefined ? { value } : {}) });
+            } else {
+              bad(`${s} notice must be one of ${PLAN_NOTICE_KINDS.join(", ")}: a step of a quest of the game's own (quest, task), a group the player joins (with), or a collection slot crossing a value (slot, value)`);
+            }
             break;
           }
           case "go":
@@ -571,7 +615,7 @@ export function planRefs(plan: Plan): PlanRefs {
   const sets = { planets: new Set<string>(), creatures: new Set<string>(), items: new Set<string>(), buffs: new Set<string>(), relics: new Set<string>(), templates: new Set<string>() };
   for (const quest of everyQuest(plan)) {
     for (const step of quest.steps) {
-      if (step.kind === "choice") continue;
+      if (step.kind === "choice" || step.kind === "notice") continue;
       if (step.kind !== "message") sets.planets.add(step.planet);
       if (step.kind === "message" && step.speaker) sets.relics.add(step.speaker);
       if (step.kind === "hunt") sets.creatures.add(step.creature);
@@ -623,6 +667,7 @@ export function stepOutline(step: PlanStep, titles?: ReadonlyMap<string, string>
     });
     return lines;
   }
+  if (step.kind === "notice") return [noticeLine(step)];
   const at = step.kind === "message" ? "" : ` at ${step.place} (${step.planet} ${step.x}, ${step.z})`;
   switch (step.kind) {
     case "message":
@@ -655,6 +700,14 @@ export function stepOutline(step: PlanStep, titles?: ReadonlyMap<string, string>
       return lines;
     }
   }
+}
+
+/** What a notice step waits for, in a sentence. */
+export function noticeLine(step: PlanNotice): string {
+  const then = "The story goes on when the game reports it, never on a guess.";
+  if (step.notice === "task") return `Waits until the game reports step ${step.task} of its own quest ${step.quest} completed for the player. ${then}`;
+  if (step.notice === "group") return `Waits until the game reports the player in a group with ${step.with ? `${step.with}` : "another player"} present (within 100 m). ${then}`;
+  return `Waits until the game reports the player's collection slot ${step.slot} at ${step.value ?? "its top"} or more. ${then}`;
 }
 
 /** The whole plan as an outline a person can read and approve. `titles`: cast entries named in it (#524). */
