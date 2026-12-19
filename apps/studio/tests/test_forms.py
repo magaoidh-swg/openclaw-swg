@@ -762,7 +762,7 @@ async def test_the_writer_opens_another_page_and_fills_its_form_in_one_turn(page
     ]
     text = told[0]["content"][0]["text"]
     assert answered(text).startswith("Opened /lore/new?kind=theme.")
-    assert "[Written by the service: the page open now is Lore" in text
+    assert "[Written by the service: the page open now is Server lore" in text
     # and what the new page holds, from the request, as data after the service's words
     assert blocks(text)[1]["form"]["fields"] == {"title": "(empty)", "summary": "Spice is short.", "text": "(empty)"}
     assert "Your page tools from now on: open_entry, open_page, set_fields." in text
