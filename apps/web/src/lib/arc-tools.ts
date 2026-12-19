@@ -111,7 +111,7 @@ export function arcTools(lists: ArcLists = {}): FormTool[] {
     tool("set_rewards", "Sets what a phase pays everyone who took part in it: the whole list, replacing what it paid. [] for nothing.", ["phase", "rewards"], { phase, rewards: PHASE.rewards }),
     tool(
       "set_arc_plan",
-      "Sets how the arc can end (outcomes, and which of them its last phase gives when it ends on its days, its count or its resource rule), when it runs (schedule) and the resource market it starts from (pattern). Each one given replaces the whole of what the form held for it; one not given is left as it is; name in `clear` what the arc should no longer have.",
+      "Sets how the arc can end (outcomes, and which of them its last phase gives when it ends on its days, its count or its fact of the game), when it runs (schedule) and the resource market it starts from (pattern). Each one given replaces the whole of what the form held for it; one not given is left as it is; name in `clear` what the arc should no longer have.",
       [],
       {
         outcomes: ARC.outcomes,

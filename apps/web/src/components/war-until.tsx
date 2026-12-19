@@ -1,4 +1,4 @@
-// A fact of the game on the war (#499): a side holds a war region, by more than half of its score or by a least share.
+// A fact of the game on the war (#499): a side holds a war region, by more than half of its score or by at least a share.
 // The region is picked from the game's own war score table, by planet, never typed; the service checks it again on
 // save. Used by a phase's until (the arc form) and a theme's (its time). Who holds it is read by the service from the
 // game's score every few minutes; what cannot be read is never taken for true.
@@ -18,7 +18,7 @@ export function WarUntilFields({ label, regions, value, onChange, invalid }: { l
   const here = regionsOf(regions, planet);
   const known = !value.region || regions.some((r) => r.name === value.region);
   return (
-    <>
+    <div className="flex flex-wrap items-center gap-2">
       <Select value={value.side ?? "imperial"} onValueChange={(v) => onChange({ side: v as "imperial" | "rebel" })}>
         <SelectTrigger className="w-32" aria-label={label("side")} aria-invalid={invalid?.("side")}>
           <SelectValue />
@@ -72,6 +72,6 @@ export function WarUntilFields({ label, regions, value, onChange, invalid }: { l
         </SelectContent>
       </Select>
       {!regions.length ? <p className="basis-full text-xs text-muted-foreground">The game&apos;s war score table cannot be read now, so no region can be picked.</p> : null}
-    </>
+    </div>
   );
 }

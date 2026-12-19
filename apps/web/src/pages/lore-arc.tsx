@@ -1102,7 +1102,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
 
 // ---------------------------------------------------------------- how it can end
 
-/** The ways an arc can end, and which one its last phase gives on its count, on time and on its resource rule. */
+/** The ways an arc can end, and which one its last phase gives on its count, on time and on its fact of the game. */
 function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unknown>; phases: ArcPhase[]; onChange: (rest: Record<string, unknown>, phases: ArcPhase[]) => void }) {
   const outcomes: ArcOutcome[] = outcomesOf(rest);
   const last = phases.length - 1;
@@ -1118,7 +1118,7 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
   const rules = [
     ["onCount", lastPhase?.count !== undefined, "its count is reached", "The outcome on its count"],
     ["onTime", lastPhase?.days !== undefined, "its days run out", "The outcome when its days run out"],
-    ["onFact", lastPhase?.until !== undefined, "its resource rule is true", "The outcome on its resource rule"],
+    ["onFact", lastPhase?.until !== undefined, "its fact of the game is true", "The outcome on its fact of the game"],
   ] as const;
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
