@@ -1932,11 +1932,14 @@ own steps stage what it needs. `actor` directs an actor that a scene placed, whi
 placed: it is story work, and a target other than the asker is another player. On Core3 every change the
 Game master can make is a request.
 
-**Gifts.** A quest granted or completed, a badge given, a collection's slot, and the rewards of a
+**Gifts.** A quest granted, completed or signalled, a badge given, a collection's slot, and the rewards of a
 quest the Game master writes (`chronicle action=create` with `rewards` or `then`) are gifts, as a
 `grant` is: the driver's `gives` says so, `askedGifts: never` refuses them in a turn a player asked,
 and each is held to the reward table and the budgets and recorded as given (`givenByTheGame` in
-`drivers/swg-source/gm.ts`; a quest's rewards when it is written).
+`drivers/swg-source/gm.ts`; a quest's rewards when it is written). A signal can finish the quest and
+pay its reward. Like `complete`, it is checked before the bridge call and each successful signal
+counts as one quest in the budgets and on Given, even when the step needs more signals. This also
+applies when the call runs as part of an approved support plan.
 
 The ruleset's three switches say who may ask what:
 

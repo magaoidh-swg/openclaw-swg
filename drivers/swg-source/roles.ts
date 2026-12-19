@@ -454,12 +454,12 @@ const promisesReward = (args: Record<string, unknown>): boolean => (Array.isArra
 
 /**
  * Every way an agent gives a character something by its own call (#323, #510): `true` for what is not earned (credits,
- * items, experience, skills, a buff, a badge, a collection's slot, a quest completed); "earned" for what the game pays
+ * items, experience, skills, a buff, a badge, a collection's slot, a quest completed or signalled); "earned" for what the game pays
  * for something the character will do (a quest of the game granted, a quest written with a reward).
  */
 export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
   if (tool === "grant") return true;
-  if (tool === "quest") return args.action === "complete" ? true : args.action === "grant" ? "earned" : false;
+  if (tool === "quest") return args.action === "grant" ? "earned" : args.action === "complete" || args.action === "signal";
   if (tool === "badge") return args.action === "grant";
   if (tool === "collection") return args.action === "add";
   if (tool === "chronicle") return args.action === "create" && promisesReward(args) ? "earned" : false;

@@ -2039,7 +2039,9 @@ export function createGm(d: GmDeps) {
         const info = await verbs.bridgeInfo(signal).catch(() => undefined);
         if (!info) throw new Refusal("quest action=signal needs bridge 9; the game did not report its bridge version", 4);
         if (!answers(info, "questSignal")) throw new Refusal(`quest action=signal needs bridge ${BRIDGE_ANSWERS_SINCE.questSignal}; the game runs ${bridgeName(info)}: update the game's scripts`, 4);
-        return asyncVerb("quest", { player, action, name, signal: wake }, { tool: "quest", player, detail: `quest signal ${wake} to ${name} for ${player}`, undoable: false }, signal);
+        // A signal can finish the quest and pay its reward, so count the quest as for complete.
+        return givenByTheGame(player, { kind: "quest", name, amount: 1 }, `quest signal ${wake} to ${name}`, () =>
+          asyncVerb("quest", { player, action, name, signal: wake }, { tool: "quest", player, detail: `quest signal ${wake} to ${name} for ${player}`, undoable: false }, signal), signal);
       }
       guardProtected(player, `quest ${action} on ${player}`);
       const detail = `quest ${action} ${name} for ${player}`;

@@ -284,7 +284,7 @@ Examples:
 ```text
 Read and change an online character's ground quests (the quest journal).
 - list: quest names, state=active (default) or completed, optionally only those containing `match` (e.g. legacy).
-- status: whether `name` is active and whether it is complete, and each step of it that waits for a signal: `waits task=<n> signals=<name>(<got>/<needed>)`.
+- status: whether `name` is active and whether it is complete. From GM bridge 9, it also lists each step that waits for a signal: `waits task=<n> signals=<name>(<got>/<needed>)`.
 - grant: start `name` without the acceptance window. The game may refuse (already complete, prerequisites): the refusal carries its result code.
 - complete: finish `name`, which must be active. The quest's own rewards are given and its scripts may start the next quest, as in play.
 - clear: remove `name` from the journal, active or completed, so it can be taken again.

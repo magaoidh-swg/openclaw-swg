@@ -354,7 +354,7 @@ describe("a role's limits, decided from the call alone", () => {
     for (const action of ["heal", "revive", "warp", "unfreeze"]) expect(await planned("player", { player: "kira", action })).toBeUndefined();
     for (const action of ["kill", "freeze", "invulnerable", "vulnerable", "clearbuffs", "revoke_skills"]) expect(await refusal(s, "player", { player: "kira", action }, test)).toContain(`action=${action} is not this role's`);
     expect(await refusal(s, "player", { player: "kira" }, test)).toBe("the support role uses player with action=heal, revive, warp, unfreeze, waypoint, waypoint_remove, waypoints only");
-    for (const action of ["list", "status", "grant", "complete", "clear"]) expect(await planned("quest", { player: "kira", action, name: "x" })).toBeUndefined();
+    for (const action of ["list", "status", "grant", "complete", "clear", "signal"]) expect(await planned("quest", { player: "kira", action, name: "x" })).toBeUndefined();
     expect(await refusal(s, "chronicle", { player: "kira", action: "create" }, test)).toContain("action=status, advance only");
     expect(s.free).toEqual(["tell"]);
   });
@@ -534,6 +534,7 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     for (const [tool, args] of [
       ["quest", { player: "kira", action: "grant", name: "legacy_head_start" }],
       ["quest", { player: "kira", action: "complete", name: "legacy_head_start" }],
+      ["quest", { player: "kira", action: "signal", name: "legacy_head_start", signal_name: "ready" }],
       ["badge", { player: "kira", action: "grant", name: "bdg_exp_tat_krayt_skeleton" }],
       ["collection", { player: "kira", action: "add", name: "col_slot" }],
       ["chronicle", { player: "kira", action: "create", title: "x", rewards: [{ kind: "credits", count: 100 }] }],
@@ -547,7 +548,9 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     // "only what was earned": a quest of the game granted is earned by doing it, one completed by the agent is not
     const earned = under({ forSelf: "everyone", askedGifts: "yes", agentGives: "earned" });
     expect(await refusal(gm, "quest", { player: "kira", action: "grant", name: "legacy_head_start" }, earned, undefined, false, "kira")).toBeUndefined();
-    expect(await refusal(gm, "quest", { player: "kira", action: "complete", name: "legacy_head_start" }, earned, undefined, false, "kira")).toMatch(/gives only what was earned/);
+    for (const action of ["complete", "signal"]) {
+      expect(await refusal(gm, "quest", { player: "kira", action, name: "legacy_head_start" }, earned, undefined, false, "kira")).toMatch(/gives only what was earned/);
+    }
     expect(await refusal(gm, "chronicle", { player: "kira", action: "create", title: "x", rewards: [{ kind: "credits", count: 100 }] }, earned, undefined, false, "kira")).toBeUndefined();
   });
 

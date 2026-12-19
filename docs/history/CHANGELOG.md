@@ -14,7 +14,8 @@ a release gives that heading its version and starts an empty one.
   When its requirement is met, the game completes the step and runs what follows. The bridge refuses the
   signal if the named quest has no step waiting for it or another step also listens for it. The service
   journals the call, guards protected characters, and allows Support to propose it in a ticket plan for
-  approval. The signal has no undo.
+  approval. The signal has no undo. It follows the same gift rules as `complete`, and each successful
+  signal counts as one quest in the budgets and on Given.
 
 - **Storyteller and dungeon sequencer studies** (#399, #401). Documents the scenery template checks, player-owned token rules, immediate effects, and why scene waves use cast and beats. The game map identifies the separate dungeon, cutscene and quest wave systems.
 
