@@ -17,7 +17,7 @@ import { narrowed, webAgentTools } from "../../packages/core/agent-tools-now.ts"
 import { offeredNow, runTool } from "../../packages/core/mcp.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { nearbyPlayers } from "./rehearsal.ts";
-import { OFFICIAL } from "../../packages/core/ruleset.ts";
+import { OFFICIAL, PRESETS } from "../../packages/core/ruleset.ts";
 
 const settings = resolveSettings({ serverContainer: "nge" });
 const base: McpOptions = {
@@ -823,5 +823,92 @@ describe("a rehearsal's roles (#334)", () => {
     expect(nearbyPlayers("WHERE\nplanet: naboo\nNEARBY (within 32 m)\nplayer: Tobin, Smuggler 20, neutral, 9 m\nplayer: mira, Medic 4, rebel, 30 m\nnpc: a guard\n")).toEqual(["tobin", "mira"]);
     expect(nearbyPlayers("WHERE\nNEARBY (within 32 m)\r\nplayers: none\r\n")).toEqual([]);
     expect(nearbyPlayers("WHERE\nplanet: naboo")).toBeUndefined();
+  });
+});
+
+// Bridge 10's tools under each ruleset (#542, #540): an effect is played by the game to every player in range, so one
+// played at a player and one played at a place both touch everyone (the class world: held in a player's turn by the rule
+// for everyone, and, at another player, by the rule for another player too); a turn the game started acts on its own
+// player only, as for every world tool; the list of effects and handback only read.
+describe("bridge 10's effect and handback under each ruleset", () => {
+  const gm = role("gamemaster");
+  const fireworks = { name: "st_ie_fireworks_red" };
+  const under = (preset: keyof typeof PRESETS) => ({
+    testCharacters: () => ["Testa"],
+    rules: async () => ({ ruleset: preset, switches: { ...PRESETS[preset] }, from: "saved" as const }),
+    // mira is an admin of the game: on the team
+    team: async (player: string) => player === "mira",
+  });
+  const decide = async (preset: keyof typeof PRESETS, tool: string, args: Record<string, unknown>, asker?: string | { asker: string; asked: boolean; turn: number }) => (await refusal(gm, tool, args, under(preset), undefined, false, asker)) ?? "allowed";
+
+  it("the list of effects and what the bridge left are reads, under every ruleset, in a turn or not", async () => {
+    for (const preset of ["official", "personal", "testing"] as const) {
+      expect(await decide(preset, "effect", { action: "list" }, "kira")).toBe("allowed");
+      expect(await decide(preset, "effect", {}, "kira")).toBe("allowed");
+      expect(await decide(preset, "handback", { player: "tobin" }, "kira")).toBe("allowed");
+      expect(await decide(preset, "handback", {})).toBe("allowed");
+      expect(changesSomething("handback", { player: "tobin" })).toBe(false);
+      expect(changesSomething("effect", { action: "list" })).toBe(false);
+      expect(changesSomething("effect", { ...fireworks, player: "kira" })).toBe(true);
+    }
+  });
+
+  it("an effect at the player who asked touches everyone near them: held by the rule for everyone in their turn, as one at a place", async () => {
+    const own = { ...fireworks, player: "kira" };
+    for (const preset of ["official", "testing"] as const) {
+      expect(await decide(preset, "effect", own, "kira")).toMatch(/^effect touches everyone, and the rule "What a player may ask that touches everyone" \(The team\) of this server's ruleset \((Official|Testing)\) lets the team alone ask for it, and kira is not on the team/);
+      // a member of the team at herself
+      expect(await decide(preset, "effect", { ...fireworks, player: "mira" }, "mira")).toBe("allowed");
+    }
+    expect(await decide("personal", "effect", own, "kira")).toBe("allowed");
+  });
+
+  it("each caller under each ruleset: a player's turn, a turn the game started, and no turn (a person, the clock)", async () => {
+    const at = { kira: { ...fireworks, player: "kira" }, tobin: { ...fireworks, player: "tobin" }, place: { ...fireworks, planet: "naboo", x: -4890, z: 4100 } };
+    const game = { asker: "kira", asked: false, turn: 7 };
+    const word = (out: string) => (out === "allowed" ? "allowed" : out.startsWith("effect touches everyone") ? "everyone" : / touches another player/.test(out) ? "another" : /started by the game about kira/.test(out) ? "game" : out);
+    const table: Record<string, string> = {};
+    for (const preset of ["official", "personal", "testing"] as const)
+      for (const [where, args] of Object.entries(at))
+        for (const [who, turn] of [["kira", "kira"], ["mira", "mira"], ["game", game], ["none", undefined]] as const) table[`${preset} ${where} ${who}`] = word(await decide(preset, "effect", args, turn));
+    expect(table).toEqual({
+      // Official: everyone and another player held for the team and nobody; the game's own turn acts on its player only
+      "official kira kira": "everyone", "official kira mira": "another", "official kira game": "allowed", "official kira none": "allowed",
+      "official tobin kira": "another", "official tobin mira": "another", "official tobin game": "game", "official tobin none": "allowed",
+      "official place kira": "everyone", "official place mira": "allowed", "official place game": "allowed", "official place none": "allowed",
+      // Personal: everyone may ask for both
+      "personal kira kira": "allowed", "personal kira mira": "allowed", "personal kira game": "allowed", "personal kira none": "allowed",
+      "personal tobin kira": "allowed", "personal tobin mira": "allowed", "personal tobin game": "game", "personal tobin none": "allowed",
+      "personal place kira": "allowed", "personal place mira": "allowed", "personal place game": "allowed", "personal place none": "allowed",
+      // Testing: the team for both
+      "testing kira kira": "everyone", "testing kira mira": "allowed", "testing kira game": "allowed", "testing kira none": "allowed",
+      "testing tobin kira": "another", "testing tobin mira": "allowed", "testing tobin game": "game", "testing tobin none": "allowed",
+      "testing place kira": "everyone", "testing place mira": "allowed", "testing place game": "allowed", "testing place none": "allowed",
+    });
+  });
+
+  it("an effect at another player is held by the rule for another player: Official nobody, Testing the team, Personal everyone", async () => {
+    const other = { ...fireworks, player: "tobin" };
+    expect(await decide("official", "effect", other, "kira")).toBe(
+      'this turn was started by kira, and it acts on kira only: effect for tobin touches another player, and the rule "What a player may ask that touches another player" (Nobody) of this server\'s ruleset (Official) lets nobody ask for it. It is refused, and not kept for approval',
+    );
+    expect(await decide("testing", "effect", other, "kira")).toMatch(/\(The team\) of this server's ruleset \(Testing\) lets the team alone ask for it, and kira is not on the team\. It is refused/);
+    expect(await decide("personal", "effect", other, "kira")).toBe("allowed");
+  });
+
+  it("an effect at a place is held by the rule for everyone: the team alone under Official and Testing, everyone under Personal; a person's or the clock's call is no request", async () => {
+    const place = { ...fireworks, planet: "naboo", x: -4890, z: 4100 };
+    for (const preset of ["official", "testing"] as const) {
+      expect(await decide(preset, "effect", place, "kira")).toMatch(/^effect touches everyone, and the rule "What a player may ask that touches everyone" \(The team\) of this server's ruleset \((Official|Testing)\) lets the team alone ask for it, and kira is not on the team/);
+      expect(await decide(preset, "effect", place, "mira")).toBe("allowed");
+    }
+    expect(await decide("personal", "effect", place, "kira")).toBe("allowed");
+    for (const preset of ["official", "personal", "testing"] as const) expect(await decide(preset, "effect", place)).toBe("allowed");
+  });
+
+  it("Support plays no effect outside a ticket's plan, and QA only at a test character", async () => {
+    expect(await refusal(role("support"), "effect", { ...fireworks, player: "kira" }, under("personal"))).toMatch(/^the support role changes the game only through a ticket/);
+    expect(await refusal(role("qa"), "effect", { ...fireworks, player: "kira" }, under("personal"))).toMatch(/^the qa role changes test characters only: kira is not on the test list/);
+    expect(await refusal(role("qa"), "effect", { ...fireworks, player: "testa" }, under("personal"))).toBeUndefined();
   });
 });

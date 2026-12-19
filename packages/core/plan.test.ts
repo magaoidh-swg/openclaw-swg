@@ -173,7 +173,7 @@ describe("a playable story", () => {
       'quest 1 step 4 beat 2: "men" has not entered yet: it enters as an ambush, so put its line after the {ambush: "men"} beat',
       "quest 1 step 4 beat 3 ambush: the id of a cast group that enters as an ambush",
       "quest 1 step 4 beat 4 emote: one of laugh, nod, shake_head, shrug, bow, wave, point (say anything else with narrate)",
-      "quest 1 step 5 kind must be one of message, go, hunt, find, scene, choice",
+      "quest 1 step 5 kind must be one of message, go, hunt, find, scene, choice, notice",
       "quest 1 reward 1 kind must be one of static_item, credits, xp, buff",
       "quest 1 reward 2 count (the amount): a whole number from 1 to 2000000000",
     ]);

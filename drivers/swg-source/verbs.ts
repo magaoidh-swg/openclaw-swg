@@ -39,7 +39,7 @@ import {
   type JournalEntry,
   forGameChat,
 } from "./bridge.js";
-import { answers, asksOk, BRIDGE_ANSWERS_SINCE, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingAnswer, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_REQUIRED, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, interestCap, lacking, missingAnswer, missingVerb, parseHello, requiredSentence, reservedWarnings, speaksRequired, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
@@ -59,6 +59,11 @@ export interface VerbDeps {
   pump?: (signal?: AbortSignal) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   store: () => Promise<Store>;
+  /**
+   * Whether the game master is off in the game now (lease.ts `isOff`: switched off, stopping, or the switch unreadable):
+   * nothing the switch-off gave back is set again then. Unset: never off.
+   */
+  leaseOff?: () => Promise<boolean>;
   resultWaitMs: number;
   /** The journal of gm.ts: add an entry, and read them. */
   record: (entry: JournalEntry) => JournalEntry;
@@ -140,6 +145,8 @@ const SWAP_TRIES = 16;
 const ANSWER_EARLY_MS = 5_000;
 const LOGIN_KEPT = "login:kept";
 const LOGIN_ARC = "login:arc";
+/** The message this service had set when the game master was switched off in the game: set again when it is switched on. */
+const LOGIN_GIVEN_BACK = "login:given-back";
 export const ASK_WAIT_DEFAULT_S = 20;
 export const ASK_WAIT_MAX_S = 50;
 
@@ -308,7 +315,7 @@ export function createVerbs(d: VerbDeps) {
     if (kind === "ok") {
       // an older bridge refuses the kind: never sent to find out
       const info = await bridgeInfo(signal);
-      if (info && !asksOk(info)) throw new Refusal(`a message with an OK button needs bridge ${BRIDGE_ANSWERS_SINCE.askOk}; the game runs ${bridgeName(info)}: update the game's scripts`, 4);
+      if (info && !asksOk(info)) throw new Refusal(speaksRequired(info) ? `a message with an OK button needs bridge ${BRIDGE_ANSWERS_SINCE.askOk}; the game runs ${bridgeName(info)}: update the game's scripts` : requiredSentence(info), 4);
     }
     const reply = await d.bridge("ask", { player, ask: id, kind, title: forGameChat(title), text: forGameChat(text), choices: choices?.map(forGameChat).join("|") }, signal);
     if (!reply.ok) throw new Refusal(`the bridge refused ask: ${reply.text || "no reason given"}`, 4);
@@ -717,6 +724,18 @@ export function createVerbs(d: VerbDeps) {
    */
   async function syncLogin(signal?: AbortSignal): Promise<string | undefined> {
     try {
+      // switched off in the game: the message given back stays given back
+      if (await d.leaseOff?.().catch(() => true)) return undefined;
+      // switched on again: a message a person or an agent had set by hand is set again (the arc's comes back below)
+      const back = await (await d.store()).kvGet(LOGIN_GIVEN_BACK);
+      if (back) {
+        await (await d.store()).kvSet(LOGIN_GIVEN_BACK, "");
+        const was = JSON.parse(back) as LoginKept;
+        if (!was.source.startsWith("arc:") && !(await kept()) && (await has("motd", signal)) === true) {
+          await asService(() => setLogin(was.text, was.source, signal));
+          return `the login message set by hand before the game master was switched off is set again: ${was.text}`;
+        }
+      }
       const on = await arcSwitch();
       const mine = await kept();
       const ours = mine?.source.startsWith("arc:") === true;
@@ -735,6 +754,22 @@ export function createVerbs(d: VerbDeps) {
     } catch (e) {
       console.error(`[swg-gamemaster] the login message could not be brought in line: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
+    }
+  }
+
+  /**
+   * The game master switched off in the game (#539, the protocol's off contract): the login message this service set is
+   * cleared, and kept to be set again when it is switched on. Answers what was done, or why it could not be.
+   */
+  async function giveBackLogin(signal?: AbortSignal): Promise<{ done?: string; notDone?: string }> {
+    const mine = await kept();
+    if (!mine) return {};
+    try {
+      await (await d.store()).kvSet(LOGIN_GIVEN_BACK, JSON.stringify(mine));
+      await asService(() => clearLogin(signal));
+      return { done: `the login message this service set ("${mine.text.length > 60 ? `${mine.text.slice(0, 60)}…` : mine.text}") is cleared; it is set again when the game master is switched on` };
+    } catch (e) {
+      return { notDone: `the login message this service set could not be cleared: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
 
@@ -813,15 +848,39 @@ export function createVerbs(d: VerbDeps) {
 
   return {
     bridgeInfo,
-    /** One line about the bridge for `status`. */
+    /** One line about the bridge for `status`, and a warning line for each name the game does not reserve (#538). */
     async bridgeStatus(signal?: AbortSignal): Promise<string> {
       const info = await bridgeInfo(signal);
-      return info ? bridgeSummary(info) : "unknown (the game does not answer)";
+      return info ? [bridgeSummary(info), ...reservedWarnings(info).map((w) => `warning: ${w}`)].join("\n  ") : "unknown (the game does not answer)";
     },
     /** The bridge for the Now page: what it is, and what this service uses that it lacks. Undefined while the game is not up. */
     async bridgeView(
       signal?: AbortSignal,
-    ): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; detached: boolean; builder?: boolean; builderCredits?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
+    ): Promise<
+      | {
+          text: string;
+          bridge: number;
+          hello: boolean;
+          protocol: number;
+          eval?: boolean;
+          detached: boolean;
+          builder?: boolean;
+          builderCredits?: boolean;
+          verbs: string[];
+          lacks: Array<{ verb: string; since: number; use: string }>;
+          /** The bridge this service speaks, and whether the game runs it (bridge 10). */
+          required: number;
+          speaks: boolean;
+          /** bridge 10's hello: the lease of the game server that answered, the interests a character keeps, the reserved names. */
+          lease?: boolean;
+          leaseLeft?: number;
+          interestCap?: number;
+          reserved?: { gm: boolean; support: boolean };
+          /** Plain sentences of what is wrong and what to do: an older bridge, a name the game does not reserve (#538). */
+          warnings: string[];
+        }
+      | undefined
+    > {
       const info = await bridgeInfo(signal).catch(() => undefined);
       return info
         ? {
@@ -836,6 +895,13 @@ export function createVerbs(d: VerbDeps) {
             ...(info.builderCredits !== undefined ? { builderCredits: info.builderCredits } : {}),
             verbs: info.verbs,
             lacks: lacking(info),
+            required: BRIDGE_REQUIRED,
+            speaks: speaksRequired(info),
+            ...(info.lease !== undefined ? { lease: info.lease } : {}),
+            ...(info.leaseLeft !== undefined ? { leaseLeft: info.leaseLeft } : {}),
+            ...(info.interestCap !== undefined ? { interestCap: interestCap(info) } : {}),
+            ...(info.reserved ? { reserved: info.reserved } : {}),
+            warnings: [...(speaksRequired(info) ? [] : [`${requiredSentence(info).replace(/^t/, "T")}.`]), ...reservedWarnings(info)],
           }
         : undefined;
     },
@@ -860,6 +926,7 @@ export function createVerbs(d: VerbDeps) {
     loginView,
     setLoginArc,
     syncLogin,
+    giveBackLogin,
     mapAdd,
     mapRemove,
     mapKeep,

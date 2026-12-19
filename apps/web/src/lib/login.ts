@@ -42,6 +42,56 @@ export function bridgeWords(bridge: { text: string; bridge?: number; hello?: boo
   return { text: head, lacks, ...(lacks.length ? { needs: Math.max(...bridge.lacks.map((l) => l.since)) } : {}), ...(scripts ? { scripts } : {}) };
 }
 
+/** The lease as the service holds it (bridge 10, #539): see LeaseView in api.ts. Kept here without React, so it is tested as it is. */
+export interface LeaseWordsIn {
+  on: boolean;
+  off?: { why: string; by: string; at: string };
+  note?: string;
+  /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
+  unreadable?: string;
+  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
+}
+
+/**
+ * The bridge's lease in words (#539), for Home's Server card and the Setup page: a head line, its tone, and a line for
+ * each game server process. Undefined when the service said nothing (no game, an older service).
+ */
+export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.now()): { level: "on" | "off" | "partial" | "none"; head: string; lines: string[] } | undefined {
+  if (!lease) return undefined;
+  const lines = lease.processes.map((p) => {
+    const age = Math.max(0, Math.round((now - Date.parse(p.at)) / 1000));
+    if (p.state === "leased") return `${p.scene} (process ${p.pid}): leased, ${Math.max(0, (p.left ?? 0) - age)} s left`;
+    if (p.state === "off") return `${p.scene} (process ${p.pid}): no lease, switched off`;
+    if (p.state === "refused") return `${p.scene} (process ${p.pid}): not leased, the game refused: ${p.why ?? "no reason given"}`;
+    return `${p.scene} (process ${p.pid}): not leased, no answer (${p.why ?? "it may be starting"}); tried again within a minute`;
+  });
+  if (lease.unreadable) return { level: "off", head: lease.unreadable, lines };
+  if (!lease.on) {
+    const off = lease.off;
+    return {
+      level: "off",
+      head: `The game master is switched off in the game${off ? ` (${off.why}; by ${off.by === "operator" ? "a person" : off.by}, ${off.at.slice(0, 16).replace("T", " ")})` : ""}: it holds no lease, so the game observes no player, refuses what the game master would place, and removes what it placed. Switch it on again on the Setup page`,
+      lines,
+    };
+  }
+  if (lease.note) return { level: "none", head: lease.note, lines };
+  if (!lease.processes.length) return { level: "none", head: "No game server has been leased yet: it is tried every minute", lines };
+  const without = lease.processes.filter((p) => p.state !== "leased").length;
+  if (!without) return { level: "on", head: `The game master holds its lease on every game server (${lease.processes.length}): renewed every 5 minutes for 15`, lines };
+  return {
+    level: "partial",
+    head: `${without} of ${lease.processes.length} game servers hold no lease from this service: there the game observes no player and refuses what the game master places, until the next renewal takes`,
+    lines,
+  };
+}
+
+export const LEASE_TONE: Record<"on" | "off" | "partial" | "none", string> = {
+  on: "text-muted-foreground",
+  off: "rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-300",
+  partial: "text-amber-600 dark:text-amber-400",
+  none: "text-amber-600 dark:text-amber-400",
+};
+
 /** The bridge that takes a template's scripts off what the game master places (the protocol's version table). */
 export const DETACHING_BRIDGE = 7;
 

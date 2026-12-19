@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { asPerson } from "../../packages/core/approvals.ts";
-import { BRIDGE_ANSWERS_SINCE } from "./hello.ts";
+import { helloTen } from "./hello.fixture.ts";
 import { createServer, type NgeSettings } from "./server.ts";
 import { BODY_FIRST_LINE, evalSource, JAVAC_SH, PRUNE_SH, WRITE_SH } from "./eval.ts";
 import { loadJournal } from "./gm.ts";
@@ -109,7 +109,10 @@ function boot(
           if (!m) return { code: 0, stdout: "" };
           const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
           const call = { method: m[1] ?? "", params };
-          calls.push(call);
+          // the bridge this service speaks; not one of the calls a test counts
+          if (call.method === "hello") return { code: 0, stdout: `${helloTen(params.id)}\n` };
+          // the ping that asks whether the game is up before its hello: answered by the script, not counted either
+          if (call.method !== "ping") calls.push(call);
           const out = script(call);
           if (out.result) {
             const objects = out.result.objects;
@@ -206,7 +209,7 @@ describe("bridge calls", () => {
     expect(text).toContain("objects=9001,9002");
     expect(text).toContain(`undo id=${id}`);
     // The console line travels as one argument, never through the shell.
-    const exec = engine.execs.find((e) => e.cmd[2]?.includes("ServerConsole"));
+    const exec = engine.execs.find((e) => e.cmd[2]?.includes("ServerConsole") && e.cmd[5]?.includes(" grant "));
     expect(exec?.cmd[5]).toMatch(/^game any runScript gm\.gm_bridge grant id=/);
     expect(exec?.cmd[2]).not.toContain("runScript");
     expect(await server.gm.history(10)).toMatch(new RegExp(`${id} grant ok player=kira .* objects=9001,9002 \\(undoable\\)`));
@@ -308,10 +311,7 @@ describe("inspect and quests", () => {
     const refusal = "not sent: signal cb_pointer_sinis would also wake another_quest task 1 (the game wakes every step that waits for it)";
     let result = { ok: true, detail: "sent signal cb_pointer_sinis to quest corellia_cb_1_pointer task 0 (before: cb_pointer_sinis(0/2)); one signal counted: read status" };
     const { server, calls } = await boot({
-      script: (c) =>
-        c.method === "hello"
-          ? { reply: `OK ${c.params.id} protocol=2 bridge=${BRIDGE_ANSWERS_SINCE.questSignal} verbs=hello,quest eval=0` }
-          : { reply: `OK ${c.params.id} accepted`, result },
+      script: (c) => ({ reply: `OK ${c.params.id} accepted`, result }),
     });
     const quests = () => calls.filter((c) => c.method === "quest");
     await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer" })).rejects.toThrow(/needs signal_name/);

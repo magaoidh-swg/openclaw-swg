@@ -60,7 +60,19 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   lair: 5,
   // the countdown bar closed before its end (issue #396; swgsource-dsrc pull request 27)
   timer_close: 9,
+  // the service's lease on each game server: without it the game observes no player and keeps nothing the bridge placed
+  // (issues #539, #540; swgsource-dsrc pull request 31)
+  lease: 10,
+  // notice one fact about a player once: a step of a stock quest, a group joined, a collection slot crossed (issues #556, #558)
+  interest: 10,
+  // an immediate effect of the game's storyteller table, at a place or at a player (issue #542)
+  effect: 10,
+  // what the bridge left that the game keeps, read only (issue #540)
+  handback: 10,
 };
+
+/** The bridge this service needs (docs/design/gm-bridge-protocol.md, section 6): it speaks bridge 10 and no older one. */
+export const BRIDGE_REQUIRED = 10;
 
 /**
  * What a verb's reply gained after the verb came, with the version of the scripts that first answers it. The
@@ -90,6 +102,12 @@ export const BRIDGE_ANSWERS_SINCE = {
   // news set takes ttl (required) and the edition ends by itself on the game's own clock; news action=get says what a
   // planet holds (issue #394; swgsource-dsrc pull request 27). The service sends the news only to such a game
   newsEnds: 9,
+  // actor do=react takes only (the one character a reaction may act on), then=attack needs it, and an actor writes a
+  // scene event of kind held (issue #549; swgsource-dsrc pull request 31)
+  reactOnly: 10,
+  // hello says lease= leaseLeft= interestCap= reserved= (issue #538); world place, lair place, scene, prop and spawn need
+  // the lease, and a NewsNet terminal calls out a stamped headline (issue #395)
+  helloLease: 10,
 } as const;
 
 /** Whether this game's bridge gives that later answer. */
@@ -111,6 +129,10 @@ export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
   weather: "a planet's weather held as a world change",
   lair: "a lair, the game's own hunting ground, held as a world change",
   timer_close: "the countdown bar (narrate how=timer and how=timer_close)",
+  lease: "the lease that keeps the game observing players and keeping what the game master placed",
+  interest: "a story step that waits for something the game notices (a quest step, a group, a collection)",
+  effect: "an effect from the game's storyteller table, at a place or at a player",
+  handback: "the list of what the bridge left that the game keeps (handback)",
 };
 
 export interface BridgeInfo {
@@ -134,6 +156,15 @@ export interface BridgeInfo {
    */
   builder?: boolean;
   builderCredits?: boolean;
+  /**
+   * Bridge 10 (issue #538): the lease on the game server that answered (`lease=`, `leaseLeft=` seconds), the most interests
+   * a character keeps (`interestCap=`), and whether the game refuses each of the two names players tell as a character's
+   * name (`reserved=gm:<0|1>,support:<0|1>`). Undefined when the game did not say.
+   */
+  lease?: boolean;
+  leaseLeft?: number;
+  interestCap?: number;
+  reserved?: { gm: boolean; support: boolean };
   /** The bridge can validate and roll a direct loot grant. */
   lootGrant?: boolean;
   /** The game can complete a perform relic from a bridge-written Chronicle. */
@@ -162,6 +193,10 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const flag = (v: string | undefined) => (v === "1" || v === "0" ? v === "1" : undefined);
   const builder = flag(field("builder"));
   const builderCredits = flag(field("builderCredits"));
+  const lease = flag(field("lease"));
+  const leaseLeft = Number(field("leaseLeft"));
+  const interestCap = Number(field("interestCap"));
+  const reserved = /^gm:([01]),support:([01])$/.exec(field("reserved") ?? "");
   const lootGrant = flag(field("lootGrant"));
   const chroniclePerform = flag(field("chroniclePerform"));
   return {
@@ -175,10 +210,42 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     ...(detached === "1" || detached === "0" ? { detached: detached === "1" } : {}),
     ...(builder !== undefined ? { builder } : {}),
     ...(builderCredits !== undefined ? { builderCredits } : {}),
+    ...(lease !== undefined ? { lease } : {}),
+    ...(field("leaseLeft") !== undefined && Number.isInteger(leaseLeft) && leaseLeft >= 0 ? { leaseLeft } : {}),
+    ...(field("interestCap") !== undefined && Number.isInteger(interestCap) && interestCap > 0 ? { interestCap } : {}),
+    ...(reserved ? { reserved: { gm: reserved[1] === "1", support: reserved[2] === "1" } } : {}),
     ...(lootGrant !== undefined ? { lootGrant } : {}),
     ...(chroniclePerform !== undefined ? { chroniclePerform } : {}),
   };
 }
+
+/** The most interests a character keeps, as the game says (8 when it did not say). */
+export const interestCap = (info: BridgeInfo | undefined): number => info?.interestCap ?? 8;
+
+/**
+ * What the game does not reserve that it should (issue #538), one plain sentence each: a name players /tell to reach an
+ * agent here that a player could take as a character's name, and so receive what is meant for the game master. The game's
+ * bridge reserves `gm` and `support` (datatables/name/reserved.tab); `reserved=…:0` means its edit to that table is not in
+ * the running game. Nothing when the game did not say (a bridge older than 10).
+ */
+export function reservedWarnings(info: BridgeInfo | undefined): string[] {
+  if (!info?.reserved) return [];
+  const out: string[] = [];
+  for (const name of ["gm", "support"] as const) {
+    if (info.reserved[name]) continue;
+    out.push(
+      `The game does not reserve the name "${name}": a player can make a character called ${name[0]?.toUpperCase()}${name.slice(1)} and read the tells players send to that name. Install the bridge's edit of datatables/name/reserved.tab (the bridge's release, install.sh), rebuild the game's tables and restart the game, with nobody online.`,
+    );
+  }
+  return out;
+}
+
+/** Whether this game's bridge is the one this service speaks (bridge 10): an older one is told to update, never driven half-way. */
+export const speaksRequired = (info: BridgeInfo | undefined): boolean => !!info?.hello && info.bridge >= BRIDGE_REQUIRED;
+
+/** The sentence for a game whose bridge is older than the one this service speaks. */
+export const requiredSentence = (info: BridgeInfo): string =>
+  `this service speaks GM bridge ${BRIDGE_REQUIRED}; the game runs ${bridgeName(info)}: install the bridge release gm-bridge-${BRIDGE_REQUIRED}, compile, and restart the game`;
 
 /**
  * Whether this game takes its template's scripts off what world (kind object) and prop create: what its hello says,
@@ -206,10 +273,13 @@ export const hasVerb = (info: BridgeInfo, verb: BridgeMethod): boolean => info.v
 export const bridgeName = (info: BridgeInfo): string => (info.hello ? `bridge ${info.bridge}` : "bridge 0 (no hello)");
 
 /**
- * Why a call that needs `verb` is not made on this game, in one sentence that names both versions:
- * "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts".
+ * Why a call that needs `verb` is not made on this game, in one sentence that names both versions. A game older than
+ * the bridge this service speaks gets the one sentence of requiredSentence, whatever the verb; a game on it that still
+ * lacks the verb was built from changed scripts: "this needs the bridge verb ... ; the game runs bridge 10: update the
+ * game's scripts".
  */
 export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
+  if (!speaksRequired(info)) return requiredSentence(info);
   const since = BRIDGE_SINCE[verb];
   // A bridge that says it is new enough and still lacks the verb was built from changed scripts: say which verb.
   const what = info.bridge >= since ? `this needs the bridge verb "${verb}" (in bridge ${since} and later)` : `this needs bridge ${since}`;
@@ -217,11 +287,12 @@ export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
 }
 
 /**
- * Why a call that needs a later answer of a verb is not made on this game, in one sentence that names both versions:
- * "narrate how=timer needs bridge 9; the game runs bridge 8: update the game's scripts". The call is never sent to
- * find out: an older bridge refuses it with words of its own, or does something else.
+ * Why a call that needs a later answer of a verb is not made on this game, in one sentence that names both versions
+ * (requiredSentence for a game older than the bridge this service speaks). The call is never sent to find out: an
+ * older bridge refuses it with words of its own, or does something else.
  */
 export function missingAnswer(call: string, what: keyof typeof BRIDGE_ANSWERS_SINCE, info: BridgeInfo): string {
+  if (!speaksRequired(info)) return requiredSentence(info);
   return `${call} needs bridge ${BRIDGE_ANSWERS_SINCE[what]}; the game runs ${bridgeName(info)}: update the game's scripts`;
 }
 
@@ -272,6 +343,7 @@ export function bridgeCheck(info: BridgeInfo | undefined): { ok: boolean; lines:
   if (!protocolOk) lines.push(`the game speaks protocol ${info.protocol}; this service speaks ${PROTOCOL_SPOKEN}: install the bridge release that matches this service`);
   for (const l of lacks) lines.push(`missing: ${l.verb} (GM bridge ${l.since}): ${l.use}`);
   const ok = info.hello && protocolOk && !lacks.length && info.bridge >= BRIDGE_NEWEST;
+  for (const w of reservedWarnings(info)) lines.push(`warning: ${w}`);
   if (ok) lines.push("ok: the game has everything this service uses");
   else if (protocolOk) lines.push(`not complete: install GM bridge ${BRIDGE_NEWEST} (the release gm-bridge-${BRIDGE_NEWEST}), compile, and restart the game`);
   return { ok, lines };

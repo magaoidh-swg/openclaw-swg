@@ -168,6 +168,22 @@ export const TOOL_DOCS: ToolDocs = {
     when: "To see what a character carries: to check a grant arrived, to find an object's id, or to answer \"did I lose my item\". Read-only.",
     examples: [{ ask: "What is in kira's inventory?", args: { player: "kira" } }],
   },
+  effect: {
+    when: "For a moment a player should see happen, with nothing left behind: an explosion where a story's bomb goes off, an artillery strike on a camp an arc's phase names, smoke where a ship came down. The names are the game's own (action=list).",
+    examples: [
+      { ask: "Which effects can the game play?", args: { action: "list" } },
+      { ask: "An explosion beside kira as the bomb goes off.", args: { action: "play", name: "st_ie_explosion_01", player: "kira" } },
+      { ask: "An artillery strike on the camp outside Anchorhead, for everyone within 120 m.", args: { action: "play", name: "st_ie_artillery_strike_01_01", planet: "tatooine", x: 60, z: -5340, range: 120 } },
+    ],
+  },
+  handback: {
+    when: "After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only.",
+    examples: [
+      { ask: "Did the bridge leave anything server-wide?", args: {} },
+      { ask: "What did the bridge leave on kira?", args: { player: "kira" } },
+      { ask: "The next page of kira's inventory.", args: { player: "kira", from: 1000 } },
+    ],
+  },
   lots: {
     when: "When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed.",
     examples: [
