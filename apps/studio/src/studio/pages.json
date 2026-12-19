@@ -111,6 +111,11 @@
     "group": "Team",
     "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons."
   },
+  "/agents/external": {
+    "name": "External agents",
+    "group": "Team",
+    "about": "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent."
+  },
   "/rules": {
     "name": "Rules",
     "group": "Team",

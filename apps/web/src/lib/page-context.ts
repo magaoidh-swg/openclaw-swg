@@ -63,6 +63,7 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/lore/:id": { of: "/lore", shows: ["list", "form"], entry: "lore entry", tools: LORE_TOOLS },
   "/roadmap": { shows: ["list"] },
   "/agents": { shows: ["list"] },
+  "/agents/external": { shows: ["list"] },
   "/rules": { shows: ["list"] },
   "/activity": { shows: ["list"] },
   "/tells": { shows: ["list"] },
