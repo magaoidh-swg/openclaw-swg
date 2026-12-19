@@ -10,7 +10,10 @@ part of it on. The blue frog of `grant kind=frog` is the same terminal, in an in
 Bridges up to 6 keep those scripts on what `world` and `prop` create. Bridge 7 detaches them
 (`detachAllScripts`) right after `createObject`, unless the call says `scripts=keep`; characters,
 lairs and gifts keep theirs. The detach cannot undo everything: the scripts' `OnAttach` and
-`OnInitialize` have already run inside `createObject`, and the detach runs their `OnDetach`.
+`OnInitialize` have already run inside `createObject`, and the detach runs their `OnDetach`. Bridge 10
+(issue #566, the only bridge the service speaks) refuses such a template instead, unless the call
+says `scripts=keep`: it creates the object, finds scripts and destroys it again, so the scripts have
+run then too (`hello` answers `scripted=refuse`).
 
 **How it was found.** Read, not tried: a working terminal is never placed to see it work.
 
@@ -50,12 +53,16 @@ lairs and gifts keep theirs. The detach cannot undo everything: the scripts' `On
   be read, nothing is placed. A terminal is not given either, nor the blue frog. This is the first
   lock, on every bridge.
 - The path alone says nothing: a bank terminal is under `object/tangible/` like a crate.
-- On bridge 7 the detach is the second lock. The service sends `scripts=keep` only for the
-  developer's mode and only for a template it read to do something (`keepsScripts` in
-  `packages/core/world.ts`), and keeps that choice with the world change. The Now page says which
-  lock the game has (`detached=` of `hello`).
+- On bridge 10 the game's refusal is the second lock. The service reads the template's scripts
+  before it sends (`scriptsFor` in `packages/core/world.ts`): none, and nothing is added; scripts
+  that only make it what it is (a container, a sign), and it sends `scripts=keep` for anyone; any
+  other template only from the developer's mode, with `scripts=keep`, and for every other caller it
+  is refused before anything is sent, since the game would run its scripts before refusing it. The
+  choice is made again at each placement, not stored with the world change.
 - What `OnInitialize` did stays: a `prop` of a template with `planet_map.map_loc` that `gm_prop`
   destroys could leave its entry on the map until the game restarts. Such templates are working and
   refused outside the developer's mode, so this is a gap only behind the first lock.
-- Whether a container's "Open" still works without `item.container.base.base_container` is
-  *unverified*: the test is the default crate as a prop for a test character on a bridge 7 game.
+- The default crate keeps its scripts on bridge 10 (`scripts=keep`), so its "Open" is the game's.
+  That `gm.gm_prop` works beside `item.container.base.base_container` and
+  `item.container.loot_crate_opened` is *unverified*: the test is the default crate as a prop for a
+  test character on a bridge 10 game.

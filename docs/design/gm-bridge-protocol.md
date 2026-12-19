@@ -684,10 +684,14 @@ note](../knowledge/a-placed-object-works-as-its-template-says.md)) and its scrip
 therefore the first lock, and this refusal the second. `prop` attaches `gm.gm_prop` only to an
 object that passed.
 
-The service sends `scripts=keep` only for a call of the developer's mode, and only for a template
-it read to do something (not scenery, a container or a sign); it keeps that choice with the world
-change, so the object is placed the same way after a restart. `hello` answers `scripted=refuse`
-from bridge 10, and no longer `detached=1`.
+The service decides `scripts=keep` from the template's script list, read before anything is sent:
+a template with no scripts is sent without it; one whose scripts only make it what it is (a
+container, a sign) is sent with it for any caller, since refusing it would refuse the default prop
+crate; any other template is sent with it only for a call of the developer's mode (which may also
+place a template the service cannot read), and for every other caller it is refused, in the
+service's own words, before anything reaches the game. A world change does not store the choice:
+it is decided again from the template each time the change is placed, after a restart too.
+`hello` answers `scripted=refuse` from bridge 10, and no longer `detached=1`.
 
 `gcw` adds points with the engine's own `adjustGcwImperialScore` / `adjustGcwRebelScore`. The
 percentile in the reply is the one before the game's next recalculation. There is no undo in the
@@ -1468,7 +1472,9 @@ whose perform task is open leaves that task to the game's own handlers, which ne
   nothing.
 
 Each job of handback mode writes one **`handback` event** when it ends, whatever the lease (it
-records a removal, not an observation), with the same detail as a request's result:
+records a removal, not an observation), with the same detail as a request's result. A job that a
+newer clean of the same character took over writes nothing (only a request's job answers
+`stopped: a newer clean …`): the newer job's event is the one that counts.
 
 ```json
 {"ts":"…","type":"handback","id":"<id of the clean, or ->","player":"<Name>","oid":"<oid>","how":"planet|login","ok":true,"detail":"handback <Name> cleaned: items=… looked=… checked=… kept=… left=none observer=detached"}
@@ -1551,8 +1557,24 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
 - **An effect touches everyone.** `effect` is classed as a change for every player who sees it,
   at a player as at a place, in every turn.
 - **`handback` says "nothing is left" only for a whole read** (`from=0`, `more=0`); a page says
-  what it read, and that the rest is not read. After a `clean` it reads the clean's own `then=`
-  on every page, since the character has no observer to answer a second read.
+  what it read, and that the rest is not read. After a clean that detached the observer, a read of
+  that character is answered from the clean's own result until the character's next login, since
+  the character has no observer to answer it.
+- **A clean is the operator's.** The agents' `handback` tool only reads. A clean of a character,
+  handback mode (`action=clean` without a player, sent to each game server that holds a planet)
+  and `action=resume` are sent only from the web application's Setup page, where the bridge's
+  other operator acts are, with the web application's actions turned on. A clean's result is
+  waited for once (at least a minute); a lost result is never sent again by time: the operator
+  reads, then cleans again. After a mode change the service reads `hello` again, so the overview
+  shows the mode the game answered.
+- **What a placed creature pays is held like a gift.** `loot=stock` is a gift (refused where the
+  rule profile refuses gifts, as under Official); while the ruleset holds caps, a `spawn` or
+  `scene` counts each creature's experience at the bound of the game's table (`stat_balance`, the
+  higher of the creature's and the player's level, the server's experience rate) and its stock
+  loot at the table's top (3 items, 160,000 credits) against the budgets, and stock loot waits for
+  a person, since what the game adds at a death has no bound. What the result's `stock=` says was
+  attached is recorded as given. A `world kind=npc` or `lair` with `loot=stock` waits for a
+  person: its creatures come back after every kill.
 - **The NewsNet edition is sent again when its `stamp` changes**, even with the same words.
 
 ### `eval`

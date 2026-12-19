@@ -523,6 +523,11 @@ export interface WebOptions {
   bridgeLease?: { view: () => Promise<unknown>; set?: (on: boolean, why: string | undefined) => Promise<unknown> };
   /** What the GM bridge left in the game (#540): server-wide, or on one online character a page at a time. Read only. Unset: no bridge. */
   handback?: (player: string | undefined, from: number | undefined) => Promise<unknown>;
+  /**
+   * The operator's handback acts (GM bridge 10, #566; SWG_MCP_WEB_ACTIONS): `clean` without a player puts every game
+   * server in handback mode, `resume` ends it, `clean` with a player cleans that character. Never an agent's tool.
+   */
+  handbackAct?: (action: "clean" | "resume", player: string | undefined) => Promise<unknown>;
   now?: () => number;
 }
 
@@ -852,6 +857,19 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     // The game master switched on or off in the game (#539): the bridge's lease given up on every game server, or taken again.
+    if (path === "/api/handback" && req.method === "POST") {
+      if (!o.handback) return json(res, 404, { error: "this server has no GM bridge" });
+      if (!o.handbackAct) return json(res, 403, { error: "this server does not let the web application change the game (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (body.action !== "clean" && body.action !== "resume") return json(res, 400, { error: "action: clean (handback mode on every game server, or one character with player) or resume (handback mode off)" });
+      const player = body.player === undefined || body.player === null || body.player === "" ? undefined : typeof body.player === "string" && /^[A-Za-z][A-Za-z'-]{1,39}$/.test(body.player.trim()) ? body.player.trim().toLowerCase() : null;
+      if (player === null) return json(res, 400, { error: "player: a character's first name" });
+      try {
+        return json(res, 200, await o.handbackAct(body.action, player));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
     if (path === "/api/lease" && req.method === "POST") {
       if (!o.bridgeLease) return json(res, 404, { error: "this server has no GM bridge to lease" });
       if (!o.bridgeLease.set) return json(res, 403, { error: "this server does not let the web application change the game (SWG_MCP_WEB_ACTIONS)" });
@@ -2138,7 +2156,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const from = rawFrom === null || rawFrom === "" ? undefined : Number(rawFrom);
       if (from !== undefined && (!Number.isInteger(from) || from < 0 || from > 1_000_000)) return json(res, 400, { error: "from: a whole number from 0, as the last page said" });
       try {
-        return json(res, 200, await o.handback(player?.toLowerCase(), from));
+        return json(res, 200, { ...((await o.handback(player?.toLowerCase(), from)) as object), actions: o.handbackAct !== undefined });
       } catch (e) {
         return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
       }

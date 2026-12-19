@@ -5,9 +5,13 @@
  *   column), played once at a place or at a player for the players near it. The names are the game's: the rows of its
  *   storyteller table whose type is immediate_effect (`st_ie_...`), read from the game's data as the catalog reads it,
  *   never a list written here. Nothing stays in the world: the effect plays and is gone.
- * - `handback` (#540): what the bridge left behind, read only, so that its removal can be checked. Server-wide: whether
- *   the login message the bridge sets is there. For one character: the bridge's scripts and objvars on them and on what
- *   their inventory and datapad hold, a page at a time (`from`). bridge/README.md's uninstall steps point here.
+ * - `handback` (#540, #566): what the bridge left behind, so that its removal can be checked. Server-wide: whether
+ *   the login message the bridge sets is there, and whether the game server is in handback mode. For one character: the
+ *   bridge's scripts and objvars on them and on what their inventory and datapad hold, a page at a time (`from`). The
+ *   agents' tool only reads. The operator's acts (the Setup page, never an agent): `clean` without a player puts every
+ *   game server in handback mode (each character there is cleaned, and every login after; each job ends in a `handback`
+ *   event), `resume` ends it, and `clean` with a player cleans that one character and answers once, when the job ends.
+ *   bridge/README.md's uninstall steps point here.
  *
  * Everything goes through the functions it is given (the made-up game of the tests).
  */
@@ -64,15 +68,104 @@ export function parsePlayedAt(detail: string): { name: string; file: string; x: 
   return m ? { name: m[1] as string, file: m[2] as string, x: Number(m[3]), z: Number(m[4]), scene: m[5] as string, players: Number(m[6]), range: Number(m[7]) } : undefined;
 }
 
-/** What the bridge left server-wide (`handback` with no player): whether the login message it sets is there. */
+/** What the bridge left server-wide (`handback` with no player): whether the login message it sets is there, and handback mode. */
 export interface HandbackHere {
   motd: boolean;
+  /** The game server that answered is in handback mode (GM bridge 10, #566). */
+  mode: boolean;
   scene: string;
 }
 
+/** `motd=<0|1> mode=<0|1> scene=<scene>`. */
 export function parseHandbackHere(text: string): HandbackHere | undefined {
-  const m = /^motd=([01]) scene=(\S*)$/.exec(text.trim());
-  return m ? { motd: m[1] === "1", scene: m[2] as string } : undefined;
+  const m = /^motd=([01]) mode=([01]) scene=(\S*)$/.exec(text.trim());
+  return m ? { motd: m[1] === "1", mode: m[2] === "1", scene: m[3] as string } : undefined;
+}
+
+/** What one game server answered `handback action=clean` or `action=resume` without a player. */
+export interface HandbackModeSet {
+  mode: boolean;
+  /** clean: the characters there whose clean was queued. */
+  queued?: number;
+  scene: string;
+}
+
+/** `mode=1 queued=<n> scene=<scene>` (clean) or `mode=0 scene=<scene>` (resume). */
+export function parseHandbackMode(text: string): HandbackModeSet | undefined {
+  const on = /^mode=1 queued=(\d+) scene=(\S*)$/.exec(text.trim());
+  if (on) return { mode: true, queued: Number(on[1]), scene: on[2] as string };
+  const off = /^mode=0 scene=(\S*)$/.exec(text.trim());
+  return off ? { mode: false, scene: off[1] as string } : undefined;
+}
+
+/** How a clean of one character ended (GM bridge 10, #566): `cleaned` with what is left, or `stopped` with why. */
+export type HandbackClean =
+  | {
+      how: "cleaned";
+      player: string;
+      /** Objects of the inventory and datapad it took the bridge's scripts and objvars off, looked at, and checked after. */
+      items: number;
+      looked: number;
+      checked: number;
+      /** The objvars it keeps (invulnerable: the game's own GM command sets it too). */
+      kept: string[];
+      /** What is still there after the check, and how many more did not fit the answer. */
+      left: HandbackItem[];
+      more: number;
+      observer: "detached" | "stays";
+      /** Clean: nothing left, and the observer is off (the game's own ok). */
+      ok: boolean;
+    }
+  | { how: "stopped"; player: string; why: string };
+
+/**
+ * `handback <Name> cleaned: items=<n> looked=<n> checked=<n> kept=<invulnerable|none> left=<none|<oid>(scripts=… objvars=…),…[ (+<n> more)]>
+ * observer=<detached|stays>`, or `handback <Name> stopped: <why>`. Undefined for words this service does not read.
+ */
+export function parseHandbackClean(detail: string): HandbackClean | undefined {
+  const t = detail.trim();
+  const stopped = /^handback (.+?) stopped: (.+)$/.exec(t);
+  if (stopped) return { how: "stopped", player: stopped[1] as string, why: stopped[2] as string };
+  const m = /^handback (.+?) cleaned: items=(\d+) looked=(\d+) checked=(\d+) kept=(\S+) left=(.+?) observer=(detached|stays)$/.exec(t);
+  if (!m) return undefined;
+  let leftText = m[6] as string;
+  let more = 0;
+  const over = / \(\+(\d+) more\)$/.exec(leftText);
+  if (over) {
+    more = Number(over[1]);
+    leftText = leftText.slice(0, over.index);
+  }
+  const left: HandbackItem[] = [];
+  if (leftText !== "none") {
+    const parts = leftText.match(/\d+\(scripts=[^ )]* objvars=[^)]*\)/g) ?? [];
+    if (parts.join(",") !== leftText) return undefined;
+    for (const part of parts) {
+      const one = /^(\d+)\(scripts=([^ )]*) objvars=([^)]*)\)$/.exec(part);
+      if (one) left.push({ oid: one[1] as string, scripts: list(one[2] as string), objvars: list(one[3] as string) });
+    }
+  }
+  const observer = m[7] as "detached" | "stays";
+  return { how: "cleaned", player: m[1] as string, items: Number(m[2]), looked: Number(m[3]), checked: Number(m[4]), kept: list(m[5] as string), left, more, observer, ok: !left.length && !more && observer === "detached" };
+}
+
+/** A clean's end in lines a person reads. */
+export function handbackCleanLines(c: HandbackClean): string[] {
+  if (c.how === "stopped") return [`The clean of ${c.player} stopped: ${c.why}. Nothing says the character is clean: clean them again while they are online.`];
+  const out = [`${c.player}: the bridge's scripts and objvars taken off ${c.items} of the ${c.looked} objects of the inventory and datapad, and ${c.checked} checked after${c.kept.length ? `; kept: ${c.kept.join(", ")} (the game's own GM command sets it too)` : ""}.`];
+  for (const item of c.left) out.push(`  still there: object ${item.oid}: ${item.scripts.length ? `scripts ${item.scripts.join(", ")}` : "no script of the bridge's"}; ${item.objvars.length ? `objvars ${item.objvars.join(", ")}` : "no objvar of the bridge's"}`);
+  if (c.more) out.push(`  and ${c.more} more object(s) that did not fit the answer`);
+  if (c.ok) out.push("Clean: nothing of the bridge is left on this character, and its observer is off. Until their next login no observer answers a read of them, so this is what the game master says of them.");
+  else out.push(`NOT clean: ${c.left.length || c.more ? "something is still there" : "nothing is left, but"}${c.observer === "stays" ? `${c.left.length || c.more ? ", and " : " "}the observer stays on the character` : ""}. Clean them again while they are online; what stays is taken off when the bridge is uninstalled and the game restarted.`);
+  return out;
+}
+
+/** One game server's answer to clean or resume without a player, in a line. */
+export function handbackModeLine(pid: string, set: HandbackModeSet | undefined, refused?: string): string {
+  if (refused !== undefined) return `game server ${pid}: refused: ${refused || "no reason given"}`;
+  if (!set) return `game server ${pid}: answered in words this service does not read`;
+  return set.mode
+    ? `${set.scene || `game server ${pid}`}: in handback mode; the clean of ${set.queued ?? 0} character(s) there queued, and every login after is cleaned`
+    : `${set.scene || `game server ${pid}`}: out of handback mode; the cleans still queued there do nothing`;
 }
 
 /** One object of a character's inventory or datapad that carries the bridge's scripts or objvars. */
@@ -140,6 +233,9 @@ export function handbackHereLines(h: HandbackHere): string[] {
     h.motd
       ? `The login message is set (the objvar galaxyMessage on the Tatooine planet object, read on ${h.scene}). The bridge's motd sets it, and so does the game's own /setLoginMessage: news action=login_clear takes it out.`
       : `No login message is set (read on ${h.scene}): the bridge left nothing the game keeps for everyone.`,
+    h.mode
+      ? `${h.scene} is in handback mode: the game master's work stops there, and every character who logs in there is cleaned of what the bridge left. A person ends it on the Setup page (End handback mode).`
+      : `${h.scene} is not in handback mode.`,
   ];
 }
 
@@ -159,7 +255,13 @@ export interface BridgeTenDeps {
   readTable: (signal?: AbortSignal) => Promise<string | undefined>;
   /** The planets that have a game server now. Unset: not checked here (the bridge refuses a planet it does not run). */
   scenes?: (signal?: AbortSignal) => Promise<string[]>;
+  /** The game server processes that run now, and a call to one of them: handback mode is each game server's own. */
+  processes?: (signal?: AbortSignal) => Promise<Array<{ pid: string; scene: string }>>;
+  bridgeOn?: (pid: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
 }
+
+/** How long the operator's clean of one character is waited for: it walks the inventory a little at a time. */
+export const HANDBACK_CLEAN_WAIT_MS = 60_000;
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 
@@ -172,6 +274,13 @@ function whole(v: unknown, what: string, min: number, max: number): number | und
 
 export function createBridgeTen(d: BridgeTenDeps) {
   let kept: { at: number; effects: GameEffect[] } | undefined;
+  /**
+   * The last clean of each character (lower-case name): its end as the game said it, in a result or a `handback` event.
+   * A clean that took the observer off leaves nothing to answer a read of them, so a read answers from here until their
+   * next login (`heard`). In memory: a restart of this service forgets it, and a read then asks the game again.
+   */
+  const cleaned = new Map<string, { at: string; clean: HandbackClean; how: string }>();
+  const remember = (clean: HandbackClean, how: string, at: string) => cleaned.set(clean.player.split(" ")[0]?.toLowerCase() ?? clean.player.toLowerCase(), { at, clean, how });
 
   /** The game's immediate effects, read from its table (kept ten minutes). Refuses when the table cannot be read. */
   async function effects(signal?: AbortSignal): Promise<GameEffect[]> {
@@ -240,9 +349,16 @@ export function createBridgeTen(d: BridgeTenDeps) {
     },
 
     /** handback: what the bridge left server-wide, or on one character (a page of their inventory and datapad). Read only. */
-    async handback(p: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; here?: HandbackHere; player?: HandbackPlayer }> {
+    async handback(p: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; here?: HandbackHere; player?: HandbackPlayer; clean?: HandbackClean; at?: string }> {
+      const action = text(p.action);
+      if (action && action !== "read") throw new Refusal("action: read. A clean, and handback mode, are the operator's, on the Setup page");
       await d.need("handback", signal);
       const player = text(p.player).toLowerCase();
+      // a character the operator cleaned has no observer left to answer until their next login: their clean says it
+      const done = player ? cleaned.get(player) : undefined;
+      if (done && done.clean.how === "cleaned" && done.clean.observer === "detached" && !text(p.from)) {
+        return { text: [`Cleaned at ${done.at} (${done.how === "request" ? "by the operator" : done.how === "login" ? "at their login, in handback mode" : "in handback mode"}):`, ...handbackCleanLines(done.clean)].join("\n"), clean: done.clean, at: done.at };
+      }
       if (!player) {
         if (p.from !== undefined && p.from !== null && p.from !== "") throw new Refusal("from: a page of one character's inventory; give player too");
         const reply = await d.bridge("handback", {}, signal);
@@ -255,11 +371,77 @@ export function createBridgeTen(d: BridgeTenDeps) {
       const reply = await d.bridge("handback", { player, ...(from !== undefined ? { from } : {}) }, signal);
       if (!reply.ok) throw new Refusal(`the bridge refused handback: ${reply.text || "no reason given"}`, 4);
       const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
-      if (!ev) throw new Refusal(`the game did not answer handback for ${player} within ${Math.round(d.resultWaitMs / 1000)} s (is ${player} online?)`, 4);
+      if (!ev) throw new Refusal(`the game did not answer handback for ${player} within ${Math.round(d.resultWaitMs / 1000)} s (is ${player} online? A character cleaned since this service started has no observer left to answer until their next login)`, 4);
       if (ev.ok === false) throw new Refusal(`the game did not read ${player}: ${ev.detail || "no reason given"}`, 4);
       const read = parseHandbackPlayer(ev.detail ?? "");
       if (!read) throw new Refusal(`the game answered handback in words this service does not read: ${(ev.detail ?? "").slice(0, 200)}`, 5);
       return { text: handbackPlayerLines(read).join("\n"), player: read };
+    },
+
+    /**
+     * The operator's acts (GM bridge 10, #566), never an agent's: `clean` or `resume` without a player, on every game
+     * server (handback mode is each one's own); `clean` with a player, one result when the job ends. A clean whose
+     * result does not come in time is not sent again: it goes on in the game, and its result is in the events.
+     */
+    async handbackAct(p: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; ok: boolean; modes?: Array<{ pid: string; scene?: string; mode?: boolean; queued?: number; refused?: string }>; clean?: HandbackClean }> {
+      const action = text(p.action);
+      if (action !== "clean" && action !== "resume") throw new Refusal("action: clean or resume (a read is handback without action)");
+      if (text(p.from)) throw new Refusal("from: not with action=clean (a clean starts at the first object and keeps its own place)");
+      await d.need("handback", signal);
+      const player = text(p.player).toLowerCase();
+      if (player) {
+        if (action === "resume") throw new Refusal("resume has no player: it ends handback mode on every game server");
+        d.guardProtected(player, "a clean of what the bridge left on");
+        const reply = await d.bridge("handback", { player, action: "clean" }, signal);
+        if (!reply.ok) throw new Refusal(`the bridge refused handback: ${reply.text || "no reason given"}`, 4);
+        const entry = d.record({ t: d.iso(), id: reply.id, tool: "handback", player, detail: `clean of what the bridge left on ${player}`, undoable: false });
+        const wait = Math.max(d.resultWaitMs, HANDBACK_CLEAN_WAIT_MS);
+        const ev = await d.waitResult(reply.id, wait, signal);
+        if (!ev) return { ok: false, text: `handback ${reply.id}: the clean of ${player} did not end within ${Math.round(wait / 1000)} s. It goes on in the game and is not sent again: its result is in the events (events types=result), and a read of ${player} says what is left.` };
+        entry.ok = ev.ok === true;
+        const clean = parseHandbackClean(ev.detail ?? "");
+        if (!clean) {
+          if (ev.ok === false) throw new Refusal(`the game did not clean ${player}: ${ev.detail || "no reason given"}`, 4);
+          throw new Refusal(`the game answered the clean in words this service does not read: ${(ev.detail ?? "").slice(0, 200)}`, 5);
+        }
+        remember(clean, "request", ev.ts || d.iso());
+        return { ok: clean.how === "cleaned" && clean.ok && ev.ok === true, text: handbackCleanLines(clean).join("\n"), clean };
+      }
+      if (!d.processes || !d.bridgeOn) throw new Refusal("this server cannot send a call to each game server, so handback mode cannot be set");
+      const rows = await d.processes(signal);
+      if (!rows.length) throw new Refusal("no game server runs now: nothing was sent", 4);
+      const modes: Array<{ pid: string; scene?: string; mode?: boolean; queued?: number; refused?: string }> = [];
+      const lines: string[] = [];
+      for (const row of rows) {
+        const reply = await d.bridgeOn(row.pid, "handback", { action }, signal).catch((e: unknown) => ({ ok: false, id: "", text: e instanceof Error ? e.message : String(e) }) as BridgeReply);
+        if (!reply.ok) {
+          modes.push({ pid: row.pid, scene: row.scene, refused: reply.text });
+          lines.push(handbackModeLine(row.pid, undefined, reply.text));
+          continue;
+        }
+        const set = parseHandbackMode(reply.text);
+        modes.push({ pid: row.pid, scene: set?.scene || row.scene, ...(set ? { mode: set.mode } : {}), ...(set?.queued !== undefined ? { queued: set.queued } : {}) });
+        lines.push(handbackModeLine(row.pid, set));
+      }
+      d.record({ t: d.iso(), id: "-", tool: "handback", detail: `handback mode ${action === "clean" ? "on" : "off"} on ${rows.length} game server(s)`, undoable: false, ok: modes.every((m) => m.refused === undefined) });
+      const ok = modes.every((m) => m.mode === (action === "clean"));
+      const head = action === "clean"
+        ? "Handback mode: the game master's work stops on each game server that took it, and each character there is cleaned of what the bridge left; each clean ends in a handback event."
+        : "Handback mode ended on each game server that took it: the game master's work goes on there.";
+      return { ok, modes, text: [head, ...lines, ...(ok ? [] : ["NOT every game server took it: send it again when they answer."])].join("\n") };
+    },
+
+    /** An event of the game (GM bridge 10): a `handback` event is a clean's end; a login clears what was said of the character. */
+    heard(ev: AgentEvent): void {
+      if (ev.type === "login" && ev.player) cleaned.delete(ev.player.split(" ")[0]?.toLowerCase() ?? "");
+      if (ev.type !== "handback" || !ev.detail) return;
+      const clean = parseHandbackClean(ev.detail);
+      if (clean) remember(clean, ev.how ?? "planet", ev.ts || d.iso());
+    },
+
+    /** The last clean of each character, newest first, for the Setup page. */
+    cleans(): Array<{ player: string; at: string; how: string; clean: HandbackClean }> {
+      return [...cleaned.entries()].map(([player, c]) => ({ player, ...c })).sort((a, b) => b.at.localeCompare(a.at));
     },
   };
 }

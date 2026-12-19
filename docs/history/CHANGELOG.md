@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The service speaks the final GM bridge 10** (#566). Bridge 10 only in its final form: a bridge 10
+  whose `hello` lacks `scripted=refuse`, `payout=`, `handbackClean=1` or `handbackMode=` is refused
+  like an older bridge, and the Records page and the health check say which mark is missing.
+  - **What a placed creature pays.** `spawn`, `scene`, `world kind=npc` and a `lair` take `loot`
+    (`none`, the default, or `stock`) and `xp` (`stock`, the default, or `none`), sent every time; a
+    bad value is refused before anything is sent, in the bridge's words. `loot=stock` is a gift (refused
+    under Official); while the ruleset holds caps a spawn's or scene's experience is counted against
+    the budgets at the bound of the game's table and recorded as given, and stock loot waits for a
+    person, as does a world change or lair with it. What the game says it attached (`stock=`) is
+    recorded and shown; a payout the game did not answer as asked is noted. The Writers' room and the
+    arc form take both values for an npc and a lair.
+  - **Templates with scripts of their own.** The service reads a template's scripts before a `world`
+    object or a `prop` is sent: scripts that only make it what it is (a container, a sign) are kept
+    for anyone; any other template is placed only from the developer's mode, and refused for every
+    other caller in plain words, since the game would run its scripts before refusing it. A world
+    change no longer stores `scripts=keep`; it is decided again at each placement.
+  - **Handback.** The agents' `handback` tool reads only (with the game server's handback mode). A
+    clean of a character, handback mode and its end are the operator's, on the Setup page with the
+    web application's actions on (`POST /api/handback`); a clean's single result is waited for and
+    never resent by time. The `handback` events of mode jobs are read and kept; the overview shows
+    the mode and the payout.
 - **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
   and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
   reservation on first start. Capped starts check character, agent and arc budgets atomically

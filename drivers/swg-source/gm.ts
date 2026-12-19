@@ -186,7 +186,7 @@ import {
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
 import { canonPlaceLines } from "../../packages/core/spots.js";
-import { ANSWERS_ID, checkWorldSpec, keepsScripts, townNear, WorldProblem, worldId, worldIdFor, worldText, type WorldSpec, MAP_LOOK_KEY, mapSeen, type MapLook } from "../../packages/core/world.js";
+import { ANSWERS_ID, checkWorldSpec, scriptsFor, townNear, WorldProblem, worldId, worldIdFor, worldText, type WorldSpec, MAP_LOOK_KEY, mapSeen, type MapLook } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
@@ -213,6 +213,7 @@ import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
 import { createOffers } from "./offers.js";
+import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockWords, type Payout } from "./payout.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
@@ -296,6 +297,8 @@ export interface GmDeps {
   scenes?: (signal?: AbortSignal) => Promise<string[]>;
   /** The processes of the zones that run now, each with the number the game gave it: how a zone's own restart is told. */
   zoneRows?: (signal?: AbortSignal) => Promise<ZoneRow[]>;
+  /** One bridge call to one game server process (`game <pid>`): handback mode is each game server's own (bridge 10). */
+  bridgeOn?: (pid: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
   /** Waiting, so a test need not. */
   sleep?: (ms: number) => Promise<void>;
   /** An exec in the cluster container (argv, never a shell string with agent text); throws on a non-zero exit unless allowFail. */
@@ -609,9 +612,18 @@ export function createGm(given: GmDeps) {
   });
   /** The game's names as rows a form picks from (lookup.ts, #432). */
   const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now, loot });
-  /** Whether this call places the template with its scripts kept (scripts=keep): the developer's mode, for a template that does something. */
-  const keepScriptsOf = async (template: string | undefined, signal?: AbortSignal): Promise<boolean> =>
-    !!template && !isService() && callerNow()?.role === DEVELOPER_NAME && keepsScripts(true, await templateClass(template, signal).catch(() => undefined));
+  /**
+   * How a world object or a prop is sent by its template's scripts (GM bridge 10 refuses a template with scripts of its
+   * own unless the call says scripts=keep, after they ran): "keep", or undefined for a template with none. Refused here,
+   * before anything is sent, when the caller may not keep them (scriptsFor).
+   */
+  const scriptsOf = async (template: string, developer: boolean, signal?: AbortSignal): Promise<"keep" | undefined> => {
+    const how = scriptsFor(template, developer, await templateClass(template, signal).catch(() => undefined));
+    if (typeof how === "object") throw new Refusal(how.refusal);
+    return how === "keep" ? "keep" : undefined;
+  };
+  /** What a world change's creatures are asked to pay: its `loot` and `xp`, or the bridge's defaults. */
+  const payoutOf = (spec: WorldSpec): Payout => ({ loot: spec.loot ?? "none", xp: spec.xp ?? "stock" });
   /** The world tool alone can record that a developer placed this change. Keep that decision across restarts. */
   const developerPlacement = (c: WorldChange): boolean =>
     c.arc === undefined && c.key === c.id && (JSON.parse(c.spec) as { developer?: boolean }).developer === true;
@@ -826,6 +838,7 @@ export function createGm(given: GmDeps) {
         const old = objectsOf(c);
         if (sameGame(c.boot, boot) && old.length) await worldCall(spec.planet, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
         if (spec.kind === "object" && spec.template && !developer) await needObjectFit(spec.template, "place", signal);
+        const scripts = spec.kind === "object" && spec.template ? await scriptsOf(spec.template, developer, signal) : undefined;
         const planet = spec.planet ?? "";
         let at = await placeFor(planet, spec.x ?? 0, spec.z ?? 0, signal);
         if (spec.kind === "object") await needSite(planet, at.verdict.x, at.verdict.z, signal, at.verdict);
@@ -858,8 +871,8 @@ export function createGm(given: GmDeps) {
             yaw: spec.yaw,
             name,
             template: spec.template,
-            // bridge 7 takes the template's scripts off what it places, unless the developer kept them; older bridges ignore it
-            scripts: spec.kind === "object" && developer && (JSON.parse(c.spec) as { scripts?: string }).scripts === "keep" ? "keep" : undefined,
+            // bridge 10 refuses a template with scripts of its own unless they are kept: decided before sending (scriptsOf)
+            scripts,
             mobile,
             count: spec.count,
             radius: spec.radius,
@@ -870,13 +883,26 @@ export function createGm(given: GmDeps) {
             wander: spec.wander ? 1 : undefined,
             // a character that answers, or offers a story while characters do (#500), reports what is said near it
             listens: spec.listens || spec.answers || heeds ? 1 : undefined,
+            // what its creatures pay (bridge 10): sent every time, so the answer can be held to what was asked
+            loot: spec.kind === "npc" ? (spec.loot ?? "none") : undefined,
+            xp: spec.kind === "npc" ? (spec.xp ?? "stock") : undefined,
           },
           signal,
         );
       }
       if (!reply.ok) throw new Refusal(reply.text);
-      const objects = /objects=([0-9,]+)/.exec(reply.text)?.[1]?.split(",").filter(Boolean) ?? [];
-      const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
+      let objects = /objects=([0-9,]+)/.exec(reply.text)?.[1]?.split(",").filter(Boolean) ?? [];
+      let actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
+      if (spec.kind === "npc") {
+        // `objects=… actors=… loot=… xp=…[ stock=…]`: the creatures and what the game says they pay
+        const npc = parseWorldNpc(reply.text);
+        if (npc) {
+          objects = npc.objects;
+          actors = npc.actors.join(",") || undefined;
+        }
+        const paid = paidNote(payoutOf(spec), npc?.paid);
+        if (paid) placeNote = placeNote ? `${placeNote}; ${paid}` : paid;
+      }
       // Read back that the game holds what it made (#557): the planet's own game server answers for its objects
       if (spec.kind === "object" && objects.length) {
         const back = await worldReadBack(spec.planet ?? "", objects, signal);
@@ -964,12 +990,14 @@ export function createGm(given: GmDeps) {
     await needSite(planet, at.x, at.z, signal, at.action === "moved" ? undefined : at.verdict);
     const town = await lairTownProblem(planet, at.x, at.z);
     if (town) throw new Refusal(`not placed: ${town}`);
-    const reply = await lairCall(planet, { action: "place", change: c.id, scene: planet, x: at.x, z: at.z, lair: spec.lair, level: spec.level }, signal);
+    const reply = await lairCall(planet, { action: "place", change: c.id, scene: planet, x: at.x, z: at.z, lair: spec.lair, level: spec.level, loot: spec.loot ?? "none", xp: spec.xp ?? "stock" }, signal);
     if (!reply.ok) throw new Refusal(reply.text);
-    const oid = /objects=(\d+)/.exec(reply.text)?.[1];
+    // `objects=<lair> loot=… xp=…`: the lair, and what its creatures pay as they come
+    const placed = parseLairPlaced(reply.text);
+    const oid = placed?.oid;
     if (!oid) throw new Refusal(`the game answered "${reply.text}" and named no lair`);
     const mapNote = spec.onMap ? await verbs.mapAdd(planet, oid, spec.onMap, signal) : "";
-    let placeNote = [...notes, mapNote].filter(Boolean).join("; ");
+    let placeNote = [...notes, paidNote(payoutOf(spec), placed.paid), mapNote].filter(Boolean).join("; ");
     await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify([oid]), boot, result: `lair ${oid}${placeNote ? `; ${placeNote}` : ""}` }, now);
     // In a mission city or on a battlefield a lair destroys itself at once: look again after it had time to.
     await (d.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(LAIR_SETTLE_MS);
@@ -1739,6 +1767,42 @@ export function createGm(given: GmDeps) {
   }
 
   /**
+   * What creatures placed for a player may pay them when killed (GM bridge 10, #566), held before anything is sent: their
+   * combat experience (`xp=stock`) at a bound from the game's own table, and with `loot=stock` their own loot, which no
+   * table bounds, so it waits for a person while the ruleset holds caps. A story's own scene (the service) was approved
+   * with the story and is not held again; with the caps off nothing is held. Returns the experience bound to record once
+   * the creatures stand (none when nothing was held: the stock loot the game attached is recorded all the same).
+   */
+  async function holdCreaturePay(player: string, count: number, mobile: string, level: number | "player" | undefined, pay: Payout, signal?: AbortSignal): Promise<GiftItem[]> {
+    if (pay.xp === "none" && pay.loot === "none") return [];
+    // with the ruleset's caps off (or a story's own scene) nothing is held, and nothing is asked of the game for it
+    if (isService() || !(await capsNow())) return [];
+    const playerLevel = await levelOf(player, signal);
+    // "player": placed at the character's own level; unknown (or a toughness above it): the table's top row
+    const creature = level === "player" ? playerLevel : level;
+    const xpPerKill = pay.xp === "stock" ? combatXpBound(creature, playerLevel, await nativeXpRates(player, signal)) : 0;
+    // stock loot first: it is the reason a person is asked, whatever the budgets say
+    if (pay.loot === "stock") needsPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
+    const gifts = creatureGifts(count, pay, xpPerKill, mobile);
+    await holdToBudget(player, [{ what: `what ${count} x ${mobile} pay ${player} when killed (${payoutWords(pay)})`, gifts, budgetOnly: true }], undefined, signal);
+    return gifts.filter((g) => g.kind === "xp");
+  }
+
+  /**
+   * After creatures stood: the experience bound, and the stock loot the game said it attached (the result's `stock=`), go
+   * into the record as given, since the game reports no kill. A note for the answer: a payout the game did not answer as
+   * asked, or what stock loot it attached.
+   */
+  async function recordCreaturePay(player: string, mobile: string, pay: Payout, xp: readonly GiftItem[], sent: { ok?: boolean; detail?: string; id?: string }, what: string, method: "spawn" | "scene"): Promise<string> {
+    if (sent.ok !== true) return "";
+    const paid = splitPaid(sent.detail ?? "").paid;
+    const loot = paid?.stock ? stockGifts(paid.stock, mobile) : [];
+    for (const item of [...xp, ...loot]) await recordGift(player, item, "given", { source: "tool", text: `${what} (at most, if every one is killed)`, ...(sent.id ? { ref: `${method}:${sent.id}` } : {}) });
+    const off = paidMismatch(pay, paid);
+    return off ? `NOTE: ${off}` : paid?.stock ? stockWords(paid.stock) : "";
+  }
+
+  /**
    * What a ground quest pays, from the game's tables (#543): what cannot be read is said in `unknown`. A quest whose tables
    * cannot be read is counted as one quest (#391), so that the budgets and a grant by hand the ruleset holds still see it.
    */
@@ -2328,6 +2392,9 @@ export function createGm(given: GmDeps) {
       return r.code === 0 ? r.stdout : undefined;
     },
     scenes: d.scenes,
+    // the game servers that run a planet: the database process answers no bridge call (as the lease, lease.ts)
+    processes: d.zoneRows ? async (signal) => ((await d.zoneRows?.(signal)) ?? []).filter((r) => r.scene && r.scene !== "database").map((r) => ({ pid: String(r.pid), scene: r.scene })) : undefined,
+    bridgeOn: d.bridgeOn,
   });
 
   /** A chronicle's reward with a choice: its window, its answer, opened again, and its lapse (reward-choice.ts, #402). */
@@ -3263,9 +3330,13 @@ export function createGm(given: GmDeps) {
       const count = wholeIn(p.count, "count", 1, SPAWN_MAX, 1);
       const radius = wholeIn(p.radius, "radius (m)", 1, 200, 15);
       const level = p.level === undefined || p.level === null ? undefined : wholeIn(p.level, "level", 1, 90);
+      const pay = payoutArgs(p);
       guardProtected(player, `a spawn at ${player}`);
-      const detail = `${count} x ${mobile} within ${radius} m of ${player}${level ? ` at level ${level}` : ""}`;
-      return asyncVerb("spawn", { player, mobile, count, radius, level }, { tool: "spawn", player, detail, undoable: true }, signal);
+      const detail = `${count} x ${mobile} within ${radius} m of ${player}${level ? ` at level ${level}` : ""}${pay.loot !== "none" || pay.xp !== "stock" ? `, ${payoutWords(pay)}` : ""}`;
+      const xp = await holdCreaturePay(player, count, mobile, level, pay, signal);
+      const sent = await sentVerb("spawn", { player, mobile, count, radius, level, loot: pay.loot, xp: pay.xp }, { tool: "spawn", player, detail, undoable: true }, signal);
+      const note = await recordCreaturePay(player, mobile, pay, xp, sent, `${count} x ${mobile} spawned for ${player}`, "spawn");
+      return note ? `${sent.text}\n${note}` : sent.text;
     },
 
     async undo(id: unknown, signal?: AbortSignal): Promise<string> {
@@ -4585,11 +4656,14 @@ export function createGm(given: GmDeps) {
       const phase = await phaseThatPlaces(store, spec);
       if (phase) needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)} (inside phase ${phase.n} "${phase.title}" of the running arc "${phase.arc}", which places ${spec.kind === "npc" ? "characters" : "objects"} on ${spec.planet})`);
       else needsPerson(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
+      // creatures that drop their own loot come back after every kill: what they pay has no bound (GM bridge 10, #566)
+      if (spec.loot === "stock" && (await capsNow())) needsPerson(`creatures that drop their own loot come back after every kill, so what they pay has no bound: ${worldText(spec)}`);
       const id = worldId(Math.random, spec.answers === true);
       // the developer's working object keeps its template's scripts, now and when it is placed again after a restart
       const developer = spec.kind === "object" && callerNow()?.role === DEVELOPER_NAME;
-      const keep = developer && (await keepScriptsOf(spec.template, signal));
-      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify({ ...spec, ...(developer ? { developer: true } : {}), ...(keep ? { scripts: "keep" } : {}) }) }, d.iso());
+      // a template with scripts of its own is refused here, before anything is kept, unless this caller may keep them
+      const keep = spec.kind === "object" && spec.template ? (await scriptsOf(spec.template, developer, signal)) === "keep" && developer : false;
+      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify({ ...spec, ...(developer ? { developer: true } : {}) }) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
       if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}${keep ? ", with its template's scripts kept (the developer's mode): it works as its template says" : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
@@ -4763,10 +4837,14 @@ export function createGm(given: GmDeps) {
       const hold = p.hold === false ? 0 : 1;
       const toughness = p.toughness === undefined || p.toughness === null ? undefined : oneOf(p.toughness, TOUGHNESS, "toughness");
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
+      const pay = payoutArgs(p);
       guardProtected(player, `a scene at ${player}`);
-      const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min`;
+      const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min${pay.loot !== "none" || pay.xp !== "stock" ? `, ${payoutWords(pay)}` : ""}`;
+      const xp = await holdCreaturePay(player, count, mobile, level ?? (toughness && toughness !== "normal" ? undefined : "player"), pay, signal);
       const placedAt = d.iso();
-      const cast = await sentVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
+      const sent = await sentVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold, loot: pay.loot, xp: pay.xp }, { tool: "scene", player, detail, undoable: true }, signal);
+      const note = await recordCreaturePay(player, mobile, pay, xp, sent, `scene ${scene}: ${count} x ${mobile} for ${player}`, "scene");
+      const cast = note ? { ...sent, text: `${sent.text}\n${note}` } : sent;
       await logToStory(story, "scene", `cast ${detail}; ${cast.text.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
       // whom each actor was placed for, and the story it serves (#543): read when an actor is directed and when a turn its
       // moment wakes is queued. The objects are the game's result's own, never read out of the text (the name is a
@@ -5032,8 +5110,8 @@ export function createGm(given: GmDeps) {
         params.z = Number(location?.[3]);
       }
       await needSite(planet, Number(params.x), Number(params.z), signal);
-      // bridge 7 takes the template's scripts off a prop, unless the developer keeps them for a template that does something
-      if (await keepScriptsOf(template, signal)) params.scripts = "keep";
+      // bridge 10 refuses a template with scripts of its own unless they are kept: decided before sending (scriptsOf)
+      if (await scriptsOf(template, !isService() && callerNow()?.role === DEVELOPER_NAME, signal)) params.scripts = "keep";
       const detail = `prop "${name}" for ${player} at ${params.x} ${params.z}${quest ? `, completing task ${params.task} of chronicle ${params.chronicle}` : ""}, ${minutes} min${params.scripts ? ", its template's scripts kept" : ""}`;
       const sent = await sentVerb("prop", params, { tool: "prop", player, detail, undoable: true }, signal);
       if (got) Object.assign(got, sent);
@@ -5086,6 +5164,9 @@ export function createGm(given: GmDeps) {
           continue;
         }
         if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);
+        // a clean's end in handback mode, and a login that ends what was said of a cleaned character (bridge 10, #566)
+        if (ev.type === "handback" || ev.type === "login") tens.heard(ev);
+        if (ev.type === "handback") continue;
         if (ev.type === "login" && ev.player) {
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
           await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
@@ -5339,6 +5420,16 @@ export function createGm(given: GmDeps) {
 
     /** handback for the Setup page (#540): what was read, typed. */
     handbackView: (p: Record<string, unknown>, signal?: AbortSignal) => tens.handback(p, signal),
+    /** The operator's handback acts for the Setup page (#566): clean or resume handback mode, or clean one character. Never an agent's tool. */
+    handbackAct: async (p: Record<string, unknown>, signal?: AbortSignal) => {
+      try {
+        return await tens.handbackAct(p, signal);
+      } finally {
+        verbs.forgetHello(); // hello says handbackMode: the overview asks again
+      }
+    },
+    /** The last clean of each character since this service started (#566), for the Setup page. */
+    handbackCleans: () => tens.cleans(),
 
     /** The lease of the bridge on each game server process (#539), and what the last switch-off gave back: the Setup page and the overview. */
     leaseView: async (): Promise<LeaseView | undefined> => {

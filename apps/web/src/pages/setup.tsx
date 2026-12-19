@@ -10,7 +10,7 @@ import { Page } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api, studio, type HandbackView, type LeaseView, type NameList, type Overview, type StudioSettings } from "@/lib/api";
+import { api, studio, type HandbackActed, type HandbackView, type LeaseView, type NameList, type Overview, type StudioSettings } from "@/lib/api";
 import { bridgeWords, LEASE_TONE, leaseWords } from "@/lib/login";
 import { Input } from "@/components/ui/input";
 import { useLoad } from "@/lib/live";
@@ -110,6 +110,8 @@ function BridgeInGame() {
   const [player, setPlayer] = useState("");
   const [left, setLeft] = useState<HandbackView>();
   const [reading, setReading] = useState(false);
+  const [acted, setActed] = useState<HandbackActed>();
+  const [acting, setActing] = useState(false);
   if (!lease.data) return null;
   const view = lease.data.lease;
   const words = leaseWords(view);
@@ -135,6 +137,22 @@ function BridgeInGame() {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setReading(false);
+    }
+  };
+  // the operator's handback acts (#566): handback mode on every game server, its end, or one character's clean
+  const act = async (action: "clean" | "resume") => {
+    const who = player.trim().toLowerCase();
+    if (action === "clean" && !who && !window.confirm("Handback mode on every game server: the game master's work stops there, and every character in the world, and every one who logs in after, is cleaned of what the bridge left. Go on?")) return;
+    setActing(true);
+    try {
+      const out = await api.handback(action, action === "clean" && who ? who : undefined);
+      setActed(out);
+      if (out.ok) toast.success(action === "resume" ? "Handback mode ended." : who ? `${who} is clean.` : "Handback mode is on.");
+      else toast.error("Not done everywhere: see what the game answered.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setActing(false);
     }
   };
   return (
@@ -211,6 +229,32 @@ function BridgeInGame() {
         ) : null}
       </div>
       {left ? <pre className="whitespace-pre-wrap text-xs">{left.text}</pre> : null}
+      {left?.cleans?.length ? (
+        <ul className="list-disc pl-5 text-xs text-muted-foreground">
+          {left.cleans.map((c) => (
+            <li key={c.player}>
+              {c.player}, {c.at.slice(0, 16).replace("T", " ")} ({c.how === "request" ? "by a person" : c.how === "login" ? "at their login" : "handback mode"}): {c.clean.how === "stopped" ? `stopped: ${c.clean.why}` : c.clean.ok ? "clean" : "NOT clean"}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {lease.data.actions ? (
+        <>
+          <p className="font-medium">Handback mode</p>
+          <p className="text-muted-foreground">
+            The step before the bridge is taken out of the game. On every game server the game master&apos;s work stops, each character in the world is cleaned of what the bridge left, and so is every character who logs in after; each clean ends in a handback event. With a character&apos;s name above, only that online character is cleaned, and the answer comes when the clean ends. Ended with End handback mode.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={acting} onClick={() => void act("clean")}>
+              {player.trim() ? "Clean this character" : "Handback mode on, clean everyone"}
+            </Button>
+            <Button size="sm" variant="outline" disabled={acting} onClick={() => void act("resume")}>
+              End handback mode
+            </Button>
+          </div>
+          {acted ? <pre className={`whitespace-pre-wrap text-xs ${acted.ok ? "" : "text-amber-700 dark:text-amber-400"}`}>{acted.text}</pre> : null}
+        </>
+      ) : null}
     </div>
   );
 }

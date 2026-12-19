@@ -679,6 +679,8 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `level` | whole number | no | 1 to 90 | npc: their level. lair: the level of what it spawns (needed). |
 | `attackable` | true or false | no | its type only | npc: can be fought. |
 | `respawn` | whole number | no | 30 to 3600 | npc: seconds until one that was defeated is back. |
+| `loot` | one of a list | no | `none`, `stock` | npc, lair: what a creature drops when killed. none (the default): nothing. stock: its own loot table and cash, a gift the ruleset may hold back. |
+| `xp` | one of a list | no | `stock`, `none` | npc, lair: the combat experience a kill gives. stock (the default): the game's own. none: nothing. |
 | `wander` | true or false | no | its type only | npc: walks around the point. |
 | `listens` | true or false | no | its type only | npc: one an agent speaks through. Never with answers, attackable or a count above 1. |
 | `answers` | true or false | no | its type only | npc: one that answers players by itself. Needs cast or about. |

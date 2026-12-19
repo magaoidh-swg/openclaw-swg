@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_METHODS } from "./bridge.ts";
-import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, builderSummary, detachesScripts, hasVerb, lacking, missingAnswer, missingVerb, parseHello } from "./hello.ts";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, builderSummary, FINAL_TEN, finalTenLacks, hasVerb, lacking, missingAnswer, missingVerb, parseHello, requiredSentence, speaksRequired } from "./hello.ts";
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
+/** What bridge 10's final scripts add to hello (#566): without them a bridge 10 is spoken to as an older one. */
+const FINAL = " scripted=refuse payout=loot:none,xp:stock handbackClean=1 handbackMode=0";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
 
 describe("what the bridge says it is", () => {
@@ -19,8 +21,8 @@ describe("what the bridge says it is", () => {
     expect(BRIDGE_SINCE.weather).toBe(3);
     // what place's line of sight answers from bridge 6 (issue #238) is a later answer of a verb, not a verb
     expect(BRIDGE_ANSWERS_SINCE.placeSight).toBe(6);
-    // what world (kind object) and prop create loses its template's scripts from bridge 7 (issue #267): an answer, not a verb
-    expect(BRIDGE_ANSWERS_SINCE.detached).toBe(7);
+    // bridge 7's detached=1 is gone: bridge 10 refuses a template with scripts of its own instead (scripted=refuse, #566)
+    expect("detached" in BRIDGE_ANSWERS_SINCE).toBe(false);
     // a message with an OK button only, and the character builder in hello, from bridge 8 (issues #313, #267): answers, not verbs
     expect(BRIDGE_ANSWERS_SINCE.askOk).toBe(8);
     expect(BRIDGE_ANSWERS_SINCE.builder).toBe(8);
@@ -39,11 +41,11 @@ describe("what the bridge says it is", () => {
   });
 
   it("reads builder= and builderCredits= from bridge 8's hello, and knows nothing of them from an older one (issue #267)", () => {
-    const tail = "protocol=2 bridge=8 verbs=hello,place,prop,world eval=0 scene=naboo detached=1";
+    const tail = "protocol=2 bridge=8 verbs=hello,place,prop,world eval=0 scene=naboo";
     const on = parseHello(`${tail} builder=1 builderCredits=1`, BOOT);
-    expect(on).toMatchObject({ bridge: 8, detached: true, builder: true, builderCredits: true });
+    expect(on).toMatchObject({ bridge: 8, builder: true, builderCredits: true });
     expect(on && builderSummary(on)).toBe("the character builder ON, handing out credits");
-    expect(on && bridgeSummary(on)).toMatch(/^bridge 8, protocol 2, 4 verbs, eval off, the scripts of what it places detached, the character builder ON, handing out credits; not in this game: /);
+    expect(on && bridgeSummary(on)).toMatch(/^bridge 8, protocol 2, 4 verbs, eval off, the character builder ON, handing out credits; not in this game: /);
     const noCredits = parseHello(`${tail} builder=1 builderCredits=0`, BOOT);
     expect(noCredits && builderSummary(noCredits)).toBe("the character builder ON (no credits)");
     const off = parseHello(`${tail} builder=0 builderCredits=0`, BOOT);
@@ -68,19 +70,36 @@ describe("what the bridge says it is", () => {
     expect(asksOk(undefined)).toBe(false);
   });
 
-  it("reads detached= from hello, and takes a bridge 7 that does not say it as one that detaches (issue #267)", () => {
+  it("reads bridge 10's final hello: scripted=refuse, payout, handbackClean and handbackMode, and speaks only to it (issue #566)", () => {
+    const final = "protocol=2 bridge=10 verbs=hello,handback,prop,world eval=0 scene=tatooine scripted=refuse lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0";
+    const ten = parseHello(final, BOOT);
+    expect(ten).toMatchObject({ bridge: 10, scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackClean: true, handbackMode: false });
+    expect(ten && finalTenLacks(ten)).toEqual([]);
+    expect(speaksRequired(ten)).toBe(true);
+    expect(ten && bridgeSummary(ten)).toContain("a template with scripts of its own refused, what it places pays no loot and the game's own experience unless a call says otherwise");
+    // handback mode on the game server that answered is said in the summary and in the check
+    const mode = parseHello(final.replace("handbackMode=0", "handbackMode=1"), BOOT);
+    expect(mode?.handbackMode).toBe(true);
+    expect(mode && bridgeSummary(mode)).toContain("IN HANDBACK MODE on the game server that answered (handback action=resume ends it)");
+    expect(bridgeCheck(mode).lines).toContain("handback mode: ON on the game server that answered (every character who logs in there is cleaned; handback action=resume ends it)");
+    expect(bridgeCheck(ten).lines).toContain("placed creatures pay by default: loot none, experience stock");
+    // a bridge 10 from before its final scripts (detached=1, no payout, no clean) is refused as an older one
+    const early = parseHello("protocol=2 bridge=10 verbs=hello,handback,prop,world eval=0 scene=tatooine detached=1 lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1", BOOT);
+    expect(early && finalTenLacks(early)).toEqual([`scripted=${FINAL_TEN.scripted}`, "payout=loot:none,xp:stock", "handbackClean=1"]);
+    expect(speaksRequired(early)).toBe(false);
+    expect(early && requiredSentence(early)).toBe("this service speaks GM bridge 10; the game runs bridge 10 from before its final scripts (its hello does not answer scripted=refuse payout=loot:none,xp:stock handbackClean=1): install the bridge release gm-bridge-10, compile, and restart the game");
+    expect(bridgeCheck(early).ok).toBe(false);
+    expect(bridgeCheck(early).lines).toContain("missing: scripted=refuse in hello (the final scripts of GM bridge 10)");
+    // a payout this service does not know is a lack too, and words it does not read are left out
+    const other = parseHello(final.replace("payout=loot:none,xp:stock", "payout=loot:stock,xp:stock"), BOOT);
+    expect(other && finalTenLacks(other)).toEqual(["payout=loot:none,xp:stock"]);
+    expect(parseHello(final.replace("payout=loot:none,xp:stock", "payout=whatever"), BOOT)?.payout).toBeUndefined();
+    // an older bridge says none of it
     const seven = parseHello("protocol=2 bridge=7 verbs=hello,place,prop,world eval=0 scene=naboo detached=1", BOOT);
-    expect(seven).toMatchObject({ bridge: 7, scene: "naboo", detached: true });
-    expect(detachesScripts(seven)).toBe(true);
-    expect(seven && bridgeSummary(seven)).toBe("bridge 7, protocol 2, 4 verbs, eval off, the scripts of what it places detached; not in this game: " + (seven ? lacking(seven).map((l) => l.use).join("; ") : "") + ` (bridge ${seven ? Math.max(...lacking(seven).map((l) => l.since)) : 0} has them: update the game's scripts)`);
-    expect(detachesScripts(parseHello("protocol=2 bridge=7 verbs=hello,world eval=0 detached=0", BOOT))).toBe(false);
-    expect(detachesScripts(parseHello("protocol=2 bridge=7 verbs=hello,world eval=0", BOOT))).toBe(true);
-    // an older bridge has no such field and keeps every script: the service's refusal is the only lock
-    const six = parseHello("protocol=2 bridge=6 verbs=hello,place,prop,world eval=0 scene=naboo", BOOT);
-    expect(six?.detached).toBeUndefined();
-    expect(detachesScripts(six)).toBe(false);
-    expect(detachesScripts(bridgeZero(BOOT))).toBe(false);
-    expect(detachesScripts(undefined)).toBe(false);
+    expect(seven?.scripted).toBeUndefined();
+    expect(seven?.payout).toBeUndefined();
+    expect(speaksRequired(seven)).toBe(false);
+    expect(seven && requiredSentence(seven)).toBe("this service speaks GM bridge 10; the game runs bridge 7: install the bridge release gm-bridge-10, compile, and restart the game");
   });
 
   it("reads a later answer of a verb only from a game whose hello reports that bridge or later", () => {
@@ -125,7 +144,7 @@ describe("what the bridge says it is", () => {
     const one = parseHello("protocol=2 bridge=1 verbs=ping,hello", BOOT);
     expect(one && missingVerb("motd", one)).toBe("this service speaks GM bridge 10; the game runs bridge 1: install the bridge release gm-bridge-10, compile, and restart the game");
     // a bridge that says it is new enough and still lacks the verb: its scripts were changed, so the verb is named
-    const odd = parseHello("protocol=2 bridge=10 verbs=ping,hello", BOOT);
+    const odd = parseHello(`protocol=2 bridge=10 verbs=ping,hello${FINAL}`, BOOT);
     expect(odd && missingVerb("motd", odd)).toBe('this needs the bridge verb "motd" (in bridge 1 and later); the game runs bridge 10: update the game\'s scripts');
   });
 
@@ -150,7 +169,7 @@ describe("what the bridge says it is", () => {
 describe("the bridge check (--bridge-check)", () => {
   const all = [...BRIDGE_METHODS].sort().join(",");
   it("is ok for the newest bridge with every verb, and names the version and the verbs", () => {
-    const info = parseHello(`protocol=2 bridge=${BRIDGE_NEWEST} verbs=${all} eval=0 scene=naboo`, BOOT);
+    const info = parseHello(`protocol=2 bridge=${BRIDGE_NEWEST} verbs=${all} eval=0 scene=naboo${FINAL}`, BOOT);
     const r = bridgeCheck(info);
     expect(r.ok).toBe(true);
     expect(r.lines[0]).toBe(`installed: GM bridge ${BRIDGE_NEWEST}, protocol 2`);
@@ -161,7 +180,7 @@ describe("the bridge check (--bridge-check)", () => {
   });
 
   it("says whether the game was started with the character builder on, from bridge 8 (issue #267)", () => {
-    const at = (fields: string) => bridgeCheck(parseHello(`protocol=2 bridge=${BRIDGE_NEWEST} verbs=${all} eval=0 scene=naboo detached=1 ${fields}`, BOOT));
+    const at = (fields: string) => bridgeCheck(parseHello(`protocol=2 bridge=${BRIDGE_NEWEST} verbs=${all} eval=0 scene=naboo${FINAL} ${fields}`, BOOT));
     expect(at("builder=1 builderCredits=1").lines).toContain("character builder: ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills, and credits (creditsEnabled)");
     expect(at("builder=1 builderCredits=0").lines).toContain("character builder: ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills");
     expect(at("builder=0 builderCredits=0").lines).toContain("character builder: off");

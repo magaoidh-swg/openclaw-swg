@@ -6,7 +6,7 @@ import { leaseWords } from "../../apps/web/src/lib/login.ts";
 import { checkPlan, noticeLine, type PlanNotice } from "../../packages/core/plan.ts";
 import { openStore } from "../../packages/core/store.ts";
 import { parseEventLine, type AgentEvent, type BridgeMethod, type BridgeReply, type JournalEntry } from "./bridge.ts";
-import { createBridgeTen, EFFECT_RANGE, handbackPlayerLines, parseEffectTable, parseHandbackHere, parseHandbackPlayer, parsePlayedAt, parsePlayedHere } from "./bridge10.ts";
+import { createBridgeTen, EFFECT_RANGE, handbackCleanLines, handbackModeLine, handbackPlayerLines, parseEffectTable, parseHandbackClean, parseHandbackHere, parseHandbackMode, parseHandbackPlayer, parsePlayedAt, parsePlayedHere } from "./bridge10.ts";
 import { BRIDGE_REQUIRED, bridgeCheck, interestCap, parseHello, requiredSentence, reservedWarnings, speaksRequired } from "./hello.ts";
 import { addParams, createInterests, holdsAlready, type InterestNotice, noticeKey, noticeRun, noticeSaid, parseAdded, parseNotice } from "./interests.ts";
 import { createLease, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseLine, leaseRefused, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS } from "./lease.ts";
@@ -14,7 +14,7 @@ import type { GameServerRow } from "./parse.ts";
 import { gracefulStop } from "./stop.ts";
 
 const HELLO_10 =
-  "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine detached=1 builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1";
+  "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0";
 /** The game's refusal of a placement without the lease (gm_bridge.java, requireLease). */
 const NOT_LEASED_TEXT = "the bridge is not leased on this game server (lease action=renew first); nothing placed";
 
@@ -780,7 +780,7 @@ function effectGame() {
           detail: `handback Kira: scripts=gm.gm_bridge_observer objvars=none items=${params.from ? "none" : "8001(scripts=gm.gm_story_relic objvars=gm.story)"} from=${params.from ?? 0} looked=${params.from ? 3 : 25} more=${params.from ? 0 : 1}`,
           raw: "",
         });
-      return method === "handback" && !params.player ? { ok: true, id, text: "motd=1 scene=tatooine" } : { ok: true, id, text: "accepted" };
+      return method === "handback" && !params.player ? { ok: true, id, text: "motd=1 mode=0 scene=tatooine" } : { ok: true, id, text: "accepted" };
     },
     bridgeAt: async (scene, method, params) => {
       sent.push({ at: scene, method, params });
@@ -846,11 +846,63 @@ describe("what the bridge left (#540)", () => {
   it("reads it server-wide and says what to do", async () => {
     const g = effectGame();
     const out = await g.ten.handback({});
-    expect(out.here).toEqual({ motd: true, scene: "tatooine" });
-    expect(out.text).toMatch(/^The login message is set .* news action=login_clear takes it out\.$/);
+    expect(out.here).toEqual({ motd: true, mode: false, scene: "tatooine" });
+    expect(out.text).toMatch(/^The login message is set .* news action=login_clear takes it out\.\ntatooine is not in handback mode\.$/);
     expect(g.sent).toEqual([{ method: "handback", params: {} }]);
-    expect(parseHandbackHere("motd=0 scene=naboo")).toEqual({ motd: false, scene: "naboo" });
+    expect(parseHandbackHere("motd=0 mode=1 scene=naboo")).toEqual({ motd: false, mode: true, scene: "naboo" });
+    // bridge 10's first scripts said no mode: words this service no longer reads
+    expect(parseHandbackHere("motd=0 scene=naboo")).toBeUndefined();
     await expect(g.ten.handback({ from: 25 })).rejects.toThrow("from: a page of one character's inventory; give player too");
+  });
+
+  it("reads the answers of handback mode and of a clean, in the final scripts' words (#566)", () => {
+    expect(parseHandbackMode("mode=1 queued=4 scene=tatooine")).toEqual({ mode: true, queued: 4, scene: "tatooine" });
+    expect(parseHandbackMode("mode=0 scene=tatooine")).toEqual({ mode: false, scene: "tatooine" });
+    expect(parseHandbackMode("mode=1 scene=tatooine")).toBeUndefined();
+    expect(parseHandbackMode("motd=0 mode=0 scene=tatooine")).toBeUndefined();
+    expect(handbackModeLine("13", parseHandbackMode("mode=1 queued=4 scene=tatooine"))).toBe("tatooine: in handback mode; the clean of 4 character(s) there queued, and every login after is cleaned");
+    expect(handbackModeLine("13", parseHandbackMode("mode=0 scene=tatooine"))).toBe("tatooine: out of handback mode; the cleans still queued there do nothing");
+    expect(handbackModeLine("13", undefined, "action: read, clean or resume")).toBe("game server 13: refused: action: read, clean or resume");
+    expect(handbackModeLine("13", undefined)).toBe("game server 13: answered in words this service does not read");
+    // a clean that ended: ok only with nothing left and the observer off
+    const clean = parseHandbackClean("handback Tester cleaned: items=1 looked=37 checked=37 kept=none left=none observer=detached");
+    expect(clean).toEqual({ how: "cleaned", player: "Tester", items: 1, looked: 37, checked: 37, kept: [], left: [], more: 0, observer: "detached", ok: true });
+    expect(handbackCleanLines(clean!)).toEqual([
+      "Tester: the bridge's scripts and objvars taken off 1 of the 37 objects of the inventory and datapad, and 37 checked after.",
+      "Clean: nothing of the bridge is left on this character, and its observer is off. Until their next login no observer answers a read of them, so this is what the game master says of them.",
+    ]);
+    const left = parseHandbackClean("handback Tester cleaned: items=3 looked=37 checked=37 kept=invulnerable left=987(scripts=gm.gm_prop objvars=gm.prop) (+2 more) observer=stays");
+    expect(left).toEqual({ how: "cleaned", player: "Tester", items: 3, looked: 37, checked: 37, kept: ["invulnerable"], left: [{ oid: "987", scripts: ["gm.gm_prop"], objvars: ["gm.prop"] }], more: 2, observer: "stays", ok: false });
+    expect(handbackCleanLines(left!)).toEqual([
+      "Tester: the bridge's scripts and objvars taken off 3 of the 37 objects of the inventory and datapad, and 37 checked after; kept: invulnerable (the game's own GM command sets it too).",
+      "  still there: object 987: scripts gm.gm_prop; objvars gm.prop",
+      "  and 2 more object(s) that did not fit the answer",
+      "NOT clean: something is still there, and the observer stays on the character. Clean them again while they are online; what stays is taken off when the bridge is uninstalled and the game restarted.",
+    ]);
+    // nothing left, but the observer could not be taken off
+    expect(parseHandbackClean("handback Tester cleaned: items=0 looked=5 checked=5 kept=none left=none observer=stays")?.how === "cleaned" && handbackCleanLines(parseHandbackClean("handback Tester cleaned: items=0 looked=5 checked=5 kept=none left=none observer=stays")!).at(-1)).toMatch(/^NOT clean: nothing is left, but the observer stays on the character\./);
+    const stopped = parseHandbackClean("handback Tester stopped: the player is no longer connected and in the world here, after 12 objects cleaned; the observer stays");
+    expect(stopped).toEqual({ how: "stopped", player: "Tester", why: "the player is no longer connected and in the world here, after 12 objects cleaned; the observer stays" });
+    expect(handbackCleanLines(stopped!)[0]).toMatch(/^The clean of Tester stopped: the player is no longer connected/);
+    expect(parseHandbackClean("handback Tester stopped: a newer clean of this character took over after 3 objects cleaned; the newer one answers")).toMatchObject({ how: "stopped" });
+    // words this service does not read
+    expect(parseHandbackClean("handback Tester: scripts=none objvars=none items=none from=0 looked=1 more=0")).toBeUndefined();
+    expect(parseHandbackClean("handback Tester cleaned: items=1 looked=37 checked=37 kept=none left=junk observer=stays")).toBeUndefined();
+    // the event a job of handback mode writes
+    const ev = parseEventLine(JSON.stringify({ ts: "t", type: "handback", id: "-", player: "Tester", oid: "8100", how: "login", ok: true, detail: "handback Tester cleaned: items=0 looked=3 checked=3 kept=none left=none observer=detached" }));
+    expect(ev).toMatchObject({ type: "handback", id: "-", player: "Tester", oid: "8100", how: "login", ok: true });
+  });
+
+  it("the agents' tool only reads; the operator's acts refuse what the game would refuse, before sending (#566)", async () => {
+    const g = effectGame();
+    await expect(g.ten.handback({ action: "clean" })).rejects.toThrow("action: read. A clean, and handback mode, are the operator's, on the Setup page");
+    await expect(g.ten.handbackAct({ action: "read" })).rejects.toThrow("action: clean or resume (a read is handback without action)");
+    await expect(g.ten.handbackAct({ action: "clean", player: "kira", from: 2 })).rejects.toThrow("from: not with action=clean (a clean starts at the first object and keeps its own place)");
+    await expect(g.ten.handbackAct({ action: "resume", player: "kira" })).rejects.toThrow("resume has no player: it ends handback mode on every game server");
+    await expect(g.ten.handbackAct({ action: "clean", player: "owner" })).rejects.toThrow("owner is kept from every change");
+    // without each game server's own call, handback mode cannot be set
+    await expect(g.ten.handbackAct({ action: "clean" })).rejects.toThrow("this server cannot send a call to each game server, so handback mode cannot be set");
+    expect(g.sent).toEqual([]);
   });
 
   it("reads one character a page at a time, and names the next page", async () => {

@@ -497,7 +497,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
       // an event's herald (near, left, heard) and every logout: the attendance of the events that count it (#325)
       // a walk away from a phase's character that offers a story (#500): its open offer's Yes then starts nothing
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")))) || ev.type === "answer" || ev.type === "report" || ev.type === "interest");
+      // a clean of handback mode's that ended (bridge 10, #566): what a read of that character says until their next login
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")))) || ev.type === "answer" || ev.type === "report" || ev.type === "interest" || ev.type === "handback");
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -716,6 +717,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       mainPath: inMain,
       sleep: clock.sleep ? (ms) => (clock.sleep as (ms: number) => Promise<void>)(ms) : undefined,
       scenes: async (signal) => parseEnumerate(await consoleRaw("game enumerate", signal)).map((row) => row.scene),
+      bridgeOn: (pid, method, params, signal) => bridgeOnce(method, params, signal, pid),
       zoneRows: async (signal) => {
         // the same answer tells bridgeAt which process runs a planet: one that was started again has a new number
         gameServers = { at: clock.now(), rows: parseEnumerate(await consoleRaw("game enumerate", signal)) };
