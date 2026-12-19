@@ -48,6 +48,12 @@ export interface WakeLookups {
    * that opened the window, so it makes a request only when that turn could.
    */
   turn(n: number): Promise<{ name: string; mode: string; player: string; lane: string; quiet: boolean; asked: boolean } | undefined>;
+  /**
+   * The story an actor a scene of this server placed serves, as it stands now (#543). Read when a scene's moment is
+   * queued and kept on the turn (`about`: `scene <id> of story <story>`), so that a scene's label used again under
+   * another story later never changes which story woke it. Undefined: none, or not one of ours. Unset: no story is kept.
+   */
+  actor?(oid: string): Promise<string | undefined>;
 }
 
 const oneLine = (text: string | undefined, max: number) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -87,7 +93,7 @@ function raw(ev: AgentEvent): Record<string, unknown> {
  */
 export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups): Promise<Wake[]> {
   const out: Wake[] = [];
-  const scenes = new Map<string, { who: string; scene: string; first: string; moments: string[]; more: number }>();
+  const scenes = new Map<string, { who: string; scene: string; first: string; moments: string[]; more: number; actors: Set<string> }>();
   for (const ev of events) {
     if (ev.type === "scene") {
       if (!ev.scene || !ev.actor || !ev.who || !ev.kind || !WAKING_KINDS.has(ev.kind)) continue;
@@ -96,7 +102,8 @@ export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups):
       const who = ev.who.trim().toLowerCase();
       if (!who) continue;
       const key = `${who}\u0000${ev.scene}`;
-      const group = scenes.get(key) ?? { who, scene: ev.scene, first: ev.raw, moments: [], more: 0 };
+      const group = scenes.get(key) ?? { who, scene: ev.scene, first: ev.raw, moments: [], more: 0, actors: new Set<string>() };
+      group.actors.add(ev.actor);
       if (group.moments.length < MOMENTS_MAX) group.moments.push(moment(ev.kind, who, ev.actor, ev.text));
       else group.more += 1;
       scenes.set(key, group);
@@ -165,12 +172,16 @@ export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups):
     }
   }
   for (const g of scenes.values()) {
+    // the story its actors were placed for, now: one story for all of them, or none (#543)
+    const stories = new Set<string | undefined>();
+    for (const actor of g.actors) stories.add(look.actor ? await look.actor(actor).catch(() => undefined) : undefined);
+    const story = stories.size === 1 ? [...stories][0] : undefined;
     out.push({
       kind: "scene",
       mode: WAKES_MODE,
       player: g.who,
       source: `scene:${hash(g.first)}`,
-      about: `scene ${g.scene}`,
+      about: `scene ${g.scene}${story ? ` of story ${story}` : ""}`,
       merge: true,
       text:
         `(scene ${g.scene}) This is not a tell. While you were away your actors sensed: ${g.moments.join("; ")}${g.more ? `; and ${g.more} more (scene_events)` : ""}. ` +

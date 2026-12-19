@@ -30,9 +30,16 @@ starts and when it ends.
 1. **Cast.** `scene` with a scene id you choose. One call per kind of actor; reuse the id to
    add more. The result lists the actors' object ids: keep them, each id is one NPC.
    Actors hold by default: they stand still and cannot be hurt until you say `attack`.
+   Give `story=<id>` of the story the scene serves: in a turn the game started, a scene or a prop
+   is story work only for the story that woke the turn, and is refused for any other or none. In a
+   turn a player asked, it is their request, held by what the server lets a player ask for
+   themselves.
 2. **Load reactions first.** Anything that must happen at once goes on the actor now, with
    `actor do=react`: what it shouts when first hit, that it yields and flees at half health,
-   its last words. You are seconds slower than the fight; reactions are not.
+   its last words. You are seconds slower than the fight; reactions are not. A reaction that
+   attacks whoever comes near (`when=near then=attack`) is refused: it would fight any player who
+   walks by. Start a fight with `do=attack target=<the player>`, or load `then=attack` on
+   `when=attacked`, `half` or `low`.
 3. **Open.** One or two lines with `actor do=say`, an `emote`, a `face` toward the player.
 4. **Listen and answer.** `scene_events scene=<id>` waits for what happens next. The player
    talks to actors in ordinary spatial chat (`heard`). Answer in character with `say`. Repeat.

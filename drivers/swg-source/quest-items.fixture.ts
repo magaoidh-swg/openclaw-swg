@@ -3,10 +3,10 @@
  * (quest-items.ts reads them): what the tests and the scenarios' made-up game answer when the
  * service reads which items a quest gives. Every name is made up.
  */
-import { buildStf, QUEST_LIST_DIR, QUEST_STRING_DIR, QUEST_TASK_DIR } from "./quest-items.js";
+import { buildStf, QUEST_LIST_DIR, QUEST_STRING_DIR, QUEST_TASK_DIR, QUEST_XP_TABLE } from "./quest-items.js";
 
-const TASK_HEAD = ["ATTACH_SCRIPT", "JOURNAL_ENTRY_TITLE", "TASK_NAME", "SERVER_TEMPLATE", "NUM_REQUIRED", "ITEM_NAME", "ITEM_TO_GIVE", "NUM_TO_GIVE", "CREATE_ITEM", "DESTROY_ITEM", "ITEM", "COUNT", "LOOT_NAME", "LOOT_COUNT"];
-const LIST_HEAD = ["LEVEL", "JOURNAL_ENTRY_TITLE", "QUEST_REWARD_BANK_CREDITS", "QUEST_REWARD_LOOT_NAME", "QUEST_REWARD_LOOT_COUNT", "QUEST_REWARD_EXCLUSIVE_LOOT_NAME", "QUEST_REWARD_EXCLUSIVE_LOOT_COUNT"];
+const TASK_HEAD = ["ATTACH_SCRIPT", "JOURNAL_ENTRY_TITLE", "TASK_NAME", "SERVER_TEMPLATE", "NUM_REQUIRED", "ITEM_NAME", "ITEM_TO_GIVE", "NUM_TO_GIVE", "CREATE_ITEM", "DESTROY_ITEM", "ITEM", "COUNT", "LOOT_NAME", "LOOT_COUNT", "EXPERIENCE_TYPE", "EXPERIENCE_AMOUNT", "BANK_CREDITS"];
+const LIST_HEAD = ["LEVEL", "TIER", "JOURNAL_ENTRY_TITLE", "QUEST_REWARD_EXPERIENCE_TYPE", "QUEST_REWARD_EXPERIENCE_AMOUNT", "QUEST_REWARD_BANK_CREDITS", "QUEST_REWARD_LOOT_NAME", "QUEST_REWARD_LOOT_COUNT", "QUEST_REWARD_EXCLUSIVE_LOOT_NAME", "QUEST_REWARD_EXCLUSIVE_LOOT_COUNT"];
 
 const table = (head: readonly string[], rows: ReadonlyArray<Record<string, string>>): string =>
   [head.join("\t"), head.map(() => "s").join("\t"), ...rows.map((row) => head.map((col) => row[col] ?? "").join("\t"))].map((line) => `${line}\r`).join("\n") + "\n";
@@ -38,7 +38,24 @@ export const FAKE_QUESTS: Record<string, FakeQuest> = {
     ],
     rewards: { QUEST_REWARD_LOOT_NAME: "item_deed_speeder_01", QUEST_REWARD_LOOT_COUNT: "1" },
   },
+  // a bounty: a reward task that pays credits as it runs, then the quest's own credits and experience by its level and
+  // tier (the game's table, QUEST_XP), and one of two weapons to choose
+  bounty_board: {
+    title: "The Bounty Board",
+    tasks: [
+      { ATTACH_SCRIPT: "quest.task.ground.comm_player", TASK_NAME: "call" },
+      { ATTACH_SCRIPT: "quest.task.ground.reward", TASK_NAME: "advance", BANK_CREDITS: "250" },
+    ],
+    rewards: { LEVEL: "12", TIER: "2", QUEST_REWARD_EXPERIENCE_TYPE: "quest_combat", QUEST_REWARD_BANK_CREDITS: "1000", QUEST_REWARD_EXCLUSIVE_LOOT_NAME: "weapon_pistol_01_01", QUEST_REWARD_EXCLUSIVE_LOOT_COUNT: "1", QUEST_REWARD_EXCLUSIVE_LOOT_NAME_2: "weapon_rifle_01_01", QUEST_REWARD_EXCLUSIVE_LOOT_COUNT_2: "1" },
+  },
 };
+
+/** The made-up game's quest experience, by level and tier (datatables/quest/quest_experience.tab). */
+export const QUEST_XP: ReadonlyArray<Record<string, string>> = [
+  { LEVEL: "5", TIER_1_EXPERIENCE: "100", TIER_2_EXPERIENCE: "150", TIER_3_EXPERIENCE: "200", TIER_4_EXPERIENCE: "250", TIER_5_EXPERIENCE: "300", TIER_6_EXPERIENCE: "400" },
+  { LEVEL: "12", TIER_1_EXPERIENCE: "300", TIER_2_EXPERIENCE: "450", TIER_3_EXPERIENCE: "600", TIER_4_EXPERIENCE: "750", TIER_5_EXPERIENCE: "900", TIER_6_EXPERIENCE: "1200" },
+];
+const XP_HEAD = ["LEVEL", "TIER_1_EXPERIENCE", "TIER_2_EXPERIENCE", "TIER_3_EXPERIENCE", "TIER_4_EXPERIENCE", "TIER_5_EXPERIENCE", "TIER_6_EXPERIENCE"];
 
 /** Their files, by path under the game's main folder. */
 export function fakeQuestFiles(quests: Record<string, FakeQuest> = FAKE_QUESTS): Map<string, string | Uint8Array> {
@@ -48,6 +65,7 @@ export function fakeQuestFiles(quests: Record<string, FakeQuest> = FAKE_QUESTS):
     files.set(`${QUEST_LIST_DIR}/${name}.tab`, table(LIST_HEAD, [{ LEVEL: "5", JOURNAL_ENTRY_TITLE: `@quest/ground/${name}:journal_entry_title`, ...q.rewards }]));
     files.set(`${QUEST_STRING_DIR}/${name}.stf`, buildStf({ journal_entry_title: q.title, journal_entry_description: `Something to do in ${q.title}.` }));
   }
+  files.set(QUEST_XP_TABLE, table(XP_HEAD, QUEST_XP));
   return files;
 }
 
@@ -76,7 +94,7 @@ export function answerQuestRead(cmd: readonly string[], at: (relative: string) =
     const body = byPath.get(cmd[3] ?? "");
     return body === undefined ? { code: 1, stdout: "", stderr: "base64: No such file or directory" } : { code: 0, stdout: Buffer.from(body).toString("base64") };
   }
-  if (c0 === "cat" && (cmd[2] ?? "").endsWith(".tab") && [QUEST_TASK_DIR, QUEST_LIST_DIR].some((dir) => (cmd[2] ?? "").includes(dir))) {
+  if (c0 === "cat" && (cmd[2] ?? "").endsWith(".tab") && [QUEST_TASK_DIR, QUEST_LIST_DIR, QUEST_XP_TABLE].some((dir) => (cmd[2] ?? "").includes(dir))) {
     const body = byPath.get(cmd[2] ?? "");
     return body === undefined ? { code: 1, stdout: "", stderr: "cat: No such file or directory" } : { code: 0, stdout: textOf(body) };
   }
