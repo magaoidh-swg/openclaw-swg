@@ -37,6 +37,17 @@ export interface WarFact {
   imperial?: number;
   points: number;
   read: string;
+  /**
+   * Points a grant gave each side that the game had not counted in its score when it was read (GM bridge 10's
+   * `pending=`): an estimate, never added to the score a condition decides on.
+   */
+  pending?: { imperial?: number; rebel?: number };
+}
+
+/** "; 50 Imperial points granted and not yet counted by the game", or "". */
+function pendingWords(p: WarFact["pending"]): string {
+  const parts = [...(p?.imperial ? [`${p.imperial} Imperial`] : []), ...(p?.rebel ? [`${p.rebel} Rebel`] : [])];
+  return parts.length ? `; ${parts.join(" and ")} point(s) granted and not yet counted by the game` : "";
 }
 
 /** How another arc's run stands, as a condition reads it. */
@@ -193,7 +204,7 @@ export function check(c: Condition, f: Facts): Verdict {
       if (fact === undefined) return { met: "unknown", why: `who holds ${c.region} has not been read from the game` };
       if (fact.imperial === undefined) return { met: "unknown", why: `the game holds no score for ${c.region} (under one point in all, read ${dateWords(fact.read)})` };
       const share = c.side === "imperial" ? fact.imperial : 100 - fact.imperial;
-      return share >= (c.share ?? WAR_SHARE_MIN) ? { met: true } : { met: false, why: `${sideWords(c.side)} ${c.side === "imperial" ? "has" : "have"} ${share}% of ${c.region} (read ${dateWords(fact.read)})` };
+      return share >= (c.share ?? WAR_SHARE_MIN) ? { met: true } : { met: false, why: `${sideWords(c.side)} ${c.side === "imperial" ? "has" : "have"} ${share}% of ${c.region} (read ${dateWords(fact.read)}${pendingWords(fact.pending)})` };
     }
   }
 }
@@ -205,8 +216,8 @@ const sideWords = (side: WarSide) => (side === "imperial" ? "the Empire" : "the 
 export function warNow(region: string, f: Pick<Facts, "war">): string {
   const fact = f.war?.(region);
   if (fact === undefined) return `who holds ${region} is not known yet: it has not been read from the game`;
-  if (fact.imperial === undefined) return `the game holds no score for ${region} (read ${dateWords(fact.read)}): not known`;
-  return `Imperial ${fact.imperial}%, Rebel ${100 - fact.imperial}% (read ${dateWords(fact.read)})`;
+  if (fact.imperial === undefined) return `the game holds no score for ${region} (read ${dateWords(fact.read)}${pendingWords(fact.pending)}): not known`;
+  return `Imperial ${fact.imperial}%, Rebel ${100 - fact.imperial}% (read ${dateWords(fact.read)}${pendingWords(fact.pending)})`;
 }
 
 /** "at least 3", "at most 20", "3 to 20". */

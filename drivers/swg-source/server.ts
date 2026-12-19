@@ -36,6 +36,7 @@ import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import type { TellIntakeMode } from "../../packages/core/intake.js";
 import { createTailer } from "./tail.js";
 import { createLease, LEASE_OFF_KEY, leaseRefused, saysNotLeased, type Lease } from "./lease.js";
+import { saysNoLeaseWindow } from "./windows.js";
 import { HERALD_ID } from "../../packages/core/attendance.js";
 import {
   CHAT_NOISE,
@@ -56,6 +57,9 @@ import {
   sqlScript,
   type OnlineReplay,
 } from "./parse.js";
+
+/** The result of an operator's clean of one character (bridge 10): `handback <Name> cleaned: …`. */
+const HANDBACK_CLEANED = /^handback \S.* cleaned: /;
 
 export { Refusal };
 
@@ -452,6 +456,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     if (ev.type !== "result" || !ev.id) return;
     // any result that says the bridge is not leased: the lease is renewed at once (lease.ts lost), whoever waits for it
     if (ev.ok === false && saysNotLeased(ev.detail)) void lease.lost(ev.detail ?? "").catch(() => false);
+    // a window the game refused for want of a live lease (bridge 10, leaseOpens=1): the lease is looked at and renewed at once too
+    else if (ev.ok === false && saysNoLeaseWindow(ev.detail)) void lease.lost(ev.detail ?? "").catch(() => false);
     seen.set(ev.id, ev);
     while (seen.size > SEEN_RESULTS_MAX) seen.delete(seen.keys().next().value as string);
   }
@@ -499,8 +505,9 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
       // an event's herald (near, left, heard) and every logout: the attendance of the events that count it (#325)
       // a walk away from a phase's character that offers a story (#500): its open offer's Yes then starts nothing
-      // a clean of handback mode's that ended (bridge 10, #566): what a read of that character says until their next login
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")))) || ev.type === "answer" || ev.type === "report" || ev.type === "interest" || ev.type === "handback");
+      // a clean of handback mode's that ended (bridge 10, #566): what a read of that character says until their next login;
+      // the result of an operator's clean of one character too, whenever it comes: its windows were closed by it
+      const quests = events.filter((ev) => (ev.type === "result" && HANDBACK_CLEANED.test(ev.detail ?? "")) || ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")))) || ev.type === "answer" || ev.type === "report" || ev.type === "interest" || ev.type === "handback");
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -708,6 +715,9 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         switchOff: (signal, deadline) => lease.switchOff(signal, deadline),
         switchOn: (signal) => lease.switchOn(signal),
         setHandback: (pid, on) => lease.setHandback(pid, on),
+        epoch: (pid) => lease.epoch(pid),
+        forWindows: (signal, pid) => lease.forWindows(signal, pid),
+        processOf: (scene) => lease.processOf(scene),
       },
       actorGone: (oid) => goneActors.get(oid),
       findResult,

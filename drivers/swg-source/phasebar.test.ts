@@ -37,7 +37,7 @@ const START = Date.parse("2027-01-01T10:00:00Z");
 const IN_HOUR = START + DAY - 30 * 60_000;
 
 /** A made-up game and store: one arc of a one-day phase, its ledger, who is online, and what the game answers. */
-function world(o: { ledger?: string[]; online?: string[]; on?: boolean; kept?: string } = {}) {
+function world(o: { ledger?: string[]; online?: string[]; on?: boolean; kept?: string; leases?: boolean } = {}) {
   let now = IN_HOUR;
   const run: ArcRun = { arc: "the-pass", state: "running", phase: 0, phaseStarted: new Date(START).toISOString(), count: 0, started: new Date(START).toISOString(), updated: new Date(START).toISOString() };
   const arc = { id: "the-pass", kind: "arc", title: "The Pass", data: JSON.stringify({ phases: [{ title: "Hold the pass", text: "Hold it.", days: 1 }, { title: "After", text: "Quiet." }] }) } as Content;
@@ -59,6 +59,8 @@ function world(o: { ledger?: string[]; online?: string[]; on?: boolean; kept?: s
     decided: [] as string[],
     log: [] as string[],
     page: 100,
+    /** The live lease token (o.leases): a bar opened under another is closed by the game (bridge 10). */
+    epoch: "run.0",
     move: (ms: number) => void (now += ms),
     at: (ms: number) => void (now = ms),
   };
@@ -85,8 +87,9 @@ function world(o: { ledger?: string[]; online?: string[]; on?: boolean; kept?: s
       if (said) return said;
       const page = String(++g.page);
       g.bars.set(player, page);
-      return { kind: "shown", page, seconds, left: seconds - elapsed };
+      return { kind: "shown", page, seconds, left: seconds - elapsed, ...(o.leases ? { mark: { lease: g.epoch, pid: "10" } } : {}) };
     },
+    ...(o.leases ? { gone: (mark: { lease: string }) => mark.lease !== g.epoch } : {}),
     close: async (player, page) => {
       g.calls.push(`close ${player} ${page}`);
       const said = g.closeSays.shift();
@@ -190,10 +193,35 @@ describe("the service's countdown bar, against a made-up game", () => {
     expect(shows(g.calls)).toEqual(["show kira 3600 elapsed=1800", "show kira 3600 elapsed=2100"]);
   });
 
+  it("bridge 10: a bar the game closed at the end of its lease, or by a handback clean of the character, is shown again; a bar shown after the clean is kept", async () => {
+    const { g, bar, deps } = world({ leases: true });
+    await bar.tick();
+    expect(shows(g.calls)).toEqual(["show kira 3600 elapsed=1800"]);
+    expect(bar.open().get("kira")?.mark).toEqual({ lease: "run.0", pid: "10" });
+    // the lease of her game server ended: the game closed the bar, writing nothing; the next minute shows it again
+    g.epoch = "run.1";
+    g.bars.clear();
+    g.move(60_000);
+    await bar.tick();
+    expect(g.log.some((l) => l.includes("kira: the bar of the-pass phase 1 was closed by the game at the end of the lease it was opened under"))).toBe(true);
+    expect(shows(g.calls)).toEqual(["show kira 3600 elapsed=1800", "show kira 3600 elapsed=1860"]);
+    expect(closes(g.calls)).toEqual([]);
+    // a clean of her from before that bar was shown: it is not the bar the clean closed, and it stays
+    bar.cleaned("Kira", deps.now() - 1000);
+    expect(bar.open().has("kira")).toBe(true);
+    // a clean after it: the clean closed it, and the next minute shows it again
+    g.move(60_000);
+    g.bars.clear();
+    bar.cleaned("Kira", deps.now());
+    expect(bar.open().has("kira")).toBe(false);
+    await bar.tick();
+    expect(shows(g.calls)).toEqual(["show kira 3600 elapsed=1800", "show kira 3600 elapsed=1860", "show kira 3600 elapsed=1920"]);
+  });
+
   it("knows the bars it opened before a restart: one whose phase ended is closed by its page, one still running is not shown twice", async () => {
     const before = world();
     await before.bar.tick();
-    expect(JSON.parse(before.g.kv.get(BAR_KEY) ?? "[]")).toEqual([["kira", { arc: "the-pass", phase: 0, ends: START + DAY, page: "101" }]]);
+    expect(JSON.parse(before.g.kv.get(BAR_KEY) ?? "[]")).toEqual([["kira", { arc: "the-pass", phase: 0, ends: START + DAY, page: "101", at: IN_HOUR }]]);
     // the service stops without its graceful stop, and starts again while the phase still runs: nothing is sent twice
     const still = world({ kept: before.g.kv.get(BAR_KEY) });
     await still.bar.tick();

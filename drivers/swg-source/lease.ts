@@ -57,6 +57,8 @@ export const LEASE_TTL_S = 900;
 export const LEASE_RENEW_MS = 5 * 60_000;
 /** A recovery (a verb refused for want of the lease) is not started again within this long of the last one. */
 export const RECOVER_GAP_MS = 15_000;
+/** A renewal answered this close to the end of the lease last confirmed is taken as a new lease (the game's clock and this one differ). */
+export const ENDS_MARGIN_MS = 2_000;
 /** At a stop, how long the list of game servers is waited for before the last known processes are used. */
 export const LIST_STALL_MS = 2_000;
 /** The setting that switches the game master off in the game: no lease is held while it is set. Its value: `{"why": …}`. */
@@ -259,9 +261,45 @@ export function createLease(d: LeaseDeps) {
     }
   }
 
+  /**
+   * The lease tokens windows are opened under (bridge 10, windows.ts). Each game server process has its own lease, with
+   * its own id in the game, and the game closes every window of `ask` and the countdown bar opened under a lease that is
+   * not that process's live one. So a process's token is this run of the service, the process, and a number raised
+   * each time a lease this service held there may have ended (the process said it holds none, was given up, went into
+   * handback mode or stopped, or was renewed only after the lease it last confirmed had run out), or the game master
+   * was switched off. The galaxy's token is raised at any of those on any process: a window whose process is not known
+   * is taken as closed at any of them (one of an earlier run only once this run has seen a lease end: `windowGone`).
+   */
+  const run = `${Math.floor(d.now()).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  let generation = 0;
+  /** Switch-offs (and the stop's latch) in this run: every process's lease ended with them. */
+  let offs = 0;
+  /** Each process's leases that may have ended in this run, by game server id. */
+  const ends = new Map<string, number>();
+  /** When each process's lease ends, as its last `lease=1` answer said (ms): a renewal answered after it is a new lease. */
+  const until = new Map<string, number>();
+  const bump = (pid?: string) => {
+    generation += 1;
+    if (pid !== undefined) ends.set(pid, (ends.get(pid) ?? 0) + 1);
+  };
+  /** A process's lease is known to have ended (or may have): what was opened under it is closed. */
+  const ended = (k: string) => {
+    if (until.delete(k)) bump(k.split("/")[0]);
+  };
+  /** The lease token now: of a process (its game server id), or of the galaxy. */
+  const epoch = (pid?: string): string => (pid === undefined ? `${run}.${generation}` : `${run}.p${pid}.${(ends.get(pid) ?? 0) + offs}`);
+
   function record(game: GameServerRow, row: LeaseRow & { ms: number }): LeaseRow {
-    const before = rows.get(keyOf(game))?.state;
-    rows.set(keyOf(game), row);
+    const k = keyOf(game);
+    const before = rows.get(k)?.state;
+    rows.set(k, row);
+    if (row.state === "leased") {
+      const now = d.now();
+      const end = until.get(k);
+      // a lease answered after the one this service last confirmed ran out is a new one (its id is new in the game)
+      if (end !== undefined && now > end - ENDS_MARGIN_MS) bump(game.pid);
+      until.set(k, now + (row.left ?? 0) * 1000);
+    } else if (row.state === "lost" || row.state === "off" || row.state === "handback") ended(k);
     if (before !== row.state && row.state !== "leased" && row.state !== "off") d.log(`lease: ${leaseLine(row, d.now())}`);
     if (row.state === "leased" && before !== "leased") d.onLeased?.();
     return row;
@@ -360,7 +398,11 @@ export function createLease(d: LeaseDeps) {
     saidNote = undefined;
     const list = await games(signal);
     const seen = new Set(list.map(keyOf));
-    for (const k of [...rows.keys()]) if (!seen.has(k)) rows.delete(k);
+    for (const k of [...rows.keys()]) {
+      if (seen.has(k)) continue;
+      rows.delete(k);
+      ended(k);
+    }
     const sw = await switchNow();
     if (sw.unreadable) return [sw.unreadable];
     const now = d.now();
@@ -551,6 +593,7 @@ export function createLease(d: LeaseDeps) {
         for (const [k, r] of rows) {
           if (r.pid !== pid || r.state !== "leased") continue;
           rows.set(k, { ...r, state: "lost", at: iso(), ms: d.now(), left: 0, why: said.trim().slice(0, 200) });
+          ended(k);
           d.log(`lease: ${leaseLine(rows.get(k) as LeaseRow, d.now())}`);
           // news: the game's last word was lease=1, so the gap after the last recovery does not hold this renewal back
           recovered.delete(pid);
@@ -566,6 +609,8 @@ export function createLease(d: LeaseDeps) {
      */
     async switchOff(signal?: AbortSignal, deadline = d.now() + 10_000): Promise<OffReport> {
       latched ??= { why: "switched", at: iso() };
+      offs += 1;
+      bump();
       return giveUp(signal, deadline);
     },
 
@@ -605,6 +650,8 @@ export function createLease(d: LeaseDeps) {
     /** The stop's latch: set at the first moment of a graceful stop, before any shutdown work. Never lifted. */
     latch(): void {
       latched = { why: "stopping", at: iso() };
+      offs += 1;
+      bump();
     },
 
     /**
@@ -615,6 +662,62 @@ export function createLease(d: LeaseDeps) {
     async offAll(signal: AbortSignal, deadline: number): Promise<string[]> {
       latched = { why: "stopping", at: latched?.at ?? iso() };
       return (await giveUp(signal, deadline)).lines;
+    },
+
+    /** The lease token windows are opened under now (windows.ts): of a process, or of the galaxy without one. */
+    epoch,
+
+    /** The game server process that runs a planet, as last listed; undefined when none is known. */
+    processOf(scene: string): string | undefined {
+      const s = scene.trim().toLowerCase();
+      return lastList.find((g) => g.scene.toLowerCase() === s)?.pid ?? [...rows.values()].find((r) => r.scene.toLowerCase() === s)?.pid;
+    },
+
+    /**
+     * Before a window is opened (`ask`, the countdown bar): the lease token it is opened under (of `pid`, the player's
+     * process when known; of the galaxy otherwise), once every game server process the game lists NOW holds this
+     * service's lease (a window opened without a lease never answers). The list is read fresh, so a planet started since
+     * the last round is not missed; a process not confirmed leased is renewed first (a round, when the switch is on).
+     * Throws one sentence when the lease is not held after that; nothing is sent then. What can still happen between
+     * this and the window (a lease ending, a process starting) the game refuses itself (windows.ts `NO_LEASE_WINDOW`).
+     */
+    async forWindows(signal?: AbortSignal, pid?: string): Promise<string> {
+      const lacking = async (): Promise<string | undefined> => {
+        const sw = await switchNow();
+        if (sw.unreadable) return sw.unreadable;
+        if (sw.off) return `the game master is switched off in the game (${sw.off.why})`;
+        const why = await blocked(signal);
+        if (why) return why;
+        let list: GameServerRow[];
+        try {
+          list = await games(signal);
+        } catch (e) {
+          return `the game servers could not be listed (${says(e).slice(0, 200)})`;
+        }
+        // a process gone from the list: what was opened under its lease went with it
+        const seen = new Set(list.map(keyOf));
+        for (const k of [...rows.keys()]) {
+          if (seen.has(k)) continue;
+          rows.delete(k);
+          ended(k);
+        }
+        if (!list.length) return "no game server runs now";
+        const now = d.now();
+        const not = list.filter((g) => rows.get(keyOf(g))?.state !== "leased" || (until.get(keyOf(g)) ?? 0) <= now);
+        return not.length
+          ? not
+              .map((g) => {
+                const r = rows.get(keyOf(g));
+                return r ? leaseLine(r, now) : `${named(g)}: not leased yet (it started since the last round)`;
+              })
+              .join("; ")
+          : undefined;
+      };
+      if (!(await lacking())) return epoch(pid);
+      await round(signal);
+      const why = await lacking();
+      if (why) throw new Error(`no window was opened: a window opened without the game master's lease never answers, and the lease is not held on every game server now (${why})`);
+      return epoch(pid);
     },
 
     /** Whether the game master is off in the game now: latched, switched off, or the switch cannot be read (fail closed). */

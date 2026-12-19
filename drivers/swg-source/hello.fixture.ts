@@ -5,4 +5,4 @@ import { BRIDGE_METHODS } from "./bridge.ts";
 import { BRIDGE_REQUIRED } from "./hello.ts";
 
 export const helloTen = (id: string | null | undefined): string =>
-  `OK ${id ?? ""} protocol=2 bridge=${BRIDGE_REQUIRED} verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0`;
+  `OK ${id ?? ""} protocol=2 bridge=${BRIDGE_REQUIRED} verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1 leaseOpens=1`;

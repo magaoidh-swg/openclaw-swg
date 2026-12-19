@@ -6,6 +6,53 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Windows end where the game ends them** (#566, bridge 10 `askEnds=1`). Every `ask` carries
+  `seconds` (what is left of a question's minutes; an hour for a story's choice or message and a reward
+  choice), and the service sends `ask action=close` whenever it ends a question itself (its time, a
+  story abandoned or restaged, a reward choice set aside).
+- **Silently ended windows are recorded** (#566). The game closes a window at its time, at the end of
+  the lease it was opened under, at a logout or planet change and at a handback clean, writing nothing:
+  a question becomes "no answer" with the reason, a story's choice or message is closed and opens again
+  at the next arrival, word or restage, and a reward choice goes back to waiting and opens again at the
+  next login, word or freed window. Nothing stays open forever.
+- **Windows open only under the lease** (#566, bridge 10 `leaseOpens=1`). `ask` and `narrate how=timer`
+  first read the process list again and make sure every game server process holds the lease (renewing once;
+  a process started since the last round is leased first), and otherwise are refused in one sentence. The
+  game's own refusal on a process without a live lease (a failed result, `ask: …` or `narrate: …`) is
+  final: nothing counts as open, that process's lease is taken again at once, and the service says in one
+  sentence where and what happens next. A window counts as open only once its result says ok; with no
+  result in time it is closed again. The game's refusal while a handback clean runs is answered in one
+  sentence too.
+- **Every opening of a window has an id of its own** (#566). A reward choice's windows are
+  `rc-<chronicle>-<n>` (the chronicle stays the payout key), a story's `qs-…-<n>`. Only the current
+  opening's answer or close counts; an earlier one's is ignored and logged once, and a story's answer counts
+  only for the lines the player saw. A character's reward windows are closed and opened one at a time: a
+  replacement never goes out while the close before it is on its way.
+- **A login is one move** (#566). The service keeps each player's session: a login ends the windows of an
+  earlier session (also a relog within a minute) and none opened right after it. The login's cleanup and the
+  story's windows come first; then one reward window is offered, once.
+- **Lease ends are per process** (#566). A window is stamped with the lease token of the game server process
+  the player is on (from their last login's planet): a lease end there ends it, and another process's lease
+  end leaves it open and answerable. An unknown process uses the galaxy's token. The countdown bar keeps the
+  same mark and is shown again after the game closed it at its lease's end or at a clean.
+- **A close is certain only when the game confirms it** (#566). A close that timed out or was refused keeps
+  the question or the reward choice open and "closing" (an answer still counts), and the clock tries again;
+  `closed ask=…` and `no window ask=…` are certain. Before a question ends with no answer, an answer the
+  game already wrote (read, or still in the events file) wins.
+- **An operator's clean of one character ends its windows** (#566): the `result` `handback <Name> cleaned:
+  …` is handled as the `handback` event is, also when it is read late (only windows opened before it end).
+- **A window's seconds are counted right before the send** (#566), from its absolute end, after the lease's
+  check; a window whose time ran out during the check is not sent.
+- **A late answer is logged once** (#566). An `answer` for a question the service already ended is
+  ignored as before and logged once at warning level.
+- **`hello` must answer `askEnds=1 gcwPending=1 leaseOpens=1`** (#566). A bridge 10 without them is too
+  old, and the service says which mark is missing. **Deploy order:** while the bridge lacks a mark, the
+  service refuses every bridge send other than `hello`, `ping`, `whois`, status and the lease's renewal, so
+  the service and the game image (swgsource-dsrc pull requests 33 to 35) are deployed together, in one pass.
+- **War points not counted yet are said** (#566, bridge 10 `gcwPending=1`). `gcw_status` reads the
+  optional ` pending=<region>:<side>:<points>` suffix (a malformed one makes the answer unreadable); the
+  `world` tool and the war facts an arc's `until` reads keep the game's score as it is and say "N points
+  granted and not yet counted by the game" beside it, never adding them.
 - A retry that Official refuses for stock loot closes the waiting approval of that same call with the refusal.
 - The schedule clock does not start an arc Official would refuse for stock loot: it stays on the roadmap with the reason.
 - **A story's quests and steps, and an arc's phases, fold to one line each** (#590). The story form (its

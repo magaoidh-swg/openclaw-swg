@@ -564,9 +564,17 @@ export function createBridgeTen(d: BridgeTenDeps) {
       return { ok, modes, text: [head, ...lines, ...(ok ? [] : ["NOT every game server took it: send it again when they answer."])].join("\n") };
     },
 
-    /** An event of the game (GM bridge 10): a `handback` event is a clean's end; a login clears what was said of the character. */
+    /**
+     * An event of the game (GM bridge 10): a `handback` event is a clean's end; so is the `result` of an operator's clean
+     * of one character, also one that came after the request stopped waiting; a login clears what was said of the character.
+     */
     heard(ev: AgentEvent): void {
       if (ev.type === "login" && ev.player) cleaned.delete(ev.player.split(" ")[0]?.toLowerCase() ?? "");
+      if (ev.type === "result" && ev.detail) {
+        const clean = parseHandbackClean(ev.detail);
+        if (clean) remember(clean, "request", ev.ts || d.iso());
+        return;
+      }
       if (ev.type !== "handback" || !ev.detail) return;
       const clean = parseHandbackClean(ev.detail);
       if (!clean) return;

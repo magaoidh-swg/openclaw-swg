@@ -69,7 +69,7 @@ export function createWarFacts(d: WarFactsDeps): WarFacts {
     wanted.set(region, now);
     const fact = kept.get(region)?.fact;
     if (!fact || now - Date.parse(fact.read) > WAR_STALE_MS) return undefined;
-    return fact.imperial === undefined ? { points: fact.points, read: fact.read } : fact;
+    return fact.imperial === undefined ? { points: fact.points, read: fact.read, ...(fact.pending ? { pending: fact.pending } : {}) } : fact;
   };
 
   async function readDue(signal?: AbortSignal): Promise<number> {
@@ -93,7 +93,8 @@ export function createWarFacts(d: WarFactsDeps): WarFacts {
       kept.set(region, { tried, ...(was?.fact ? { fact: was.fact } : {}) });
       reads += 1;
       const score = await d.read(region, signal).catch(() => undefined);
-      if (score && score.region === region) kept.set(region, { tried, fact: { ...(score.imperial !== undefined ? { imperial: score.imperial } : {}), points: score.points, read: new Date(tried).toISOString() } });
+      // the score as the game reports it; points a grant gave that it has not counted yet are kept beside it, never added
+      if (score && score.region === region) kept.set(region, { tried, fact: { ...(score.imperial !== undefined ? { imperial: score.imperial } : {}), points: score.points, read: new Date(tried).toISOString(), ...(score.pending ? { pending: score.pending } : {}) } });
     }
     return reads;
   }
