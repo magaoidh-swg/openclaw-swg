@@ -11,8 +11,8 @@ page: the service's words in its instructions, the page's data beside the messag
 (``seen_step``, #481). From the panel it acts on the page (``page_step``, #481 steps 3 to 5): "filter for <word>"
 types into the list's filter, "open a new <kind>" opens that form and then fills it in, "the personal profile" on the
 Rules page proposes it, "note: <words>" on a ticket's page writes the note, "greeting: <words>" on a name's form
-writes its greeting, and "open it to everyone" there proposes a wider name with no daily cap. Words in the request choose what is shown:
-see ``next_step``.
+writes its greeting, and "open it to everyone" there proposes a wider name with no daily cap. Words in the request
+choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
