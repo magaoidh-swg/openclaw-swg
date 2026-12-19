@@ -10,6 +10,28 @@ import { capsHeld, rulesetNamed, type RulesetNow } from "./ruleset.js";
 import { aboveTable, creditValue, dayStart, insideFloor, mostValuable, overBudgetReasons, type BudgetReason, rewardTable, totalValue, type Budgets, type GiftItem, type GiftOption } from "./budget.js";
 import type { Gift, GiftFilter, GiftSource, Store, StoryStart } from "./store.js";
 
+export const UNSETTLED_GRANT_PREFIX = "grant:unsettled:";
+
+export interface UnsettledGrant {
+  id: string;
+  t: string;
+  detail: string;
+  item: GiftItem;
+  promise?: number;
+}
+
+/** The web gift lists show which promises are awaiting a grant result and give the request id. */
+export async function giftsWithRequests(store: Store, gifts: Gift[]): Promise<Array<Gift & { unsettledRequest?: string }>> {
+  if (!gifts.some((gift) => gift.state === "promised")) return gifts;
+  const claims = (await store.kvPrefix(UNSETTLED_GRANT_PREFIX)).map(({ v }) => JSON.parse(v) as UnsettledGrant);
+  const byPromise = new Map(claims.map(({ promise, id }) => [promise, id]));
+  const byRef = new Map(claims.map(({ id }) => [`grant:${id}`, id]));
+  return gifts.map((gift) => {
+    const request = gift.state === "promised" ? byPromise.get(gift.n) ?? byRef.get(gift.ref ?? "") : undefined;
+    return request ? { ...gift, unsettledRequest: request } : gift;
+  });
+}
+
 /** Who gave: the role, the client, the agent, and the person who stood behind it. */
 export interface Giver {
   role: string;
@@ -83,7 +105,7 @@ export interface GiftKeeper {
    */
   overFor(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal): Promise<string[]>;
   /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
-  recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<void>;
+  recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<number | undefined>;
 }
 
 export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
@@ -175,7 +197,7 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
     async recordGift(player, item, state, from) {
       try {
         const by = from?.giver ?? giver();
-        await (await d.store()).addGift({
+        return await (await d.store()).addGift({
           ts: d.iso(),
           role: by.role,
           client: by.client,

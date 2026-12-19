@@ -1216,7 +1216,8 @@ describe("arcs in the web API", () => {
     const gift = { role: "gm", client: "openclaw", player: "kira", kind: "credits", source: "tool" as const, state: "given" as const, text: "" };
     await store.addGift({ ...gift, ts: "2026-12-16T12:10:00.000Z", amount: 9000, value: 9000, approval: 3, person: "operator" });
     await store.addGift({ ...gift, ts: "2026-12-16T12:20:00.000Z", role: "service", client: "", player: "tobin", amount: 500, value: 500, source: "arc", arc: arc.id, phase: 0, text: "phase 1" });
-    await store.addGift({ ...gift, ts: "2026-12-14T08:00:00.000Z", kind: "static_item", name: "item_x", amount: 2, value: 2000, source: "quest", story: "the-well-0000", state: "promised", text: "The Well" });
+    const promised = await store.addGift({ ...gift, ts: "2026-12-14T08:00:00.000Z", kind: "static_item", name: "item_x", amount: 2, value: 2000, source: "quest", story: "the-well-0000", state: "promised", text: "The Well" });
+    await store.kvSet("grant:unsettled:kira:static_item:item_x:2", JSON.stringify({ id: "request-123", promise: promised }));
     await store.addGift({ ...gift, ts: "2026-12-01T08:00:00.000Z", amount: 77_000, value: 77_000 });
 
     const week = await get("given?days=7");
@@ -1225,7 +1226,8 @@ describe("arcs in the web API", () => {
     expect(week.totals.byDay.at(-1)).toEqual({ day: "2026-12-16", value: 9500, count: 2 });
     expect(week.gifts.map((g: { source: string }) => g.source)).toEqual(["arc", "tool", "quest"]);
     expect(week.gifts[1]).toMatchObject({ approval: 3, person: "operator" });
-    expect(week.gifts[2]).toMatchObject({ story: "the-well-0000", state: "promised" });
+    expect(week.gifts[2]).toMatchObject({ story: "the-well-0000", state: "promised", unsettledRequest: "request-123" });
+    expect((await get("gifts?days=7&state=promised")).rows).toMatchObject([{ unsettledRequest: "request-123" }]);
     expect(week.today).toEqual({
       characters: [{ player: "kira", spent: 9000, left: 91_000 }, { player: "tobin", spent: 500, left: 99_500 }],
       agents: [{ role: "gm", client: "openclaw", spent: 9000, left: 291_000 }, { role: "service", client: "", spent: 500, left: 299_500 }],

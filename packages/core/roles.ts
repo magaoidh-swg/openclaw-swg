@@ -154,6 +154,8 @@ export interface RoleContext {
   holds?(player: string, item: string, signal?: AbortSignal): Promise<boolean | undefined>;
   /** What an object template does, read from the game's own files (issue #267). Unset: nothing can be read, and a placement is refused. */
   templateClass?(template: string, signal?: AbortSignal): Promise<TemplateRead>;
+  /** A fit refusal in the same words as the catalog, checked before a call can wait for approval. */
+  objectFitRefusal?(name: string, use: "place" | "give", signal?: AbortSignal): Promise<string | undefined>;
   /** The ruleset as it stands now (packages/core/ruleset-now.ts). Unset: no switch is held, as before rulesets. */
   rules?(): Promise<RulesetNow> | RulesetNow;
   /**

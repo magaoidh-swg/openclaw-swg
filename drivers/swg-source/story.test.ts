@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
-import { asPerson } from "../../packages/core/approvals.ts";
-import { givenTotals } from "../../packages/core/budget.ts";
+import { asCaller, asPerson, asService } from "../../packages/core/approvals.ts";
+import { creditValue, givenTotals, rewardTable } from "../../packages/core/budget.ts";
 import { openStore, sharedStore, type Store } from "../../packages/core/store.ts";
 import { setNewsModel } from "../../packages/core/news.ts";
 import { checkContent } from "../../packages/core/content.ts";
@@ -22,6 +22,7 @@ import { saveMode, modesView, policyFrom, roleContext } from "./modes.ts";
 import { MODES, OPERATOR_BLOCKED as OPERATOR_BLOCKED_TOOLS, refusal, roleNamed, roleOptions } from "./roles.ts";
 import { holds as holdsTool } from "../../packages/core/roles.ts";
 import { createServer } from "./server.ts";
+import { CITY_RANK_TABLE, MASTER_ITEM_TABLE, NO_TRADE_TABLES, REGION_TABLE } from "./fit.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -84,8 +85,8 @@ const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up", "no_such_lair
 
 /**
  * The made-up game's object templates that work, as their .tpf files say (the same lines as the game's own): a bank
- * terminal, the character builder, a mission terminal, and a statue with a script nobody here has read. Every other
- * template is scenery: a file with no scripts. Their shared templates give the type.
+ * terminal, the character builder, a mission terminal, and a statue with a script nobody here has read.
+ * Their shared templates give the type.
  */
 const WORKING_TPF: Record<string, string> = {
   "object/tangible/terminal/terminal_bank": '@base object/tangible/terminal/base/base_terminal.iff\n@class tangible_object_template 0\n@class object_template 2\nsharedTemplate = "object/tangible/terminal/shared_terminal_bank.iff"\nscripts = +["terminal.bank","planet_map.map_loc"]\n',
@@ -96,6 +97,46 @@ const WORKING_TPF: Record<string, string> = {
   "object/tangible/terminal/shared_terminal_bank": "@base object/tangible/terminal/base/shared_base_terminal.iff\n@class tangible_object_template 0\ngameObjectType = GOT_terminal_bank\n",
   "object/tangible/terminal/base/shared_base_terminal": "@class tangible_object_template 0\ngameObjectType = GOT_terminal_misc\n",
 };
+
+const BANK_TEMPLATE = "object/tangible/terminal/terminal_bank.iff";
+const STIM_TEMPLATE = "object/tangible/medicine/instant_stimpack/stimpack_generic_a.iff";
+const HOUSE_TEMPLATE = "player/player_house_tatooine_small_style_01";
+const ITEM_TEMPLATES: Record<string, string> = {
+  item_stimpack_a_02_01: STIM_TEMPLATE,
+  item_stimpack_a: STIM_TEMPLATE,
+  item_medpack: STIM_TEMPLATE,
+  item_quest_datapad: "object/tangible/npe/npe_generic_uniform_box.iff",
+  item_x: "object/tangible/npe/npe_generic_uniform_box.iff",
+  item_fixture_terminal: BANK_TEMPLATE,
+  item_fixture_unread: "object/tangible/quest/unread_item.iff",
+  item_heroic_token_axkva_01_01: "object/tangible/npe/npe_generic_uniform_box.iff",
+  item_event_halloween_coin: "object/tangible/npe/npe_generic_uniform_box.iff",
+  item_reward_medal_01: "object/tangible/npe/npe_generic_uniform_box.iff",
+  weapon_pistol_01_01: "object/weapon/ranged/rifle/rifle_e11.iff",
+  weapon_rifle_02_01: "object/weapon/ranged/rifle/rifle_e11.iff",
+};
+const INERT_TPF = new Set([
+  "object/intangible/vendor/generic_vendor_control_device",
+  "object/static/structure/general/camp_fire",
+  "object/static/structure/general/camp_tent_s01",
+  "object/tangible/base/tangible_base",
+  "object/tangible/camp/camp_spit",
+  "object/tangible/container/loot/loot_crate",
+  "object/tangible/crate",
+  "object/tangible/npe/npe_generic_uniform_box",
+  "object/tangible/quest/speeder_wiring",
+  "object/weapon/ranged/rifle/rifle_e11",
+  STIM_TEMPLATE.replace(/\.iff$/, ""),
+]);
+
+function regionFixture(planet: string): string {
+  return [
+    "regionName	geometry	minX_or_centerX	minZ_or_centerZ	maxX_or_radius	maxZ	buildable	municipal	spawnableType",
+    "s	s	f	f	f	f	i	i	s",
+    "@region_names:world_spawner	rectangle	-8192	-8192	8192	8192	1	0	world",
+    ...(planet === "tatooine" ? ["@region_names:storytellerblocked_fixture	circle	2800	2800	30		0	0	"] : []),
+  ].join("\r\n");
+}
 
 /**
  * Where no player can stand in the made-up game: what its checker says about the point, and the good point it
@@ -148,7 +189,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -180,6 +221,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
   let file = Buffer.alloc(0);
+  // the results world.grantLost held back reach the events file at last
+  world.release = () => {
+    file = Buffer.concat([file, ...world.lostResults.splice(0).map((l) => Buffer.from(l))]);
+  };
   const cluster: FakeContainer = {
     status: "running",
     startedAt: "2026-12-16T06:00:00.000000000Z",
@@ -407,13 +452,15 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           // a page of the planet's own map, from that planet's game server
           const planet = planetOf(line[1]);
           const rows = planet === "naboo" ? ["cantina||-5200|4150|Theed", "starport||-4860|4160|Theed", "trainer|trainer_medic|-5000|4100|@naboo_region_names:theed"] : ["cantina||3468|-4855|Mos Eisley", "bank||3499|-4944|Mos Eisley"];
+          if (more.mapsDown === planet) return { code: 0, stdout: `ERROR ${params.id} map unavailable\n` };
+          if (more.cityHall === planet) rows.push("cityhall||3000|3000|Sandcrest");
           const from = Number(params.from);
           return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
         }
         if ((m[1] === "eval" || m[1] === "place") && params.pts !== undefined) {
           // is each point a place to stand, from that planet's game server: good, unless the made-up game says otherwise.
           // The verb place answers as the place checker does, on a game whose bridge has it (more.placeVerb)
-          if (m[1] === "place" && more.placeVerb !== true && more.placeSight !== true) return { code: 0, stdout: "" };
+          if (m[1] === "place" && !more.placeVerb && !more.placeSight && !more.bridge8 && !more.bridge9 && !more.detaching && !more.lairVerb && !more.weatherVerb) return { code: 0, stdout: "" };
           if (world.silent) return { code: 0, stdout: `OK ${params.id} accepted\n` };
           if (world.lost > 0) {
             world.lost -= 1;
@@ -425,6 +472,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const lines = points.flatMap((pt) => {
             const [x, z] = pt.split(",").map(Number);
             const bad = BAD_PLACES[`${planet} ${x} ${z}`];
+            if (more.privateHouse && planet === "tatooine" && x === 2000 && z === 2000) {
+              const house = m[1] === "place" ? HOUSE_TEMPLATE.slice(-40) : HOUSE_TEMPLATE;
+              return [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=1|b=${house}:12.0:18.0`];
+            }
             // the line of sight from an anchor: only the made-up Kira (oid 1) is one, and only when the test says where she stands
             const seen = params.anchor === undefined ? "" : params.anchor === "1" && more.stands ? `|v=${OUT_OF_SIGHT.has(`${planet} ${x} ${z}`) ? 0 : 1}` : "|v=?";
             // bridge 6 (the verb only): "@" within a building's bounds, "~" for a later point of an x strip the anchor was
@@ -464,11 +515,14 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? [String(700 + (world.manyQuests ? world.quests++ : 0))] : undefined);
         // what the game says of a character, and where one is: the little of each that the news reads
         // every character of the made-up game is level 34, unless a test says otherwise
-        const where = m[1] === "inspect" && params.player === "kira" && more.stands ? ` scene=naboo x=-4890 y=12 z=4100 indoors=${more.stands === "indoors" ? 1 : 0}` : "";
+        const planet = world.where.get(params.player ?? "") ?? (more.stands ? "naboo" : "tatooine");
+        const where = m[1] === "inspect" && planet
+          ? ` scene=${planet} x=${more.stands ? -4890 : (more.privateHouse ? 1998 : 3470)} y=12 z=${more.stands ? 4100 : (more.privateHouse ? 2000 : -4850)} indoors=${more.stands === "indoors"}` : "";
         // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
         if (m[1] === "inventory") {
-          const items = world.inventory.get(params.player ?? "") ?? [];
-          const detail = `inventory ${items.length} item(s):${items.map((item, i) => ` ${8000 + i}=${item}`).join("")}`;
+          // what a test put there counts from 8000; what a grant made (world.grantMakes) carries the ids the grant answered
+          const items: Array<[string, string]> = [...(world.inventory.get(params.player ?? "") ?? []).map((item, i): [string, string] => [String(8000 + i), item]), ...(world.given.get(params.player ?? "") ?? [])];
+          const detail = `inventory ${items.length} item(s):${items.map(([id, item]) => ` ${id}=${item}`).join("")}`;
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
@@ -485,7 +539,17 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         // world.grantFails: the game refuses every grant (its inventory is full, say)
         // world.abandonFails: the game cannot take a quest out of a journal now (the player is not in the world)
         const shown = !(m[1] === "narrate" && world.noWindow) && !(m[1] === "grant" && world.grantFails) && !(m[1] === "chronicle" && params.action === "abandon" && world.abandonFails);
-        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects })}\n`)]);
+        // world.grantMakes: a grant of objects answers as gm_bridge_player.java doGrant does, making at most that many (#557):
+        // "granted <kind> <name> x<made>[ of <asked> (…)]" and the new objects' ids, which the inventory then lists
+        const grantsObjects = m[1] === "grant" && world.grantMakes !== undefined && ["static_item", "template"].includes(params.kind ?? "");
+        const asked = Number(params.count ?? 1);
+        const madeIds = grantsObjects ? Array.from({ length: Math.min(asked, world.grantMakes ?? 0) }, () => String(++world.next)) : undefined;
+        if (madeIds) world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...madeIds.map((id): [string, string] => [id, params.name ?? ""])]);
+        const said = madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
+        const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? objects })}\n`;
+        // world.grantLost: the game did the grant, and its result is not in the events file until the test puts it there
+        if (m[1] === "grant" && world.grantLost) world.lostResults.push(resultLine);
+        else file = Buffer.concat([file, Buffer.from(resultLine)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
       // a script written, compiled and tidied away in the container (eval, and the reader of the planets' maps)
@@ -502,12 +566,27 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       // the game's own log files (the audit report, game-log.ts): listed with their rolled-over files, and read from the end
       const logRead = cmd[0] === "cat" ? undefined : answerGameLogs(cmd, { files: (more.logFiles ?? {}) as Record<string, { text: string; modified: number }> });
       if (logRead) return logRead;
-      // an object template's own file (templates.ts reads what it does): the working ones above, scenery for the rest
-      if (cmd[0] === "cat" && cmd[2]?.endsWith(".tpf")) {
-        if (world.tablesDown) return { code: 1, stdout: "", stderr: "cat: cannot open file" };
-        if (UNKNOWN.some((unknown) => cmd[2]?.includes(unknown))) return { code: 1, stdout: "", stderr: "cat: No such file or directory" };
-        const key = Object.keys(WORKING_TPF).find((k) => cmd[2]?.endsWith(`/${k}.tpf`));
-        return { code: 0, stdout: key ? (WORKING_TPF[key] ?? "") : "@class object_template 0\n" };
+      const path = cmd.at(-1) ?? "";
+      const template = /\/(object\/[^ ]+)\.(tpf|iff)$/.exec(path)?.[1];
+      if (cmd[0] === "stat" && template) {
+        const built = INERT_TPF.has(template) || template in WORKING_TPF || template === "object/tangible/quest/unread_item";
+        return { code: built ? 0 : 1, stdout: built ? "1797000000\n" : "" };
+      }
+      if (cmd[0] === "cat" && template) {
+        const text = WORKING_TPF[template] ?? (INERT_TPF.has(template) ? "@class object_template 0\nmoveFlags = [MF_player]\n" : undefined);
+        return text === undefined || world.tablesDown ? { code: 1, stdout: "", stderr: "cat: cannot open file" } : { code: 0, stdout: text };
+      }
+      const region = Object.keys(world.zones).find((planet) => path.endsWith(REGION_TABLE(planet)));
+      if (cmd[0] === "cat" && region) {
+        return more.regionsDown === region || world.tablesDown ? { code: 1, stdout: "" } : { code: 0, stdout: regionFixture(region) };
+      }
+      if (cmd[0] === "cat" && path.endsWith(CITY_RANK_TABLE)) return { code: 0, stdout: "RANK\tRADIUS\r\ni\ti\r\n5\t450\r\n" };
+      if (cmd[0] === "cat" && NO_TRADE_TABLES.some((table) => path.endsWith(table))) return { code: 0, stdout: "ITEM\r\ns\r\n" };
+      if (cmd[0] === "awk" && path.endsWith(MASTER_ITEM_TABLE) && (cmd.some((arg) => arg.includes("{ print; exit }")))) {
+        const name = cmd.find((arg) => arg.startsWith("n="))?.slice(2);
+        const key = cmd.includes("c=1") ? name : Object.keys(ITEM_TEMPLATES).find((key) => ITEM_TEMPLATES[key] === name);
+        const object = key ? ITEM_TEMPLATES[key] : undefined;
+        return { code: world.tablesDown ? 2 : 0, stdout: object ? `${key}\t${object}\t\t0\t0\t\n` : "" };
       }
       // a folder of the game's listed whole (#432): its lair types; no other folder holds anything in this game
       if (cmd[0] === "find") return world.tablesDown ? { code: 2, stdout: "", stderr: "find: no such directory" } : { code: 0, stdout: cmd[1]?.endsWith("/npc_lair") ? `${cmd[1]}/bantha_herd.tab\n${cmd[1]}/bandit_camp.tab\n` : "" };
@@ -2830,13 +2909,13 @@ describe("names checked against the game", () => {
 
   it("a grant of an item, a buff, a skill, an xp type or an object the game does not have is refused the same way", async () => {
     const { server, calls } = await boot();
-    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).rejects.toThrow(/^the game has no item named "item_made_up"\. Nothing in the game has "made" in its name: look with catalog kind=item\. Nothing was sent to the game\.$/);
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).rejects.toThrow("item_made_up: refused (name: master_item.tab has no row item_made_up: look the name up with catalog kind=item)");
     // before a person is asked: a bulk grant of something that does not exist is not parked for approval
-    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up", count: 50 })).rejects.toThrow(/the game has no item named/);
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up", count: 50 })).rejects.toThrow("item_made_up: refused (name: master_item.tab has no row item_made_up: look the name up with catalog kind=item)");
     await expect(server.gm.grant({ player: "kira", kind: "buff", name: "no_such_creature" })).rejects.toThrow(/the game has no buff named/);
     await expect(server.gm.grant({ player: "kira", kind: "skill", name: "no_such_creature" })).rejects.toThrow(/the game has no skill named/);
     await expect(server.gm.grant({ player: "kira", kind: "xp", name: "no_such_creature", count: 100 })).rejects.toThrow(/the game has no xp type named/);
-    await expect(server.gm.grant({ player: "kira", kind: "template", name: "object/tangible/item_made_up.iff" })).rejects.toThrow(/the game has no object template named/);
+    await expect(server.gm.grant({ player: "kira", kind: "template", name: "object/tangible/item_made_up.iff" })).rejects.toThrow("refused (name: the game has neither a compiled template nor a source file object/tangible/item_made_up.iff");
     expect(calls).toEqual([]);
   });
 
@@ -2851,18 +2930,18 @@ describe("names checked against the game", () => {
     expect(world.lookups).toBe(1);
     expect(await server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01" })).not.toContain("not checked");
     expect(await server.gm.grant({ player: "kira", kind: "credits", count: 100 })).not.toContain("not checked");
-    expect(world.lookups).toBe(2);
+    expect(world.lookups).toBe(1);
     expect(sent(calls, "scene", "spawn", "grant")).toBe(5);
   });
 
-  it("a game whose tables cannot be read does not block: the result says the name was not checked", async () => {
+  it("an unread creature name is reported, and an unread item is refused", async () => {
     const { server, calls, world } = await boot();
     world.tablesDown = true;
     const cast = await server.gm.scene({ player: "kira", scene: "alley", mobile: "crime_lord" });
     expect(cast).toContain("501");
     expect(cast).toContain('name not checked: creature "crime_lord" (the game\'s tables could not be read)');
-    expect(await server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).toContain('name not checked: item "item_made_up"');
-    expect(sent(calls, "scene", "grant")).toBe(2);
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).rejects.toThrow("not known: refused (name: the game's master_item.tab could not be read");
+    expect(sent(calls, "scene", "grant")).toBe(1);
     // nothing was kept of an answer nobody could give: the name is asked for again
     world.tablesDown = false;
     await expect(server.gm.scene({ player: "kira", scene: "alley", mobile: "crime_lord" })).rejects.toThrow(/the game has no creature named "crime_lord"/);
@@ -2901,7 +2980,7 @@ describe("names checked against the game", () => {
     await expect(server.gm.badge({ player: "kira", action: "grant", name: "no_such_creature" })).rejects.toThrow(/the game has no badge named/);
     await expect(server.gm.collection({ player: "kira", action: "add", name: "no_such_creature" })).rejects.toThrow(/the game has no collection slot named/);
     await expect(server.gm.collection({ player: "kira", action: "status", name: "no_such_creature" })).rejects.toThrow(/the game has no collection named/);
-    await expect(server.gm.prop({ player: "kira", name: "A crate", template: "object/tangible/item_made_up.iff" })).rejects.toThrow(/the game has no object template named/);
+    await expect(server.gm.prop({ player: "kira", name: "A crate", template: "object/tangible/item_made_up.iff" })).rejects.toThrow("refused (name: the game has neither a compiled template nor a source file object/tangible/item_made_up.iff");
     await expect(server.gm.narrate({ player: "kira", how: "comm", text: "Citizen.", portrait: "object/mobile/no_such_creature.iff" })).rejects.toThrow(/the game has no object template named/);
     expect(calls).toEqual([]);
     expect(await server.gm.quest({ player: "kira", action: "status", name: "legacy_head_start" })).not.toContain("not checked");
@@ -3258,7 +3337,7 @@ describe("a reward with a choice (#402)", () => {
         world.grantFails = true;
         await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
         expect(grants()).toEqual(["credits 500", "credits 300"]);
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+        expect((await gifts()).filter((gift) => !gift.startsWith("dropped credits 300"))).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
         expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; NOT paid (');
         expect(await server.gm.playerHistory({ player: "kira" })).toContain("REWARDS TO CHOOSE");
         world.grantFails = false;
@@ -3266,7 +3345,7 @@ describe("a reward with a choice (#402)", () => {
         await server.gm.gameEvents([heard()]);
         expect(rcWindows(asks)).toHaveLength(2);
         await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+        expect((await gifts()).filter((gift) => !gift.startsWith("dropped credits 300"))).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
       } finally {
         tick = T0;
       }
@@ -3405,13 +3484,13 @@ describe("prop and find tasks", () => {
     const { server, calls } = await boot();
     const story = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "The Well", brief: BRIEF }))?.[1] ?? "";
     const near = await server.gm.prop({ player: "Kira", name: "A dusty crate", text: "Inside: a datapad." });
-    expect(near).toContain('prop "A dusty crate" for kira next to them, 60 min');
+    expect(near).toContain('prop "A dusty crate" for kira at 3472 -4850, 60 min');
     expect(near).toContain("undo with undo");
     const placed = await server.gm.prop({ player: "kira", name: "A buried cache", text: "Stims, still sealed.", x: 3900, z: -4600, chronicle: "700", task: 2, minutes: 180, story });
     expect(placed).toContain("at 3900 -4600, completing task 2 of chronicle 700, 180 min");
     const sent = calls.filter((c) => c.method === "prop").map((c) => c.params);
     expect(sent[0]).toMatchObject({ player: "kira", template: "object/tangible/container/loot/loot_crate.iff", name: "A dusty crate", minutes: "60" });
-    expect(sent[0]?.x).toBeUndefined();
+    expect(sent[0]).toMatchObject({ x: "3472", z: "-4850" });
     expect(sent[1]).toMatchObject({ x: "3900", z: "-4600", chronicle: "700", task: "2", minutes: "180" });
     expect(server.gm.journalEntries().filter((e) => e.tool === "prop").map((e) => e.undoable)).toEqual([true, true]);
 
@@ -3490,27 +3569,20 @@ describe("places checked against the game", () => {
     },
   });
 
-  it("a world change at a bad point is moved to the good point nearby, or refused with the reason", async () => {
+  it("world objects refuse bad points with the catalog's reason and place at a good point", async () => {
     const { server, calls } = await boot();
-    // a tent at a point the game calls solid on every side
-    const moved = await place(server, tent(-4900, 4100));
-    expect(moved).toContain("in the game now (moved from -4900, 4100 to -4903, 4100 (3 m west) because -4900, 4100 on naboo is inside or against something solid (at naboo/palace_theed;");
-    expect(placedAt(calls)).toEqual(["-4903 4100"]);
-    expect(asked(calls)[0]).toMatchObject({ target: "10", params: { pts: "-4900,4100" } });
-    expect(await server.gm.world({ action: "list" })).toContain("[placed; moved from -4900, 4100 to -4903, 4100 (3 m west)");
-
-    // the middle of a building, with open ground only further than a place is moved by itself
-    const refused = await place(server, tent(-5200, 4150));
-    expect(refused).toContain("NOT in the game: not placed: -5200, 4150 on naboo is inside a building (naboo/cantina_naboo: 0 m from its centre, and its bounds reach 18 m; an estimate from the building's bounds).");
-    expect(refused).toContain("The nearest good point the game found is 27 m north-west, further than the 15 m a place is moved by itself: use x -5219, z 4169");
-    const lake = await place(server, tent(100, 100, "tatooine"));
-    expect(lake).toContain("NOT in the game: not placed: 100, 100 on tatooine is under water (1.4 m deep). The game found no good point within 40 m");
-    expect(placedAt(calls)).toEqual(["-4903 4100"]);
-
-    // open ground is placed where it was asked for, with nothing more said
-    expect(await place(server, tent(-4895, 4106))).toContain("in the game now. It is put back after a restart");
-    expect(placedAt(calls)).toEqual(["-4903 4100", "-4895 4106"]);
-    // a push on the war score is not a place to stand
+    for (const [x, z, planet, reason] of [
+      [-4900, 4100, "naboo", "inside or against something solid"],
+      [-5200, 4150, "naboo", "inside a building"],
+      [100, 100, "tatooine", "under water"],
+    ] as const) {
+      const catalog = (await server.gm.fitLines(String(tent(x, z).template), "place", { planet, x, z })).split("\n")[0]!.split(": refused")[1];
+      expect(catalog).toContain(reason);
+      expect(await place(server, tent(x, z, planet))).toContain(`NOT in the game: refused${catalog}`);
+    }
+    expect(placedAt(calls)).toEqual([]);
+    expect(await place(server, tent(-4895, 4106))).toMatch(/in the game now \(read back: the game holds \d+ on naboo\)/);
+    expect(placedAt(calls)).toEqual(["-4895 4106"]);
     await place(server, { action: "place", kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: -5200, z: 4150 });
     expect(asked(calls).map((c) => c.params.pts)).toEqual(["-4900,4100", "-5200,4150", "100,100", "-4895,4106"]);
   });
@@ -3555,8 +3627,8 @@ describe("places checked against the game", () => {
     expect(await server.gm.draft(arc(-4895, 4106))).toContain("The place of each of its world changes on a planet that runs was checked against the game.");
   });
 
-  it("a quest's find task and a prop at a bad point are moved, or refused before anything is created", async () => {
-    const { server, calls } = await boot();
+  it("a quest's waypoint can move, and a prop must pass the check at the point used", async () => {
+    const { server, calls, world } = await boot();
     const base = { player: "kira", action: "create", title: "The East Gate", text: "A note was left for you." };
     const goto = { relic: "relic_goto_global_generic", title: "To the wall", text: "Go.", planet: "naboo", x: -4900, z: 4100, place: "The palace wall" };
     const find = (x: number, z: number, planet = "naboo") => ({ find: true, title: "The note", text: "Search.", planet, x, z, place: "The palace wall" });
@@ -3571,28 +3643,21 @@ describe("places checked against the game", () => {
     // a journey alone may end at a building's door: only what is put or played there is checked
     expect(await server.gm.chronicle({ ...base, tasks: [{ ...goto, x: -5200, z: 4150 }] })).not.toContain("moved");
 
-    // a prop, as the story runner places one for a find step: it knows the planet
-    const prop = await server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -4900, z: 4100 });
-    expect(prop).toContain("at -4903 4100");
-    expect(prop).toContain("moved from -4900, 4100 to -4903, 4100 (3 m west) because");
+    world.where.set("kira", "naboo");
+    await expect(server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -4900, z: 4100 })).rejects.toThrow("refused (place: naboo -4900, 4100 is inside or against something solid");
+    expect(await server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -4903, z: 4100 })).toContain("at -4903 4100");
     expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4903 4100"]);
-    await expect(server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -5200, z: 4150 })).rejects.toThrow(/the object was not placed: -5200, 4150 on naboo is inside a building/);
-    expect(calls.filter((c) => c.method === "prop")).toHaveLength(1);
   });
 
-  it("a point that cannot be checked is used as before, and the answer says it was not checked", async () => {
+  it("refuses to place an object or prop at an unchecked point", async () => {
     const { server, calls, world } = await boot();
-    // a planet with no game server
     expect(await server.gm.placeLines("dantooine", 1, 2)).toBe("[place] dantooine 1, 2: not checked: dantooine is not running now; it starts when a player travels there. It cannot be read now");
-    // an agent's prop: the made-up game does not say which planet the character is on
-    const prop = await server.gm.prop({ player: "kira", name: "A crate", x: -4900, z: 4100 });
-    expect(prop).toContain("place not checked: the game did not say which planet the character is on");
-    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4900 4100"]);
-    // a game whose checker answers nothing that can be read
+    world.where.set("kira", "");
+    await expect(server.gm.prop({ player: "kira", name: "A crate", x: -4900, z: 4100 })).rejects.toThrow("not known: refused (place: the game did not say where kira stands)");
+    expect(calls.filter((c) => c.method === "prop")).toEqual([]);
     world.silent = true;
-    const placed = await place(server, tent(-4900, 4100));
-    expect(placed).toContain("in the game now (place not checked: not an answer about places: accepted)");
-    expect(placedAt(calls)).toEqual(["-4900 4100"]);
+    expect(await place(server, tent(-4900, 4100))).toContain("NOT in the game: not known: refused (place: whether a player can stand");
+    expect(placedAt(calls)).toEqual([]);
     expect(await server.gm.checkPlace("naboo", -5200, 4150)).toMatchObject({ state: "unchecked", x: -5200, z: 4150 });
     expect(await server.gm.draft(backRoom({ x: -5200, z: 4150 }, { x: -4900, z: 4100 }))).toContain("saved (story, version 1)");
   });
@@ -3624,7 +3689,7 @@ describe("approvals: a risky action waits for a person", () => {
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools, onCall: callLog(game.settings, (done) => logged.push(done)) };
-    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" }, callFacts: async (tool, args, signal) => gm?.callFacts(tool, args, signal), turnStory: async (turn, signal) => gm?.turnStory(turn, signal) });
+    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" }, objectFitRefusal: async (name, use, signal) => gm?.objectFitRefusal(name, use, signal), callFacts: async (tool, args, signal) => gm?.callFacts(tool, args, signal), turnStory: async (turn, signal) => gm?.turnStory(turn, signal) });
     const { options, approvals, tickets, refreshStoryCaller, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
     game.server.gm.onStoryStartApproval(approvals.park, refreshStoryCaller);
     gm?.onStoryStartApproval(approvals.park, refreshStoryCaller);
@@ -4555,7 +4620,8 @@ describe("approvals: a risky action waits for a person", () => {
       const bank = "object/tangible/terminal/terminal_bank.iff";
       const tent = "object/static/structure/general/camp_tent_s01.iff";
       const at = { planet: "tatooine", x: 64, z: -5104 };
-      const refusedFor = (template: string, what: string) => `error: ${template} is ${what}: a working object, which would work for anyone who reaches it, with no gift recorded and no budget counted. Only scenery, containers and signs are placed outside the developer's mode, and no approval changes that`;
+      const refusedFor = (template: string, what: string) => `error: ${template}: refused (use: it is ${what}: a working object, which would work for anyone who reaches it. Only scenery, containers and signs are placed outside the developer's mode)`;
+      const draftRefusal = (template: string, what: string) => `error: ${template} is ${what}: a working object, which would work for anyone who reaches it, with no gift recorded and no budget counted. Only scenery, containers and signs are placed outside the developer's mode, and no approval changes that`;
       expect((await agent("world", { action: "place", kind: "object", template: bank, ...at }, "gamemaster")).text).toBe(refusedFor(bank, "a bank terminal (script terminal.bank)"));
       const mission = "object/tangible/terminal/terminal_mission.iff";
       expect((await agent("world", { action: "place", kind: "object", template: mission, ...at }, "gamemaster")).text).toBe(refusedFor(mission, "a mission terminal (script systems.missions.base.mission_terminal)"));
@@ -4569,12 +4635,12 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("prop", { player: "kira", name: "A house", text: "x", template: "object/building/player/player_house_generic_small_style_01.iff", story: w.story }, "gamemaster", "kira", false, w.turn)).text).toContain("template: a server object template under object/static/ or object/tangible/");
       // a draft arc whose phase would place one, and a story whose thing to find is one, are refused before they are saved
       const arc = await agent("draft", { kind: "arc", title: "A bank in the desert", summary: "x", text: "x", data: { phases: [{ title: "One", text: "x", world: [{ kind: "object", template: bank, ...at }] }] } }, "author");
-      expect(arc.text).toBe(refusedFor(bank, "a bank terminal (script terminal.bank)"));
+      expect(arc.text).toBe(draftRefusal(bank, "a bank terminal (script terminal.bank)"));
       const story = await agent("draft", { kind: "story", title: "The lost terminal", summary: "x", text: "x", data: JSON.stringify({ title: "x", steps: [{ kind: "find", title: "Find it", planet: "naboo", place: "x", x: 1, z: 2, thing: { name: "Terminal", text: "x", template: mission } }] }) }, "author");
-      expect(story.text).toBe(refusedFor(mission, "a mission terminal (script systems.missions.base.mission_terminal)"));
+      expect(story.text).toBe(draftRefusal(mission, "a mission terminal (script systems.missions.base.mission_terminal)"));
       // the game master gives to the one who asked, in a turn their tell started: never the blue frog, never a terminal
       expect((await agent("grant", { player: "kira", kind: "frog" }, "gamemaster", "kira")).text).toContain("error: the blue frog is the character builder terminal (object/tangible/terminal/terminal_character_builder.iff)");
-      expect((await agent("grant", { player: "kira", kind: "template", name: bank }, "gamemaster", "kira")).text).toBe(`error: ${bank} is a bank terminal (script terminal.bank), which works from an inventory too: only the developer's mode gives one, and no approval changes that`);
+      expect((await agent("grant", { player: "kira", kind: "template", name: bank }, "gamemaster", "kira")).text).toBe(`error: ${bank}: refused (use: it is a bank terminal (script terminal.bank), which works from an inventory too: only the developer's mode gives one)`);
       expect((await agent("grant", { player: "testa", kind: "frog" }, "qa")).text).toContain("error: the blue frog is the character builder terminal");
       expect([...sent("world"), ...sent("prop"), ...sent("grant")]).toEqual([]);
       expect(await store.approvals({})).toEqual([]);
@@ -4587,7 +4653,8 @@ describe("approvals: a risky action waits for a person", () => {
       world.tablesDown = false;
       // the developer's mode places what it is asked to
       expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).not.toContain("working object");
-      expect(sent("world")).toHaveLength(1);
+      // placed, then read back on its planet (#557)
+      expect(sent("world").map((c) => c.params.action)).toEqual(["place", "check"]);
     });
 
     for (const [age, more, bridge, detached] of [
@@ -6970,7 +7037,7 @@ describe("a world change on the planetary map", () => {
     const { server, calls, world, cluster } = await boot(file);
     const placed = await asPerson("operator", () => server.gm.world(tent));
     const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
-    expect(placed).toContain(`on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp)\nin the game now. It is put back after a restart`);
+    expect(placed).toContain(`on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp)\nin the game now (read back: the game holds 9001 on tatooine). It is put back after a restart`);
     // on the planet's own game server: the object, then its place on the map, then a look that it is there
     expect(maps(calls)).toEqual(["13 world place", `13 map add 9001 "The raiders' camp" camp`, "13 map check 9001"]);
     expect(calls.find((c) => c.method === "map")?.params).toMatchObject({ scene: "tatooine", oid: "9001" });
@@ -6988,7 +7055,7 @@ describe("a world change on the planetary map", () => {
     // the game restarted: it kept neither the object nor the place, and both are put back
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
     world.map.clear();
-    expect(await server.gm.syncWorld()).toEqual([`put back ${id}: ${tent.template} on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp)`]);
+    expect(await server.gm.syncWorld()).toEqual([`put back ${id}: ${tent.template} on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp) (read back: the game holds 9002 on tatooine)`]);
     expect(world.map.get("9002")).toEqual({ name: "The raiders' camp", category: "camp" });
 
     // taken out: off the map first, then the object
@@ -7007,11 +7074,11 @@ describe("a world change on the planetary map", () => {
     const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
     const resultOf = async () => (await store.getWorldChange(id))?.result ?? "";
     const look = async () => JSON.parse((await store.kvGet(`world.map.${id}`)) ?? "null") as { on: boolean | null; at: string } | null;
-    expect(await resultOf()).toBe('placed; sent to the map as "The raiders\' camp" (Camp), not there yet: looked at again in a minute');
+    expect(await resultOf()).toBe('placed; read back: the game holds 9001 on tatooine; sent to the map as "The raiders\' camp" (Camp), not there yet: looked at again in a minute');
     expect(await look()).toBeNull();
     // the next look: the game has it now, the result says so, and the look is kept with its time
     expect(await server.gm.syncWorld()).toEqual([]);
-    expect(await resultOf()).toBe('placed; on the map as "The raiders\' camp" (Camp)');
+    expect(await resultOf()).toBe('placed; read back: the game holds 9001 on tatooine; on the map as "The raiders\' camp" (Camp)');
     expect(await look()).toMatchObject({ on: true });
     expect(await server.gm.world({ action: "list" })).not.toContain("not there yet");
     // the place is lost, and put back late: the look says it is not there, with a newer time
@@ -7021,7 +7088,7 @@ describe("a world change on the planetary map", () => {
     expect(await server.gm.syncWorld()).toEqual([]);
     expect(await look()).toMatchObject({ on: false });
     expect((await look())?.at).not.toBe(first);
-    expect(await resultOf()).toBe('placed; on the map as "The raiders\' camp" (Camp)');
+    expect(await resultOf()).toBe('placed; read back: the game holds 9001 on tatooine; on the map as "The raiders\' camp" (Camp)');
   });
 
   it("names one of the game's map categories, belongs to a character or an object, and on a game without the verb the change is placed and says it is not on the map", async () => {
@@ -7034,7 +7101,7 @@ describe("a world change on the planetary map", () => {
 
     const old = await boot(undefined, ["kira"], false, { bridge0: true });
     const placed = await asPerson("operator", () => old.server.gm.world(tent));
-    expect(placed).toContain(`in the game now (NOT on the map: ${NEEDS_ONE})`);
+    expect(placed).toContain(`in the game now (read back: the game holds 9001 on tatooine; NOT on the map: ${NEEDS_ONE})`);
     expect(old.calls.filter((c) => c.method === "map")).toEqual([]);
     expect(await old.server.gm.syncWorld()).toEqual([]);
   });
@@ -7332,7 +7399,8 @@ describe("zones that come and go", () => {
     expect(did).toHaveLength(1);
     expect(did[0]).toMatch(new RegExp(`^put back ${a}: `));
     expect(placeCalls(calls)).toEqual(["10 naboo 64 -5104", "13 tatooine 64 -5104", "21 naboo 64 -5104"]);
-    expect(checks().slice(before)).toEqual(["13"]);
+    // tatooine's object is looked at; naboo's new one is read back once it is placed (#557)
+    expect(checks().slice(before)).toEqual(["13", "21"]);
     // it went away and the look saw it: the change waits; then it is back, and is placed
     delete world.zones.naboo;
     await server.gm.syncWorld();
@@ -7396,6 +7464,7 @@ describe("zones that come and go", () => {
 
     // the player travelled there and the zone started: the next look sets the step up
     world.zones.naboo = "21";
+    world.where.set("kira", "naboo");
     await server.gm.zones(true);
     await until(() => props().length === 1);
     expect(props()[0]?.params).toMatchObject({ player: "kira", name: "A folded letter", x: "-4860", z: "4160", task: "2" });
@@ -7607,6 +7676,7 @@ describe("places beside a character, in their sight (issue #138)", () => {
     expect(checks(inside.calls)).toEqual([]);
     expect(await inside.server.gm.besideLines("tobin")).toBe("[place] beside tobin: tobin is not online, so where they stand is not known. A point beside a character is found while they are in the world.");
     const unknown = await boot(undefined, ["kira"], false);
+    unknown.world.where.set("kira", "");
     expect(await unknown.server.gm.besideLines("kira")).toBe("[place] beside kira: the game did not say where kira stands.");
   });
 });
@@ -8382,7 +8452,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools };
-    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" }, callFacts: async (tool, args, signal) => gm?.callFacts(tool, args, signal), turnStory: async (turn, signal) => gm?.turnStory(turn, signal) });
+    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" }, objectFitRefusal: async (name, use, signal) => gm?.objectFitRefusal(name, use, signal), callFacts: async (tool, args, signal) => gm?.callFacts(tool, args, signal), turnStory: async (turn, signal) => gm?.turnStory(turn, signal) });
     const author = roleNamed("author");
     if (!author) throw new Error("no author role");
     /** The Writer's own tools: the author role's, and no other. */
@@ -8942,6 +9012,195 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     expect(sentOf(calls)).toEqual([]);
     // the other ways of narrate are as before
     expect(await server.gm.narrate({ player: "kira", how: "box", title: "A note", text: "Meet me at the well." })).toContain("result:");
+  });
+});
+
+describe("what was made, read back, and a grant that never goes twice (#557)", () => {
+  const BOX = "object/tangible/npe/npe_generic_uniform_box.iff";
+
+  it("a whole batch is recorded as given and read back in the inventory", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 5;
+    const out = await asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 2 }));
+    expect(out).toMatch(/granted static_item item_stimpack_a_02_01 x2 objects=9001,9002/);
+    expect(out).toContain("read back: all 2 new object(s) are in kira's inventory (9001, 9002)");
+    expect(out).not.toContain("partial");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.kind} ${g.name} ${g.amount} ${g.state}`)).toEqual(["static_item item_stimpack_a_02_01 2 given"]);
+  });
+
+  it("a partial batch is recorded as what the game made, says so, and is not sent again whole", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world, calls } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 2;
+    const out = await asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 5 }));
+    expect(out).toContain("granted static_item item_stimpack_a_02_01 x2 of 5 (inventory full or create failed)");
+    expect(out).toContain("partial: the game made 2 of 5 static_item item_stimpack_a_02_01 for kira (an inventory that is full, or an object the game could not make); only 2 are recorded as given. Do not send the whole grant again: if the rest is still wanted, grant count=3 once there is room");
+    expect(out).toContain("read back: all 2 new object(s) are in kira's inventory (9001, 9002)");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.amount} ${g.state}`)).toEqual(["2 given"]);
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+  });
+
+  it("a retry after a lost reply never grants twice: it is refused until the result is read, then settles it and sends nothing", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world, calls } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 3;
+    world.grantLost = true;
+    const grant = () => asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 3 }));
+    const first = await grant();
+    expect(first).toMatch(/no result within 0 s; it may still arrive/);
+    expect(first).toContain("not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.amount} ${g.state}`)).toEqual(["3 promised"]);
+    const id = calls.find((c) => c.method === "grant")?.params.id ?? "";
+    // the reply is still lost: the same grant is refused, and nothing is sent
+    await expect(grant()).rejects.toThrow(new RegExp(`^not sent again: the same grant \\(static_item item_stimpack_a_02_01 x3 to kira\\) was claimed at \\S+ as request ${id}, and its result has not arrived\\. Sending it again could give it twice`));
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    // the result arrives: the next call reads it, settles the promise by what was made, and still sends nothing
+    world.release();
+    const settled = await grant();
+    expect(settled).toMatch(new RegExp(`^not sent again: this grant \\(static_item item_stimpack_a_02_01 x3 to kira\\) was claimed at \\S+ as request ${id}, and its result has arrived since: .* ok granted static_item item_stimpack_a_02_01 x3 objects=9001,9002,9003`));
+    expect(settled).toContain("recorded as given: 3 of 3");
+    expect(settled).toContain("read back: all 3 new object(s) are in kira's inventory (9001, 9002, 9003)");
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.amount} ${g.state}`)).toEqual(["3 given"]);
+    // settled: the same grant asked for once more is a new one, and goes
+    world.grantLost = false;
+    expect(await grant()).toContain("granted static_item item_stimpack_a_02_01 x3");
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(2);
+  });
+
+  it.each([
+    ["SQLite", undefined] as const,
+    ...(process.env.TEST_DATABASE_URL ? [["PostgreSQL", process.env.TEST_DATABASE_URL] as const] : []),
+  ])("claims an identical grant atomically on %s", async (_backend, databaseUrl) => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world, calls } = await boot(file, ["kira"], false, { databaseUrl, resultWaitMs: 800 });
+    world.grantLost = true;
+    world.grantMakes = 1;
+    const args = { player: "kira", kind: "static_item", name: "item_stimpack_a_02_01" };
+    const grant = () => asPerson("operator", () => server.gm.grant(args));
+    const first = grant();
+    try {
+      await expect.poll(() => world.lostResults.length, { interval: 5 }).toBe(1);
+      await expect(grant()).rejects.toThrow("the same grant (static_item item_stimpack_a_02_01 x1 to kira) is already in progress");
+      expect(calls.filter((call) => call.method === "grant")).toHaveLength(1);
+    } finally {
+      world.release();
+      await first;
+    }
+  });
+
+  it("keeps a missing reply after an hour and a restart, and only clears it after the developer reads the inventory", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], false, { resultWaitMs: 200 });
+    world.grantLost = true;
+    world.grantMakes = 1;
+    const args = { player: "kira", kind: "static_item", name: "item_stimpack_a_02_01" };
+    await asPerson("operator", () => server.gm.grant(args));
+    const request = calls.find((c) => c.method === "grant")?.params.id;
+    expect(request).toBeTruthy();
+    const earlier = tick;
+    try {
+      tick += 2 * 60 * 60 * 1000;
+      const next = await boot(file, ["kira"], false, { resultWaitMs: 200 });
+      next.world.given = world.given;
+      expect(await next.server.gm.playerHistory({ player: "kira" })).toContain("request " + request + " (result unknown)");
+      await expect(asPerson("operator", () => next.server.gm.grant(args))).rejects.toThrow("Sending it again could give it twice");
+      const clear = { action: "clear_unsettled", player: "kira", request };
+      await expect(asPerson("operator", () => next.server.gm.grant(clear))).rejects.toThrow("only the developer's mode can clear");
+      const result = await asCaller({ tool: "grant", args: clear, role: "developer", client: "", policy: "none", passed: [] }, () => next.server.gm.grant(clear));
+      expect(result).toContain("1 match item_stimpack_a_02_01 (ids 9001)");
+      expect(result).toContain("cleared unsettled grant " + request);
+      expect(next.calls.filter((c) => c.method === "grant")).toHaveLength(0);
+      expect(await next.server.gm.playerHistory({ player: "kira" })).not.toContain("UNSETTLED GRANTS");
+    } finally {
+      tick = earlier;
+    }
+  });
+
+  it("refuses a terminal static item and unread template facts for an operator and a service payout", async () => {
+    const { server, calls } = await boot();
+    for (const [name, status] of [["item_fixture_terminal", "refused (use: its template"], ["item_fixture_unread", "not known: refused (use: what its template"]] as const) {
+      const catalog = (await server.gm.fitLines(name, "give", undefined)).split("\n")[0]!.slice("[fit] ".length);
+      expect(catalog).toContain(status);
+      const args = { player: "kira", kind: "static_item", name };
+      await expect(asPerson("operator", () => server.gm.grant(args))).rejects.toThrow(catalog);
+      await expect(asService(() => server.gm.grant(args, undefined, { source: "arc", arc: "fixture-arc", phase: 0 }))).rejects.toThrow(catalog);
+    }
+    expect(calls.filter((call) => call.method === "grant")).toHaveLength(0);
+  });
+
+  it("does not place world objects or props in the bounds of a house truncated by bridge 9", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], false, { privateHouse: true, bridge9: true });
+    const at = { planet: "tatooine", x: 2000, z: 2000 };
+    const template = "object/tangible/container/loot/loot_crate.iff";
+    const reason = "refused (place: tatooine 2000, 2000 is within the bounds of yer/player_house_tatooine_small_style_01, a player's building";
+    expect((await server.gm.fitLines(template, "place", at)).split("\n")[0]).toContain(reason);
+    expect(await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template, ...at }))).toContain(reason);
+    const prop = { player: "kira", name: "A crate", template };
+    await expect(server.gm.prop({ ...prop, ...at })).rejects.toThrow(reason);
+    await expect(server.gm.prop(prop)).rejects.toThrow(reason);
+    expect(calls.filter((call) => call.method === "prop" || call.method === "world" && call.params.action === "place")).toEqual([]);
+  });
+
+  it("reads a missing planet map before placing and refuses city and unknown-site props and world objects", async () => {
+    const template = "object/tangible/container/loot/loot_crate.iff";
+    const at = { planet: "tatooine", x: 3200, z: 3000 };
+    const prop = { player: "kira", name: "A cache", template, ...at };
+    for (const [options, reason] of [
+      [{ cityHall: "tatooine" }, "refused (place: tatooine 3200, 3000 is 200 m from the city hall of Sandcrest"],
+      [{ mapsDown: "tatooine" }, "not known: refused (place: the map of tatooine has not been read"],
+      [{ regionsDown: "tatooine" }, "not known: refused (place: the region table of tatooine could not be read"],
+    ] as const) {
+      const { server, calls } = await boot(undefined, ["kira"], true, options);
+      await expect(server.gm.prop(prop)).rejects.toThrow(reason);
+      expect(calls.some((call) => call.method === "eval" && call.params.from === "0" && call.target === "13")).toBe(true);
+      expect((await server.gm.fitLines(template, "place", at)).split("\n")[0]).toContain(reason);
+      expect(await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template, ...at }))).toContain(reason);
+      expect(calls.some((call) => call.method === "prop" || call.method === "world" && call.params.action === "place")).toBe(false);
+    }
+  });
+
+  it("a lost reply of a partial batch settles as what was made", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 1;
+    world.grantLost = true;
+    const grant = () => asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 4 }));
+    await grant();
+    world.release();
+    const settled = await grant();
+    expect(settled).toContain("recorded as given: 1 of 4");
+    expect(settled).toContain("partial: the game made 1 of 4");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).map((g) => `${g.amount} ${g.state}`).sort()).toEqual(["1 given"]);
+  });
+
+  it("a gift of a bare template that is a datapad's control device is refused before anything is sent; the developer's mode gives it", async () => {
+    const { server, calls } = await boot();
+    const device = "object/intangible/vendor/generic_vendor_control_device.iff";
+    const args = { player: "kira", kind: "template", name: device };
+    const catalog = (await server.gm.fitLines(device, "give", undefined)).split("\n")[0]!.slice("[fit] ".length);
+    expect(catalog).toContain("refused (factory: a game system, in context: a datapad object");
+    await expect(asPerson("operator", () => server.gm.grant(args))).rejects.toThrow(catalog);
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+    expect(await asCaller({ tool: "grant", args, role: "developer", client: "", policy: "none", passed: [] }, () => server.gm.grant(args))).toContain(`accepted: template ${device}`);
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+  });
+
+  it("a world object is read back on its planet after it is placed", async () => {
+    const { server } = await boot();
+    const out = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: BOX, planet: "tatooine", x: 1260, z: -790 }));
+    expect(out).toMatch(/read back: the game holds \d+ on tatooine/);
+  });
+
+  it("catalog kind=fit answers through the tool, and says what it could not read", async () => {
+    const { server } = await boot();
+    const text = await server.gm.fitLines("object/tangible/terminal/terminal_bank.iff", "place", { planet: "tatooine", x: 3470, z: -4850 });
+    expect(text.split("\n")[0]).toBe(`[fit] ${BANK_TEMPLATE}: refused (use: it is a bank terminal (script terminal.bank): a working object, which would work for anyone who reaches it. Only scenery, containers and signs are placed outside the developer's mode)`);
   });
 });
 

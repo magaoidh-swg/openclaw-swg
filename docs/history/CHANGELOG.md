@@ -38,6 +38,21 @@ a release gives that heading its version and starts an empty one.
   Nothing runs and the conversation keeps its last choice, kept as it ran (the model's name trimmed). With one
   provider set up, the composer's model menu shows it as text, not as a choice. No store migration.
 
+### What fits, and why (#557)
+
+No store migration. Reset the store if it contains unsettled grants from a development build that predates the
+new claim record.
+
+- **`catalog kind=fit`** explains whether an object fits its use and site. World objects, props, and item or
+  template grants use the same refusal reasons, including grants paid by a quest or an arc. The service reads
+  maps, regions and templates on demand and refuses when the necessary facts stay unknown. The place check
+  detects player-house bounds even when bridge 9 truncates the name.
+- **Concurrent grants share one claim.** The store claims a request before sending to the game. A missing result
+  keeps the claim and budget reservation open until the service can settle it or a developer reads back the
+  inventory and clears it. Given and `history` show the unsettled request id.
+- **Read-back.** A partial batch records what the game made and reports what is missing. The service looks for
+  new item ids in the player's inventory and for placed world objects on their planet.
+
 ### Rule profiles by the kind of server (#511)
 
 No store migration. No backwards compatibility: a store or a configuration that names Relaxed or Developer reads

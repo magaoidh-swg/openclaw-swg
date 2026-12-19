@@ -1049,7 +1049,9 @@ export interface Gift {
   arc?: string;
   phase?: number;
   approval?: number;
-  /** promised: the reward of a quest not finished yet. dropped: never paid. */
+  /** A grant request whose delivery is still unknown. */
+  unsettledRequest?: string;
+  /** promised: a quest reward or a grant awaiting its result. dropped: never paid. */
   state: "promised" | "given" | "dropped";
   text: string;
 }
