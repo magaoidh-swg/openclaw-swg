@@ -214,7 +214,7 @@ import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
 import { createOffers } from "./offers.js";
-import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, placedCount, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockWords, xpForPlaced, type Payout } from "./payout.js";
+import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, placedCount, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockLootPlacementWords, stockWords, xpForPlaced, type Payout } from "./payout.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
@@ -645,7 +645,7 @@ export function createGm(given: GmDeps) {
    */
   async function stockLootPerson(what: string): Promise<string | undefined> {
     const { rule, label } = await stockLootNow();
-    if (rule === "refused") throw new Refusal(`${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`);
+    if (rule === "refused") throw new Refusal(stockLootPlacementWords(label));
     if (rule === "free") return undefined;
     needsAPerson(`creatures that drop their own loot come back after every kill, so what they pay has no bound: ${what}`);
     return isService() ? "service" : (callerNow()?.person ?? "service");
@@ -1841,12 +1841,14 @@ export function createGm(given: GmDeps) {
    * the creatures stand (none when nothing was held: the stock loot the game attached is recorded all the same).
    */
   async function holdCreaturePay(player: string, count: number, mobile: string, level: number | "player" | undefined, pay: Payout, signal?: AbortSignal): Promise<GiftItem[]> {
+    if (pay.loot === "stock") {
+      const { rule, label } = await stockLootNow();
+      if (rule === "refused") throw new Refusal(stockLootPlacementWords(label));
+      if (rule === "person" && !isService()) needsAPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
+    }
     if (pay.xp === "none" && pay.loot === "none") return [];
-    // with the ruleset's caps off (or a story's own scene) nothing is held, and nothing is asked of the game for it
+    // A story's own scene was approved with the story. The current ruleset can still refuse stock loot above.
     if (isService() || !(await capsNow())) return [];
-    // stock loot first: it is the reason a person is asked, whatever the budgets say, and for EVERY role (the developer's
-    // and QA's policy none included): what it pays has no bound (#566)
-    if (pay.loot === "stock") needsAPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
     const playerLevel = await levelOf(player, signal);
     // "player": placed at the character's own level; unknown (or a toughness above it): the table's top row
     const creature = level === "player" ? playerLevel : level;
@@ -2465,6 +2467,7 @@ export function createGm(given: GmDeps) {
     // the game servers that run a planet: the database process answers no bridge call (as the lease, lease.ts)
     processes: d.zoneRows ? async (signal) => ((await d.zoneRows?.(signal)) ?? []).filter((r) => r.scene && r.scene !== "database").map((r) => ({ pid: String(r.pid), scene: r.scene })) : undefined,
     bridgeOn: d.bridgeOn,
+    knownProcesses: async () => (await d.lease?.view())?.processes.map(({ pid, scene }) => ({ pid, scene })) ?? [],
     // handback mode is the game master switched off first, as the Setup page's switch does (#566)
     switchOff: (why, signal) => switchOffInGame(why, "the operator (handback mode)", signal),
     setHandback: (pid, on) => d.lease?.setHandback?.(pid, on),
@@ -3394,6 +3397,22 @@ export function createGm(given: GmDeps) {
       const range = scope === "area" ? wholeIn(p.range, "range (m)", 1, 256, 64) : undefined;
       const where = scope === "area" ? `within ${range} m of ${player}` : `on ${player}'s planet`;
       return asyncVerb("broadcast", { player, scope, text, range }, { tool: "broadcast", player, detail: `broadcast ${where}: ${text}`, undoable: false }, signal);
+    },
+
+    /** The ruleset refused a placement before any role's limits or policy can ask for approval. */
+    async placementLootPreflight(p: Record<string, unknown>): Promise<string | undefined> {
+      if (p.loot !== "stock") return undefined;
+      const { rule, label } = await stockLootNow();
+      return rule === "refused" ? stockLootPlacementWords(label) : undefined;
+    },
+
+    /** The same rule for starting or scheduling an arc with stored world changes. */
+    async arcLootPreflight(p: Record<string, unknown>): Promise<string | undefined> {
+      if (p.action !== "start" && p.action !== "schedule") return undefined;
+      if (typeof p.arc !== "string" || !CONTENT_ID.test(p.arc.trim())) return undefined;
+      const arc = await (await stories()).getContent(p.arc.trim());
+      if (arc?.kind === "arc") return arcStockLootRefusal(arc.title, phasesOf(arc));
+      return undefined;
     },
 
     async spawn(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -4733,7 +4752,7 @@ export function createGm(given: GmDeps) {
       // creatures that drop their own loot under a ruleset that refuses them: refused here, before anything is kept or asked (#566)
       if (spec.loot === "stock") {
         const { rule, label } = await stockLootNow();
-        if (rule === "refused") throw new Refusal(`${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`);
+        if (rule === "refused") throw new Refusal(stockLootPlacementWords(label));
       }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
       // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.
@@ -4752,6 +4771,9 @@ export function createGm(given: GmDeps) {
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify({ ...spec, ...(developer ? { developer: true } : {}), ...(lootBy ? { lootBy } : {}) }) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
+      if (c?.state === "applied" && spec.kind === "gcw") {
+        return `world change ${id}: ${worldText(spec)}\nPoints submitted to the game (${c.result}). The game applies them on its own clock. Read the score with world action=gcw_status.`;
+      }
       if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}${keep ? ", with its template's scripts kept (the developer's mode): it works as its template says" : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
       if (zone && isWaiting(c?.result)) return `world change ${id}: ${worldText(spec)}\n${notPlacedYet(zone)}. world action=remove change=${id} gives it up`;
       return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; world action=remove change=${id} gives it up`;

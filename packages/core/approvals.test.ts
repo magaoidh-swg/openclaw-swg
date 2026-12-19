@@ -326,6 +326,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
     const reached: Array<Record<string, unknown>> = [];
     /** Runs inside the pay tool, after it was decided that it runs and before it pays: what a person does meanwhile. */
     let during: (() => Promise<void>) | undefined;
+    let clock = T0;
     const pay: ToolDefinition = {
       name: "pay",
       description: "Pays credits.",
@@ -359,7 +360,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
       store: async () => store,
       policy: () => "risky",
       hours: () => 24,
-      now: () => T0,
+      now: () => clock,
       run: async (a, by) => {
         const r = await runTool(options, a.tool, JSON.parse(a.args) as Record<string, unknown>, { id: `approval-${a.id}`, client: a.client, role: a.role, person: by, approval: a.id });
         return { text: r.text, isError: r.isError };
@@ -368,7 +369,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
     const agent = (args: Record<string, unknown>) => runTool(options, "pay", args, { id: "1", client: "an-agent", role });
     const id = (text: string) => Number(/waiting for approval (\d+)/.exec(text)?.[1]);
     const waiting = async () => (await real.approvals({ role, states: ["waiting"] })).map((a) => a.id);
-    return { store: real, role, rules, reached, agent, id, approvals, waiting, setDuring: (fn: () => Promise<void>) => void (during = fn) };
+    return { store: real, role, rules, reached, agent, id, approvals, waiting, setDuring: (fn: () => Promise<void>) => void (during = fn), advance: (ms: number) => void (clock += ms) };
   }
 
   /** The store, with `before` run once just before the first conditional close of an approval inside a call's lock. */
@@ -394,20 +395,24 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
   };
 
   it("a call the rules in force now allow runs, and the approval the old rules asked for is closed with why, never run", async () => {
-    const { store, rules, reached, agent, id, waiting } = await setup();
+    const { store, rules, reached, agent, id, waiting, setDuring, advance } = await setup();
     const parked = await agent({ player: "kira", count: 500 });
     const old = id(parked.text);
     expect(parked.text).toContain("Why: 500 credits is above the cap of 100 of this server's ruleset (Official).");
     // the ruleset is now Testing: no cap. The same call is decided under today's rules: it runs, not "waiting for approval"
     rules.ruleset = "Testing";
     rules.cap = undefined;
+    advance(500);
+    setDuring(async () => advance(1000));
     const again = await agent({ player: "kira", count: 500 });
     expect(again.text).toBe("paid 500");
     expect(reached).toEqual([{ player: "kira", count: 500 }]);
     const closed = await store.getApproval(old);
     expect(closed).toMatchObject({ state: "expired", decidedBy: "the service" });
-    expect(closed?.result).toMatch(/^the rules in force changed: the same call was made again at .*, needed no person under the rules of that moment, and ran \(it answered: paid 500\)\. This approval is not run$/);
-    expect(approvalText(closed as Approval)).toContain("Closed by the service at");
+    expect(closed?.decidedAt).toBe(new Date(T0 + 500).toISOString());
+    expect(approvalText(closed as Approval)).toContain(
+      `Closed by the service at ${new Date(T0 + 500).toISOString()}, before anybody decided: the retry finished at ${new Date(T0 + 1500).toISOString()} without waiting for approval. It answered: paid 500.`,
+    );
     expect(await waiting()).toEqual([]);
   });
 
@@ -443,7 +448,7 @@ describe.each(backends)("a waiting approval when the rules that asked for it cha
     expect((await agent({ player: "kira", count: 500 })).text).toBe("paid 500");
     const said = await approving;
     expect(said).toBeInstanceOf(ApprovalProblem);
-    expect(String((said as Error).message)).toMatch(new RegExp(`^approval ${old} was closed by the service before anybody decided: the same call was made again at .*It cannot be approved$`));
+    expect(String((said as Error).message)).toMatch(new RegExp(`^approval ${old} was closed by the service before anybody decided: the retry is being checked under the current rules.*It cannot be approved$`));
     expect(reached).toEqual([{ player: "kira", count: 500 }]);
     expect(await store.getApproval(old)).toMatchObject({ state: "expired", decidedBy: "the service" });
   });
