@@ -59,7 +59,7 @@ it is not the story.
 | `Kill` | Defeat `count` creatures | `creature_name:` one creature, or `social_group:` a whole group (any Tusken, any Nightsister) |
 | `Kill` with a message | The same, each kill has `drop` percent chance to count | Use for "search the bodies" |
 | `Location` | Travel to a place | `waypoint:planet,x,y,z,…,Name`. `relic_goto_global_generic` goes anywhere you say |
-| `Message` | A comm call that completes by itself | `appearance:` the speaker's portrait, `display:` their name. `relic_comm_message_box` is a plain window |
+| `Message` | A comm call from the speaker. The game means it to complete six seconds after it starts, but on this game one was seen to stay open: check it (Limits) | `appearance:` the speaker's portrait, `display:` their name. `relic_comm_message_box` is a plain window |
 | `Craft` | Craft `count` of an item | `template:` the item |
 
 The first number of `relic_data` is the relic's level. Search by what you need: `relic_comm` for
@@ -120,9 +120,11 @@ A travel task brings the player to the place. Watch for it:
   rating. A reward of your own is a separate, deliberate `grant` when `status` shows the
   chronicle gone from the active list, with the usual rules. Say in the quest text what is
   promised, and keep the promise.
-- A Message task on `relic_comm_message_box` shows a plain window that should complete when the
-  player presses OK; on this game it was seen to stay open after OK. Check `action=status` a
-  minute later and complete it with `action=advance` if it is still the open task. A comm call
-  from a speaker relic completes by itself after a few seconds.
+- **Treat every Message task as one that may need `action=advance`.** A comm call from a speaker
+  relic is meant to complete six seconds after it starts, whether its window is still up or not,
+  and a plain window (`relic_comm_message_box`) when the player presses OK; on this game each was
+  seen to stay open, and nothing in the game completes it later. Check `action=status` a minute
+  later: if the Message task is still the open task, it needs `action=advance`. A Message task left
+  open at a logout never completes by itself.
 - A kill counts when the player or their group did most of the damage and is near the corpse. It
   does not count if NPCs did most of it, so do not send strong allies along.

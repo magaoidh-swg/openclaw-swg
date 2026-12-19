@@ -109,7 +109,7 @@ Task types available:
 | Destroy | Kill N of a creature or social group | 468 relics; target can be overridden |
 | Destroy and loot | Same, with a drop chance and a custom message | |
 | Go to | Reach a location | A generic relic accepts any coordinates |
-| Comm message | Receives a comm call with a portrait, free text | Completes by itself after a few seconds |
+| Comm message | Receives a comm call with a portrait, free text | The game means it to complete six seconds after it starts; seen to stay open, so it may need `advance` ([what completes it](../knowledge/comm-call-face.md#what-completes-a-message-task)) |
 | Craft | Craft N of an item | 281 relics; item can be overridden |
 | PvP objective | GCW kills | |
 | Perform | Entertain for a time at a place | Looks broken in stock data (*inferred*); fixable per quest |

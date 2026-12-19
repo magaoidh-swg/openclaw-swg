@@ -85,6 +85,8 @@ function cluster(start: Array<[string, string, string]> = [["4", "280", "databas
       if (!g || silent.has(pid)) throw new Error("the bridge did not answer (no reply line)");
       const action = String(params.action);
       const gate = action === "renew" ? held.get(pid) : undefined;
+      // the next renewal only: one sent after it is not held
+      if (gate) held.delete(pid);
       if (gate) await gate;
       const wait = slow.get(pid);
       if (wait) await new Promise((r) => setTimeout(r, wait));
@@ -254,6 +256,60 @@ describe("the lease on each game server process (#539)", () => {
     c.advance(LEASE_RENEW_MS);
     await c.lease.round();
     expect(c.renewals()).toEqual(["10", "13", "10", "13"]);
+  });
+
+  it("one renewal in flight per process whoever asks: a loss recovery beside the clock's renewal waits for it, and an off that renewal outlives is sent again", async () => {
+    const c = cluster();
+    await c.lease.round();
+    c.advance(LEASE_RENEW_MS);
+    // the clock's renewal of tatooine is on its way; then a verb's answer says tatooine holds no lease
+    const letGo = c.hold("13");
+    const renewing = c.lease.round();
+    await tick();
+    const recovering = c.lease.lost(`${NOT_LEASED}; nothing removed`, "13");
+    await tick();
+    // no second renewal beside the one under way
+    expect(c.renewals()).toEqual(["10", "13", "10", "13"]);
+    // switched off; the off's deadline passes while the clock's renewal is still out
+    const report = await c.lease.switchOff(undefined, c.now() + 40);
+    expect(report.confirmed).toEqual(["naboo (process 10)"]);
+    expect(report.unanswered).toEqual(["tatooine (process 13): no answer by the deadline"]);
+    // the renewal lands after the off was asked: the off is sent again at once, and the game holds nothing
+    letGo();
+    await renewing;
+    expect(await recovering).toBe(false);
+    await tick();
+    expect(c.done.slice(-2)).toEqual(["13 renew", "13 off"]);
+    expect(c.leases.size).toBe(0);
+    expect(c.logs).toContain("lease: tatooine (process 13): a renewal answered after the game master was switched off; the off was sent again: confirmed lease=0");
+    // and off stays off: no renewal from the clock or a loss until a person switches it on
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(await c.lease.lost(NOT_LEASED_PLACED, "13")).toBe(false);
+    expect(c.renewals()).toEqual(["10", "13", "10", "13"]);
+    expect(c.leases.size).toBe(0);
+  });
+
+  it("a refusal whose process is unknown asks every process not confirmed since it: another refusal's recovery is never reused", async () => {
+    const c = cluster();
+    await c.lease.round();
+    // tatooine's lease ends; a player verb's refusal names no process
+    c.leases.delete("13/300");
+    c.sent.length = 0;
+    expect(await c.lease.recover()).toBe(true);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "13 renew"]);
+    // five seconds on, naboo's lease ends and another player's verb is refused there: asked again, not the last answer
+    c.advance(5_000);
+    c.leases.delete("10/297");
+    c.sent.length = 0;
+    expect(await c.lease.recover()).toBe(true);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "10 renew"]);
+    expect(c.leases.has("10/297")).toBe(true);
+    // refusals heard together: one question to each process, and one renewal of the one that holds none
+    c.leases.delete("13/300");
+    c.sent.length = 0;
+    expect(await Promise.all([c.lease.recover(), c.lease.recover(), c.lease.recover()])).toEqual([true, true, true]);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "13 renew"]);
   });
 
   it("a graceful stop latches for good: off to each, the renewal under way first, and nothing renews after, not even the switch", async () => {

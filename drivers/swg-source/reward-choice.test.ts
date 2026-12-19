@@ -87,6 +87,77 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     expect(JSON.parse((await store.kvGet(`chronicle:${oid}`)) ?? "{}").choice).toMatchObject({ state: "answered", picked: 1 });
   });
 
+  /** Choices and a store whose first write that marks a choice open is held until `letGo`; every window asked for is counted. */
+  let players = 0;
+  async function counted() {
+    const store = await open();
+    // a character of each test's own: a database shared by the tests holds the windows of the tests before
+    const player = `kira${run}${++players}`;
+    let hold: Promise<void> | undefined;
+    let letGo: () => void = () => undefined;
+    const holdFirst = () => (hold = new Promise<void>((r) => (letGo = r)));
+    let held = false;
+    const wrapped = new Proxy(store, {
+      get(target, prop, receiver) {
+        if (prop === "kvSwap")
+          return async (k: string, from: string, to: string) => {
+            if (hold && !held && to.includes('"state":"open"')) {
+              held = true;
+              await hold;
+            }
+            return target.kvSwap(k, from, to);
+          };
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const asked: string[] = [];
+    const rc = createRewardChoices({
+      store: async () => wrapped,
+      iso: () => "2026-12-16T12:00:00.000Z",
+      ask: async (_player, id) => void asked.push(id),
+      pay: async () => "result: 1 grant kira ok done",
+      log: async () => undefined,
+      journal: () => undefined,
+    });
+    const write = async (oid: string) => store.kvSet(`chronicle:${oid}`, JSON.stringify({ player, spec: { title: `Crate ${oid}`, rewards: [], choose } }));
+    return { store, rc, asked, write, player, holdFirst, letGo: () => letGo() };
+  }
+
+  it("at a login with two choices unsettled, one window opens; the next when that one is answered", async () => {
+    const { rc, asked, write, player } = await counted();
+    const [a, b] = [`7${run}`, `6${run}`];
+    await write(a);
+    await write(b);
+    await rc.due(a);
+    expect(await rc.due(b)).toContain("waits: another window of this server is up");
+    expect(asked).toEqual([`rc-${a}`]);
+    // logged out and in again: the game closed the window; one opens, not both
+    asked.length = 0;
+    expect(await rc.reopen(player, "login")).toBe(1);
+    expect(asked).toHaveLength(1);
+    const first = (asked[0] as string).slice(3);
+    // that one answered: the other opens then
+    await rc.answered({ ...answer(first, 0), player } as never);
+    expect(await rc.reopen(player, "freed")).toBe(1);
+    expect(asked).toEqual([`rc-${first}`, `rc-${first === a ? b : a}`]);
+  });
+
+  it("two quests completed at once open one window: the check and the mark are one step for each character", async () => {
+    const { rc, asked, write, holdFirst, letGo } = await counted();
+    const [a, b] = [`5${run}`, `4${run}`];
+    await write(a);
+    await write(b);
+    // the first completion's mark that its window is open is slow to land; the second completion comes meanwhile
+    holdFirst();
+    const both = Promise.all([rc.due(a), rc.due(b)]);
+    await new Promise((r) => setTimeout(r, 50));
+    letGo();
+    const said = await both;
+    expect(asked).toHaveLength(1);
+    expect(said.filter((t) => t.includes("was opened"))).toHaveLength(1);
+    expect(said.filter((t) => t.includes("waits"))).toHaveLength(1);
+  });
+
   it("answers that arrive together claim the pick once", async () => {
     const { store, rc, paid } = await gated();
     const oid = `8${run}`;

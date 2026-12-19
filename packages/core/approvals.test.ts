@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { APPROVALS_WAITING_MAX, ApprovalProblem, approvalText, asPerson, asService, callerNow, createApprovals, NeedsApproval, needsApproval, needsPerson, type Approvals } from "./approvals.ts";
 import { runTool, type McpOptions } from "./mcp.ts";
-import { openStore, type Approval, type Store } from "./store.ts";
+import { openStore, type Approval, type ApprovalTx, type Store } from "./store.ts";
 import { textResult, type ToolDefinition } from "./tool.ts";
 
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -310,18 +310,30 @@ describe("from parked to done, refused or expired", () => {
   });
 });
 
-describe("a waiting approval when the rules that asked for it change", () => {
-  // a tool whose call needs a person under the Official ruleset's cap, and not under Testing's
-  async function setup() {
-    const store = await openStore({});
+const backends: Array<[string, () => Promise<Store>]> = [["SQLite", () => openStore({})]];
+if (url) backends.push(["PostgreSQL", () => openStore({ databaseUrl: url })]);
+
+describe.each(backends)("a waiting approval when the rules that asked for it change (%s)", (_name, openIt) => {
+  let n = 0;
+  // a tool whose call needs a person under the Official ruleset's cap, and not under Testing's. A person's approval runs
+  // the parked call the way the service does: through runTool, with the person and the approval behind it
+  async function setup(wrap?: (store: Store) => Store) {
+    const real = await openIt();
+    const store = wrap ? wrap(real) : real;
+    const role = `pay${run}${++n}`;
     const rules = { ruleset: "Official", cap: 100 as number | undefined };
     const reached: Array<Record<string, unknown>> = [];
+    /** Runs inside the pay tool, after it was decided that it runs and before it pays: what a person does meanwhile. */
+    let during: (() => Promise<void>) | undefined;
     const pay: ToolDefinition = {
       name: "pay",
       description: "Pays credits.",
       parameters: { type: "object", properties: {} },
-      execute: (_id, p) => {
+      execute: async (_id, p) => {
         if (rules.cap !== undefined && Number(p.count) > rules.cap) needsPerson(`${String(p.count)} credits is above the cap of ${rules.cap} of this server's ruleset (${rules.ruleset})`);
+        const now = during;
+        during = undefined;
+        await now?.();
         reached.push(p);
         return textResult(`paid ${String(p.count)}`);
       },
@@ -335,19 +347,52 @@ describe("a waiting approval when the rules that asked for it change", () => {
       approvals: {
         policy: () => "risky",
         changes: (tool) => tool === "pay",
-        park: (call, reason) => (approvals as Approvals).park(call, reason),
+        park: (call, reason, claimed) => (approvals as Approvals).park(call, reason, claimed),
         ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result),
-        ranAgain: (call, result) => (approvals as Approvals).ranAgain(call, result),
+        claim: (call) => (approvals as Approvals).claim(call),
+        settle: (call, claim, result) => (approvals as Approvals).settle(call, claim, result),
       },
     };
-    approvals = createApprovals({ store: async () => store, policy: () => "risky", hours: () => 24, now: () => T0, run: async () => ({ text: "ran", isError: false }) });
-    const agent = (args: Record<string, unknown>) => runTool(options, "pay", args, { id: "1", client: "an-agent" });
+    approvals = createApprovals({
+      store: async () => store,
+      policy: () => "risky",
+      hours: () => 24,
+      now: () => T0,
+      run: async (a, by) => {
+        const r = await runTool(options, a.tool, JSON.parse(a.args) as Record<string, unknown>, { id: `approval-${a.id}`, client: a.client, role: a.role, person: by, approval: a.id });
+        return { text: r.text, isError: r.isError };
+      },
+    });
+    const agent = (args: Record<string, unknown>) => runTool(options, "pay", args, { id: "1", client: "an-agent", role });
     const id = (text: string) => Number(/waiting for approval (\d+)/.exec(text)?.[1]);
-    return { store, rules, reached, agent, id, approvals };
+    const waiting = async () => (await real.approvals({ role, states: ["waiting"] })).map((a) => a.id);
+    return { store: real, role, rules, reached, agent, id, approvals, waiting, setDuring: (fn: () => Promise<void>) => void (during = fn) };
   }
 
+  /** The store, with `before` run once just before the first conditional close of an approval inside a call's lock. */
+  const beforeClose = (before: () => Promise<void>) => (store: Store): Store => {
+    let once: (() => Promise<void>) | undefined = before;
+    return new Proxy(store, {
+      get(target, prop, receiver) {
+        if (prop !== "approvalsOfCall") return Reflect.get(target, prop, receiver);
+        return <T>(key: string, work: (tx: ApprovalTx) => Promise<T>) =>
+          target.approvalsOfCall(key, (tx) =>
+            work({
+              ...tx,
+              close: async (...a: Parameters<ApprovalTx["close"]>) => {
+                const now = once;
+                once = undefined;
+                await now?.();
+                return tx.close(...a);
+              },
+            }),
+          );
+      },
+    });
+  };
+
   it("a call the rules in force now allow runs, and the approval the old rules asked for is closed with why, never run", async () => {
-    const { store, rules, reached, agent, id } = await setup();
+    const { store, rules, reached, agent, id, waiting } = await setup();
     const parked = await agent({ player: "kira", count: 500 });
     const old = id(parked.text);
     expect(parked.text).toContain("Why: 500 credits is above the cap of 100 of this server's ruleset (Official).");
@@ -361,14 +406,15 @@ describe("a waiting approval when the rules that asked for it change", () => {
     expect(closed).toMatchObject({ state: "expired", decidedBy: "the service" });
     expect(closed?.result).toMatch(/^the rules in force changed: the same call was made again at .*, needed no person under the rules of that moment, and ran \(it answered: paid 500\)\. This approval is not run$/);
     expect(approvalText(closed as Approval)).toContain("Closed by the service at");
-    expect((await store.approvals({ states: ["waiting"] })).map((a) => a.id)).not.toContain(old);
+    expect(await waiting()).toEqual([]);
   });
 
   it("a call that still needs a person is shown with today's reason: a new approval, and the old one closed, pointing at it", async () => {
-    const { store, rules, agent, id } = await setup();
+    const { store, rules, agent, id, waiting } = await setup();
     const old = id((await agent({ player: "kira", count: 500 })).text);
     // the same call again under the same rules is the same approval
     expect(id((await agent({ player: "kira", count: 500 })).text)).toBe(old);
+    expect(await store.getApproval(old)).toMatchObject({ state: "waiting" });
     rules.ruleset = "Testing";
     rules.cap = 200;
     const now = await agent({ player: "kira", count: 500 });
@@ -378,7 +424,96 @@ describe("a waiting approval when the rules that asked for it change", () => {
     expect(now.text).not.toContain("Official");
     expect(await store.getApproval(old)).toMatchObject({ state: "expired", decidedBy: "the service" });
     expect((await store.getApproval(old))?.result).toContain(`Approval ${fresh} asks for it with that reason; this one is not run`);
-    expect((await store.approvals({ states: ["waiting"] })).map((a) => a.id)).toEqual([fresh]);
+    expect(await waiting()).toEqual([fresh]);
+  });
+
+  it("an agent's retry and a person's approval of the same call pay once: the retry claims the approval before it runs, and the person's approve then refuses", async () => {
+    const { store, rules, reached, agent, id, approvals, setDuring } = await setup();
+    const old = id((await agent({ player: "kira", count: 500 })).text);
+    rules.ruleset = "Testing";
+    rules.cap = undefined;
+    // the retry has been decided and is paying; a person clicks approve on the parked call at that moment
+    let approving: Promise<unknown> | undefined;
+    setDuring(async () => {
+      approving = approvals.approve(old, "operator").catch((e: unknown) => e);
+      await approving;
+    });
+    expect((await agent({ player: "kira", count: 500 })).text).toBe("paid 500");
+    const said = await approving;
+    expect(said).toBeInstanceOf(ApprovalProblem);
+    expect(String((said as Error).message)).toMatch(new RegExp(`^approval ${old} was closed by the service before anybody decided: the same call was made again at .*It cannot be approved$`));
+    expect(reached).toEqual([{ player: "kira", count: 500 }]);
+    expect(await store.getApproval(old)).toMatchObject({ state: "expired", decidedBy: "the service" });
+  });
+
+  it("a person who approves while the retry claims wins: the call runs once, through the approval, and the retry says so instead of running", async () => {
+    let approve: () => Promise<void> = async () => undefined;
+    const { store, rules, reached, agent, id, waiting, approvals } = await setup(beforeClose(() => approve()));
+    const old = id((await agent({ player: "kira", count: 500 })).text);
+    rules.ruleset = "Testing";
+    rules.cap = undefined;
+    // between the claim's read and its conditional close, the person's approval wins its own conditional step and runs
+    approve = async () => void (await approvals.approve(old, "operator"));
+    const retry = await agent({ player: "kira", count: 500 });
+    expect(retry.isError).toBe(false);
+    expect(retry.text).toContain(`not run again: a person decided approval ${old} of this same call first, so it is not run by itself now.`);
+    expect(retry.text).toContain(`approval ${old}: done.`);
+    expect(reached).toEqual([{ player: "kira", count: 500 }]);
+    expect(await store.getApproval(old)).toMatchObject({ state: "done", decidedBy: "operator" });
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("a person who refused while the retry claims is the answer: nothing runs, and the retry says it was refused", async () => {
+    let refuse: () => Promise<void> = async () => undefined;
+    const { rules, reached, agent, id, approvals } = await setup(beforeClose(() => refuse()));
+    const old = id((await agent({ player: "kira", count: 500 })).text);
+    rules.ruleset = "Testing";
+    rules.cap = undefined;
+    refuse = async () => void (await approvals.refuse(old, "operator", "not today"));
+    const retry = await agent({ player: "kira", count: 500 });
+    expect(retry.text).toContain(`approval ${old}: refused.`);
+    expect(retry.text).toContain("Refused by operator");
+    expect(reached).toEqual([]);
+  });
+
+  it("a replacement whose close loses to a person's decision makes no second approval and answers with the decision", async () => {
+    let refuse: () => Promise<void> = async () => undefined;
+    const { store, role, approvals, waiting } = await setup(beforeClose(() => refuse()));
+    const call = { tool: "pay", args: { player: "kira", count: 500 }, role, client: "an-agent" };
+    const old = await approvals.ask(call, "above the cap of 100");
+    refuse = async () => void (await approvals.refuse(old.id, "operator"));
+    const said = await approvals.park(call, "above the cap of 200");
+    expect(said).toContain(`a person decided approval ${old.id} of this same call first`);
+    expect(said).toContain("refused");
+    expect(await waiting()).toEqual([]);
+    expect((await store.approvals({ role })).map((a) => `${a.id}:${a.state}`)).toEqual([`${old.id}:refused`]);
+  });
+
+  it("identical calls at once end with exactly one waiting approval, whether the rules changed or not", async () => {
+    const { rules, agent, id, waiting } = await setup();
+    const first = await Promise.all(Array.from({ length: 6 }, () => agent({ player: "kira", count: 500 })));
+    const ids = new Set(first.map((r) => id(r.text)));
+    expect(ids.size).toBe(1);
+    expect(await waiting()).toEqual([...ids]);
+    rules.ruleset = "Testing";
+    rules.cap = 200;
+    const again = await Promise.all(Array.from({ length: 6 }, () => agent({ player: "kira", count: 500 })));
+    const now = new Set(again.map((r) => id(r.text)));
+    expect(now.size).toBe(1);
+    expect(await waiting()).toEqual([...now]);
+    expect([...now][0]).not.toBe([...ids][0]);
+  });
+
+  it("matches a call by its arguments whatever the order of their keys", async () => {
+    const { rules, reached, agent, id, waiting, store } = await setup();
+    const old = id((await agent({ player: "kira", count: 500, note: { a: 1, b: 2 } })).text);
+    expect(id((await agent({ note: { b: 2, a: 1 }, count: 500, player: "kira" })).text)).toBe(old);
+    expect(await waiting()).toEqual([old]);
+    rules.cap = undefined;
+    expect((await agent({ count: 500, note: { b: 2, a: 1 }, player: "kira" })).text).toBe("paid 500");
+    expect(reached).toHaveLength(1);
+    expect(await store.getApproval(old)).toMatchObject({ state: "expired", decidedBy: "the service" });
+    expect(await waiting()).toEqual([]);
   });
 });
 

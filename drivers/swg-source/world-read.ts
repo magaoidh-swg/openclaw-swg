@@ -28,7 +28,13 @@ export interface ObjectRead {
   lease?: string;
 }
 
-/** The reply of `world action=read` (the text after `OK <id> `), or undefined for words this service does not know. */
+/** The words an entry of an object the game server holds always carries (the protocol's): without one, nothing is said of it. */
+export const READ_FIELDS = ["in", "cell", "x", "y", "z", "template", "change", "lease"] as const;
+
+/**
+ * The reply of `world action=read` (the text after `OK <id> `), or undefined for words this service does not know: an
+ * entry of an object held (`here=1`) that lacks any of READ_FIELDS, or a coordinate that is not a number, is not known.
+ */
 export function parseWorldRead(text: string): { scene: string; read: number; objects: ObjectRead[] } | undefined {
   const [head, ...entries] = text.trim().split(" | ");
   const h = /^scene=(\S*) read=(\d+)$/.exec((head ?? "").trim());
@@ -47,14 +53,33 @@ export function parseWorldRead(text: string): { scene: string; read: number; obj
       objects.push({ oid, here: false });
       continue;
     }
-    const num = (k: string) => {
-      const v = Number(f.get(k));
-      return f.has(k) && Number.isFinite(v) ? v : undefined;
-    };
-    objects.push({ oid, here: true, in: f.get("in"), cell: f.get("cell"), x: num("x"), y: num("y"), z: num("z"), template: f.get("template"), change: f.get("change"), lease: f.get("lease") });
+    if (READ_FIELDS.some((k) => !f.get(k))) return undefined;
+    const [x, y, z] = (["x", "y", "z"] as const).map((k) => Number(f.get(k)));
+    if (![x, y, z].every((v) => Number.isFinite(v))) return undefined;
+    objects.push({ oid, here: true, in: f.get("in"), cell: f.get("cell"), x, y, z, template: f.get("template"), change: f.get("change"), lease: f.get("lease") });
   }
   if (objects.length !== Number(h[2])) return undefined;
   return { scene: h[1] ?? "", read: Number(h[2]), objects };
+}
+
+/**
+ * One reply of `world action=read`, held to what was asked: the planet's own game server (`scene`) and exactly the
+ * object ids sent, each once. Anything else (another scene, an id not asked, one missing or twice, words not known) is
+ * not established: its reason, never a default.
+ */
+export function readAnswer(text: string, scene: string, asked: readonly string[]): { objects: ObjectRead[] } | { notEstablished: string } {
+  const said = parseWorldRead(text);
+  if (!said) return { notEstablished: `the game answered in words this service does not know: ${text.trim().slice(0, 160) || "(nothing)"}` };
+  if (said.scene !== scene) return { notEstablished: `the game server that answered is ${said.scene || "unnamed"}, not ${scene}` };
+  const ids = said.objects.map((o) => o.oid);
+  const extra = ids.filter((oid) => !asked.includes(oid));
+  const missing = asked.filter((oid) => !ids.includes(oid));
+  const twice = ids.filter((oid, i) => ids.indexOf(oid) !== i);
+  if (extra.length || missing.length || twice.length) {
+    const why = [extra.length ? `named ${extra.join(", ")}, which was not asked` : "", missing.length ? `did not name ${missing.join(", ")}` : "", twice.length ? `named ${[...new Set(twice)].join(", ")} twice` : ""].filter(Boolean);
+    return { notEstablished: `the game's answer ${why.join(" and ")}` };
+  }
+  return { objects: said.objects };
 }
 
 /** How far from the point it was placed at an object may stand before the read-back says so (the game's own rounding). */
@@ -66,9 +91,11 @@ export const READ_NEAR_M = 3;
  */
 export function readLine(o: ObjectRead, want: { change?: string; x?: number; z?: number }): string {
   const parts = [`${o.oid} at ${o.x ?? "?"} ${o.z ?? "?"}`];
+  // said only from what the game said: a field it did not give says nothing, never "outdoors"
   if (o.cell && o.cell !== "none") parts.push(`in the cell "${o.cell}"`);
   else if (o.in && o.in !== "0") parts.push(`inside container ${o.in}`);
-  else parts.push("outdoors");
+  else if (o.cell === "none" && o.in === "0") parts.push("outdoors");
+  else parts.push("where it stands is not established");
   if (want.x !== undefined && want.z !== undefined && o.x !== undefined && o.z !== undefined) {
     const m = Math.round(Math.hypot(o.x - want.x, o.z - want.z));
     if (m > READ_NEAR_M) parts.push(`${m} m from where it was placed (${want.x} ${want.z})`);

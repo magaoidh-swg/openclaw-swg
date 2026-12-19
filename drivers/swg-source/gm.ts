@@ -216,7 +216,7 @@ import { createOffers } from "./offers.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
-import { parseWorldRead, READ_MAX, readLine, type ObjectRead } from "./world-read.js";
+import { READ_MAX, readAnswer, readLine, type ObjectRead } from "./world-read.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
@@ -787,9 +787,12 @@ export function createGm(given: GmDeps) {
     try {
       const read: ObjectRead[] = [];
       for (let i = 0; i < oids.length; i += READ_MAX) {
-        const r = await worldCall(planet, { action: "read", oids: oids.slice(i, i + READ_MAX).join(",") }, signal);
-        const said = r.ok ? parseWorldRead(r.text) : undefined;
-        if (!said) return `read back: not known (${r.text || "the game did not say where the objects are"})`;
+        const asked = oids.slice(i, i + READ_MAX);
+        const r = await worldCall(planet, { action: "read", oids: asked.join(",") }, signal);
+        if (!r.ok) return `read back: not established (${r.text || "the game did not say where the objects are"})`;
+        // the planet's own game server, and the ids asked, each once: anything else establishes nothing
+        const said = readAnswer(r.text, planet, asked);
+        if ("notEstablished" in said) return `read back: not established (${said.notEstablished})`;
         read.push(...said.objects);
       }
       const held = read.filter((o) => o.here);
@@ -797,7 +800,7 @@ export function createGm(given: GmDeps) {
       const parts = [gone.length ? `the game does not hold ${gone.join(", ")}` : "", held.length ? `${gone.length ? "it" : "the game"} holds ${held.map((o) => readLine(o, want)).join("; ")}` : ""];
       return `read back on ${planet}: ${parts.filter(Boolean).join("; ")}`;
     } catch (e) {
-      return `read back: not known (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`;
+      return `read back: not established (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`;
     }
   }
 

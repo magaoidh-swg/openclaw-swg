@@ -24,7 +24,7 @@ import { MODES, OPERATOR_BLOCKED as OPERATOR_BLOCKED_TOOLS, refusal, roleNamed, 
 import { holds as holdsTool } from "../../packages/core/roles.ts";
 import { createServer } from "./server.ts";
 import { CITY_RANK_TABLE, MASTER_ITEM_TABLE, NO_TRADE_TABLES, REGION_TABLE } from "./fit.ts";
-import { parseWorldRead, readLine } from "./world-read.ts";
+import { parseWorldRead, readAnswer, readLine } from "./world-read.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -195,7 +195,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000, readAnswer: undefined as ((said: string) => string) | undefined };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -517,7 +517,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
               const p = placed.get(o);
               return p && p.scene === here && !world.gone.has(o) ? `oid=${o} here=1 in=0 cell=${p.cell} x=${p.x} y=5 z=${p.z} template=${p.template} change=${p.change} lease=${p.lease}` : `oid=${o} here=0`;
             });
-            return { code: 0, stdout: `OK ${params.id} scene=${here} read=${oids.length}${entries.map((e) => ` | ${e}`).join("")}\n` };
+            const said = `scene=${here} read=${oids.length}${entries.map((e) => ` | ${e}`).join("")}`;
+            return { code: 0, stdout: `OK ${params.id} ${world.readAnswer ? world.readAnswer(said) : said}\n` };
           }
           if (params.action === "remove") {
             // removing an object takes its place off the map too
@@ -3441,15 +3442,20 @@ describe("a reward with a choice (#402)", () => {
       expect(rcWindows(asks)).toHaveLength(shown);
     });
 
-    it("quests completed at the same time are all found by a login and by the sweep", async () => {
+    it("quests completed at the same time are all found by a login and by the sweep, one window at a time", async () => {
       const { server, store, asks } = await made();
       const T0 = tick;
       try {
         for (const oid of ["800", "801", "802"]) await store.kvSet(`chronicle:${oid}`, JSON.stringify({ player: "kira", spec: { title: `Camp ${oid}`, rewards: [], choose: camp.choose } }));
         await Promise.all(["800", "801", "802"].map((oid) => server.gm.gameEvents([event("complete", oid)])));
+        // completed together: one window of ours is up, the others wait for it
         const before = rcWindows(asks).length;
+        expect(before).toBe(1);
         await server.gm.gameEvents([login()]);
-        expect(rcWindows(asks).length - before).toBe(3);
+        // at the login too: one window, and every choice is still found
+        expect(rcWindows(asks).length - before).toBe(1);
+        const history = await server.gm.playerHistory({ player: "kira" });
+        for (const oid of ["800", "801", "802"]) expect(history).toContain(`"Camp ${oid}" (chronicle ${oid})`);
         tick += 15 * 86_400_000;
         expect(await server.gm.sweepChoices()).toBe(3);
         expect(await server.gm.playerHistory({ player: "kira" })).not.toContain("REWARDS TO CHOOSE");
@@ -9785,6 +9791,36 @@ describe("what was made, read back, and a grant that never goes twice (#557)", (
     });
     expect(parseWorldRead("scene=tatooine read=2 | oid=456 here=0")).toBeUndefined();
     expect(parseWorldRead("alive=1,2")).toBeUndefined();
+  });
+
+  it("a world read-back that is not the planet's own answer about exactly the objects asked establishes nothing, and a field the game left out is never read as outdoors", async () => {
+    const whole = "oid=123 here=1 in=0 cell=none x=3470 y=12 z=-4850 template=object/tangible/container/drum/large_plain_crate_s01.iff change=c7 lease=mk3v9q2";
+    expect(readAnswer(`scene=tatooine read=1 | ${whole}`, "tatooine", ["123"])).toEqual({ objects: [expect.objectContaining({ oid: "123", cell: "none", in: "0" })] });
+    expect(readAnswer(`scene=naboo read=1 | ${whole}`, "tatooine", ["123"])).toEqual({ notEstablished: "the game server that answered is naboo, not tatooine" });
+    expect(readAnswer(`scene=tatooine read=1 | ${whole}`, "tatooine", ["124"])).toEqual({ notEstablished: "the game's answer named 123, which was not asked and did not name 124" });
+    expect(readAnswer(`scene=tatooine read=2 | ${whole} | oid=123 here=0`, "tatooine", ["123", "125"])).toEqual({ notEstablished: "the game's answer did not name 125 and named 123 twice" });
+    // an entry of an object held that lacks a field the protocol always sends: words this service does not know
+    for (const field of ["in", "cell", "x", "y", "z", "template", "change", "lease"]) {
+      const cut = whole.replace(new RegExp(` ${field}=\\S+`), "");
+      expect(parseWorldRead(`scene=tatooine read=1 | ${cut}`), field).toBeUndefined();
+      expect(readAnswer(`scene=tatooine read=1 | ${cut}`, "tatooine", ["123"])).toHaveProperty("notEstablished");
+    }
+    expect(parseWorldRead(`scene=tatooine read=1 | ${whole.replace("x=3470", "x=far")}`)).toBeUndefined();
+    // and a line drawn from an object whose cell and container are not known says so
+    expect(readLine({ oid: "9", here: true, x: 1, z: 2 }, {})).toBe("9 at 1 2, where it stands is not established");
+    // through the tool: the planet's process answers for another scene, or for another object: not established
+    const { server, world } = await boot();
+    world.readAnswer = (said) => said.replace("scene=tatooine", "scene=naboo");
+    const elsewhere = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: BOX, planet: "tatooine", x: 1260, z: -790 }));
+    expect(elsewhere).toContain("read back: not established (the game server that answered is naboo, not tatooine)");
+    expect(elsewhere).not.toContain("outdoors");
+    world.readAnswer = (said) => said.replace(/oid=\d+/, "oid=1");
+    const other = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: BOX, planet: "tatooine", x: 1262, z: -790 }));
+    expect(other).toMatch(/read back: not established \(the game's answer named 1, which was not asked and did not name \d+\)/);
+    world.readAnswer = (said) => said.replace(/ cell=\S+/, "");
+    const partial = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: BOX, planet: "tatooine", x: 1264, z: -790 }));
+    expect(partial).toContain("read back: not established (the game answered in words this service does not know:");
+    expect(partial).not.toContain("outdoors");
   });
 
   it("catalog kind=fit answers through the tool, and says what it could not read", async () => {

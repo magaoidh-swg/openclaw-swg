@@ -15,17 +15,22 @@
  * The clock calls `round` every minute, so a planet that started later is leased within a minute, and a process that
  * was started again (a new ospid) is unleased until the next round.
  *
+ * **One renewal in flight per process**, whoever asks for it (the clock's round, a recovery, a loss): a second asker
+ * joins the one under way, or waits for it and then sends its own, never one beside it.
+ *
  * **Off is a latch.** `switchOff` (the Setup page's switch, the stop switch) and `offAll` (a graceful stop of the
  * service) set it in this process's memory before anything else is done; from then on no renewal starts, from the
  * clock, a recovery or a round already under way. Each process's final `off` is sent after that process's renewal in
- * flight has answered, so a renewal can never land after the off and lease the game again for 15 minutes. `switchOn`
+ * flight has answered. A renewal that answers after the latch was set (the off's deadline passed before it answered)
+ * is followed by an off to that process at once, so no renewal answer leaves the game leased after an off. `switchOn`
  * lifts the switch's latch; a stop's latch is never lifted.
  *
  * **A verb refused for want of the lease** (only the gated verbs, in the game's exact words: `LEASE_GATED`) asks for
- * `recover`: the refusing process alone is renewed (a planet's process for `world place` and `lair place`; for a player
- * verb, whose process the reply does not name, each process is asked `lease action=get` and only one that answers
- * `lease=0` is renewed). Concurrent recoveries are one, and one is not started again within RECOVER_GAP_MS of the last.
- * Only a gated verb is sent again after it. **Any answer that says the bridge is not leased** (`saysNotLeased`, whatever
+ * `recover`: the refusing process alone is renewed (a planet's process for `world place` and `lair place`), and
+ * concurrent recoveries of one process are one, not started again within RECOVER_GAP_MS of the last. For a player verb,
+ * whose process the reply does not name, nothing that came before the refusal counts: every process the game has not
+ * confirmed leased since the refusal is asked `lease action=get`, and one that answers `lease=0` is renewed; the answer
+ * of a recovery for another refusal is never reused. Only a gated verb is sent again after it. **Any answer that says the bridge is not leased** (`saysNotLeased`, whatever
  * the verb, in a reply line or a result) calls `lost`: the process it names is marked lost at once and renewed, without
  * waiting for the clock, and the gap does not hold back a renewal of a process whose last answer was `lease=1`.
  *
@@ -187,8 +192,16 @@ export function createLease(d: LeaseDeps) {
   const rows = new Map<string, LeaseRow & { ms: number }>();
   /** Every process the last listing named: what a stop gives the lease up on when listing stalls. */
   let lastList: GameServerRow[] = [];
-  /** Each process's renewal in flight: its off is sent after it has answered. */
-  const pending = new Map<string, Promise<unknown>>();
+  /**
+   * The order of what happens here: each refusal heard and each question sent takes the next number, so "sent after
+   * that refusal" is exact (a clock's milliseconds can be equal).
+   */
+  let order = 0;
+  const next = () => ++order;
+  /** Each process's renewal in flight (one at most), and when it was sent (`order`): its off is sent after it has answered. */
+  const pending = new Map<string, { p: Promise<LeaseRow>; n: number }>();
+  /** When each process's last question about its lease was sent (`order`), by key: its row is the game's state since then. */
+  const asked = new Map<string, number>();
   /** The latch, in this process's memory: set before any off is sent, and no renewal starts while it is. */
   let latched: { why: "stopping" | "switched"; at: string } | undefined;
   let note: string | undefined;
@@ -237,6 +250,7 @@ export function createLease(d: LeaseDeps) {
     const at = iso();
     const base = { pid: game.pid, ospid: game.ospid, scene: game.scene, at };
     if (action === "renew" && latched) return rows.get(keyOf(game)) ?? { ...base, state: "off" };
+    const sent = next();
     let row: LeaseRow & { ms: number };
     try {
       const reply = await d.send(game.pid, action === "renew" ? { action, ttl: LEASE_TTL_S } : { action }, signal);
@@ -249,26 +263,52 @@ export function createLease(d: LeaseDeps) {
     } catch (e) {
       row = { ...base, state: "unanswered", ms: d.now(), why: says(e).slice(0, 200) };
     }
+    asked.set(keyOf(game), Math.max(asked.get(keyOf(game)) ?? 0, sent));
     return record(game, row);
   }
 
-  /** A renewal of one process, kept as that process's renewal in flight until it has answered. */
+  /**
+   * A renewal of one process: the one in flight there, joined, or a new one, kept as that process's renewal in flight
+   * until it has answered. One that answers after the latch was set is followed by an off, whatever it answered: the
+   * game may hold the lease it gave, and the off is the last word.
+   */
   function renew(game: GameServerRow, signal?: AbortSignal): Promise<LeaseRow> {
     const k = keyOf(game);
-    const p = one(game, "renew", signal);
-    pending.set(k, p);
+    const inFlight = pending.get(k);
+    if (inFlight) return inFlight.p;
+    if (latched) return Promise.resolve(rows.get(k) ?? { pid: game.pid, ospid: game.ospid, scene: game.scene, at: iso(), state: "off" as const });
+    const p = (async () => {
+      const row = await one(game, "renew", signal);
+      if (!latched) return row;
+      const after = await one(game, "off", signal);
+      d.log(`lease: ${named(game)}: a renewal answered after the game master was switched off; the off was sent again: ${after.state === "off" ? "confirmed lease=0" : `not confirmed (${after.why ?? after.state}); the next off tries again`}`);
+      return after;
+    })();
+    pending.set(k, { p, n: next() });
     void p.finally(() => {
-      if (pending.get(k) === p) pending.delete(k);
+      if (pending.get(k)?.p === p) pending.delete(k);
     });
     return p;
   }
 
+  /** A renewal of one process sent after `since` (`order`): the one in flight if it was, else a new one after it. */
+  async function renewSince(game: GameServerRow, since: number, signal?: AbortSignal): Promise<LeaseRow> {
+    for (;;) {
+      const inFlight = pending.get(keyOf(game));
+      if (!inFlight || inFlight.n > since) return renew(game, signal);
+      await inFlight.p.catch(() => undefined);
+    }
+  }
+
   /** The off of one process, sent after its renewal in flight has answered (or by `late`, when it has none by then). */
   async function offOne(game: GameServerRow, signal: AbortSignal | undefined, late?: Promise<"late">): Promise<LeaseRow | "late"> {
-    const inFlight = pending.get(keyOf(game));
+    const inFlight = pending.get(keyOf(game))?.p;
     if (inFlight) {
-      const waited = await (late ? Promise.race([inFlight.then(() => "done" as const, () => "done" as const), late]) : inFlight.then(() => "done" as const, () => "done" as const));
+      const settled = inFlight.then((row) => row, () => undefined);
+      const waited = await (late ? Promise.race([settled, late]) : settled);
       if (waited === "late") return "late";
+      // a renewal that answered after the latch sent its own off then: that off, confirmed, is this one
+      if (waited?.state === "off") return waited;
     }
     return late ? Promise.race([one(game, "off", signal), late]) : one(game, "off", signal);
   }
@@ -394,39 +434,65 @@ export function createLease(d: LeaseDeps) {
     return report;
   }
 
-  /** One recovery: the refusing process renewed (pid), or each process asked and those that hold none renewed. */
-  async function recoverNow(pid: string | undefined, signal?: AbortSignal): Promise<boolean> {
+  /** One recovery of the refusing process (pid): renewed, after a renewal sent before the refusal if one is in flight. */
+  async function recoverNow(pid: string, since: number, signal?: AbortSignal): Promise<boolean> {
+    if (note || latched) return false;
+    const sw = await switchNow();
+    if (sw.off || sw.unreadable) return false;
+    const game = (await games(signal)).find((g) => g.pid === pid);
+    return game ? (await renewSince(game, since, signal)).state === "leased" : false;
+  }
+
+  /** Each process's check since a refusal whose process is unknown: joined by a later refusal's check when it started after it. */
+  const checking = new Map<string, { p: Promise<LeaseRow>; n: number }>();
+
+  /**
+   * A refusal whose process the answer does not name: every process the game has not confirmed leased since the refusal
+   * (`since`, its `order`) is asked (`get`), and one that holds none is renewed (a renewal sent after the refusal).
+   */
+  async function recoverUnknown(since: number, signal?: AbortSignal): Promise<boolean> {
     if (note || latched) return false;
     const sw = await switchNow();
     if (sw.off || sw.unreadable) return false;
     const list = await games(signal);
-    if (pid !== undefined) {
-      const game = list.find((g) => g.pid === pid);
-      return game ? (await renew(game, signal)).state === "leased" : false;
-    }
     const states = await Promise.all(
-      list.map(async (game) => {
-        const now = await one(game, "get", signal);
-        return now.state === "leased" ? now : renew(game, signal);
+      list.map((game) => {
+        const k = keyOf(game);
+        const row = rows.get(k);
+        if (row?.state === "leased" && (asked.get(k) ?? 0) > since) return row;
+        const joined = checking.get(k);
+        if (joined && joined.n > since) return joined.p;
+        const p = (async () => {
+          const now = await one(game, "get", signal);
+          return now.state === "leased" ? now : renewSince(game, since, signal);
+        })();
+        checking.set(k, { p, n: next() });
+        void p.finally(() => {
+          if (checking.get(k)?.p === p) checking.delete(k);
+        }).catch(() => undefined);
+        return p;
       }),
     );
     return states.some((r) => r.state === "leased");
   }
 
   /**
-   * A verb was refused for want of the lease: renew the process that refused (`pid`), or, for a player verb whose process
-   * is not named, each process that holds none. Concurrent recoveries for the same process are one, and none starts again
-   * within RECOVER_GAP_MS of the last (its answer is given again). False when the switch is off, cannot be read, the
-   * service is stopping, or nothing could be leased: the caller then reports the refusal as it came.
+   * A verb was refused for want of the lease: renew the process that refused (`pid`): concurrent recoveries of it are
+   * one, and none starts again within RECOVER_GAP_MS of the last (its answer is given again). For a player verb whose
+   * process is not named, each process not confirmed leased since this refusal is asked, and one that holds none renewed:
+   * no answer that came before the refusal is reused. False when the switch is off, cannot be read, the service is
+   * stopping, or nothing could be leased: the caller then reports the refusal as it came.
    */
   function recover(signal?: AbortSignal, pid?: string): Promise<boolean> {
     if (latched) return Promise.resolve(false);
-    const k = pid ?? "*";
+    const since = next();
+    if (pid === undefined) return recoverUnknown(since, signal).catch(() => false);
+    const k = pid;
     const inFlight = recovering.get(k);
     if (inFlight) return inFlight;
     const last = recovered.get(k);
     if (last && d.now() - last.ms < RECOVER_GAP_MS) return Promise.resolve(last.ok);
-    const p = recoverNow(pid, signal)
+    const p = recoverNow(pid, since, signal)
       .catch(() => false)
       .then((ok) => {
         recovered.set(k, { ms: d.now(), ok });

@@ -11,18 +11,29 @@ a release gives that heading its version and starts an empty one.
   start-up `hello`; and a waiting approval can now be closed by the service (shown as closed, not run).
   - A reward-choice window held back by another window of ours (a story offer's yes/no question) opens as
     soon as that question is answered or its time is over, not only at the next login. Two windows of ours
-    are never up for one player at once.
+    are never up for one player at once: windows of one character are opened one at a time, and at a login
+    with several choices unsettled one opens, the next when it is answered or closed.
   - The read-back after a world object is placed uses bridge 10's `world action=read` (three ids a call):
     whether the game holds the object, where it stands (outdoors, the cell or container), how far from where
     it was placed, and its change tag and lease stamp. The fit check no longer says the read needs a verb
-    the bridge lacks.
-  - The same tool call under a new ruleset is decided under the rules in force now. If it runs, the old
-    waiting approval is closed with a reason a person understands; if it still needs a person for another
-    reason, a fresh approval carries today's reason and the old one is closed pointing at it.
+    the bridge lacks. An answer of another scene, of other ids than those asked, or with a field missing is
+    "not established", never "outdoors".
+  - The same tool call under a new ruleset is decided under the rules in force now. Before an agent's call
+    runs, a waiting approval of the same call (arguments compared with their keys sorted) is claimed, so a
+    person can no longer approve it beside the run: the call runs once. A person who approved or refused it
+    first is the answer, and the agent's call does not run. If it runs, the old approval says why it was
+    closed; if it still needs a person for another reason, a fresh approval carries today's reason and the old
+    one points at it, written in one step under a lock of the call: identical calls at once leave exactly one
+    waiting approval, and a person's decision of the old one is never shadowed by a new one.
   - `status`, the pages and the overview show what each game server process last answered about the lease,
     and how long ago, never a time counted down on the service's clock.
   - Any answer of any verb that says the bridge is not leased on that game server marks that process's lease
-    lost at once and renews it then, not at the next round.
+    lost at once and renews it then, not at the next round. One renewal is in flight per process whoever asks
+    for it; a renewal that answers after the game master was switched off is followed by an off at once. A
+    refusal that names no process asks every process not confirmed leased since it, never reusing another
+    refusal's recovery.
+  - The guide for chronicles no longer says a speaker's Message task completes by itself: check it and
+    `advance` it when it stays open.
   - [What completes a Message chronicle task](../knowledge/comm-call-face.md#what-completes-a-message-task),
     from the game's scripts; why the trial's task did not complete is not established.
 - **The Writer proposes a job's model on Settings** (#481, step 5). The panel can now act on the Settings

@@ -18,7 +18,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { autonomyBy } from "./autonomy.js";
-import type { Approval, ApprovalFilter, Store } from "./store.js";
+import type { Approval, ApprovalFilter, ApprovalTx, Store } from "./store.js";
 
 /**
  * What of a role's calls waits for a person: nothing (the developer's and QA's only); the held
@@ -204,19 +204,25 @@ export interface ApprovalsOptions {
 
 export interface Approvals {
   policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
-  /** Keep a call for a person. Returns what the agent reads. */
-  park(call: ApprovalCall, reason: string): Promise<string>;
-  /** Keep a call, or a ticket's plan, for a person. Returns the approval: the one already waiting when the same was asked before. */
-  ask(call: ApprovalCall, reason: string): Promise<Approval>;
+  /** Keep a call for a person (after `claim`, with what it claimed). Returns what the agent reads. */
+  park(call: ApprovalCall, reason: string, claimed?: Claim): Promise<string>;
+  /**
+   * Keep a call, or a ticket's plan, for a person. Returns the approval: the one already waiting when the same was asked
+   * before for the same reason, or the new one. Not waiting when a person decided the one it would have replaced first.
+   */
+  ask(call: ApprovalCall, reason: string, claimed?: Claim): Promise<Approval>;
   /** Record a risky call a person made themselves: it ran at once. */
   ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
   /** Record a risky call that ran without asking, by its mode's autonomy: the Approvals page lists it, and the counts read it. */
   ranUnasked(call: ApprovalCall, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
   /**
-   * The same call ran now, decided under the rules in force now, which no longer asked for a person: an approval of it
-   * that still waits is closed (never run), with why. Returns the approvals closed.
+   * Before an agent's call runs: the approvals of the same call (`callKey`) that wait are claimed, closed so that no
+   * person can approve them any more, in one conditional step each. A call a person approved and that is running now, or
+   * one a person decided while it was claimed, is the person's decision: `decided`, and the call is not run again.
    */
-  ranAgain(call: ApprovalCall, result: { text: string; isError: boolean }): Promise<number[]>;
+  claim(call: ApprovalCall): Promise<Claim>;
+  /** The claimed call ran (or failed) under the rules in force now: each claimed approval says so, and stays closed. */
+  settle(call: ApprovalCall, claim: Claim, result: { text: string; isError: boolean }): Promise<void>;
   get(id: number): Promise<Approval | undefined>;
   list(filter?: ApprovalFilter): Promise<Approval[]>;
   /** A person says yes: the parked call runs now, once, with its parked arguments. */
@@ -236,6 +242,36 @@ export function withdrawnText(a: Pick<Approval, "id" | "agent" | "agentName" | "
 
 /** Who closes a waiting approval the rules no longer ask for (`Store.closeApproval`): the service, never a person. */
 export const APPROVAL_CLOSER = "the service";
+
+/** Arguments in one form whatever the order their keys came in: keys sorted, at every depth. Two calls match by it. */
+export function canonicalArgs(value: unknown): string {
+  const sorted = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v && typeof v === "object") return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])]));
+    return v;
+  };
+  return JSON.stringify(sorted(value)) ?? "null";
+}
+
+/** Whether arguments kept as JSON are these, in canonical form. */
+const sameArgs = (kept: string, canonical: string): boolean => {
+  try {
+    return canonicalArgs(JSON.parse(kept)) === canonical;
+  } catch {
+    return kept === canonical;
+  }
+};
+
+/** The lock's name of one call: its role, tool, agent and canonical arguments. */
+export const callKey = (call: Pick<ApprovalCall, "role" | "tool" | "agent" | "args">): string => `approval:${JSON.stringify([call.role, call.tool, call.agent?.id ?? "", canonicalArgs(call.args)])}`;
+
+/** What `claim` came to: the approvals it closed (each with the words it closed it with), or a person's decision. */
+export type Claim = { claimed: Array<{ id: number; reason: string; said: string }> } | { decided: Approval };
+
+/** What the agent reads when its call is not run because a person decided the same call first. */
+export function decidedFirstText(a: Approval): string {
+  return [`not run again: a person decided approval ${a.id} of this same call first, so it is not run by itself now.`, approvalText(a)].join("\n");
+}
 
 /** The first line of a call's answer, short: what a closed approval says the call answered. */
 const firstLine = (text: string) => (text.split("\n")[0] ?? "").slice(0, 200);
@@ -281,29 +317,53 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
 
   const sweep = async () => (await o.store()).expireApprovals(iso());
 
-  const ask: Approvals["ask"] = async (call, reason) => {
+  /** The approvals of this call, in these states (a ticket's plan is never one of another call's). */
+  const ofCall = async (tx: Pick<ApprovalTx, "of">, call: ApprovalCall, states: Parameters<ApprovalTx["of"]>[1]) => {
+    const canonical = canonicalArgs(call.args);
+    return (await tx.of({ role: call.role, tool: call.tool, ...(call.agent ? { agent: call.agent.id } : {}) }, states)).filter((a) => sameArgs(a.args, canonical));
+  };
+
+  const ask: Approvals["ask"] = async (call, reason, claim) => {
     const args = JSON.stringify(call.args);
     if (args.length > APPROVAL_ARGS_MAX) throw new ApprovalProblem(`this needs a person's approval (${reason}), and its arguments are too long to keep for one`);
     const store = await o.store();
     await store.expireApprovals(iso());
-    const waiting = await store.approvals({ states: ["waiting"], role: call.role, limit: 500 });
-    // The same call asked again, for the same reason, is the same approval: an agent that retries does not fill the page.
-    const same = waiting.find((a) => a.tool === call.tool && a.args === args && a.agent === call.agent?.id);
-    if (same && (same.reason === reason || same.ticket !== undefined)) return same;
-    // The same call, asked for another reason: the rules that asked for the waiting one no longer apply (the ruleset, a
-    // policy, a budget changed). The approval shown carries today's reason, and the old one is closed with why, never run.
-    if (same) {
-      const fresh = await addFor(call, reason, waiting.length - 1);
-      await store.closeApproval(same.id, APPROVAL_CLOSER, `the rules in force changed: the same call was decided again at ${iso()} and still needs a person, for another reason (${reason.replace(/[.\s]+$/, "")}). Approval ${fresh.id} asks for it with that reason; this one is not run`, iso());
+    const claimed = claim && "claimed" in claim ? claim.claimed[0] : undefined;
+    // One waiting approval per call: what is read here and what is written below are one step under the call's lock.
+    return store.approvalsOfCall(callKey(call), async (tx) => {
+      const t = iso();
+      const why = reason.replace(/[.\s]+$/, "");
+      const same = (await ofCall(tx, call, ["waiting"]))[0];
+      // The same call asked again, for the same reason, is the same approval: an agent that retries does not fill the page.
+      if (same && (same.reason === reason || same.ticket !== undefined)) {
+        if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, `the same call was made again at ${t} and still needs a person. Approval ${same.id} asks for it; this one is not run`, t);
+        return same;
+      }
+      if (same) {
+        // The same call, asked for another reason: the rules that asked for the waiting one no longer apply (the ruleset, a
+        // policy, a budget changed). It is closed first, and only if it still waits: a person who decided it meanwhile
+        // decided this call, and no new approval is made beside their decision.
+        const said = `the rules in force changed: the same call was decided again at ${t} and still needs a person, for another reason (${why}). This one is not run`;
+        const closed = await tx.close(same.id, APPROVAL_CLOSER, said, t);
+        const was = closed ? undefined : await tx.get(same.id);
+        // decided by a person (not run out of time): that decision is this call's
+        if (was && was.state !== "expired") return was;
+        const fresh = await addFor(tx, call, reason, await tx.waiting(call.role));
+        const pointed = `the rules in force changed: the same call was decided again at ${t} and still needs a person, for another reason (${why}). Approval ${fresh.id} asks for it with that reason; this one is not run`;
+        if (closed) await tx.reword(same.id, APPROVAL_CLOSER, said, pointed, t);
+        if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, pointed, t);
+        return fresh;
+      }
+      // Claimed for this call a moment ago and still needed for the same reason: the same approval waits again.
+      if (claimed && claimed.reason === reason && (await tx.reopen(claimed.id, APPROVAL_CLOSER, claimed.said, t))) return (await tx.get(claimed.id)) as Approval;
+      const fresh = await addFor(tx, call, reason, await tx.waiting(call.role));
+      if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, `the rules in force changed: the same call was decided again at ${t} and still needs a person, for another reason (${why}). Approval ${fresh.id} asks for it with that reason; this one is not run`, t);
       return fresh;
-    }
-    return addFor(call, reason, waiting.length);
+    });
   };
 
   /** A new waiting approval of this call, unless the role has too many waiting already. */
-  const addFor = async (call: ApprovalCall, reason: string, waitingCount: number): Promise<Approval> => {
-    const args = JSON.stringify(call.args);
-    const store = await o.store();
+  const addFor = async (tx: ApprovalTx, call: ApprovalCall, reason: string, waitingCount: number): Promise<Approval> => {
     if (waitingCount >= APPROVALS_WAITING_MAX) {
       throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waitingCount} approvals of yours are waiting already: no more are kept until a person has decided some (approval action=list)`);
     }
@@ -311,13 +371,16 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
     const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
     // Asked in a turn of the runner: the decision starts a turn in that lane, and the agent tells the player.
     const turn = call.turn ?? callerNow()?.turn;
-    return store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args, reason, expires, ...(turn !== undefined ? { turn } : {}) }, iso());
+    return tx.add({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args: JSON.stringify(call.args), reason, expires, ...(turn !== undefined ? { turn } : {}) }, iso());
   };
 
   return {
     policy: o.policy,
 
-    park: async (call, reason) => parkedText(await ask(call, reason)),
+    park: async (call, reason, claimed) => {
+      const a = await ask(call, reason, claimed);
+      return a.state === "waiting" ? parkedText(a) : decidedFirstText(a);
+    },
 
     ask,
 
@@ -327,17 +390,41 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       await store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: person, result: result.text });
     },
 
-    async ranAgain(call, result) {
+    async claim(call) {
       const store = await o.store();
-      const args = JSON.stringify(call.args);
+      // Most calls have no approval: they are not made to wait for the lock.
+      if (!(await ofCall({ of: (c, states) => store.callApprovals(c, states) }, call, ["waiting", "approved"])).some((a) => a.ticket === undefined)) return { claimed: [] };
+      return store.approvalsOfCall(callKey(call), async (tx): Promise<Claim> => {
+        const live = (await ofCall(tx, call, ["waiting", "approved"])).filter((a) => a.ticket === undefined);
+        // A person approved it and it runs now: that is this call, and it is not run a second time beside it.
+        const running = live.find((a) => a.state === "approved");
+        if (running) return { decided: running };
+        const t = iso();
+        const claimed: Array<{ id: number; reason: string; said: string }> = [];
+        for (const a of live) {
+          const said = `the same call was made again at ${t}: it is decided again under the rules in force now, and this approval is not run`;
+          if (await tx.close(a.id, APPROVAL_CLOSER, said, t)) {
+            claimed.push({ id: a.id, reason: a.reason, said });
+            continue;
+          }
+          // A person decided it between the read and the claim: their decision stands, and what was claimed waits again.
+          const now = (await tx.get(a.id)) ?? a;
+          if (now.state === "expired") continue;
+          for (const c of claimed) await tx.reopen(c.id, APPROVAL_CLOSER, c.said, t);
+          return { decided: now };
+        }
+        return { claimed };
+      });
+    },
+
+    async settle(call, claim, result) {
+      if (!("claimed" in claim) || !claim.claimed.length) return;
+      const store = await o.store();
       const t = iso();
-      const closed: number[] = [];
-      for (const a of await store.approvals({ states: ["waiting"], role: call.role, limit: 500 })) {
-        if (a.ticket !== undefined || a.tool !== call.tool || a.args !== args || a.agent !== call.agent?.id) continue;
-        const said = `the rules in force changed: the same call was made again at ${t}, needed no person under the rules of that moment, and ran${result.isError ? ", and failed" : ""} (it answered: ${firstLine(result.text)}). This approval is not run`;
-        if (await store.closeApproval(a.id, APPROVAL_CLOSER, said, t)) closed.push(a.id);
-      }
-      return closed;
+      const ran = `the rules in force changed: the same call was made again at ${t}, needed no person under the rules of that moment, and ran${result.isError ? ", and failed" : ""} (it answered: ${firstLine(result.text)}). This approval is not run`;
+      await store.approvalsOfCall(callKey(call), async (tx) => {
+        for (const c of claim.claimed) await tx.reword(c.id, APPROVAL_CLOSER, c.said, ran, t);
+      });
     },
 
     async ranUnasked(call, reasons, result) {
@@ -363,9 +450,11 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       if (!before) throw new ApprovalProblem(`no approval ${id}`);
       // A withdrawn agent does nothing more, not even what it asked for before: its waiting calls can only be refused.
       if (before.state === "waiting" && before.agentWithdrawn) throw new ApprovalProblem(withdrawnText(before));
+      // Run only by the one who wins this conditional step: a claim of the agent's same call, or another person, loses it or wins it whole.
       if (!(await store.decideApproval(id, "approved", by, iso()))) {
-        const is = (await store.getApproval(id))?.state ?? before.state;
-        throw new ApprovalProblem(`approval ${id} is ${is}, not waiting: it cannot be approved`);
+        const is = (await store.getApproval(id)) ?? before;
+        if (is.decidedBy === APPROVAL_CLOSER && is.result) throw new ApprovalProblem(`approval ${id} was closed by the service before anybody decided: ${ended(is.result)} It cannot be approved`);
+        throw new ApprovalProblem(`approval ${id} is ${is.state}, not waiting: it cannot be approved`);
       }
       let done: { text: string; isError: boolean };
       try {

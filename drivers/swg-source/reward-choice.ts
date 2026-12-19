@@ -13,8 +13,11 @@
  * event intake is not waited for), and only one of them moves the choice from where it stood.
  *
  * The window opens when the quest completes, unless a window of this server is up for the player then (an agent's
- * question, a story's offer, choice or message): never two of ours at once. One held back so opens as soon as that
- * window ends (answered, closed, or its time over: `freed`), and at the next login as the last resort.
+ * question, a story's offer, choice or message, or another reward's window): never two of ours at once. Opening is one
+ * at a time for each character (the check that nothing is up and the mark that this one is open are one step, so two
+ * quests completed at once cannot both pass the check), and stops at the first that opens. One held back so opens as
+ * soon as that window ends (answered, closed, or its time over: `freed`), and at the next login as the last resort,
+ * where too only one opens: the next when that one is answered or closed.
  *
  * The window itself lives only in the game's memory: it is gone at a logout or a restart of the game, and is opened
  * again at the player's next login, or when they speak near one of the game master's characters after closing it.
@@ -116,6 +119,18 @@ export type Why = "due" | "login" | "spoke" | "freed";
 
 export function createRewardChoices(d: RewardChoiceDeps) {
   const key = (oid: string) => `chronicle:${oid}`;
+  /** Each character's opening of a window, one at a time: what is under way, by player in lower case. */
+  const opening = new Map<string, Promise<unknown>>();
+  function oneAtATime<T>(player: string, work: () => Promise<T>): Promise<T> {
+    const who = player.toLowerCase();
+    const turn = (opening.get(who) ?? Promise.resolve()).then(work);
+    const done = turn.catch(() => undefined);
+    opening.set(who, done);
+    void done.then(() => {
+      if (opening.get(who) === done) opening.delete(who);
+    });
+    return turn;
+  }
   const row = (oid: string) => `${REWARD_CHOICE_ROW}${oid}`;
   const parse = (raw: string | undefined): ChoiceRecord | undefined => {
     if (!raw) return undefined;
@@ -162,17 +177,24 @@ export function createRewardChoices(d: RewardChoiceDeps) {
 
   /** Open the window, or open it again. Never throws: a window that cannot be opened waits for the next login. */
   async function offer(oid: string, why: Why, signal?: AbortSignal): Promise<Opened> {
-    const record = await load(oid);
-    const choose = record?.spec.choose;
-    if (!record || !choose?.length || !isPending(record.choice?.state)) return "not";
-    // another window of ours is up: this one would cover it. It waits until that one ends (freed), or the next login.
-    if (d.busy && (await d.busy(record.player, why))) return "busy";
-    // another reward's window of theirs is up (at a login the game closed them all, and each is opened again)
-    if (why !== "login" && (await openElsewhere(record.player, oid))) return "busy";
-    const at = d.iso();
-    // marked open before it is sent: its answer cannot arrive before the record says so
-    const moved = await step(oid, "offer", (was) => ({ at, shown: (was.shown ?? 0) + 1 }));
-    if (!moved) return "not";
+    const first = await load(oid);
+    if (!first) return "not";
+    // the check that nothing of ours is up and the mark that this one is open, one character's at a time
+    const marked = await oneAtATime(first.player, async (): Promise<{ record: ChoiceRecord; choose: ChronicleChoice[]; at: string } | Opened> => {
+      const record = await load(oid);
+      const choose = record?.spec.choose;
+      if (!record || !choose?.length || !isPending(record.choice?.state)) return "not";
+      // another window of ours is up: this one would cover it. It waits until that one ends (freed), or the next login.
+      if (d.busy && (await d.busy(record.player, why))) return "busy";
+      // another reward's window of theirs is up (at a login, those the logout closed were marked waiting first)
+      if (await openElsewhere(record.player, oid)) return "busy";
+      const at = d.iso();
+      // marked open before it is sent: its answer cannot arrive before the record says so
+      const moved = await step(oid, "offer", (was) => ({ at, shown: (was.shown ?? 0) + 1 }));
+      return moved ? { record, choose, at } : "not";
+    });
+    if (typeof marked === "string") return marked;
+    const { record, choose, at } = marked;
     try {
       await d.ask(record.player, rewardChoiceId(oid), record.spec.title.slice(0, TITLE_MAX), choiceQuestion(record.spec.title), choose.map((c) => c.label), signal);
     } catch (e) {
@@ -274,23 +296,35 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     },
 
     /**
-     * Open again the windows this player has not answered. `login`: every one (the game closed them at the logout).
-     * `spoke`: only one they closed, or that is waiting, and not within a minute of the last. `freed`: a window of this
+     * Open again a window this player has not answered: the first that opens, and no more (one window of ours at a time;
+     * the next opens when that one is answered or closed, `freed`). `login`: any (the game closed them all at the
+     * logout). `spoke`: one they closed, or that is waiting, and not within a minute of the last. `freed`: a window of this
      * server that was up for them ended, so one that waits for it (never opened, or held back) opens now; one they
-     * closed waits for their word or login. One window at a time. Never throws.
+     * closed waits for their word or login. Never throws.
      */
     async reopen(player: string, why: "login" | "spoke" | "freed", signal?: AbortSignal): Promise<number> {
       let n = 0;
       try {
         const now = Date.parse(d.iso());
-        for (const oid of await rows(player.toLowerCase())) {
+        const theirs = await rows(player.toLowerCase());
+        // the game closed every window at the logout: none of theirs is up, so each marked open waits again
+        if (why === "login") {
+          await oneAtATime(player, async () => {
+            for (const oid of theirs) await step(oid, "unoffer");
+          });
+        }
+        for (const oid of theirs) {
           const c = (await load(oid))?.choice;
           if (!c || !isPending(c.state) || c.state === "paying") continue;
           if (why === "spoke" && (c.state === "open" || (c.at && now - Date.parse(c.at) < REWARD_CHOICE_GAP_MS))) continue;
           if (why === "freed" && c.state !== "waiting") continue;
           const opened = await offer(oid, why, signal);
-          if (opened === "busy") break; // one window at a time: the rest wait with it
-          if (opened === "opened") n += 1;
+          // one window at a time: the rest wait for it to be answered or closed (freed), or for the next login
+          if (opened === "busy") break;
+          if (opened === "opened") {
+            n += 1;
+            break;
+          }
         }
       } catch (e) {
         console.error(`[swg-gamemaster] reward choices were not opened again: ${says(e)}`);
