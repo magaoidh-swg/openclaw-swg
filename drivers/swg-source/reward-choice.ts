@@ -5,15 +5,22 @@
  * The game's own reward-choice window cannot be used: it opens only for a ground quest of the game's quest tables,
  * which the client must have too. The list window is the one a story's choice and the `ask` tool already open.
  *
- * What is kept, all in the store: the chronicle's record (`chronicle:<oid>`, its `choice`), and the list of the
- * chronicles whose choice is not settled (`reward-choices`), so that a login finds them. The window itself lives only
- * in the game's memory: it is gone at a logout or a restart of the game, and is opened again at the player's next
- * login, or when they speak near one of the game master's characters after closing it. Nothing is ever chosen for the
- * player. A choice not made in REWARD_CHOICE_DAYS lapses: nothing is paid, and its promise stops counting.
+ * What is kept, all in the store: the chronicle's record (`chronicle:<oid>`, its `choice`), which says where the choice
+ * stands, and one row for each choice that is due and not settled (`reward-choice:<oid>`, its player), so that a login
+ * finds them without reading every quest ever written. Each row is written and deleted on its own, never as part of a
+ * list. Every move of a choice is one of reward-choice-state.ts, written in one store step that fails when the record
+ * changed since it was read (`kvSwap`): two answers, a reopen and an answer, a sweep and an answer can overlap (the
+ * event intake is not waited for), and only one of them moves the choice from where it stood.
+ *
+ * The window itself lives only in the game's memory: it is gone at a logout or a restart of the game, and is opened
+ * again at the player's next login, or when they speak near one of the game master's characters after closing it.
+ * Nothing is ever chosen for the player. A choice not made in REWARD_CHOICE_DAYS lapses: nothing is paid, and its
+ * promise stops counting.
  */
 import type { AgentEvent } from "./bridge.js";
 import type { Store } from "../../packages/core/store.js";
 import type { GiftFrom, Giver } from "../../packages/core/gifts.js";
+import { isPending, isSettled, nextState, type ChoiceMove, type ChoiceState } from "./reward-choice-state.js";
 
 /** One reward of a chronicle's `choose`: the line the player picks in the window, and what it pays. */
 export interface ChronicleChoice {
@@ -28,18 +35,20 @@ export interface RewardChoice {
   /** The promised gift that holds the most valuable option against the budgets until it is settled. */
   promise?: number;
   /**
-   * Unset: the quest is not complete. waiting: complete, and the window is not up (the player was offline, the game did
-   * not open it). open: opened at `at`. closed: the player closed it without a pick. answered: the pick was paid (or
-   * tried). lapsed: never picked in time; nothing was paid.
+   * Unset: the quest is not complete. waiting: complete, and the window is not up (the player was offline, another
+   * window of theirs was up, the game did not open it, a grant failed). open: opened at `at`. closed: the player closed
+   * it without a pick. paying: picked at `claimed`, the grant on its way. answered: the pick was paid (or sent).
+   * lapsed: never picked in time; nothing was paid. The moves between them: reward-choice-state.ts.
    */
-  state?: "waiting" | "open" | "closed" | "answered" | "lapsed";
+  state?: ChoiceState;
   /** When the quest completed. */
   since?: string;
   /** When the window was last opened, and how many times it was. */
   at?: string;
   shown?: number;
-  /** The option picked (from 0). */
+  /** The option picked (from 0), and when the pick was claimed. */
   picked?: number;
+  claimed?: string;
 }
 
 /** What the choice reads of a chronicle's record (gm.ts keeps the whole of it under chronicle:<oid>). */
@@ -55,25 +64,35 @@ export interface ChoiceRecord {
 /** The id of a reward choice's window: the same for every time it is opened, so an answer to any of them counts. */
 export const REWARD_CHOICE_ID = /^rc-(\d{1,30})$/;
 export const rewardChoiceId = (oid: string) => `rc-${oid}`;
-/** The chronicles whose reward choice is not settled. */
-export const REWARD_CHOICES_KEY = "reward-choices";
+/** One row for each choice that is due and not settled: its value is the player, in lower case. */
+export const REWARD_CHOICE_ROW = "reward-choice:";
 /** How long a choice may wait for the player's pick. */
 export const REWARD_CHOICE_DAYS = 14;
 /** The window is not opened again sooner than this after it was opened (a story's choice keeps the same gap). */
 export const REWARD_CHOICE_GAP_MS = 60_000;
+/**
+ * A pick still being paid this long after it was claimed: the service stopped during the grant. It is settled as sent,
+ * never paid again: whether the game gave it is not known, and paying twice is the worse mistake.
+ */
+export const REWARD_CHOICE_PAYING_MS = 10 * 60_000;
 const DAY_MS = 86_400_000;
 const TITLE_MAX = 60;
+/** How many times a move is tried when the record keeps changing under it. */
+const SWAP_TRIES = 8;
 
 /** The sentence the window asks, written by this server. */
 export const choiceQuestion = (title: string) => `"${title}" is complete. Choose one reward:`;
-
-const settled = (c: RewardChoice | undefined) => c?.state === "answered" || c?.state === "lapsed";
 
 export interface RewardChoiceDeps {
   store: () => Promise<Store>;
   iso: () => string;
   /** Open a list window for a player and wait for the game's word that it is open; throws when it is not (verbs.sendAsk). */
   ask: (player: string, id: string, title: string, text: string, choices: string[], signal?: AbortSignal) => Promise<void>;
+  /**
+   * Whether another window of this server is up for the player (an agent's question, a story's choice or message), or
+   * is about to be opened again at this login: a list window opened now would cover it, and its answer would be lost.
+   */
+  busy?: (player: string, why: "due" | "login" | "spoke") => Promise<boolean>;
   /** Pay one reward through `grant` as the service, with where it comes from; returns the grant's text. */
   pay: (player: string, reward: { kind: string; name?: string; count?: number }, from: GiftFrom, signal?: AbortSignal) => Promise<string>;
   /** A line in the story's log, when the chronicle is a story's. */
@@ -82,10 +101,12 @@ export interface RewardChoiceDeps {
   journal: (player: string, id: string, detail: string) => void;
 }
 
+type Opened = "opened" | "busy" | "not";
+
 export function createRewardChoices(d: RewardChoiceDeps) {
   const key = (oid: string) => `chronicle:${oid}`;
-  const load = async (oid: string): Promise<ChoiceRecord | undefined> => {
-    const raw = await (await d.store()).kvGet(key(oid));
+  const row = (oid: string) => `${REWARD_CHOICE_ROW}${oid}`;
+  const parse = (raw: string | undefined): ChoiceRecord | undefined => {
     if (!raw) return undefined;
     try {
       return JSON.parse(raw) as ChoiceRecord;
@@ -93,62 +114,88 @@ export function createRewardChoices(d: RewardChoiceDeps) {
       return undefined;
     }
   };
-  /** Write the choice back onto the record as it is in the store now: the rest of the record is never overwritten. */
-  const save = async (oid: string, choice: RewardChoice): Promise<void> => {
+  const load = async (oid: string): Promise<ChoiceRecord | undefined> => parse(await (await d.store()).kvGet(key(oid)));
+
+  /**
+   * Move a choice by one move of the table, in one store step: the record is written only if it is still what was
+   * read, and read again when it is not. `fit` may refuse the move from what it reads (undefined) or add to the choice.
+   * Returns the record and the choice as written; undefined when the move is not allowed from where the choice stands.
+   * The rest of the record is never overwritten.
+   */
+  async function step(oid: string, move: ChoiceMove, fit?: (was: RewardChoice, record: ChoiceRecord) => Partial<RewardChoice> | undefined): Promise<{ record: ChoiceRecord; choice: RewardChoice } | undefined> {
     const store = await d.store();
-    const raw = await store.kvGet(key(oid));
-    if (!raw) return;
-    await store.kvSet(key(oid), JSON.stringify({ ...(JSON.parse(raw) as object), choice }));
-  };
-  const list = async (): Promise<string[]> => {
-    try {
-      const v = JSON.parse((await (await d.store()).kvGet(REWARD_CHOICES_KEY)) ?? "[]") as unknown;
-      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [];
+    for (let i = 0; i < SWAP_TRIES; i++) {
+      const raw = await store.kvGet(key(oid));
+      const record = parse(raw);
+      if (!raw || !record?.spec.choose?.length) return undefined;
+      const was = record.choice ?? {};
+      const to = nextState(was.state, move);
+      if (!to) return undefined;
+      const more = fit ? fit(was, record) : {};
+      if (!more) return undefined;
+      const choice: RewardChoice = { ...was, ...more, state: to };
+      const next: ChoiceRecord = { ...record, choice };
+      if (await store.kvSwap(key(oid), raw, JSON.stringify(next))) return { record: next, choice };
     }
-  };
-  const listed = async (oid: string, on: boolean): Promise<void> => {
-    const now = await list();
-    if (on === now.includes(oid)) return;
-    await (await d.store()).kvSet(REWARD_CHOICES_KEY, JSON.stringify(on ? [...now, oid] : now.filter((x) => x !== oid)));
-  };
+    throw new Error(`the record of chronicle ${oid} kept changing while its choice was moved (${move})`);
+  }
+
+  /** Let the promise go and forget the row: the choice is settled. Each step may be done again. */
+  async function letGo(oid: string, choice: RewardChoice): Promise<void> {
+    const store = await d.store();
+    if (choice.promise !== undefined) await store.settleGift(choice.promise, "dropped", d.iso());
+    await store.kvDelete(row(oid));
+  }
+
   const says = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   /** Open the window, or open it again. Never throws: a window that cannot be opened waits for the next login. */
-  async function offer(oid: string, signal?: AbortSignal): Promise<boolean> {
+  async function offer(oid: string, why: "due" | "login" | "spoke", signal?: AbortSignal): Promise<Opened> {
     const record = await load(oid);
     const choose = record?.spec.choose;
-    const was = record?.choice;
-    if (!record || !choose?.length || !was?.state || settled(was)) return false;
+    if (!record || !choose?.length || !isPending(record.choice?.state)) return "not";
+    // another window of theirs is up: this one would cover it. It waits for the next login or word after that one.
+    if (d.busy && (await d.busy(record.player, why))) return "busy";
     const at = d.iso();
     // marked open before it is sent: its answer cannot arrive before the record says so
-    const open: RewardChoice = { ...was, state: "open", at, shown: (was.shown ?? 0) + 1 };
-    await save(oid, open);
+    const moved = await step(oid, "offer", (was) => ({ at, shown: (was.shown ?? 0) + 1 }));
+    if (!moved) return "not";
     try {
       await d.ask(record.player, rewardChoiceId(oid), record.spec.title.slice(0, TITLE_MAX), choiceQuestion(record.spec.title), choose.map((c) => c.label), signal);
     } catch (e) {
-      const now = (await load(oid))?.choice;
-      if (now?.state === "open" && now.at === at) await save(oid, { ...now, state: "waiting" });
+      // back to waiting, unless something moved it since (an answer to an earlier window, another opening)
+      await step(oid, "unoffer", (was) => (was.at === at ? {} : undefined));
       await d.log(record.story, `"${record.spec.title}": the window to choose its reward could not be opened (${says(e)}). It opens when ${record.player} next logs in`);
-      return false;
+      return "not";
     }
     d.journal(record.player, rewardChoiceId(oid), `asked ${record.player} to choose the reward of "${record.spec.title}": ${choose.map((c) => c.label).join(" | ")}`);
-    return true;
+    return "opened";
+  }
+
+  /** The choices due and not settled, from their rows: a player's (in lower case), or everyone's. */
+  async function rows(player?: string): Promise<string[]> {
+    const all = await (await d.store()).kvPrefix(REWARD_CHOICE_ROW);
+    return all.filter((r) => player === undefined || r.v === player).map((r) => r.k.slice(REWARD_CHOICE_ROW.length));
   }
 
   return {
     /**
-     * The quest completed: its choice is due. Written first (listed, and its state `waiting`), then the window is opened.
-     * Never throws.
+     * The quest completed: its choice is due. Written first (its row, and its state `waiting`), then the window is
+     * opened. Never throws.
      */
     async due(oid: string, signal?: AbortSignal): Promise<string> {
       try {
         const record = await load(oid);
         if (!record?.spec.choose?.length || record.choice?.state) return "";
-        await save(oid, { ...record.choice, state: "waiting", since: d.iso(), shown: 0 });
-        await listed(oid, true);
-        return (await offer(oid, signal)) ? "; the window to choose a reward was opened" : "; the window to choose a reward was NOT opened: it opens at their next login";
+        // the row first: a stop between the two leaves a row the sweep finishes (`due` again), never a choice nobody finds
+        await (await d.store()).kvSet(row(oid), record.player.toLowerCase());
+        if (!(await step(oid, "due", () => ({ since: d.iso(), shown: 0 })))) return "";
+        const opened = await offer(oid, "due", signal);
+        return opened === "opened"
+          ? "; the window to choose a reward was opened"
+          : opened === "busy"
+            ? "; the window to choose a reward waits: another window of theirs is up, and it opens at their next login or when they speak after that one"
+            : "; the window to choose a reward was NOT opened: it opens at their next login";
       } catch (e) {
         console.error(`[swg-gamemaster] a reward choice was not set up: ${says(e)}`);
         return "";
@@ -161,32 +208,44 @@ export function createRewardChoices(d: RewardChoiceDeps) {
       if (!oid) return false;
       try {
         const record = await load(oid);
-        const choice = record?.choice;
         const choose = record?.spec.choose;
         // settled already, or never due: a second answer, or one replayed, pays nothing
-        if (!record || !choose?.length || !choice?.state || settled(choice)) return true;
+        if (!record || !choose?.length || !isPending(record.choice?.state)) return true;
+        // only the character the quest was for answers its window
+        if (ev.player?.toLowerCase() !== record.player.toLowerCase()) {
+          await d.log(record.story, `"${record.spec.title}": an answer to its reward's window came from ${ev.player ?? "nobody named"}, not ${record.player}; it was refused`);
+          return true;
+        }
         const index = ev.answer === "choice" && typeof ev.index === "number" ? ev.index : -1;
         const pick = choose[index];
         if (!pick) {
-          await save(oid, { ...choice, state: "closed" });
-          await d.log(record.story, `"${record.spec.title}": the window to choose its reward was closed without a pick. It opens again when ${record.player} next logs in, or speaks near one of this server's characters`);
+          if (await step(oid, "close")) await d.log(record.story, `"${record.spec.title}": the window to choose its reward was closed without a pick. It opens again when ${record.player} next logs in, or speaks near one of this server's characters`);
           return true;
         }
-        // Marked first: whatever happens next, it is never paid twice.
-        await save(oid, { ...choice, state: "answered", picked: index });
-        await listed(oid, false);
-        const store = await d.store();
-        let paid: string;
+        // The claim: one store step that only one answer wins. Every other answer, at once or later, pays nothing.
+        const claimed = await step(oid, "claim", () => ({ picked: index, claimed: d.iso() }));
+        if (!claimed) return true;
+        let failed: string | undefined;
+        let paid = "paid";
         try {
           const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(record.arc ? { arc: record.arc } : {}), ref: key(oid), text: `${record.spec.title}: chose "${pick.label}"`, ...(record.asker ? { giver: record.asker } : {}) };
           const out = await d.pay(record.player, { kind: pick.kind, ...(pick.name ? { name: pick.name } : {}), ...(pick.count !== undefined ? { count: pick.count } : {}) }, from, signal);
-          paid = /result: .* ok /.test(out) ? "paid" : "sent, result not seen";
+          // the game said no: nothing was given. No answer in time: it was sent, and counts as paid.
+          if (/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) failed = out.split("\n").find((l) => l.startsWith("result:")) ?? "the game said no";
+          else if (!/result: .* ok /.test(out)) paid = "sent, result not seen";
         } catch (e) {
-          paid = `NOT paid (${says(e)})`;
+          failed = says(e);
+        }
+        if (failed !== undefined) {
+          // Nothing was given: the claim is let go, the choice waits again, and its promise still holds.
+          await step(oid, "release", (was) => (was.claimed === claimed.choice.claimed ? { at: d.iso() } : undefined));
+          await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${pick.label}"; NOT paid (${failed}). The choice is open again: its window opens at their next login, or when they speak near one of this server's characters`);
+          return true;
         }
         // The pick is recorded as given by the grant itself; the promise that held the most valuable option is let go.
-        if (choice.promise !== undefined) await store.settleGift(choice.promise, "dropped", d.iso()).catch(() => undefined);
+        const settled = await step(oid, "pay");
         await d.log(record.story, `"${record.spec.title}": ${record.player} chose "${pick.label}"; ${paid}`);
+        if (settled) await letGo(oid, settled.choice);
       } catch (e) {
         console.error(`[swg-gamemaster] a reward choice's answer was not handled: ${says(e)}`);
       }
@@ -195,19 +254,19 @@ export function createRewardChoices(d: RewardChoiceDeps) {
 
     /**
      * Open again the windows this player has not answered. `login`: every one (the game closed them at the logout).
-     * `spoke`: only one they closed, or that could not be opened, and not within a minute of the last. Never throws.
+     * `spoke`: only one they closed, or that is waiting, and not within a minute of the last. Never throws.
      */
     async reopen(player: string, why: "login" | "spoke", signal?: AbortSignal): Promise<number> {
       let n = 0;
       try {
-        const who = player.toLowerCase();
         const now = Date.parse(d.iso());
-        for (const oid of await list()) {
-          const record = await load(oid);
-          const c = record?.choice;
-          if (!record || record.player.toLowerCase() !== who || !c?.state || settled(c)) continue;
+        for (const oid of await rows(player.toLowerCase())) {
+          const c = (await load(oid))?.choice;
+          if (!c || !isPending(c.state) || c.state === "paying") continue;
           if (why === "spoke" && (c.state === "open" || (c.at && now - Date.parse(c.at) < REWARD_CHOICE_GAP_MS))) continue;
-          if (await offer(oid, signal)) n += 1;
+          const opened = await offer(oid, why, signal);
+          if (opened === "busy") break; // one window at a time: the rest wait with it
+          if (opened === "opened") n += 1;
         }
       } catch (e) {
         console.error(`[swg-gamemaster] reward choices were not opened again: ${says(e)}`);
@@ -215,29 +274,46 @@ export function createRewardChoices(d: RewardChoiceDeps) {
       return n;
     },
 
-    /** The clock's part: a choice not made in REWARD_CHOICE_DAYS lapses, and one settled leaves the list. Never throws. */
+    /**
+     * The clock's part: a choice not made in REWARD_CHOICE_DAYS lapses; a pick paid but not let go (the service stopped
+     * between the two) has its promise let go; a row whose choice was not marked due is marked. Never throws.
+     */
     async sweep(): Promise<number> {
       let lapsed = 0;
-      try {
-        const now = Date.parse(d.iso());
-        const gone: string[] = [];
-        for (const oid of await list()) {
+      const now = Date.parse(d.iso());
+      for (const oid of await rows().catch(() => [] as string[])) {
+        try {
           const record = await load(oid);
           const c = record?.choice;
-          if (!record || !c?.state || settled(c)) {
-            gone.push(oid);
+          if (!record?.spec.choose?.length) {
+            await (await d.store()).kvDelete(row(oid));
+            continue;
+          }
+          if (!c?.state) {
+            await step(oid, "due", () => ({ since: d.iso(), shown: 0 }));
+            continue;
+          }
+          if (isSettled(c.state)) {
+            await letGo(oid, c);
+            continue;
+          }
+          if (c.state === "paying") {
+            if (c.claimed && now - Date.parse(c.claimed) < REWARD_CHOICE_PAYING_MS) continue;
+            const done = await step(oid, "pay", (was) => (was.claimed === c.claimed ? {} : undefined));
+            if (!done) continue;
+            await d.log(record.story, `"${record.spec.title}": the grant of the reward ${record.player} chose was sent and its result never seen; it counts as paid and is not sent again`);
+            await letGo(oid, done.choice);
             continue;
           }
           if (!c.since || now - Date.parse(c.since) < REWARD_CHOICE_DAYS * DAY_MS) continue;
-          await save(oid, { ...c, state: "lapsed" });
-          if (c.promise !== undefined) await (await d.store()).settleGift(c.promise, "dropped", d.iso()).catch(() => undefined);
+          const gone = await step(oid, "lapse");
+          if (!gone) continue;
+          await letGo(oid, gone.choice);
           await d.log(record.story, `"${record.spec.title}": no reward was chosen in ${REWARD_CHOICE_DAYS} days, so none is paid`);
-          gone.push(oid);
           lapsed += 1;
+        } catch (e) {
+          console.error(`[swg-gamemaster] the reward choice of chronicle ${oid} could not be looked at: ${says(e)}`);
         }
-        if (gone.length) await (await d.store()).kvSet(REWARD_CHOICES_KEY, JSON.stringify((await list()).filter((x) => !gone.includes(x))));
-      } catch (e) {
-        console.error(`[swg-gamemaster] reward choices could not be looked at: ${says(e)}`);
       }
       return lapsed;
     },
@@ -245,12 +321,15 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     /** A line for each choice this player has not made, for history. */
     async pending(player: string): Promise<string[]> {
       const out: string[] = [];
-      const who = player.toLowerCase();
-      for (const oid of await list()) {
+      for (const oid of await rows(player.toLowerCase())) {
         const record = await load(oid);
         const c = record?.choice;
-        if (!record || record.player.toLowerCase() !== who || !c?.state || settled(c) || !record.spec.choose) continue;
+        if (!record || !c || !isPending(c.state) || !record.spec.choose) continue;
         const until = c.since ? new Date(Date.parse(c.since) + REWARD_CHOICE_DAYS * DAY_MS).toISOString().slice(0, 16) : "?";
+        if (c.state === "paying") {
+          out.push(`"${record.spec.title}" (chronicle ${oid}): "${record.spec.choose[c.picked ?? 0]?.label ?? "?"}" was chosen and is being paid`);
+          continue;
+        }
         const window = c.state === "open" ? `its window opened ${c.at?.slice(0, 16) ?? "?"}Z` : c.state === "closed" ? "its window was closed without a pick" : "its window is not up";
         out.push(`"${record.spec.title}" (chronicle ${oid}): ${record.spec.choose.map((x, i) => `${i + 1}. ${x.label}`).join("; ")}; ${window}; it opens again at their next login; nothing is paid if none is chosen by ${until}Z`);
       }

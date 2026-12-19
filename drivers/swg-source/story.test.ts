@@ -135,7 +135,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>() };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>() };
   // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line);
   // and who else is near, as the game lists them (world.nearby, nobody unless a test says so).
   // world.sides: a character's side as the game's factions library has it, for a test of who an entry is for (#496):
@@ -378,8 +378,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         }
         const detail = m[1] === "inspect" ? `${world.sides.get(params.player ?? "") === "" ? "" : `level=${levels[params.player ?? ""] ?? 34} `}profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"}${inspectFaction(params.player ?? "")}${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
         // world.noWindow: the player cannot be shown a window or a message now (they are on their way out)
-        const shown = !(m[1] === "narrate" && world.noWindow);
-        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : "the player is not in the world", objects })}\n`)]);
+        // world.grantFails: the game refuses every grant (its inventory is full, say)
+        const shown = !(m[1] === "narrate" && world.noWindow) && !(m[1] === "grant" && world.grantFails);
+        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
       // a script written, compiled and tidied away in the container (eval, and the reader of the planets' maps)
@@ -2859,7 +2860,7 @@ describe("a reward with a choice (#402)", () => {
       await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 }), login()]);
       expect(grants()).toEqual(["credits 500"]);
       expect(asks()).toHaveLength(1);
-      expect(await store.kvGet("reward-choices")).toBe("[]");
+      expect(await store.kvPrefix("reward-choice:")).toEqual([]);
     } finally {
       tick = T0;
     }
@@ -2926,6 +2927,182 @@ describe("a reward with a choice (#402)", () => {
     expect(calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-700"]);
     await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 2 })]);
     expect(calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name} ${c.params.count}`)).toEqual(["xp quest_combat 2000"]);
+  });
+
+  // Overlaps (review of #544): the event intake is not waited for, so two pumps can read the same events at once.
+  describe("overlapping events and failures", () => {
+    const rcWindows = (asks: () => Array<Record<string, string>>) => asks().filter((a) => a.ask?.startsWith("rc-"));
+
+    it("two answers in flight to the same window pay once", async () => {
+      const { server, grants, gifts, story } = await made();
+      await server.gm.chronicle({ ...camp, story });
+      await server.gm.gameEvents([event("complete")]);
+      await Promise.all([server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]), server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })])]);
+      expect(grants()).toHaveLength(2);
+      expect((await gifts()).filter((g) => g.startsWith("given") && g.includes("chose"))).toHaveLength(1);
+      expect((await gifts()).filter((g) => g.startsWith("promised"))).toEqual([]);
+    });
+
+    it("a window opened again while the pick is paid does not open the choice again, and a later pick pays nothing", async () => {
+      const { server, grants, asks } = await made();
+      await server.gm.chronicle({ ...camp });
+      await server.gm.gameEvents([event("complete")]);
+      // a login (which opens it again) and the pick, at the same time
+      await Promise.all([server.gm.gameEvents([login()]), server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })])]);
+      await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
+      await server.gm.gameEvents([login()]);
+      expect(grants()).toEqual(["credits 500", "credits 300"]);
+      expect(await server.gm.playerHistory({ player: "kira" })).not.toContain("REWARDS TO CHOOSE");
+      // nothing opens after the pick
+      const shown = rcWindows(asks).length;
+      await server.gm.gameEvents([login()]);
+      expect(rcWindows(asks)).toHaveLength(shown);
+    });
+
+    it("quests completed at the same time are all found by a login and by the sweep", async () => {
+      const { server, store, asks } = await made();
+      const T0 = tick;
+      try {
+        for (const oid of ["800", "801", "802"]) await store.kvSet(`chronicle:${oid}`, JSON.stringify({ player: "kira", spec: { title: `Camp ${oid}`, rewards: [], choose: camp.choose } }));
+        await Promise.all(["800", "801", "802"].map((oid) => server.gm.gameEvents([event("complete", oid)])));
+        const before = rcWindows(asks).length;
+        await server.gm.gameEvents([login()]);
+        expect(rcWindows(asks).length - before).toBe(3);
+        tick += 15 * 86_400_000;
+        expect(await server.gm.sweepChoices()).toBe(3);
+        expect(await server.gm.playerHistory({ player: "kira" })).not.toContain("REWARDS TO CHOOSE");
+      } finally {
+        tick = T0;
+      }
+    });
+
+    it("a grant the game refuses pays nothing: the choice is open again and its promise still holds, and the next pick is paid", async () => {
+      const { server, world, grants, gifts, asks, story } = await made();
+      const T0 = tick;
+      try {
+        await server.gm.chronicle({ ...camp, story });
+        await server.gm.gameEvents([event("complete")]);
+        world.grantFails = true;
+        await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
+        expect(grants()).toEqual(["credits 500", "credits 300"]);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"']);
+        expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; NOT paid (');
+        expect(await server.gm.playerHistory({ player: "kira" })).toContain("REWARDS TO CHOOSE");
+        world.grantFails = false;
+        tick += 120_000;
+        await server.gm.gameEvents([heard()]);
+        expect(rcWindows(asks)).toHaveLength(2);
+        await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+      } finally {
+        tick = T0;
+      }
+    });
+
+    it("an answer from another character than the one the quest was for is refused", async () => {
+      const { server, grants, story } = await made();
+      await server.gm.chronicle({ ...camp, story });
+      await server.gm.gameEvents([event("complete")]);
+      await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0, player: "Vess" })]);
+      expect(grants()).toEqual(["credits 500"]);
+      expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": an answer to its reward\'s window came from Vess, not kira; it was refused');
+      // the player's own, in any case, is paid
+      await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1, player: "KIRA" })]);
+      expect(grants()).toEqual(["credits 500", "credits 300"]);
+    });
+
+    it("an abandoned quest with a choice drops its promise and never opens the window", async () => {
+      const { server, store, asks, gifts } = await made();
+      await server.gm.chronicle({ ...camp });
+      await server.gm.gameEvents([event("abandoned")]);
+      expect(await gifts()).toEqual(['dropped credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+      await server.gm.gameEvents([login(), answerEvent("rc-700", "choice", { index: 0 })]);
+      expect(rcWindows(asks)).toEqual([]);
+      expect(await store.giftSum({ player: "kira" })).toBe(0);
+      expect(await server.gm.playerHistory({ player: "kira" })).not.toContain("REWARDS TO CHOOSE");
+    });
+
+    it("a stop between the pick's mark and letting its promise go: the sweep lets it go, and pays nothing", async () => {
+      const { server, store, grants, gifts } = await made();
+      await server.gm.chronicle({ ...camp });
+      await server.gm.gameEvents([event("complete")]);
+      // as a stop leaves it: the choice marked answered, its row and its promise still there
+      const record = JSON.parse((await store.kvGet("chronicle:700")) ?? "{}");
+      await store.kvSet("chronicle:700", JSON.stringify({ ...record, choice: { ...record.choice, state: "answered", picked: 1 } }));
+      expect((await gifts()).filter((g) => g.startsWith("promised"))).toHaveLength(1);
+      expect(await server.gm.sweepChoices()).toBe(0);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+      expect(await store.kvPrefix("reward-choice:")).toEqual([]);
+      expect(grants()).toEqual(["credits 500"]);
+    });
+
+    it("a pick whose grant never came back (the service stopped during it) is settled as sent after ten minutes, never sent again", async () => {
+      const { server, store, grants, gifts, story } = await made();
+      const T0 = tick;
+      try {
+        await server.gm.chronicle({ ...camp, story });
+        await server.gm.gameEvents([event("complete")]);
+        const record = JSON.parse((await store.kvGet("chronicle:700")) ?? "{}");
+        await store.kvSet("chronicle:700", JSON.stringify({ ...record, choice: { ...record.choice, state: "paying", picked: 1, claimed: new Date(tick).toISOString() } }));
+        // still being paid: another answer pays nothing, and the sweep waits
+        await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
+        expect(await server.gm.sweepChoices()).toBe(0);
+        expect(await server.gm.playerHistory({ player: "kira" })).toContain('"Three hundred credits" was chosen and is being paid');
+        tick += 11 * 60_000;
+        await server.gm.sweepChoices();
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+        expect(await server.gm.story({ action: "read", story })).toContain("was sent and its result never seen; it counts as paid and is not sent again");
+        expect(grants()).toEqual(["credits 500"]);
+      } finally {
+        tick = T0;
+      }
+    });
+
+    it("when another window of theirs is up, the choice waits, and opens when they speak after that one is answered", async () => {
+      const { server, asks, grants, story } = await made();
+      const T0 = tick;
+      try {
+        await server.gm.chronicle({ ...camp, story });
+        const asked = await server.gm.ask({ player: "kira", title: "Dravis's offer", text: "Do you take the job?" });
+        const id = /^question (qa-\S+) is open/.exec(asked)?.[1] ?? "";
+        await server.gm.gameEvents([event("complete")]);
+        expect(rcWindows(asks)).toEqual([]);
+        expect(await server.gm.story({ action: "read", story })).toContain("the window to choose a reward waits: another window of theirs is up");
+        // while it is up, a word opens nothing
+        tick += 120_000;
+        await server.gm.gameEvents([heard()]);
+        expect(rcWindows(asks)).toEqual([]);
+        await server.gm.gameEvents([answerEvent(id, "yes", { kind: "yesno" })]);
+        await server.gm.gameEvents([heard()]);
+        expect(rcWindows(asks)).toHaveLength(1);
+        await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
+        expect(grants()).toEqual(["credits 500", "credits 300"]);
+      } finally {
+        tick = T0;
+      }
+    });
+
+    it("a chain's follow-up quest with a choice: counted by the budgets when the chain is written, and paid once", async () => {
+      const file = join(mkdtempSync(join(tmpdir(), "swg-choose-chain-")), "stories.db");
+      const { server, calls, world } = await boot(file, ["kira"], false, { budgetCharacterDay: 1400 });
+      const store = await sharedStore({ file }, {});
+      world.manyQuests = true;
+      const next = { title: "After the Camp", text: "Report to Dravis.", by: "Dravis", tasks: camp.tasks, rewards: [], choose: camp.choose };
+      // 500 credits now, and the follow-up's most valuable option (1,000): over a budget of 1,400 for the day
+      await expect(server.gm.chronicle({ ...camp, choose: undefined, then: next })).rejects.toThrow(/1,500 of 1,400 credits today/);
+      expect(calls.filter((c) => c.method === "chronicle")).toEqual([]);
+      const { server: roomy, calls: sent, world: game } = await boot(join(mkdtempSync(join(tmpdir(), "swg-choose-chain-")), "stories.db"), ["kira"]);
+      game.manyQuests = true;
+      await roomy.gm.chronicle({ ...camp, choose: undefined, then: next });
+      await roomy.gm.gameEvents([event("complete", "700")]);
+      // the follow-up is written, with its choice promised
+      expect(sent.filter((c) => c.method === "chronicle" && c.params.action === "start")).toHaveLength(2);
+      await roomy.gm.gameEvents([event("complete", "701")]);
+      expect(sent.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-701"]);
+      await Promise.all([roomy.gm.gameEvents([answerEvent("rc-701", "choice", { index: 1 })]), roomy.gm.gameEvents([answerEvent("rc-701", "choice", { index: 1 })])]);
+      expect(sent.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.count}`)).toEqual(["credits 500", "credits 300"]);
+      void store;
+    });
   });
 });
 

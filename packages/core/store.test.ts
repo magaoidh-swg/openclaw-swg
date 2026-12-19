@@ -1509,6 +1509,21 @@ describe("events, positions and summaries", () => {
       await s.kvSet(`k-${run}`, "1");
       await s.kvSet(`k-${run}`, "2");
       expect(await s.kvGet(`k-${run}`)).toBe("2");
+      // a swap writes only over the value it was given, once: two that read "2" and swap it, one wins (#402)
+      const swaps = await Promise.all([s.kvSwap(`k-${run}`, "2", "3a"), s.kvSwap(`k-${run}`, "2", "3b")]);
+      expect(swaps.filter(Boolean)).toHaveLength(1);
+      expect(await s.kvGet(`k-${run}`)).toBe(swaps[0] ? "3a" : "3b");
+      expect(await s.kvSwap(`k-${run}`, "2", "4")).toBe(false);
+      expect(await s.kvSwap(`none-${run}`, "", "4")).toBe(false);
+      expect(await s.kvGet(`none-${run}`)).toBeUndefined();
+      await s.kvSet(`p_${run}:1`, "a");
+      await s.kvSet(`p_${run}:2`, "b");
+      await s.kvSet(`p_${run}`, "not under the prefix");
+      await s.kvSet(`pX${run}:1`, "an _ is not a wildcard");
+      expect(await s.kvPrefix(`p_${run}:`)).toEqual([{ k: `p_${run}:1`, v: "a" }, { k: `p_${run}:2`, v: "b" }]);
+      await s.kvDelete(`p_${run}:1`);
+      await s.kvDelete(`p_${run}:9`);
+      expect(await s.kvPrefix(`p_${run}:`)).toEqual([{ k: `p_${run}:2`, v: "b" }]);
       await s.openStory({ id: `sum-${run}`, player, title: "S", brief: "b" }, "2026-12-16T12:10:00.000Z");
       await s.recordCall({ ts: "2026-12-16T12:11:00.000Z", role: "gm", client: "", tool: "situation", args: "{}", result: "ok", isError: false, ms: 9, player });
       const me = (await s.characters()).find((c) => c.player === player);

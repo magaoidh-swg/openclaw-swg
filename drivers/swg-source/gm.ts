@@ -1594,6 +1594,17 @@ export function createGm(d: GmDeps) {
     store: () => stories(),
     iso: d.iso,
     ask: (player, id, title, text, list, signal) => verbs.sendAsk(player, id, "list", title, text, list, signal),
+    // An agent's question still open, or a story's window up (at a login: one the runner opens again, after this): a
+    // list window opened now would cover it and lose its answer.
+    busy: async (player, why) => {
+      const who = player.toLowerCase();
+      for (const run of await runner.runs()) {
+        const ask = run.state === "running" && run.player.toLowerCase() === who ? run.staged?.ask : undefined;
+        if (ask && (ask.state === "open" || (why === "login" && ask.state === "closed"))) return true;
+      }
+      // the game closes every window at a logout: at a login no question of an agent's is up
+      return why !== "login" && (await verbs.askOpenFor(player));
+    },
     // what a quest pays was held to the table and the budgets when it was written; the pick is recorded as given by grant
     pay: (player, r, from, signal) => asService(() => api.grant({ player, kind: r.kind, name: r.name, count: r.count }, signal, from)),
     log: (story, text) => logToStory(story, "chronicle", text),
