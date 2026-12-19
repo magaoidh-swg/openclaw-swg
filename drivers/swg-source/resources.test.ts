@@ -18,6 +18,7 @@ import { holds, MODES, refusal, roleNamed, roleOptions } from "./roles.ts";
 import { buildStf } from "./quest-items.ts";
 import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
+import { helloTen } from "./hello.fixture.ts";
 
 const START = Date.parse("2026-12-16T12:00:00Z");
 /** The game's war score table, as far as the service reads it. */
@@ -56,8 +57,10 @@ async function boot(opts: { settings?: Record<string, unknown>; storyFile?: stri
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
         const m = /^game any runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
         if (!m) return { code: 0, stdout: "" };
-        state.bridge.push(m[1] ?? "");
         const id = new URLSearchParams(m[2]).get("id");
+        // the bridge this service speaks; not one of the calls a test counts
+        if (m[1] === "hello") return { code: 0, stdout: `${helloTen(id)}\n` };
+        state.bridge.push(m[1] ?? "");
         // a player verb answers `accepted`, and its outcome is a line of the events file
         events = Buffer.concat([events, Buffer.from(`${JSON.stringify({ ts: new Date(state.now).toISOString(), type: "result", id, ok: true, detail: "WHERE\nplanet: naboo\nposition: -4860 4160, day" })}\n`)]);
         return { code: 0, stdout: `OK ${id} accepted\n` };

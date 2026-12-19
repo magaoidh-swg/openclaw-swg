@@ -141,7 +141,7 @@ function BridgeInGame() {
     <div className="flex flex-col gap-3 rounded-md border p-3">
       <p className="font-medium">The game master in the game</p>
       <p className="text-muted-foreground">
-        The game observes players (logins, reports, quests, scenes) and keeps what the game master places only while this service holds its lease on each game server: it is renewed every 5 minutes for 15. Switched off, the lease is given up on every game server: at once nothing is observed, and within 30 seconds nothing the game master placed stands. The stop switch on the Home page switches it off too.
+        The game observes players (logins, reports, quests, scenes) and keeps what the game master places only while this service holds its lease on each game server: it is renewed every 5 minutes for 15. Switched off, the lease is given up on every game server: at once nothing is observed, and within 30 seconds nothing the game master placed stands; the weather, the war score and the login message the game master set are given back, and set again when it is switched on. The stop switch on the Home page switches it off too.
       </p>
       {words ? (
         <div className={LEASE_TONE[words.level]}>
@@ -157,6 +157,26 @@ function BridgeInGame() {
       ) : (
         <p className="text-muted-foreground">There is no game to lease now.</p>
       )}
+      {view?.giveBack ? (
+        <div>
+          <p>What the last switch-off gave back that the lease does not ({view.giveBack.at.slice(0, 16).replace("T", " ")}):</p>
+          <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+            {view.giveBack.done.length ? view.giveBack.done.map((l) => <li key={l}>{l}</li>) : <li>nothing to give back: this service had set no weather, war score or login message</li>}
+          </ul>
+          {view.giveBack.notDone.length ? (
+            <>
+              <p className="mt-1 text-amber-700 dark:text-amber-400" role="alert">
+                Not given back:
+              </p>
+              <ul className="list-disc pl-5 text-amber-700 dark:text-amber-400">
+                {view.giveBack.notDone.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {view && lease.data.actions ? (
         view.on ? (
           <div className="flex flex-wrap items-center gap-2">

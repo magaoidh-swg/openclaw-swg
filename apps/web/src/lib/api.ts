@@ -448,9 +448,13 @@ export interface LeaseView {
   /** Whether the game master is switched on in the game; off: no lease is held anywhere. */
   on: boolean;
   off?: { why: string; by: string; at: string };
-  /** Why nothing can be leased: the game is down, or its bridge is older than 10. */
+  /** Why nothing can be leased: the game is down, its bridge is older than 10, the switch cannot be read. */
   note?: string;
+  /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
+  unreadable?: string;
   processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
+  /** What the last switch-off gave back that the lease does not (the weather, the war score, the login message), and what it could not. */
+  giveBack?: { at: string; done: string[]; notDone: string[] };
 }
 
 /** What the bridge left (GET /api/handback, #540): server-wide, or one character's page. */

@@ -120,11 +120,13 @@ describe("what the bridge says it is", () => {
     expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday", "weather", "lair", "timer_close", "lease", "interest", "effect", "handback"]);
   });
 
-  it("a missing verb is one sentence that names both versions", () => {
-    expect(missingVerb("ask", bridgeZero(BOOT))).toBe("this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts");
+  it("a missing verb is one sentence that names both versions: on an older bridge, the bridge this service speaks", () => {
+    expect(missingVerb("ask", bridgeZero(BOOT))).toBe("this service speaks GM bridge 10; the game runs bridge 0 (no hello): install the bridge release gm-bridge-10, compile, and restart the game");
+    const one = parseHello("protocol=2 bridge=1 verbs=ping,hello", BOOT);
+    expect(one && missingVerb("motd", one)).toBe("this service speaks GM bridge 10; the game runs bridge 1: install the bridge release gm-bridge-10, compile, and restart the game");
     // a bridge that says it is new enough and still lacks the verb: its scripts were changed, so the verb is named
-    const odd = parseHello("protocol=2 bridge=1 verbs=ping,hello", BOOT);
-    expect(odd && missingVerb("motd", odd)).toBe('this needs the bridge verb "motd" (in bridge 1 and later); the game runs bridge 1: update the game\'s scripts');
+    const odd = parseHello("protocol=2 bridge=10 verbs=ping,hello", BOOT);
+    expect(odd && missingVerb("motd", odd)).toBe('this needs the bridge verb "motd" (in bridge 1 and later); the game runs bridge 10: update the game\'s scripts');
   });
 
   it("status gets one line: the bridge, and what this service uses that the game lacks", () => {
@@ -139,8 +141,9 @@ describe("what the bridge says it is", () => {
     expect(eight && answers(eight, "narrateTimer")).toBe(false);
     expect(eight && answers(eight, "gcwStatus")).toBe(false);
     expect(nine && answers(nine, "narrateTimer") && answers(nine, "gcwStatus")).toBe(true);
-    expect(eight && missingAnswer("narrate how=timer", "narrateTimer", eight)).toBe("narrate how=timer needs bridge 9; the game runs bridge 8: update the game's scripts");
-    expect(eight && missingVerb("timer_close", eight)).toBe("this needs bridge 9; the game runs bridge 8: update the game's scripts");
+    // on a bridge older than the one this service speaks, the one sentence
+    expect(eight && missingAnswer("narrate how=timer", "narrateTimer", eight)).toBe("this service speaks GM bridge 10; the game runs bridge 8: install the bridge release gm-bridge-10, compile, and restart the game");
+    expect(eight && missingVerb("timer_close", eight)).toBe("this service speaks GM bridge 10; the game runs bridge 8: install the bridge release gm-bridge-10, compile, and restart the game");
   });
 });
 

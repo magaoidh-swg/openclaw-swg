@@ -121,11 +121,17 @@ export function handbackPlayerLines(h: HandbackPlayer): string[] {
   else out.push(`  objects ${h.from + 1} to ${h.from + h.looked} of the inventory and datapad: none carries the bridge's scripts or objvars`);
   if (h.more) out.push(`  more: the inventory and datapad hold more objects; the next page is handback player=${h.player.split(" ")[0]?.toLowerCase()} from=${h.from + h.looked}`);
   const clean = !h.scripts.length && !h.objvars.length && !h.items.length;
-  out.push(
-    clean && !h.more
-      ? "Nothing of the bridge is left on this character."
-      : "The bridge's scripts come off when the bridge is uninstalled and the game restarted (bridge/README.md, Uninstalling); objects the bridge put into the game are taken out with the tools that placed them, or by the game when it removes what has no script.",
-  );
+  // "nothing left" is said only of a whole read: the first page, and no more after it
+  const whole = h.from === 0 && !h.more;
+  if (clean && whole) out.push("Nothing of the bridge is left on this character.");
+  else if (clean)
+    out.push(
+      `Nothing of the bridge is on this character, nor on objects ${h.from + 1} to ${h.from + h.looked} of their inventory and datapad (this page). ${h.from > 0 ? "The objects before this page were not read by this call" : ""}${h.from > 0 && h.more ? ", and " : ""}${h.more ? "the next page is not read yet" : ""}: read every page before saying nothing is left.`,
+    );
+  else
+    out.push(
+      "The bridge's scripts come off when the bridge is uninstalled and the game restarted (bridge/README.md, Uninstalling); objects the bridge put into the game are taken out with the tools that placed them, or by the game when it removes what has no script.",
+    );
   return out;
 }
 

@@ -801,9 +801,10 @@ describe("a rehearsal's roles (#334)", () => {
   });
 });
 
-// Bridge 10's tools under each ruleset (#542, #540): an effect played at a player touches that player (held by the rule
-// for another player when it is not the asker), one played at a place touches everyone (held by the rule for everyone);
-// the list of effects and handback only read.
+// Bridge 10's tools under each ruleset (#542, #540): an effect is played by the game to every player in range, so one
+// played at a player and one played at a place both touch everyone (the class world: held in a player's turn by the rule
+// for everyone, and, at another player, by the rule for another player too); a turn the game started acts on its own
+// player only, as for every world tool; the list of effects and handback only read.
 describe("bridge 10's effect and handback under each ruleset", () => {
   const gm = role("gamemaster");
   const fireworks = { name: "st_ie_fireworks_red" };
@@ -813,7 +814,7 @@ describe("bridge 10's effect and handback under each ruleset", () => {
     // mira is an admin of the game: on the team
     team: async (player: string) => player === "mira",
   });
-  const decide = async (preset: keyof typeof PRESETS, tool: string, args: Record<string, unknown>, asker?: string) => (await refusal(gm, tool, args, under(preset), undefined, false, asker)) ?? "allowed";
+  const decide = async (preset: keyof typeof PRESETS, tool: string, args: Record<string, unknown>, asker?: string | { asker: string; asked: boolean; turn: number }) => (await refusal(gm, tool, args, under(preset), undefined, false, asker)) ?? "allowed";
 
   it("the list of effects and what the bridge left are reads, under every ruleset, in a turn or not", async () => {
     for (const preset of ["official", "personal", "testing"] as const) {
@@ -827,8 +828,38 @@ describe("bridge 10's effect and handback under each ruleset", () => {
     }
   });
 
-  it("an effect at the player who asked is a flourish of their own story, allowed under every ruleset", async () => {
-    for (const preset of ["official", "personal", "testing"] as const) expect(await decide(preset, "effect", { ...fireworks, player: "kira" }, "kira")).toBe("allowed");
+  it("an effect at the player who asked touches everyone near them: held by the rule for everyone in their turn, as one at a place", async () => {
+    const own = { ...fireworks, player: "kira" };
+    for (const preset of ["official", "testing"] as const) {
+      expect(await decide(preset, "effect", own, "kira")).toMatch(/^effect touches everyone, and the rule "What a player may ask that touches everyone" \(The team\) of this server's ruleset \((Official|Testing)\) lets the team alone ask for it, and kira is not on the team/);
+      // a member of the team at herself
+      expect(await decide(preset, "effect", { ...fireworks, player: "mira" }, "mira")).toBe("allowed");
+    }
+    expect(await decide("personal", "effect", own, "kira")).toBe("allowed");
+  });
+
+  it("each caller under each ruleset: a player's turn, a turn the game started, and no turn (a person, the clock)", async () => {
+    const at = { kira: { ...fireworks, player: "kira" }, tobin: { ...fireworks, player: "tobin" }, place: { ...fireworks, planet: "naboo", x: -4890, z: 4100 } };
+    const game = { asker: "kira", asked: false, turn: 7 };
+    const word = (out: string) => (out === "allowed" ? "allowed" : out.startsWith("effect touches everyone") ? "everyone" : / touches another player/.test(out) ? "another" : /started by the game about kira/.test(out) ? "game" : out);
+    const table: Record<string, string> = {};
+    for (const preset of ["official", "personal", "testing"] as const)
+      for (const [where, args] of Object.entries(at))
+        for (const [who, turn] of [["kira", "kira"], ["mira", "mira"], ["game", game], ["none", undefined]] as const) table[`${preset} ${where} ${who}`] = word(await decide(preset, "effect", args, turn));
+    expect(table).toEqual({
+      // Official: everyone and another player held for the team and nobody; the game's own turn acts on its player only
+      "official kira kira": "everyone", "official kira mira": "another", "official kira game": "allowed", "official kira none": "allowed",
+      "official tobin kira": "another", "official tobin mira": "another", "official tobin game": "game", "official tobin none": "allowed",
+      "official place kira": "everyone", "official place mira": "allowed", "official place game": "allowed", "official place none": "allowed",
+      // Personal: everyone may ask for both
+      "personal kira kira": "allowed", "personal kira mira": "allowed", "personal kira game": "allowed", "personal kira none": "allowed",
+      "personal tobin kira": "allowed", "personal tobin mira": "allowed", "personal tobin game": "game", "personal tobin none": "allowed",
+      "personal place kira": "allowed", "personal place mira": "allowed", "personal place game": "allowed", "personal place none": "allowed",
+      // Testing: the team for both
+      "testing kira kira": "everyone", "testing kira mira": "allowed", "testing kira game": "allowed", "testing kira none": "allowed",
+      "testing tobin kira": "another", "testing tobin mira": "allowed", "testing tobin game": "game", "testing tobin none": "allowed",
+      "testing place kira": "everyone", "testing place mira": "allowed", "testing place game": "allowed", "testing place none": "allowed",
+    });
   });
 
   it("an effect at another player is held by the rule for another player: Official nobody, Testing the team, Personal everyone", async () => {

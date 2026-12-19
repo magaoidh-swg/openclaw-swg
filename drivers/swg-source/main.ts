@@ -568,13 +568,17 @@ async function main(): Promise<void> {
   const stop = () => {
     if (stopping) return;
     stopping = true;
+    // the lease's latch before any shutdown work: no renewal starts from now on (lease.ts)
+    game?.lease.latch();
     const gm = game?.gm;
     const lease = game?.lease;
     void gracefulStop({
       waitMs: NEWS_CLEAR_WAIT_MS,
       ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline) } : {}),
-      // bridge 10: the lease given up on every game server process, in the same deadline (#539)
-      ...(lease ? { leaseOff: (signal: AbortSignal, deadline: number) => lease.offAll(signal, deadline) } : {}),
+      // bridge 10: the latch first, then the lease given up on every game server process and what it does not take back
+      // given back (the weather, the war score, the login message), in the same deadline (#539)
+      ...(lease ? { latch: () => lease.latch(), leaseOff: (signal: AbortSignal, deadline: number) => lease.offAll(signal, deadline) } : {}),
+      ...(gm ? { giveBack: (signal: AbortSignal, deadline: number) => gm.giveBackAtStop(signal, deadline) } : {}),
       close: () => http.close(),
       log: (line) => console.error(`[swg-gamemaster] ${line}`),
       exit: (code) => process.exit(code),

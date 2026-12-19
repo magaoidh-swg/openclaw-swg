@@ -265,10 +265,13 @@ export const hasVerb = (info: BridgeInfo, verb: BridgeMethod): boolean => info.v
 export const bridgeName = (info: BridgeInfo): string => (info.hello ? `bridge ${info.bridge}` : "bridge 0 (no hello)");
 
 /**
- * Why a call that needs `verb` is not made on this game, in one sentence that names both versions:
- * "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts".
+ * Why a call that needs `verb` is not made on this game, in one sentence that names both versions. A game older than
+ * the bridge this service speaks gets the one sentence of requiredSentence, whatever the verb; a game on it that still
+ * lacks the verb was built from changed scripts: "this needs the bridge verb ... ; the game runs bridge 10: update the
+ * game's scripts".
  */
 export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
+  if (!speaksRequired(info)) return requiredSentence(info);
   const since = BRIDGE_SINCE[verb];
   // A bridge that says it is new enough and still lacks the verb was built from changed scripts: say which verb.
   const what = info.bridge >= since ? `this needs the bridge verb "${verb}" (in bridge ${since} and later)` : `this needs bridge ${since}`;
@@ -276,11 +279,12 @@ export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
 }
 
 /**
- * Why a call that needs a later answer of a verb is not made on this game, in one sentence that names both versions:
- * "narrate how=timer needs bridge 9; the game runs bridge 8: update the game's scripts". The call is never sent to
- * find out: an older bridge refuses it with words of its own, or does something else.
+ * Why a call that needs a later answer of a verb is not made on this game, in one sentence that names both versions
+ * (requiredSentence for a game older than the bridge this service speaks). The call is never sent to find out: an
+ * older bridge refuses it with words of its own, or does something else.
  */
 export function missingAnswer(call: string, what: keyof typeof BRIDGE_ANSWERS_SINCE, info: BridgeInfo): string {
+  if (!speaksRequired(info)) return requiredSentence(info);
   return `${call} needs bridge ${BRIDGE_ANSWERS_SINCE[what]}; the game runs ${bridgeName(info)}: update the game's scripts`;
 }
 

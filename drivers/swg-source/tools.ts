@@ -885,7 +885,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Play one of the game's own immediate effects once (an explosion, an artillery strike, smoke, sparks): the storyteller table's st_ie_ effects, as players of the game's storyteller see them. Nothing stays in the world: it plays and is gone.",
           "- list (the default with no name): the game's immediate effects, read from its table, each with its effect file.",
           `- play: name (one of the list), at player=<first name> (where they stand, for the players near them), or at planet with x and z. range: the metres around it that see it, ${EFFECT_RANGE.min} to ${EFFECT_RANGE.max} (default ${EFFECT_RANGE.default}).`,
-          `At a player it is held by who it touches (another character than the one who asked) and at a place by what changes the world for every player, as the Rules say. ${protectedNote} Journalled, not undoable. Bridge 10.`,
+          `At a player or at a place, the game shows it to every player within its range, so it is held by the rule for what touches everyone, and at a character other than the one who asked by the rule for another player too, as the Rules say. ${protectedNote} Journalled, not undoable. Bridge 10.`,
         ].join("\n"),
         parameters: {
           type: "object",

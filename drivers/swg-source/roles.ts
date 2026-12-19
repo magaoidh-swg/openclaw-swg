@@ -441,9 +441,11 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   lots: (args) => (args.delta === undefined || args.delta === null ? "read" : "request"),
   // a tell reaches the character it names, who is someone else than the asker
   tell: "others",
-  // one of the game's own effects (#542): the list is read; played at a character it reaches them and those near them
-  // (`forOthers` when it names anyone but the asker), and at a place it changes the world for every player there (`forWorld`)
-  effect: (args) => (args.action === "list" || ((args.action === undefined || args.action === null || args.action === "") && (args.name === undefined || args.name === null || args.name === "")) ? "read" : typeof args.player === "string" && args.player.trim() !== "" ? "others" : "world"),
+  // one of the game's own effects (#542): the list is read. Played, at a character or at a place, the game sends it to
+  // every player within its range (gm_bridge_lib.playEffect, getPlayerCreaturesInRange), whoever is centred: it touches
+  // everyone there (`forWorld`), in any turn and outside one. Played at a character other than the asker it touches
+  // them too (`forOthers`, from the player it names).
+  effect: (args) => (args.action === "list" || ((args.action === undefined || args.action === null || args.action === "") && (args.name === undefined || args.name === null || args.name === "")) ? "read" : "world"),
   // what the bridge left (#540): read only
   handback: "read",
 };
@@ -469,7 +471,7 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   actor: ["when", "then"],
   ask: ["kind"],
   ticket: ["closed_as", "status"],
-  // effect's class is read from action and player together (a function in CLASSES)
+  // effect's class is read from action and name together (a function in CLASSES)
   effect: ["action"],
 };
 

@@ -47,6 +47,8 @@ export interface LeaseWordsIn {
   on: boolean;
   off?: { why: string; by: string; at: string };
   note?: string;
+  /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
+  unreadable?: string;
   processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
 }
 
@@ -63,6 +65,7 @@ export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.no
     if (p.state === "refused") return `${p.scene} (process ${p.pid}): not leased, the game refused: ${p.why ?? "no reason given"}`;
     return `${p.scene} (process ${p.pid}): not leased, no answer (${p.why ?? "it may be starting"}); tried again within a minute`;
   });
+  if (lease.unreadable) return { level: "off", head: lease.unreadable, lines };
   if (!lease.on) {
     const off = lease.off;
     return {

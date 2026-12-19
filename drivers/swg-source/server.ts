@@ -35,7 +35,7 @@ import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import type { TellIntakeMode } from "../../packages/core/intake.js";
 import { createTailer } from "./tail.js";
-import { createLease, LEASE_OFF_KEY, notLeased, type Lease } from "./lease.js";
+import { createLease, LEASE_OFF_KEY, leaseRefused, type Lease } from "./lease.js";
 import { HERALD_ID } from "../../packages/core/attendance.js";
 import {
   CHAT_NOISE,
@@ -497,7 +497,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
       // an event's herald (near, left, heard) and every logout: the attendance of the events that count it (#325)
       // a walk away from a phase's character that offers a story (#500): its open offer's Yes then starts nothing
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")) || ev.kind === "held")) || ev.type === "answer" || ev.type === "report" || ev.type === "interest");
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")))) || ev.type === "answer" || ev.type === "report" || ev.type === "interest");
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -559,13 +559,14 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   }
 
   /**
-   * One bridge call. A reply that refuses for want of the lease (bridge 10: world place, lair place) renews the lease on
-   * every game server once and sends the call once more, with a new id; a second refusal is answered as it came.
+   * One bridge call. A reply that is the game's exact refusal for want of the lease (bridge 10: `world` and `lair`
+   * `action=place`, lease.ts LEASE_GATED) renews the lease on the process that refused it, once, and sends the call once
+   * more with a new id; a second refusal, and any other refusal, is answered as it came.
    */
   async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, target = "any"): Promise<BridgeReply> {
     const reply = await bridgeOnce(method, params, signal, target);
-    if (reply.ok || method === "lease" || !notLeased(reply.text)) return reply;
-    if (!(await lease.renewNow(signal).catch(() => false))) return reply;
+    if (reply.ok || !leaseRefused(method, params, "reply", reply.text)) return reply;
+    if (!(await lease.recover(signal, target === "any" ? undefined : target).catch(() => false))) return reply;
     const { id: _id, ...again } = params;
     return bridgeOnce(method, again, signal, target);
   }
@@ -673,6 +674,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     },
     now: () => clock.now(),
     log: (line) => console.error(`[swg-gamemaster] ${line}`),
+    // a process holds the lease again: a notice step that could not be set while it did not is set now (#556)
+    onLeased: () => void gmInstance?.retryNotices(),
   });
 
   let gmInstance: Gm | undefined;
@@ -692,8 +695,13 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         }
       },
       waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
-      renewLease: (signal) => lease.renewNow(signal),
-      leaseView: () => lease.view(),
+      recoverLease: (signal, pid) => lease.recover(signal, pid),
+      lease: {
+        view: () => lease.view(),
+        isOff: () => lease.isOff(),
+        switchOff: (signal, deadline) => lease.switchOff(signal, deadline),
+        switchOn: (signal) => lease.switchOn(signal),
+      },
       actorGone: (oid) => goneActors.get(oid),
       findResult,
       exec: async (cmd, opts, signal) => {

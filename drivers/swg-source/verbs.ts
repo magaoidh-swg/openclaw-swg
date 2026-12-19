@@ -59,6 +59,11 @@ export interface VerbDeps {
   pump?: (signal?: AbortSignal) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   store: () => Promise<Store>;
+  /**
+   * Whether the game master is off in the game now (lease.ts `isOff`: switched off, stopping, or the switch unreadable):
+   * nothing the switch-off gave back is set again then. Unset: never off.
+   */
+  leaseOff?: () => Promise<boolean>;
   resultWaitMs: number;
   /** The journal of gm.ts: add an entry, and read them. */
   record: (entry: JournalEntry) => JournalEntry;
@@ -140,6 +145,8 @@ const SWAP_TRIES = 16;
 const ANSWER_EARLY_MS = 5_000;
 const LOGIN_KEPT = "login:kept";
 const LOGIN_ARC = "login:arc";
+/** The message this service had set when the game master was switched off in the game: set again when it is switched on. */
+const LOGIN_GIVEN_BACK = "login:given-back";
 export const ASK_WAIT_DEFAULT_S = 20;
 export const ASK_WAIT_MAX_S = 50;
 
@@ -308,7 +315,7 @@ export function createVerbs(d: VerbDeps) {
     if (kind === "ok") {
       // an older bridge refuses the kind: never sent to find out
       const info = await bridgeInfo(signal);
-      if (info && !asksOk(info)) throw new Refusal(`a message with an OK button needs bridge ${BRIDGE_ANSWERS_SINCE.askOk}; the game runs ${bridgeName(info)}: update the game's scripts`, 4);
+      if (info && !asksOk(info)) throw new Refusal(speaksRequired(info) ? `a message with an OK button needs bridge ${BRIDGE_ANSWERS_SINCE.askOk}; the game runs ${bridgeName(info)}: update the game's scripts` : requiredSentence(info), 4);
     }
     const reply = await d.bridge("ask", { player, ask: id, kind, title: forGameChat(title), text: forGameChat(text), choices: choices?.map(forGameChat).join("|") }, signal);
     if (!reply.ok) throw new Refusal(`the bridge refused ask: ${reply.text || "no reason given"}`, 4);
@@ -717,6 +724,18 @@ export function createVerbs(d: VerbDeps) {
    */
   async function syncLogin(signal?: AbortSignal): Promise<string | undefined> {
     try {
+      // switched off in the game: the message given back stays given back
+      if (await d.leaseOff?.().catch(() => true)) return undefined;
+      // switched on again: a message a person or an agent had set by hand is set again (the arc's comes back below)
+      const back = await (await d.store()).kvGet(LOGIN_GIVEN_BACK);
+      if (back) {
+        await (await d.store()).kvSet(LOGIN_GIVEN_BACK, "");
+        const was = JSON.parse(back) as LoginKept;
+        if (!was.source.startsWith("arc:") && !(await kept()) && (await has("motd", signal)) === true) {
+          await asService(() => setLogin(was.text, was.source, signal));
+          return `the login message set by hand before the game master was switched off is set again: ${was.text}`;
+        }
+      }
       const on = await arcSwitch();
       const mine = await kept();
       const ours = mine?.source.startsWith("arc:") === true;
@@ -735,6 +754,22 @@ export function createVerbs(d: VerbDeps) {
     } catch (e) {
       console.error(`[swg-gamemaster] the login message could not be brought in line: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
+    }
+  }
+
+  /**
+   * The game master switched off in the game (#539, the protocol's off contract): the login message this service set is
+   * cleared, and kept to be set again when it is switched on. Answers what was done, or why it could not be.
+   */
+  async function giveBackLogin(signal?: AbortSignal): Promise<{ done?: string; notDone?: string }> {
+    const mine = await kept();
+    if (!mine) return {};
+    try {
+      await (await d.store()).kvSet(LOGIN_GIVEN_BACK, JSON.stringify(mine));
+      await asService(() => clearLogin(signal));
+      return { done: `the login message this service set ("${mine.text.length > 60 ? `${mine.text.slice(0, 60)}…` : mine.text}") is cleared; it is set again when the game master is switched on` };
+    } catch (e) {
+      return { notDone: `the login message this service set could not be cleared: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
 
@@ -891,6 +926,7 @@ export function createVerbs(d: VerbDeps) {
     loginView,
     setLoginArc,
     syncLogin,
+    giveBackLogin,
     mapAdd,
     mapRemove,
     mapKeep,
