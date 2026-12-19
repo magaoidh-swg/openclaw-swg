@@ -97,7 +97,7 @@ in `swgsource-src`.
 | Finding | In one line |
 |---|---|
 | [A quest cannot branch](a-quest-cannot-branch.md) | A task cannot be hidden or skipped, only completed: a story's choice ends its quest, and the branch taken is a new quest |
-| [A completed chronicle always pays experience](a-completed-chronicle-always-pays-experience.md) | The game pays its quest experience at completion, at least level 1 and weight 5, more than a level; only a quest that never completes pays nothing |
+| [A completed chronicle always pays experience](a-completed-chronicle-always-pays-experience.md) | The game calculates native XP from the relic-derived quest level, its weight and the character at completion. The budget uses the native grant ceiling |
 | [What a chronicle cannot do](chronicle-limits.md) | Twelve tasks, text fixed at creation, no word when it completes, and why it carries the player's own account id |
 | [A shipped quest's follow-on hangs on its tasks](quest-follow-on-hangs-on-tasks.md) | Complete the tasks, then the quest, or the next quest never starts |
 | [A quest signal wakes every step that listens for it](a-quest-signal-wakes-every-listener.md) | One signal counts on every waiting step of every quest that lists the name: send one only when the step you mean is the only listener |

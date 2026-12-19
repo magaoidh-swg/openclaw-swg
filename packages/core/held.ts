@@ -55,6 +55,7 @@ export const CORE_HELD: readonly Held[] = [
   { what: "A gift that takes one arc past {arc} credits' worth in all", kind: "held", tools: ["arc"], says: ["the budget for one arc in all"], caps: true },
   { what: "Every change, for an agent set to \"every change waits\"", kind: "setting", tools: [], says: ["a person approves every change this role makes"] },
   { what: "A Developer key's change that names no character, while the ruleset lets it change test characters only", kind: "setting", tools: [], says: ["lets a Developer key change test characters only, and"] },
+  { what: "Your story or quest above its payout budget", kind: "setting", tools: ["story", "chronicle"], says: ["the story or quest payout bound is over budget"], caps: true },
   { what: "Your own grant to a character who is not on the test list, while the ruleset holds a grant by hand", kind: "setting", tools: ["grant"], says: ["a grant by hand to"] },
   { what: "A running story closed or restaged, or an actor directed, by a key that no turn binds: whom it acts on is the service's to read, and a person decides", kind: "setting", tools: ["story", "actor"], says: ["and it came from outside a turn of the game or of a player's tell"] },
 ];

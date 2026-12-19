@@ -13,7 +13,7 @@ import { testCharactersNow } from "../../packages/core/modes.js";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { noteTellSent } from "../../packages/core/notices.js";
-import { createGiftKeeper, UNSETTLED_GRANT_PREFIX, type GiftFrom, type Giver, type UnsettledGrant } from "../../packages/core/gifts.js";
+import { createGiftKeeper, worstCase, UNSETTLED_GRANT_PREFIX, type GiftFrom, type Giver, type UnsettledGrant } from "../../packages/core/gifts.js";
 import { createRewardChoices, type ChronicleChoice, type RewardChoice } from "./reward-choice.js";
 import {
   ASK_CHOICE_MAX,
@@ -117,11 +117,11 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { asService, callerNow, isService, needsApproval, needsPerson, ownRequest } from "../../packages/core/approvals.js";
+import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
-import type { GameEvent, Gift } from "../../packages/core/store.js";
-import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
+import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
+import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, missingAnswer, missingVerb } from "./hello.js";
 import { closeSentence, readClose, readTimer, timerSentence } from "./countdown.js";
@@ -193,6 +193,7 @@ import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { createQuestItems } from "./quest-items.js";
+import { chronicleXp, groundXp, readChronicleXpTables, UNREAD_XP_RATES, XP_RATE_BODY, xpRates, type ChronicleXpTask } from "./quest-xp.js";
 import { nearbyPlayers, REHEARSAL_RANGE } from "./rehearsal.js";
 import { parseStaffFlags } from "../../packages/core/tells.js";
 import { RULESET_WORDS } from "../../packages/core/ruleset.js";
@@ -208,7 +209,7 @@ import { strayFields } from "../../packages/core/kind-fields.js";
 import { createOffers } from "./offers.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
-import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
+import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
@@ -1164,7 +1165,7 @@ export function createGm(d: GmDeps) {
       if (!story) return;
       let planet = "";
       try {
-        const run = JSON.parse((await store.kvGet(`run:${id}`)) ?? "{}") as { plan?: Plan };
+        const run = JSON.parse((await store.storyRunData(id)) ?? "{}") as { plan?: Plan };
         const planets = run.plan ? planRefs(run.plan).planets : [];
         if (planets.length === 1) planet = planets[0] as string;
       } catch {
@@ -1330,7 +1331,7 @@ export function createGm(d: GmDeps) {
    * "What a player may ask for themselves" decided it before the tool ran, as for any player.
    */
   function guardProtected(player: string, what: string): void {
-    if (isNamed(s.protectedCharacters, player) && !ownRequest(player)) needsPerson(`${player} is a protected character, and this is ${what}`);
+    if (isNamed(s.protectedCharacters, player) && !ownRequest(player)) needsPerson(`${player} is a protected character, and this is ${what}`, ["protected"]);
   }
 
   const budgets: Budgets = { characterDay: s.budgetCharacterDay, arc: s.budgetArc, agentDay: s.budgetAgentDay };
@@ -1483,12 +1484,12 @@ export function createGm(d: GmDeps) {
    * Something given through the game's own systems rather than by grant (#510, #543): a quest granted or completed (what
    * its tables say the game pays), a badge, a collection's slots. Held to the reward table and the budgets before it is
    * sent, as a grant is, and recorded as given once the game did not refuse it. `unknown`: what it pays that the service
-   * cannot read; while the caps and budgets are held, the call then waits for a person.
+   * cannot read. A ground quest with an unknown payout waits for a person.
    */
   async function givenByTheGame(player: string, items: readonly GiftItem[], unknown: readonly string[], what: string, send: () => Promise<string>, signal?: AbortSignal): Promise<string> {
     // the table and the budgets first (a grant by hand the ruleset holds waits there too), then what cannot be read
     await holdToBudget(player, [{ what, gifts: [...items] }], undefined, signal);
-    if (unknown.length && (await capsNow())) needsPerson(`${what} for ${player} pays what this server cannot read: ${unknown.join("; ")}`);
+    if (unknown.length && await capsNow()) needsPerson(`${what} for ${player} pays what this server cannot read: ${unknown.join("; ")}`);
     const out = await send();
     if (!/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) for (const item of items) await recordGift(player, item, "given", { source: "tool", text: what });
     return out;
@@ -1498,20 +1499,68 @@ export function createGm(d: GmDeps) {
    * What a ground quest pays, from the game's tables (#543): what cannot be read is said in `unknown`. A quest whose tables
    * cannot be read is counted as one quest (#391), so that the budgets and a grant by hand the ruleset holds still see it.
    */
-  async function questPaid(name: string, signal?: AbortSignal): Promise<{ items: GiftItem[]; unknown: string[] }> {
+  async function questPaid(name: string, player: string, signal?: AbortSignal): Promise<{ items: GiftItem[]; unknown: string[] }> {
     const read = await questItems.payout(name, signal).catch(() => undefined);
     if (!read) return { items: [{ kind: "quest", name, amount: 1 }], unknown: [`the game's tables of quest/${name} cannot be read`] };
-    return { items: read.paid.map((p) => ({ kind: p.kind, ...(p.name ? { name: p.name } : {}), amount: p.amount })), unknown: read.unknown };
+    const rates = read.paid.some((p) => p.kind === "xp") ? await nativeXpRates(player, signal) : undefined;
+    const items = read.paid.map((p) => p.kind === "xp" && rates ? { ...p, amount: groundXp(p.amount, p.name, rates) } : p)
+      .filter((p) => p.amount > 0);
+    if (read.unknown.length && !items.length) items.push({ kind: "quest", name, amount: 1 });
+    return { items, unknown: read.unknown };
   }
 
-  /**
-   * The experience the game pays for completing a chronicle, whatever its rewards say (#543,
-   * docs/knowledge/a-completed-chronicle-always-pays-experience.md), counted as the game's own quest experience at the
-   * character's level: the reward table's line. The game's formula pays at least that much again by its weight; the
-   * service cannot read the weight, so the line is the count.
-   */
-  async function chronicleXp(player: string, signal?: AbortSignal): Promise<GiftItem> {
-    return { kind: "xp", name: GAME_QUEST_XP, amount: rewardTable(await levelOf(player, signal)).xp };
+  /** Use the same rates and tables for the whole admission and its promised payouts. */
+  async function chronicleBounds(player: string, tasks: readonly (readonly ChronicleXpTask[])[], signal?: AbortSignal) {
+    const [tables, rates] = await Promise.all([readChronicleXpTables(d, signal), nativeXpRates(player, signal)]);
+    return tasks.map((q) => chronicleXp(q, tables.relics, tables.tierOne, rates));
+  }
+  const xpItems = (xp: { amount: number }): GiftItem[] => xp.amount > 0 ? [{ kind: "xp", name: GAME_QUEST_XP, amount: xp.amount }] : [];
+  const nativeQuestXp = (title: string, xp: { amount: number }) => ({ what: `the game's own experience for completing "${title}"`, gifts: xpItems(xp), budgetOnly: true });
+
+  async function storyQuestPayouts(player: string, plan: Plan, title: string, signal?: AbortSignal) {
+    const quests = everyQuest(plan);
+    const tasks = quests.map((q) => chronicleSpec({ ...q, tasks: questTasks(q), by: plan.by }, 0, false).tasks);
+    const bounds = await chronicleBounds(player, tasks, signal);
+    const payouts = quests.flatMap((q, i) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]);
+    return { quests, payouts, bounds };
+  }
+
+  async function holdUnknownChronicleXp(bounds: readonly { unknown: string[] }[]): Promise<void> {
+    const unknown = [...new Set(bounds.flatMap((xp) => xp.unknown))];
+    if (unknown.length && await capsNow()) needsPerson(`the Chronicle experience bound cannot be proved: ${unknown.join("; ")}`, ["native-xp"]);
+  }
+
+  let parkStoryStart: Approvals["park"] | undefined;
+  let refreshStoryCaller: ((saved: Caller, signal?: AbortSignal) => Promise<Caller>) | undefined;
+  async function checkStoryStart(content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) {
+    const args = { action: "start", plan: content.id, player };
+    const saved = queued ? JSON.parse(queued.caller) as Caller : undefined;
+    const current = saved && (await refreshStoryCaller?.(saved, signal) ?? saved);
+    const caller = current ? { ...current, passed: [] as string[], reasonKeys: undefined } : callerNow();
+    const check = async () => {
+      if (queued) guardProtected(player, `a story for ${player}`);
+      for (const named of await arcsNaming(await stories(), content.id)) {
+        await heldToWho(named.arc, player, `starting "${content.title}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
+      }
+      const { payouts, bounds } = await storyQuestPayouts(player, plan, content.title, signal);
+      await holdToBudget(player, payouts, undefined, signal, queued, true);
+      await holdUnknownChronicleXp(bounds);
+      // A person who approved a reason when it was queued did not approve a different reason at login.
+      if (saved?.person !== undefined) {
+        const keys = (by: Caller, reason: string) => by.reasonKeys?.[reason] ?? [reason];
+        const approved = new Set(saved.passed.flatMap((reason) => keys(saved, reason)));
+        const changed = caller?.passed.filter((reason) => keys(caller, reason).some((key) => !approved.has(key))) ?? [];
+        if (changed.length) throw new NeedsApproval(`a queued story needs a new decision at login: ${changed.join("; ")}`);
+      }
+      return { value: totalValue(payouts.flatMap(worstCase)), giver: giver() };
+    };
+    const cost = saved && caller ? await asCaller(caller, check) : await check();
+    const identity: Caller = caller ?? { tool: "story", args, role: "gamemaster", client: "", policy: "risky", passed: [] };
+    return {
+      giver: cost.giver,
+      reservation: { player, plan: content.id, version: content.version, ts: d.iso(), role: identity.role, client: identity.client, agent: identity.agent?.id,
+        caller: JSON.stringify({ ...identity, args }), value: cost.value },
+    };
   }
 
   /** The reply must be OK; an ERROR means nothing was done. */
@@ -1710,6 +1759,24 @@ export function createGm(d: GmDeps) {
     note: string;
   }
   const MAP_READER: Reader = { what: "map reader", body: MAP_EVAL_BODY, note: "the planet's map, read by swg-gamemaster" };
+  const XP_RATE_READER: Reader = { what: "quest experience rate reader", body: XP_RATE_BODY, note: "the native quest experience multipliers" };
+  async function nativeXpRates(player: string, signal?: AbortSignal) {
+    try {
+      const cls = await readerClass(XP_RATE_READER, signal);
+      const id = d.newId();
+      const reply = await d.bridge("eval", { id, class: cls, player, xp_rates: "1" }, signal).catch(() => undefined);
+      if (reply?.ok) {
+        const result = await d.waitResult(id, s.resultWaitMs, signal);
+        const rates = result?.ok !== false && xpRates(result?.detail);
+        if (rates) return rates;
+      }
+      const global = await d.bridge("eval", { id: d.newId(), class: cls, xp_rates: "1" }, signal);
+      if (!global.ok && /cannot load /.test(global.text)) readers.delete(XP_RATE_READER);
+      return (global.ok && xpRates(unescapeReply(global.text))) || UNREAD_XP_RATES;
+    } catch {
+      return UNREAD_XP_RATES;
+    }
+  }
   const PLACE_READER: Reader = { what: "place checker", body: PLACE_EVAL_BODY, note: "is a point a place to stand, asked by swg-gamemaster" };
   /** The class each reader was compiled into, while this service runs. */
   const readers = new Map<Reader, Promise<string>>();
@@ -2172,6 +2239,16 @@ export function createGm(d: GmDeps) {
       return { wait: view.wait(planet), mark: view.known && view.boot ? view.mark(planet) : undefined, wasUp: view.zones.get(planet)?.lastUp !== undefined };
     },
     verify: verifyPlan,
+    guardStart: (player) => guardProtected(player, `a story for ${player}`),
+    checkStart: checkStoryStart,
+    parkStart: async (queued, error) => {
+      if (error instanceof Refusal) return true;
+      if (!(error instanceof NeedsApproval) || !parkStoryStart) return false;
+      const saved = JSON.parse(queued.caller) as Caller;
+      const { role, client, agent, turn, args } = await refreshStoryCaller?.(saved) ?? saved;
+      await parkStoryStart({ tool: "story", args, role, client, agent, turn }, error.reason);
+      return true;
+    },
     openStory: async (player, title, brief) => {
       const store = await stories();
       if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (story action=list player=${player})`);
@@ -2186,9 +2263,9 @@ export function createGm(d: GmDeps) {
     note: (story, kind, text) => logToStory(story, kind, text),
     // A started story was approved by a person, steps and rewards and all: what it places is not asked about again.
     // what the game's result said, typed (#543): an id is never read out of the text
-    chronicle: async (p, arc) => {
+    chronicle: async (p, giver, arc) => {
       const out: Partial<Placed> = {};
-      const text = await asService(() => api.chronicle(p, undefined, undefined, out, arc));
+      const text = await asService(() => api.chronicle(p, undefined, giver, out, arc));
       return { objects: [], ...out, text };
     },
     prop: async (p) => {
@@ -2201,7 +2278,7 @@ export function createGm(d: GmDeps) {
       const text = await asService(() => api.scene(p, undefined, out));
       return { objects: [], ...out, text };
     },
-    // a story closed before its end: its quest pays nothing more, whatever the game does with it now (#543)
+    // Closing stops the service's rewards. The game's native XP stays reserved until the journal confirms the outcome.
     settle: async (oid) => {
       const store = await stories();
       const key = `chronicle:${oid}`;
@@ -2210,7 +2287,9 @@ export function createGm(d: GmDeps) {
         const record = JSON.parse(saved) as ChronicleRecord;
         if (!record.ended) await store.kvSet(key, JSON.stringify({ ...record, ended: "abandoned" }));
       }
-      await store.dropPromises(key, d.iso());
+      for (const promise of await store.gifts({ ref: key, states: ["promised"] })) {
+        if (promise.name !== GAME_QUEST_XP) await store.settleGift(promise.n, "dropped", d.iso());
+      }
       await store.dropPromises(THEN_REF(oid), d.iso());
     },
     actor: async (oid, action, extra) => {
@@ -2266,10 +2345,11 @@ export function createGm(d: GmDeps) {
     whoOf,
     over: async (player, plan, title, arc, signal) => {
       // each quest's rewards, its reward to choose, and the experience the game pays for completing each, as story action=start holds them
-      const quests = everyQuest(plan);
       if (!(await capsNow())) return [];
-      const gameXp = await chronicleXp(player, signal);
-      return gifts.overFor(player, quests.flatMap((q) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, { what: `the game's own experience for completing "${q.title}"`, gifts: [gameXp] }]), arc, signal);
+      const { payouts, bounds } = await storyQuestPayouts(player, plan, title, signal);
+      const unknown = [...new Set(bounds.flatMap((xp) => xp.unknown))];
+      if (unknown.length) return [`the Chronicle experience bound cannot be proved: ${unknown.join("; ")}`];
+      return gifts.overFor(player, payouts, arc, signal);
     },
     chronicles: async (player, signal) => {
       try {
@@ -2296,10 +2376,10 @@ export function createGm(d: GmDeps) {
     // what each quest of the offered story may pay, promised with the arc at the Yes: the acceptance's hold on the
     // budgets until each quest is written and promises its own (storyrun.ts lets each go then, and the rest at the end)
     reserve: async (player, plan, title, arc, ref, signal) => {
-      const gameXp = await chronicleXp(player, signal);
-      for (const [k, q] of everyQuest(plan).entries()) {
+      const { quests, bounds } = await storyQuestPayouts(player, plan, title, signal);
+      for (const [k, q] of quests.entries()) {
         const choice = mostValuable(pickOptions(q.choose))?.gifts[0];
-        for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), gameXp]) {
+        for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), ...xpItems(bounds[k]!)]) {
           await recordGift(player, item, "promised", { source: "quest", arc, ref: `${ref}:${k}`, text: `held for "${q.title}" of "${title}", accepted from a character's offer`, giver: { role: "service", client: "" } });
         }
       }
@@ -2693,7 +2773,7 @@ export function createGm(d: GmDeps) {
         if (!info) throw new Refusal("quest action=signal needs bridge 9; the game did not report its bridge version", 4);
         if (!answers(info, "questSignal")) throw new Refusal(`quest action=signal needs bridge ${BRIDGE_ANSWERS_SINCE.questSignal}; the game runs ${bridgeName(info)}: update the game's scripts`, 4);
         // A signal can finish the quest and pay what it pays, so count it as for complete: what its tables say (#543)
-        const paid = await questPaid(name, signal);
+        const paid = await questPaid(name, player, signal);
         return givenByTheGame(player, paid.items, paid.unknown, `quest signal ${wake} to ${name}`, () =>
           asyncVerb("quest", { player, action, name, signal: wake }, { tool: "quest", player, detail: `quest signal ${wake} to ${name} for ${player}`, undoable: false }, signal), signal);
       }
@@ -2701,7 +2781,7 @@ export function createGm(d: GmDeps) {
       const detail = `quest ${action} ${name} for ${player}`;
       // a quest granted or completed pays what the game's own quest pays (#510): held and recorded as a gift
       if (action === "grant" || action === "complete") {
-        const paid = await questPaid(name, signal);
+        const paid = await questPaid(name, player, signal);
         return givenByTheGame(player, paid.items, paid.unknown, `quest ${action} ${name}`, () => asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail, undoable: false }, signal), signal);
       }
       return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail, undoable: false }, signal);
@@ -2745,7 +2825,7 @@ export function createGm(d: GmDeps) {
       // a collection's slot given, as many as the count (#543); one that completes the collection pays the collection's
       // own reward, which its script pays and no table says: the service cannot count it, so it waits for a person
       const reward = `a slot that completes its collection pays the collection's own reward, which its script pays and no table of the game says`;
-      return givenByTheGame(player, [{ kind: "collection", name, amount: count }], [reward], `collection ${name}`, () => asyncVerb("collection", { player, action, name, count }, { tool: "collection", player, detail: `collection add ${count} to ${name} for ${player}`, undoable: false }, signal), signal);
+        return givenByTheGame(player, [{ kind: "collection", name, amount: count }], (await capsNow()) ? [reward] : [], `collection ${name}`, () => asyncVerb("collection", { player, action, name, count }, { tool: "collection", player, detail: `collection add ${count} to ${name} for ${player}`, undoable: false }, signal), signal);
     },
 
     async objvar(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -3074,27 +3154,10 @@ export function createGm(d: GmDeps) {
       if (action === "start") {
         const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the lore (lore kind=story)");
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
-        // The story was approved as written, for nobody in particular: what it pays is held to this character's level and day.
-        const content = await store.getContent(plan);
-        let written: Plan | undefined;
-        try {
-          written = content?.kind === "story" ? (JSON.parse(content.data) as Plan) : undefined;
-        } catch {
-          written = undefined; // a plan that cannot be read is the runner's to refuse
-        }
-        // who it is for, before anything else (#543): the character named, or the one the plan names; the roles held the
-        // call to that character too (`callFacts`)
-        const whom = player ?? (typeof written?.for === "string" && written.for.trim() ? playerArg(written.for) : undefined);
-        if (whom) guardProtected(whom, `a story for ${whom}`);
-        // a story a running phase names is held to who its arc is for (#496, #497): it would put the character in the ledger
-        if (whom) for (const named of await arcsNaming(store, plan)) await heldToWho(named.arc, whom, `starting "${content?.title ?? plan}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
-        if (content && whom && Array.isArray(written?.quests)) {
-          // each quest's rewards, its reward to choose, and the experience the game pays for completing each (#543)
-          const gameXp = await chronicleXp(whom, signal);
-          const quests = everyQuest(written as Plan);
-          await holdToBudget(whom, quests.flatMap((q) => [{ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, { what: `the game's own experience for completing "${q.title}"`, gifts: [gameXp] }]), undefined, signal);
-        }
-        return runner.start(plan, player);
+        return runner.start(plan, player, signal);
+      }
+      if (action === "cancel") {
+        return runner.cancel(nameArg(p.plan, CONTENT_ID, "plan: the id of the queued story"), playerArg(p.player));
       }
       if (action === "restage") {
         const id = nameArg(p.story, STORY_ID, "story: a story id from story");
@@ -3123,7 +3186,10 @@ export function createGm(d: GmDeps) {
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all", "archived"] as const, "status");
         const rows = await store.listStories(status === "archived" ? { player, archived: "only" } : { player, status: status === "all" ? undefined : status });
-        if (!rows.length) return `(no ${status === "all" ? "" : `${status} `}stories${player ? ` for ${player}` : ""})`;
+        const queued = status === "open" || status === "all"
+          ? await store.queuedStoryStarts(player, storyStartCutoff(d.iso()))
+          : [];
+        if (!rows.length && !queued.length) return `(no ${status === "all" ? "" : `${status} `}stories${player ? ` for ${player}` : ""})`;
         const online = new Map<string, string>();
         for (const name of new Set(rows.filter((r) => r.status === "open").map((r) => r.player))) {
           try {
@@ -3133,9 +3199,9 @@ export function createGm(d: GmDeps) {
             online.set(name, "unknown");
           }
         }
-        return rows
-          .map((r) => `${r.id}  ${r.status}${r.result ? ` (${r.result})` : ""}  ${r.player}${online.has(r.player) && r.status === "open" ? ` (${online.get(r.player)})` : ""}  "${r.title}"  ${r.notes} note(s), last activity ${r.lastNote ?? r.updated}`)
-          .join("\n");
+        return [...rows.map((r) => `${r.id}  ${r.status}${r.result ? ` (${r.result})` : ""}  ${r.player}${online.has(r.player) && r.status === "open" ? ` (${online.get(r.player)})` : ""}  "${r.title}"  ${r.notes} note(s), last activity ${r.lastNote ?? r.updated}`),
+          ...queued.map((q) => `${q.plan}  queued  ${q.player}  waiting for login (expires after ${STORY_START_DAYS} days, queued ${q.ts})`),
+        ].join("\n");
       }
       if (action === "read") {
         const id = nameArg(p.story, STORY_ID, "story: a story id from story");
@@ -4386,7 +4452,9 @@ export function createGm(d: GmDeps) {
         if (action === "advance" && !(await (await stories()).kvGet(`chronicle:${oid}`)) && (await capsNow())) {
           needsPerson(`chronicle advance may complete ${oid}, a quest this server did not write, and the game then pays its experience and its rewards, which cannot be read`);
         }
-        return into(out, await sentVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal));
+        const sent = await sentVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal);
+        if (action === "abandon" && sent.ok === true) await (await stories()).dropPromises(`chronicle:${oid}`, d.iso());
+        return into(out, sent);
       }
       const spec = chronicleSpec(p, 0, await capsNow());
       const { title, text, by, tasks } = spec;
@@ -4405,10 +4473,13 @@ export function createGm(d: GmDeps) {
       // game pays its own quest experience for each one completed too, whatever its rewards say (#543): counted beside.
       const chain: ChronicleSpec[] = [];
       for (let q: ChronicleSpec | undefined = spec; q; q = q.then) chain.push(q);
-      const gameXp = await chronicleXp(player, signal);
       // `charged`: the arc a story the runner started for an arc's offer counts against (#500), never a call's argument
       const budgetArc = forArc ?? charged;
-      await holdToBudget(player, chain.flatMap((q) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, { what: `the game's own experience for completing "${q.title}"`, gifts: [gameXp] }]), budgetArc, signal);
+      const bounds = await chronicleBounds(player, chain.map((q) => q.tasks), signal);
+      const [firstXp, ...laterXp] = bounds;
+      const ownXp = xpItems(firstXp!);
+      await holdToBudget(player, chain.flatMap((q, i) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]), budgetArc, signal, undefined, true);
+      if (!isService()) await holdUnknownChronicleXp(bounds);
       const asker = as ?? giver();
       // Something is put, or a scene is played, at the waypoint of a find task and of a scene's task:
       // a bad one is moved to the good point nearby (with every task that shares it), or the quest is refused.
@@ -4445,7 +4516,10 @@ export function createGm(d: GmDeps) {
         spec.rewards.length || spec.choose || spec.then
           ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.choose ? `asks ${player} in a list window to choose one of ${spec.choose.map((c) => `"${c.label}" (${rewardText(c)})`).join(", ")}, and pays the one chosen` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed`
           : "";
-      if (!oid) return `${started}${movedText}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
+      if (!oid) {
+        if (sent.ok !== false) for (const item of ownXp) await recordGift(player, item, "given", { source: "quest", story, arc: budgetArc, giver: asker, text: `${firstXp!.unknown.length ? "estimated experience" : "experience bound"} for "${title}": the game accepted it without returning an id` });
+        return `${started}${movedText}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
+      }
       try {
         const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : budgetArc ? { paysFor: budgetArc } : {}), asker, spec: { title: spec.title, rewards: spec.rewards, ...(spec.choose ? { choose: spec.choose } : {}), ...(spec.then ? { then: spec.then } : {}) } };
         const store = await stories();
@@ -4467,10 +4541,10 @@ export function createGm(d: GmDeps) {
           const promise = (await store.gifts({ ref: `chronicle:${oid}`, states: ["promised"], limit: 1 }))[0]?.n;
           if (promise !== undefined) await store.kvSet(`chronicle:${oid}`, JSON.stringify({ ...record, choice: { promise } }));
         }
-        await recordGift(player, gameXp, "promised", { ...from, ref: `chronicle:${oid}`, text: `the game's own experience for completing "${spec.title}"` });
-        for (const q of chain.slice(1)) {
+        for (const item of ownXp) await recordGift(player, item, "promised", { ...from, ref: `chronicle:${oid}`, text: firstXp!.unknown.length ? `estimated game experience for completing "${spec.title}"` : `the game's own experience for completing "${spec.title}"` });
+        for (const [i, q] of chain.slice(1).entries()) {
           const choice = mostValuable(chooseGifts(q.choose))?.gifts[0];
-          for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), gameXp]) await recordGift(player, item, "promised", { ...from, ref: THEN_REF(oid), text: `"${q.title}", after "${spec.title}"` });
+          for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), ...xpItems(laterXp[i]!)]) await recordGift(player, item, "promised", { ...from, ref: THEN_REF(oid), text: `"${q.title}", after "${spec.title}"` });
         }
       } catch (e) {
         return `${started}${movedText}\nit could not be remembered (${e instanceof Error ? e.message : String(e)}): its progress will not reach the story${promised ? ", and its rewards and the quest that follows are NOT set up" : ""}`;
@@ -4591,7 +4665,16 @@ export function createGm(d: GmDeps) {
           if (!saved) continue; // not one of ours, or written before this server remembered them
           const record = JSON.parse(saved) as ChronicleRecord;
           const title = record.spec.title;
-          if (record.ended) continue;
+          if (record.ended) {
+            if (record.ended === "abandoned") {
+              if (ev.kind === "complete") {
+                for (const gift of await store.gifts({ ref: key, states: ["promised"] })) {
+                  if (gift.name === GAME_QUEST_XP) await store.settleGift(gift.n, "given", d.iso());
+                }
+              } else if (ev.kind === "abandoned" || ev.kind === "destroyed") await store.dropPromises(key, d.iso());
+            }
+            continue;
+          }
           if (ev.kind === "task") {
             const raw = JSON.parse(ev.raw) as { task?: number; tasks?: number };
             await logToStory(record.story, "chronicle", `"${title}": task ${raw.task ?? "?"} of ${raw.tasks ?? "?"} done`);
@@ -4633,7 +4716,6 @@ export function createGm(d: GmDeps) {
           for (const g of promised) if (g.kind === "xp" && g.name === GAME_QUEST_XP) await store.settleGift(g.n, "given", d.iso());
           // the quest that follows is written as the service's own work, its budget held when this one was (#543): what was
           // reserved for it is released as it records its own promises
-          await store.dropPromises(THEN_REF(ev.oid), d.iso());
           // a reward with a choice: the window, once the fixed rewards are paid
           const chose = record.spec.choose?.length ? await choices.due(ev.oid, signal) : "";
           let next = "";
@@ -4644,6 +4726,8 @@ export function createGm(d: GmDeps) {
               next = `; the next quest was started: "${record.spec.then.title}"`;
             } catch (e) {
               next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;
+            } finally {
+              await store.dropPromises(THEN_REF(ev.oid), d.iso());
             }
           }
           await logToStory(record.story, "chronicle", `"${title}" complete${paid.length ? `; rewards: ${paid.join(", ")}` : ""}${chose}${next}`);
@@ -4691,6 +4775,10 @@ export function createGm(d: GmDeps) {
     },
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
+    onStoryStartApproval: (park: Approvals["park"], refresh: typeof refreshStoryCaller) => {
+      parkStoryStart = park;
+      refreshStoryCaller = refresh;
+    },
 
     /** The rehearsals that are not over, with their own logs (#334). */
     rehearsals: () => runner.rehearsals(),

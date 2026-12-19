@@ -289,7 +289,7 @@ describe("web application", () => {
 
   it("answers nothing from the store without signing in, and refuses a wrong password", async () => {
     const { base } = await start();
-    for (const path of ["overview", "stories", "stories/the-well-0000", "calls", "events", "characters", "stream"]) expect((await fetch(`${base}/api/${path}`)).status, path).toBe(401);
+    for (const path of ["overview", "stories", "story-starts", "stories/the-well-0000", "calls", "events", "characters", "stream"]) expect((await fetch(`${base}/api/${path}`)).status, path).toBe(401);
     expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false, auth: true, access: "password", reach: { allow: null } });
     expect((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "wrong horse battery" }) })).status).toBe(401);
     expect((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: "not json" })).status).toBe(401);
@@ -320,6 +320,19 @@ describe("web application", () => {
     expect(characters.map((c: { player: string }) => c.player).sort()).toEqual(["kira", "tobin"]);
     expect(characters.find((c: { player: string }) => c.player === "kira")).toMatchObject({ stories: 1, openStories: 1, calls: 1, events: 1 });
     expect((await get("characters/Kira")).stories).toHaveLength(1);
+  });
+
+  it("lists current queued story starts with their expiry", async () => {
+    const { base, store } = await start();
+    const cookie = await signIn(base);
+    const queued = { player: "kira", plan: "the-well", version: 1, role: "gamemaster", client: "test", caller: "{}", value: 500 };
+    await store.reserveStoryStart({ ...queued, ts: "2026-12-16T12:00:00.000Z" });
+    await store.reserveStoryStart({ ...queued, plan: "old-story", ts: "2026-12-09T13:00:00.000Z" });
+    await store.reserveStoryStart({ ...queued, plan: "in-play", ts: "2026-12-16T12:30:00.000Z" });
+    await store.saveStoryRun({ story: "in-play-run", player: queued.player, content: "in-play", state: "running" }, "{}");
+    const res = await fetch(`${base}/api/story-starts`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([{ plan: "the-well", player: "kira", expires: "2026-12-23T12:00:00.000Z" }]);
   });
 
   it("is read-only, says so for unknown paths, and forgets a session on sign-out", async () => {
@@ -1926,8 +1939,8 @@ describe("zones", () => {
     await store.updateWorldChange("w-aaaaaaaa", { state: "wanted", result: "waiting for tatooine" }, "2026-12-16T12:00:00.000Z");
     await store.addWorldChange({ id: "w-bbbbbbbb", key: "w-bbbbbbbb", kind: "object", spec: JSON.stringify({ kind: "object", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 }) }, "2026-12-16T12:00:00.000Z");
     const plan = { quests: [{ title: "Q", text: "x", steps: [{ kind: "find", title: "The letter", text: "x", planet: "tatooine", x: 1, z: 2, place: "The lake", thing: { name: "A letter", text: "x" } }], rewards: [] }] };
-    await store.kvSet("runs:active", JSON.stringify(["a-letter-0000"]));
-    await store.kvSet("run:a-letter-0000", JSON.stringify({ story: "a-letter-0000", content: "a-letter", version: 1, player: "kira", plan, quest: 0, task: 1, state: "running", waiting: { task: 1, zone: "tatooine", why: "down", since: "2026-12-16T12:30:00.000Z" } }));
+    const run = { story: "a-letter-0000", content: "a-letter", version: 1, player: "kira", plan, quest: 0, task: 1, state: "running", waiting: { task: 1, zone: "tatooine", why: "down", since: "2026-12-16T12:30:00.000Z" } };
+    await store.saveStoryRun(run, JSON.stringify(run));
 
     const zones = await get("zones");
     expect(zones).toMatchObject({ known: true, game: true, asked: "2026-12-16T12:59:00.000Z" });
