@@ -4,7 +4,8 @@
 //   bun run gen
 // tests/generated.test.ts fails when the output is stale.
 // It also writes the pages' copy of the content form, and the field tables of
-// docs/design/domain.md, from packages/core/content-form.ts.
+// docs/design/domain.md, from packages/core/content-form.ts; and the Studio's copy of what each page of the web
+// application is (apps/studio/src/studio/pages.json), from apps/web/src/lib/page-context.ts and nav.ts (#481).
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 /** Where each driver's skills are kept. */
@@ -54,6 +55,17 @@ export async function contentFormModule() {
     `export const CONTENT_FORM = ${JSON.stringify(made.formDefinition(), null, 2)} as const;`,
     "",
   ].join("\n");
+}
+
+/** The Studio's copy of what each page is, by its route: the Writer is told this, never what a browser says a page is. */
+export const PAGES_FILE = "apps/studio/src/studio/pages.json";
+
+/** What each page of the web application is (#481): its name, group, purpose and what one entry is called, by route. */
+export async function pagesFile() {
+  const { build } = await import("esbuild");
+  const out = await build({ entryPoints: ["apps/web/src/lib/page-context.ts"], bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
+  const made = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+  return `${JSON.stringify(made.registry(), null, 2)}\n`;
 }
 
 /** The domain model. Its field tables stand between `<!-- fields:<name> -->` and `<!-- /fields:<name> -->` and are written here. */
@@ -193,6 +205,8 @@ export function domainDocument(text, blocks) {
 if (process.argv[1]?.endsWith("gen.mjs")) {
   writeFileSync(CONTENT_FORM_FILE, await contentFormModule());
   console.log(`generated ${CONTENT_FORM_FILE}`);
+  writeFileSync(PAGES_FILE, await pagesFile());
+  console.log(`generated ${PAGES_FILE}`);
   writeFileSync(DOMAIN_FILE, domainDocument(readFileSync(DOMAIN_FILE, "utf8"), await domainFieldBlocks()));
   console.log(`generated the field tables of ${DOMAIN_FILE}`);
   for (const driver of DRIVERS) {

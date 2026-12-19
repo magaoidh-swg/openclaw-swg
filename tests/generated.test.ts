@@ -1,6 +1,7 @@
 // drivers/<driver>/guides.generated.ts must be what scripts/gen.mjs makes from
 // skills/<driver>/ and prompts/<driver>.md (run `bun run gen` after editing them).
-// The same for the pages' copy of the content form, and for the field tables of docs/design/domain.md.
+// The same for the pages' copy of the content form, the Studio's copy of what each page is, and for the field tables
+// of docs/design/domain.md.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checkContent } from "../packages/core/content.js";
@@ -13,6 +14,8 @@ const gen = (await import("../scripts/gen.mjs" as string)) as {
   guidesModule: (driver: string) => string;
   CONTENT_FORM_FILE: string;
   contentFormModule: () => Promise<string>;
+  PAGES_FILE: string;
+  pagesFile: () => Promise<string>;
   DOMAIN_FILE: string;
   ENTRY_REQUIRED: string[];
   domainFieldBlocks: () => Promise<Record<string, string>>;
@@ -34,6 +37,12 @@ describe("generated guides", () => {
 describe("the content form's fields for the pages", () => {
   it("content-form.generated.ts is what packages/core/content-form.ts says now (bun run gen)", async () => {
     expect(readFileSync(gen.CONTENT_FORM_FILE, "utf8").replace(/\r\n/g, "\n")).toBe(await gen.contentFormModule());
+  });
+});
+
+describe("what each page is, for the Studio", () => {
+  it("apps/studio/src/studio/pages.json is what apps/web/src/lib/page-context.ts and nav.ts say now (bun run gen)", async () => {
+    expect(readFileSync(gen.PAGES_FILE, "utf8").replace(/\r\n/g, "\n")).toBe(await gen.pagesFile());
   });
 });
 

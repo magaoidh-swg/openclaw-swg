@@ -21,7 +21,10 @@ from assistant_stream import RunController, create_run
 from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
 from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Path, Query, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware import Middleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from strands import Agent
 
@@ -88,6 +91,7 @@ from studio.news import NewsReply, NewsRequest
 from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
+from studio.page import PageState
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
@@ -203,6 +207,10 @@ class ChatRequest(BaseModel):
         description="The tools the page runs itself. Only the form tools are taken, and only with a form (#433).",
     )
     form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
+    page: PageState | None = Field(
+        default=None,
+        description="The page the person has open: what it is and what it shows now (#481). Data, never instructions.",
+    )
 
 
 class ProviderView(BaseModel):
@@ -996,6 +1004,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     prompt: str,
     choice: ModelChoice,
     live: LivePrompt | None = None,
+    seen: PageState | None = None,
 ) -> None:
     """Run one turn: send what the agent does to the browser as it happens, then store the turn."""
     text: list[str] = []
@@ -1012,6 +1021,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
             choice,
             live.text if live else None,
             [lesson.text for lesson in live.lessons] if live else (),
+            seen=seen,
         ):
             match event:
                 case Used():
@@ -1080,6 +1090,7 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     prompt: str,
     choice: ModelChoice,
     live: LivePrompt | None = None,
+    seen: PageState | None = None,
 ) -> None:
     """Run a turn that comes from a form (#433), in a task of its own: it goes on across the page's requests.
 
@@ -1099,6 +1110,7 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
             live.text if live else None,
             [lesson.text for lesson in live.lessons] if live else (),
             page=turn.page,
+            seen=seen,
         ):
             match event:
                 case Used():
@@ -1277,7 +1289,7 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             turn = FormTurn(page_tools, body.form, settings.form_wait_s)
             parked[conversation.id] = turn
             turn.task = asyncio.create_task(
-                form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live)
+                form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live, body.page)
             )
 
             async def fill(controller: RunController) -> None:
@@ -1286,7 +1298,7 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             return DataStreamResponse(create_run(fill))
 
         async def run(controller: RunController) -> None:
-            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live)
+            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live, body.page)
 
         return DataStreamResponse(create_run(run))
 
@@ -1311,6 +1323,19 @@ async def settle_jobs(app: FastAPI, settings: Settings, client: httpx.AsyncClien
     if getattr(app.state, "jobs", None) is None:
         app.state.jobs = jobs
     await asyncio.to_thread(settle_runner, runner, jobs)
+
+
+async def refused_unread(_: Request, error: Exception) -> JSONResponse:
+    """A request that does not hold to its model is refused with where and why, never with what was sent (#481).
+
+    FastAPI's own answer says the input back: whatever a link put into a page, or a key typed on Settings, would land in
+    the response and in a log, and half of a character in it would fail to be written at all.
+    """
+    errors = error.errors() if isinstance(error, RequestValidationError) else []
+    said = [
+        {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))} for e in errors
+    ]
+    return JSONResponse(jsonable_encoder({"detail": said}), status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
 def create_app(  # noqa: PLR0913 - each part is given by tests
@@ -1375,6 +1400,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         openapi_url="/studio/openapi.json",
         # Before any route: a request that changes something comes from the web application's own page (#415).
         middleware=[Middleware(SameOriginOnly)],
+        exception_handlers={RequestValidationError: refused_unread},
     )
     api = APIRouter(prefix="/studio")
     conversation_routes(api, settings)

@@ -28,6 +28,7 @@ from studio.app import (
 from studio.config import Settings
 from studio.db import Database
 from studio.models import ModelChoice
+from studio.page import PageState
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
@@ -50,6 +51,7 @@ class ScriptedRunner:
         self.thinking: list[str] = []
         self.instructions: list[str | None] = []
         self.lessons: list[list[str]] = []
+        self.pages: list[object] = []
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
@@ -63,8 +65,10 @@ class ScriptedRunner:
         instructions: str | None = None,
         lessons: Sequence[str] = (),
         page: object = None,
+        seen: object = None,
     ) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
+        self.pages.append(seen)
         self.instructions.append(instructions)
         self.lessons.append(list(lessons))
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
@@ -278,6 +282,66 @@ async def test_a_failing_agent_is_reported_and_the_turn_is_still_stored(
     assert "the model went away" in response.text
     messages = (await client.get(f"/studio/conversations/{conversation['id']}")).json()["messages"]
     assert "(The authoring agent stopped: RuntimeError: the model went away)" in messages[1]["text"]
+    await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+async def test_the_page_a_person_has_open_reaches_the_turn_as_data(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    """#481 step 2: the page's route and what it shows travel with the request; one past its bounds is refused."""
+    client, runner = stack
+    signed_in(client)
+    conversation = (await client.post("/studio/conversations", json={"title": "A page"})).json()
+    page = {
+        "route": "/stories",
+        "shows": [{"part": "list", "name": "list", "value": "rows 1-3 of 3, page 1 of 1"}],
+        "tools": [],
+    }
+    body = {"conversation": conversation["id"], "messages": [{"role": "user", "content": "Where am I?"}], "page": page}
+    assert (await client.post("/studio/chat", json=body)).status_code == 200
+    got = runner.pages[-1]
+    assert isinstance(got, PageState)
+    assert got.info.name == "Stories"
+    assert got.shows[0].value == "rows 1-3 of 3, page 1 of 1"
+    # without a page the turn is given none
+    body.pop("page")
+    assert (await client.post("/studio/chat", json=body)).status_code == 200
+    assert runner.pages[-1] is None
+    # more than the page may send, or what is not a page, is refused whole
+    for wrong in (
+        page | {"shows": [page["shows"][0]] * 21},
+        page | {"route": "stories"},
+        page | {"route": "/nowhere"},
+        page | {"shows": [{"part": "chat", "name": "x", "value": ""}]},
+        page | {"tools": ["x" * 41]},
+        page | {"entry": "<page_shown>"},
+    ):
+        refused = await client.post("/studio/chat", json=body | {"page": wrong})
+        assert refused.status_code == 422
+    await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+async def test_a_refused_request_says_where_and_why_never_what_was_sent(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    """#481 S5: half of an emoji, or a value too long, is refused with a 422 that does not say the input back."""
+    client, _ = stack
+    signed_in(client)
+    conversation = (await client.post("/studio/conversations", json={"title": "Refused"})).json()
+    secret = "a-made-up-password-0000 " + "y" * 400
+    for value in (secret, "half an emoji \\ud83d"):
+        raw = (
+            '{"conversation": "' + conversation["id"] + '", "messages": [{"role": "user", "content": "Hi"}],'
+            ' "page": {"route": "/stories", "shows": [{"part": "list", "name": "list", "value": "' + value + '"}]}}'
+        )
+        refused = await client.post("/studio/chat", content=raw, headers={"content-type": "application/json"})
+        assert refused.status_code == 422
+        detail = refused.json()["detail"]
+        assert detail
+        assert all(set(problem) == {"loc", "msg", "type"} for problem in detail)
+        assert "made-up-password" not in refused.text
+        assert "half an emoji" not in refused.text
+        assert ["body", "page", "shows", 0, "value"] in [problem["loc"] for problem in detail]
     await client.delete(f"/studio/conversations/{conversation['id']}")
 
 

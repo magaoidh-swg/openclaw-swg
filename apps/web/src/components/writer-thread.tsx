@@ -2,12 +2,13 @@
 // #483, read from the one conversation above the pages (components/writer-provider.tsx). The panel shows it beside
 // a page and the Studio page at full width; it is the same thread in both, so a control added here must fit a
 // narrow one. On a page with a form the form says what is being made, so that control reads as the form.
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { ChoiceProblem, MakingSelect, ModelMenu } from "@/components/composer-choice";
 import { Thread, type ThreadComponents } from "@/components/thread.aui";
 import { Button } from "@/components/ui/button";
 import { formWords } from "@/lib/writer-words";
 import { useWriter } from "@/lib/writer";
+import { panelOn } from "@/lib/writer-panel";
 
 /** Beside the attach button: what the person is making. On a page with a form, the form. */
 function Making() {
@@ -44,10 +45,28 @@ function Problem() {
   );
 }
 
-/** An empty conversation: what the Writer does from here, and under it what can be started from a form. */
+/**
+ * An empty conversation: what the Writer does from here, and under it what can be started from a form. Beside any
+ * other page than the Studio the Writer saves nothing (#481): it reads and answers, and drafts on the Studio page.
+ */
 function Welcome() {
   const { settings, season, form } = useWriter();
   const words = formWords(form);
+  const beside = panelOn(useLocation().pathname);
+  if (beside && !form) {
+    return (
+      <div className="aui-thread-welcome-root mb-6 flex flex-col items-start gap-3 px-2">
+        <p className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-2xl font-medium tracking-tight duration-200 motion-reduce:animate-none">How can I help you today?</p>
+        <p className="text-sm text-muted-foreground">
+          Here the Writer looks things up and answers about this page; it saves nothing. To have something written as a draft, ask on the{" "}
+          <Link className="underline underline-offset-3 hover:text-foreground" to="/author">
+            Studio page
+          </Link>
+          .
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="aui-thread-welcome-root mb-6 flex flex-col items-start gap-3 px-2">
       <p className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-2xl font-medium tracking-tight duration-200 motion-reduce:animate-none">How can I help you today?</p>

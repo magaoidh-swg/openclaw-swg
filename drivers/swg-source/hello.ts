@@ -77,6 +77,9 @@ export const BRIDGE_ANSWERS_SINCE = {
   // hello says whether the game was started with the character builder switched on (builder=) and whether it hands out
   // credits (builderCredits=) (issue #267; swgsource-dsrc pull request 26)
   builder: 8,
+  // quest takes action=signal (wake a step that waits for a signal, as the game's own sender does), and its status lists
+  // the steps waiting for a signal (issue #391; swgsource-dsrc pull request 27)
+  questSignal: 9,
   // news set takes ttl (required) and the edition ends by itself on the game's own clock; news action=get says what a
   // planet holds (issue #394; swgsource-dsrc pull request 27). The service sends the news only to such a game
   newsEnds: 9,

@@ -20,10 +20,12 @@ from pydantic import BaseModel, JsonValue
 from strands import Agent
 from strands.models import Model
 from strands.tools.mcp import MCPClient
+from strands.types.content import ContentBlock
 
 from studio.config import Settings
 from studio.forms import PageTools, form_closing, form_rules, tools_for
 from studio.models import ModelChoice, build_model, from_environment
+from studio.page import PageState, message, page_rules
 from studio.usage import Tokens, tokens_from
 
 
@@ -91,7 +93,7 @@ class ChatRunner(Protocol):
 
     def info(self, choice: ModelChoice) -> RunnerInfo: ...
 
-    def run(  # noqa: PLR0913 - a turn's history, words, model, instructions, lessons and form
+    def run(  # noqa: PLR0913 - a turn's history, words, model, instructions, lessons, form and page
         self,
         history: Sequence[Turn],
         prompt: str,
@@ -100,6 +102,7 @@ class ChatRunner(Protocol):
         lessons: Sequence[str] = (),
         *,
         page: PageTools | None = None,
+        seen: PageState | None = None,
     ) -> AsyncIterator[ChatEvent]: ...
 
 
@@ -204,17 +207,24 @@ LESSONS_HEADING = (
 
 
 def system_prompt(
-    server_name: str, instructions: str | None = None, lessons: Sequence[str] = (), form: str | None = None
+    server_name: str,
+    instructions: str | None = None,
+    lessons: Sequence[str] = (),
+    form: str | None = None,
+    where: str | None = None,
 ) -> str:
     """The whole system prompt: the service's header, the live text (or the built-in one), the lessons, the time.
 
     ``form``: on a turn that comes from a form (#433), what the service says of it, after everything a person wrote.
+    ``where``: the page the person has open as the service knows it (#481, ``page_rules``), last. What the page shows
+    now never comes here: the browser wrote it, so it goes with the person's message (``page.message``).
     """
     today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
     body = instructions if instructions and instructions.strip() else builtin_prompt(server_name)
     learned = f"\n\n{LESSONS_HEADING}\n" + "\n".join(f"- {lesson}" for lesson in lessons) if lessons else ""
     filling = f"\n\n{form}" if form else ""
-    return f"{HEADER}\n\n{body}{learned}{filling}\n\nNow: {today}."
+    there = f"\n\n{where}" if where else ""
+    return f"{HEADER}\n\n{body}{learned}{filling}{there}\n\nNow: {today}."
 
 
 # How often the same call may be refused for the same reason before the turn is stopped.
@@ -242,6 +252,11 @@ CLOSING = (
     "You have not told the person anything since your last tool call. Write your closing message now, as the"
     " rules for finishing say: what you saved (title and id), what happens in it step by step, what you chose,"
     " and what could not be done as told. If nothing was saved, say plainly what stopped you. Call no tool."
+)
+# The same, on a turn that may not save (#481): there is nothing saved to report.
+LOOKED_CLOSING = (
+    "You have not told the person anything since your last tool call. Answer them now, from what you looked up."
+    " Call no tool."
 )
 
 
@@ -355,6 +370,7 @@ class StrandsRunner:
         lessons: Sequence[str] = (),
         *,
         page: PageTools | None = None,
+        seen: PageState | None = None,
     ) -> AsyncIterator[ChatEvent]:
         if self._given:
             pass
@@ -368,12 +384,17 @@ class StrandsRunner:
                 await asyncio.to_thread(self.connect)
         if self._client is None and not self._given:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
+        # Only a turn of the Studio page holds a tool that saves (#481); a form's turn (#433) holds the form tools
+        saves = seen is not None and seen.drafts
         agent = Agent(
             model=self._model or build_model(choice),
-            # on a turn that comes from a form (#433): the form tools, and no tool that saves
-            tools=tools_for(self._tools, page),
+            tools=tools_for(self._tools, page, saves=saves),
             system_prompt=system_prompt(
-                self._settings.server_name, instructions, lessons, form_rules(page) if page else None
+                self._settings.server_name,
+                instructions,
+                lessons,
+                form_rules(page) if page else None,
+                page_rules(seen, page.names if page else ()),
             ),
             messages=cast(
                 "Any", [{"role": turn.role, "content": [{"text": turn.text}]} for turn in history if turn.text]
@@ -383,7 +404,8 @@ class StrandsRunner:
         # What the model was sent and gave back is counted by the agent as it runs. It is told once the turn
         # is over, and when it broke: a turn that failed has still been paid for.
         try:
-            async for event in self._turn(agent, prompt, form_closing(page) if page else CLOSING):
+            closing = form_closing(page) if page else CLOSING if saves else LOOKED_CLOSING
+            async for event in self._turn(agent, message(prompt, seen), closing):
                 yield event
         except Exception:
             yield Used(tokens_from(agent.event_loop_metrics))
@@ -391,7 +413,7 @@ class StrandsRunner:
         yield Used(tokens_from(agent.event_loop_metrics))
 
     @staticmethod
-    async def _turn(agent: Agent, prompt: str, closing: str = CLOSING) -> AsyncIterator[ChatEvent]:
+    async def _turn(agent: Agent, prompt: str | list[ContentBlock], closing: str = CLOSING) -> AsyncIterator[ChatEvent]:
         started: set[str] = set()
         # Whether the person has been told anything since the last tool call: a turn must end on words to them.
         closed = False

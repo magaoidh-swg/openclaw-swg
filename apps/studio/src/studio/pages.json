@@ -1,0 +1,195 @@
+{
+  "/": {
+    "name": "Home",
+    "group": "Home",
+    "about": "What happens now on this server, what waits for you, and any warning."
+  },
+  "/setup": {
+    "name": "Setup",
+    "group": "Setup",
+    "about": "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now."
+  },
+  "/approvals": {
+    "name": "Approvals",
+    "group": "Home",
+    "about": "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does."
+  },
+  "/tickets": {
+    "name": "Tickets",
+    "group": "Home",
+    "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done."
+  },
+  "/tickets/:id": {
+    "name": "Tickets",
+    "group": "Home",
+    "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
+    "entry": "ticket"
+  },
+  "/arcs": {
+    "name": "Arcs",
+    "group": "In the game",
+    "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself."
+  },
+  "/arcs/:id": {
+    "name": "Arcs",
+    "group": "In the game",
+    "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
+    "entry": "arc"
+  },
+  "/stories": {
+    "name": "Stories",
+    "group": "In the game",
+    "about": "Stories being played, one character each: the plan for that character and what has happened so far."
+  },
+  "/stories/:id": {
+    "name": "Stories",
+    "group": "In the game",
+    "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
+    "entry": "story"
+  },
+  "/world": {
+    "name": "World",
+    "group": "In the game",
+    "about": "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each."
+  },
+  "/news": {
+    "name": "News",
+    "group": "In the game",
+    "about": "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one."
+  },
+  "/resources": {
+    "name": "Resources",
+    "group": "In the game",
+    "about": "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named."
+  },
+  "/characters": {
+    "name": "Characters",
+    "group": "In the game",
+    "about": "The players' characters the game master has dealt with, and the notes its agents keep about each."
+  },
+  "/characters/:name": {
+    "name": "Characters",
+    "group": "In the game",
+    "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
+    "entry": "character"
+  },
+  "/author": {
+    "name": "Studio",
+    "group": "Write",
+    "about": "Tell the Writer what you want written. It saves drafts for you to approve."
+  },
+  "/author/:conversation": {
+    "name": "Studio",
+    "group": "Write",
+    "about": "Tell the Writer what you want written. It saves drafts for you to approve."
+  },
+  "/lore": {
+    "name": "Lore",
+    "group": "Write",
+    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems."
+  },
+  "/lore/new": {
+    "name": "Lore",
+    "group": "Write",
+    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+    "entry": "lore entry",
+    "fresh": true
+  },
+  "/lore/:id": {
+    "name": "Lore",
+    "group": "Write",
+    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+    "entry": "lore entry"
+  },
+  "/roadmap": {
+    "name": "Roadmap",
+    "group": "Write",
+    "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year."
+  },
+  "/agents": {
+    "name": "In-game agents",
+    "group": "Team",
+    "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons."
+  },
+  "/agents/external": {
+    "name": "External agents",
+    "group": "Team",
+    "about": "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent."
+  },
+  "/rules": {
+    "name": "Rules",
+    "group": "Team",
+    "about": "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom), each switch, and the test list."
+  },
+  "/activity": {
+    "name": "Activity",
+    "group": "Records",
+    "about": "Every tool call, by an agent, a program with a key or a person here, with what was asked and what came back."
+  },
+  "/tells": {
+    "name": "Tells",
+    "group": "Records",
+    "about": "Every tell a player sent to one of this server's names: who sent it, which name it went to, or why it was refused."
+  },
+  "/turns": {
+    "name": "Turns",
+    "group": "Records",
+    "about": "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs."
+  },
+  "/changes": {
+    "name": "Changes",
+    "group": "Records",
+    "about": "What the game master changed in the game, with undo where there is one."
+  },
+  "/given": {
+    "name": "Given",
+    "group": "Records",
+    "about": "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each."
+  },
+  "/feedback": {
+    "name": "Feedback",
+    "group": "Records",
+    "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve."
+  },
+  "/usage": {
+    "name": "Model use",
+    "group": "Records",
+    "about": "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost."
+  },
+  "/events": {
+    "name": "Game log",
+    "group": "Records",
+    "about": "What the game server reported: logins, finished quests, what a scene's characters heard."
+  },
+  "/audit": {
+    "name": "Audit",
+    "group": "Records",
+    "about": "For the owner alone: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record."
+  },
+  "/settings": {
+    "name": "Settings",
+    "group": "Setup",
+    "about": "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup."
+  },
+  "/connect": {
+    "name": "Connect a coding agent",
+    "group": "Setup",
+    "about": "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it."
+  },
+  "/words": {
+    "name": "Glossary",
+    "group": "Setup",
+    "about": "This application's words, each explained with an example."
+  },
+  "/tools": {
+    "name": "Tools",
+    "group": "Setup",
+    "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call."
+  },
+  "/tools/:name": {
+    "name": "Tools",
+    "group": "Setup",
+    "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
+    "entry": "tool"
+  }
+}

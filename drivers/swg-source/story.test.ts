@@ -255,7 +255,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (m[1] === "hello" && more.bridge8 === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=8 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday"].join(",")} eval=0 scene=tatooine detached=1 builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0}\n` };
         if (m[1] === "hello" && more.detaching === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=7 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday"].join(",")} eval=0 scene=tatooine detached=1\n` };
         if (m[1] === "hello" && more.placeSight === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=${more.helloBridge ?? 6} verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` };
-        if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
+        if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=${more.helloBridge ?? 1} verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
         if (m[1] === "resource") {
           // the ground of the planet whose game server answers: the made-up types are those of GROUND, the density of a point is made up
           const planet = planetOf(line[1]);
@@ -4174,6 +4174,26 @@ describe("approvals: a risky action waits for a person", () => {
   describe("budgets: what is given is counted over time", () => {
     const why = (text: string) => /Why: (.*)\.\n/.exec(text)?.[1];
 
+    it("quest signals use the reward approval and are counted as quests on Given (#391)", async () => {
+      const { agent, approvals, operator, store, id, sent } = await service(undefined, {
+        helloBridge: 9, budgetCharacterDay: 1000, ruleset: "custom", rules: { ...AS_BEFORE, byHand: "held" },
+      });
+      const args = { player: "kira", action: "signal", name: "legacy_head_start", signal_name: "ready" };
+      const first = await operator("quest", args);
+      expect(first.text).toMatch(/^waiting for approval \d+/);
+      expect(first.text).toContain("held to the reward table for their level");
+      expect(sent("quest")).toHaveLength(0);
+
+      const approval = id(first.text);
+      expect((await approvals.approve(approval, "operator")).state).toBe("done");
+      expect(await store.gifts({ player: "kira", states: ["given"] })).toMatchObject([
+        { kind: "quest", name: args.name, amount: 1, value: 1000, source: "tool", approval },
+      ]);
+      const second = await agent("quest", args);
+      expect(second.text).toContain("this would bring kira to 2,000 of 1,000 credits today");
+      expect(sent("quest")).toHaveLength(1);
+    });
+
     it("repeated grants under the cap are stopped by the day's budget, and an approved one is recorded with its approval", async () => {
       const { agent, operator, approvals, levels, store, id, sent } = await service(undefined, { budgetCharacterDay: 20_000, budgetAgentDay: 30_000 });
       levels.kira = 90;
@@ -5745,6 +5765,22 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("ticket", { action: "list" }, "support")).text).toMatch(/^2 ticket\(s\), newest first:\n3 planned, kira/);
     });
 
+    it.each(["complete", "signal"])("a support plan counts quest %s against the gift budget (#391)", async (action) => {
+      const { ticket, verified, approvals, store, sent } = await desk(undefined, { bridge0: false, helloBridge: 9, budgetCharacterDay: 1000 });
+      const n = await verified();
+      const args = { player: "kira", action, name: "legacy_head_start", ...(action === "signal" ? { signal_name: "ready" } : {}) };
+      const plan = await ticket({ action: "plan", ticket: n, text: "Fix the stuck quest.", calls: [{ tool: "quest", args }] });
+      const approval = Number(/approval (\d+)/.exec(plan)?.[1]);
+      expect((await approvals.approve(approval, "operator")).state).toBe("done");
+
+      expect(await ticket({ action: "act", ticket: n })).toContain("call 1 of 1 ran");
+      expect(sent("quest").filter((call) => call.params.action === action)).toHaveLength(1);
+      expect(await store.giftSum({ player: "kira" })).toBe(1000);
+      expect(await store.gifts({ player: "kira", states: ["given"] })).toMatchObject([
+        { kind: "quest", name: args.name, role: "support", approval },
+      ]);
+    });
+
     it("with the policy none a plan is approved at once, a failed call stops the plan, support's none is read as risky, and support still changes nothing outside a ticket", async () => {
       const { agent, store, sent, log, cluster, approvals } = await desk(undefined, { approvalPolicy: { developer: "none", support: "none" } });
       await agent("ticket", { action: "open", player: "kira", text: "My quest will not advance." });
@@ -6571,6 +6607,12 @@ describe("zones that come and go", () => {
     expect(placed).toContain("NOT in the game: gone in this run: the lair destroyed itself a few seconds after it was placed, as the game does in a mission city or on a battlefield");
     await server.gm.syncWorld();
     expect(calls.filter((c) => c.method === "lair" && c.params.action === "place")).toHaveLength(1);
+  });
+
+  it("a quest signal on a bridge before 9 is refused before anything is sent (#391)", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow("quest action=signal needs bridge 9; the game runs bridge 1: update the game's scripts");
+    expect(calls.filter((c) => c.method === "quest")).toHaveLength(0);
   });
 
   it("a lair on a game without the verb is refused, by hand and in an arc's draft (#226)", async () => {

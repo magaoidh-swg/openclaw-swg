@@ -448,8 +448,8 @@ async def test_asking_again_ends_the_turn_that_waits(page: Page) -> None:
     stored = await page.stored()
     assert [message["role"] for message in stored] == ["user", "assistant", "user", "assistant"]
     assert [part["type"] for part in stored[1]["parts"]] == ["tool-call", "tool-result", "tool-call"]
-    # the ordinary turn holds the tool that saves, and no form tool
-    assert sorted(spec["name"] for spec in page.model.prompts[-1]["specs"]) == ["draft", "lore"]
+    # an ordinary turn holds no form tool, and from the panel no tool that saves (#481): only the Studio page's does
+    assert sorted(spec["name"] for spec in page.model.prompts[-1]["specs"]) == ["lore"]
     assert "THIS TURN COMES FROM A FORM" not in str(page.model.prompts[-1]["system"])
     assert (await page.answer("t2", "Set: title.")).status_code == 409
 
@@ -504,7 +504,8 @@ def test_the_form_tools_of_a_request() -> None:
     page = PageTools({"set_fields": tool_}, form)
     held = tools_for([lore, draft], page)
     assert [t.tool_name for t in held] == ["lore", "set_fields"]
-    assert tools_for([lore, draft], None) == [lore, draft]
+    assert tools_for([lore, draft], None, saves=True) == [lore, draft]
+    assert tools_for([lore, draft], None) == [lore]
     rules = form_rules(page)
     assert "You hold no tool that saves on this turn" in rules
     assert "- title: (empty)" in rules

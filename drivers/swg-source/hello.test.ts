@@ -24,6 +24,7 @@ describe("what the bridge says it is", () => {
     // a message with an OK button only, and the character builder in hello, from bridge 8 (issues #313, #267): answers, not verbs
     expect(BRIDGE_ANSWERS_SINCE.askOk).toBe(8);
     expect(BRIDGE_ANSWERS_SINCE.builder).toBe(8);
+    expect(BRIDGE_ANSWERS_SINCE.questSignal).toBe(9);
     // an edition that ends by itself (news set ttl) and news action=get, from bridge 9 (issue #394): an answer, not a verb
     expect(BRIDGE_ANSWERS_SINCE.newsEnds).toBe(9);
     expect(BRIDGE_NEWEST).toBe(9);
