@@ -1,12 +1,11 @@
 // The Agents pages' rules, without React (#328, #425, #510): which agents each shows (the in-game agents, the
-// external ones) and in what order, which
-// tab an address opens, which names are each agent's, the model each agent's turns run on, the part of
-// the ruleset that holds each, when each last answered, which of an agent's limits is a refusal, the
-// Model use page's lines added up by agent, and where the addresses of the pages it replaced go (Team,
-// Modes, Names). No imports of the application's but types, so it is tested as it is
+// external ones, as the service says) and in what order, which tab an address opens, which names are each
+// agent's and which of them the game hands over, the model each agent's turns run on, the part of the ruleset
+// that holds each, when each last answered, which of an agent's limits is a refusal, and the Model use page's
+// lines added up by agent. No imports of the application's but types, so it is tested as it is
 // (packages/web/team.test.ts).
 
-/** The In-game agents page's address. /team, its address before, opens it with the same hash (`movedTo` in nav.ts). */
+/** The In-game agents page's address. */
 export const AGENTS_PAGE = "/agents";
 /** The External agents page's address (#510). */
 export const EXTERNAL_PAGE = "/agents/external";
@@ -15,15 +14,15 @@ export const EXTERNAL_PAGE = "/agents/external";
 export type AgentGroup = "in-game" | "external";
 
 /**
- * The agents of the Agents pages, in the order of their tabs, with the title a person reads and their group. The Game
- * Master is the one agent a player tells for requests and stories (#510): Core3's has the mode id staff, which was the
- * Sandbox's.
+ * The agents of the Agents pages, in the order of their tabs, with the title a person reads; which page each is on is
+ * the service's word (`inGame`). The Game Master is the one agent a player tells for requests and stories (#510):
+ * Core3's has the mode id staff, which was the Sandbox's.
  */
-export const TEAM: ReadonlyArray<{ role: string; title: string; group: AgentGroup }> = [
-  { role: "support", title: "Support", group: "in-game" },
-  { role: "gamemaster", title: "Game Master", group: "in-game" },
-  { role: "staff", title: "Game Master", group: "in-game" },
-  { role: "author", title: "Writer", group: "external" },
+export const TEAM: ReadonlyArray<{ role: string; title: string }> = [
+  { role: "support", title: "Support" },
+  { role: "gamemaster", title: "Game Master" },
+  { role: "staff", title: "Game Master" },
+  { role: "author", title: "Writer" },
 ];
 
 /** An agent as the Agents page needs it. */
@@ -34,14 +33,13 @@ export interface TeamAgentLike {
   defined?: string;
   runs?: "here" | "outside";
   revoked?: string;
-  /** Players reach it in game (the service's word, #510). A service from before says nothing: the page's own group then. */
+  /** Players reach it in game (the service's word, #510): it is on the In-game agents page, and any other on External agents. */
   inGame?: boolean;
 }
 
-/** The group of an agent: the service's word, else the page's own. */
-export function groupOf(a: Pick<TeamAgentLike, "defined" | "inGame">): AgentGroup {
-  if (a.inGame) return "in-game";
-  return TEAM.find((t) => t.role === a.defined)?.group ?? "external";
+/** The group of an agent, as the service says it (#510). */
+export function groupOf(a: Pick<TeamAgentLike, "inGame">): AgentGroup {
+  return a.inGame ? "in-game" : "external";
 }
 
 /**
@@ -57,8 +55,19 @@ export function teamAgents<T extends TeamAgentLike>(agents: readonly T[], group?
   return agents.filter((a) => a.defined !== undefined && a.runs === "here" && !a.revoked && (group === undefined || groupOf(a) === group)).sort((a, b) => at(a) - at(b));
 }
 
-/** The address of an agent's tab: on the In-game agents page, or the External agents page. */
-export const agentPage = (role: string): string => `${TEAM.find((t) => t.role === role)?.group === "external" ? EXTERNAL_PAGE : AGENTS_PAGE}#${encodeURIComponent(role)}`;
+/** The modes whose settings are on Connect a coding agent: its two keys. */
+const ON_CONNECT = ["qa", "developer"];
+
+/**
+ * Where a mode's settings are (#510): the Tester's and the Developer's keys on Connect a coding agent, the reviewer's
+ * switch beside Review feedback, an agent players reach in game (`inGame`, the service's word) on In-game agents, any
+ * other on External agents.
+ */
+export function agentAddress(role: string, inGame: boolean | undefined): string {
+  if (ON_CONNECT.includes(role)) return `/connect#${role}`;
+  if (role === "reviewer") return "/feedback";
+  return `${inGame ? AGENTS_PAGE : EXTERNAL_PAGE}#${encodeURIComponent(role)}`;
+}
 
 /** The title of an agent on the Agents page: the page's own, else the agent's name. */
 export const teamTitle = (role: string, name?: string): string => TEAM.find((t) => t.role === role)?.title ?? name ?? role;
@@ -268,9 +277,6 @@ export function byAgentAndModel(lines: readonly NameModelLineLike[], names: Read
   return rows.sort((a, b) => order(b.mode) - order(a.mode) || a.mode.localeCompare(b.mode) || b.calls - a.calls).map(({ mode: _mode, ...r }) => r);
 }
 
-/** The roles whose settings are on Connect a coding agent: its two keys. */
-const ON_CONNECT = ["qa", "developer"];
-
 /** What an address's `#name` names, decoded; empty for none. `hash` with or without its "#". */
 function anchorIn(hash: string): string {
   const raw = hash.replace(/^#/, "");
@@ -279,33 +285,6 @@ function anchorIn(hash: string): string {
   } catch {
     return raw.trim();
   }
-}
-
-/**
- * Where an agent's settings are when they are not on this Agents page: the Tester's and the Developer's on Connect a
- * coding agent, the reviewer's beside Review feedback, an agent of the other group on its own page (#510): /agents#author
- * opens the External agents page. Undefined for every other anchor: this page has it, or nothing does. /agents#qa was an
- * address of the page with every agent on it, and still opens the right place.
- */
-export function agentElsewhere(hash: string, page: AgentGroup = "in-game"): string | undefined {
-  const anchor = anchorIn(hash);
-  if (ON_CONNECT.includes(anchor)) return `/connect#${anchor}`;
-  if (anchor === "reviewer") return "/feedback";
-  const of = TEAM.find((t) => t.role === anchor);
-  if (of && of.group !== page) return agentPage(anchor);
-  return undefined;
-}
-
-/**
- * Where an old address opens now (#328, #425): a card of the Modes page at its agent's tab on the Agents page (the
- * Tester's and the Developer's on Connect a coding agent, the reviewer's beside Review feedback), a name of the Names
- * page at its row. `hash` with or without its "#".
- */
-export function teamAddress(page: "modes" | "names", hash: string): string {
-  const anchor = anchorIn(hash);
-  if (!anchor) return AGENTS_PAGE;
-  if (page === "names") return `${AGENTS_PAGE}#name-${encodeURIComponent(anchor.toLowerCase())}`;
-  return agentElsewhere(anchor) ?? `${AGENTS_PAGE}#${encodeURIComponent(anchor)}`;
 }
 
 /** The id of a name's row on the Agents page, which /agents#name-<name> lands on. */

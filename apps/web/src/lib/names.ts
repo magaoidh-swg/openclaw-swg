@@ -26,6 +26,50 @@ export function keptNote(name: { name: string; mode: string }, modes: ReadonlyAr
   return `${name.name} belongs to an agent that answers nobody in game: it answers nothing. Give it to another agent, or remove it.`;
 }
 
+/**
+ * Whether the game hands a tell for a name over to this service (#510). The game's chat server hands over only the names
+ * its own chat configuration lists (on SWG Source `[ChatServer] agentChatName`), which this service cannot read. It knows
+ * two things: the names its setting chatNames says the game lists, and the names a tell has come for. `seen`: a tell for
+ * it came, so the game hands it over; `listed`: chatNames has it and no tell came yet; `unlisted`: chatNames does not
+ * have it, and the game may never hand over a tell for it.
+ */
+export type Forwarded = "seen" | "listed" | "unlisted";
+
+/** What the service cannot know, said once wherever names are given (#510). */
+export const FORWARDING_UNKNOWN =
+  "This service cannot read the game's chat configuration: the game hands over tells only for the names it lists there (on SWG Source [ChatServer] agentChatName). The service knows the names its setting chatNames says the game lists, and the names a tell has come for.";
+
+const lowered = (names: readonly string[]) => names.map((n) => n.trim().toLowerCase());
+
+export function forwardedOf(name: string, chatNames: readonly string[], heard: Readonly<Record<string, string>> = {}): Forwarded {
+  const n = name.trim().toLowerCase();
+  if (heard[n] !== undefined) return "seen";
+  return lowered(chatNames).includes(n) ? "listed" : "unlisted";
+}
+
+export const FORWARDED_WORDS: Record<Forwarded, string> = {
+  seen: "the game has handed over a tell for it",
+  listed: "chatNames lists it, and no tell for it has come yet",
+  unlisted: "not in chatNames: the game may not hand over a tell for it. List it in the game's chat configuration and in chatNames",
+};
+
+/** Each of these names with whether the game hands it over, in one line: "gm: the game has handed over a tell for it. …". */
+export const forwardedLine = (names: readonly string[], chatNames: readonly string[], heard: Readonly<Record<string, string>> = {}): string =>
+  names.map((n) => `${n}: ${FORWARDED_WORDS[forwardedOf(n, chatNames, heard)]}.`).join(" ");
+
+/**
+ * The name the first-run setup offers an agent (#510): the product's (gm, support) when chatNames lists it, else the
+ * first name chatNames lists that no name has yet, with a note that says why. `taken`: the names the server has.
+ */
+export function offeredName(suggested: string, chatNames: readonly string[], taken: readonly string[]): { name: string; note?: string } {
+  const has = (list: readonly string[], n: string) => lowered(list).includes(n.trim().toLowerCase());
+  if (!suggested || has(chatNames, suggested)) return { name: suggested };
+  const free = chatNames.find((n) => !has(taken, n));
+  const add = `To use ${suggested}, list it in the game's chat configuration (on SWG Source [ChatServer] agentChatName) and in this service's chatNames.`;
+  if (free) return { name: free, note: `${suggested} is not among the names chatNames says the game hands over (${chatNames.join(", ")}), so ${free} is offered. ${add}` };
+  return { name: suggested, note: `${suggested} is not among the names chatNames says the game hands over${chatNames.length ? ` (${chatNames.join(", ")})` : ""}: a tell to it may never arrive. ${add}` };
+}
+
 /** What a tell to a Game Master name may start (#326). */
 export const STARTS = ["stories", "words"] as const;
 export type Starts = (typeof STARTS)[number];

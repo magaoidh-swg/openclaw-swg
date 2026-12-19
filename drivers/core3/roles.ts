@@ -80,7 +80,7 @@ export const STAFF: Role = {
   tools: ["guide", "approval", "status", "find", "read", "journal", "inspect", "player", "grant", "spawn"],
   reads: "data",
   limits: [
-    within("It changes the character of the member of the team who asked in game; another character only where the Rules let the team touch another player."),
+    within("It changes only the character of the member of the team who asked in game, whatever the Rules say of another player."),
     never("A call the Rules refuse, or one that names nobody, is refused, not kept for approval. Outside a turn a tell of the team started it changes nothing."),
     within("A player is warped on the planet they are on or to another one the server has loaded (asked of the server first, so a server that cannot moves nobody), or revived. Creatures are spawned around the one who asked, outdoors, and cleared with spawn action=clear."),
     never("A player is never killed, frozen or stripped of anything."),
@@ -91,7 +91,7 @@ export const STAFF: Role = {
   // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
   policy: "risky",
   acts: "asker",
-  actsText: "The one who asked, in game; another player only as the Rules allow. Anyone can be read.",
+  actsText: "Only the one who asked, in game, and only for themselves, whatever the Rules say of another player. Anyone can be read.",
   inside: true,
   forStaff: true,
   prompt: [
@@ -141,16 +141,19 @@ const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = { player: "characters", 
  */
 export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   guide: "read",
-  approval: "read",
+  approval: { arg: "action", values: { read: "read", list: "read" } },
   status: "read",
   find: "read",
   read: "read",
   journal: "read",
   inspect: "read",
   player: { arg: "action", values: { warp: "request", revive: "request" } },
-  grant: "request",
+  grant: { arg: "kind", values: { credits: "request", item: "request" } },
   spawn: { arg: "action", values: { list: "read", place: "request", clear: "request" } },
 };
+
+/** The enum arguments of the Game master's tools that are a value of the call, not what it does: none (`classGaps`). */
+export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {};
 
 /** The modes of this driver. Its roles have no rule beyond those every driver's modes share. */
 export const BOOK: RoleBook = {

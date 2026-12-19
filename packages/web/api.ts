@@ -225,6 +225,8 @@ export interface WebTool {
 export interface WebMode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): this application's runner answers a name bound to it. */
+  inGame?: boolean;
   summary: string;
   /** Who it is for, and what for. */
   purpose: string;
@@ -1618,7 +1620,14 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      const saved = await store.tellNames();
+      // which names the game hands over (#510): the service cannot read the game's chat configuration, only see a tell come
+      const heard: Record<string, string> = {};
+      for (const n of saved) {
+        const last = (await store.tells({ name: n.name, limit: 1 }))[0];
+        if (last) heard[n.name.toLowerCase()] = last.ts;
+      }
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], heard, modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: saved });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");

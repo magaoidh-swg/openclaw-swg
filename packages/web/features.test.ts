@@ -2,7 +2,7 @@
 // (apps/web/src/lib/features.ts, apps/web/src/lib/nav.ts): one application, the pages of this server.
 import { describe, expect, it } from "vitest";
 import { FEATURES as SHOWN, FEATURE_WORDS, has, missingText, navFor, needOf, TOOL_GROUPS, toolGroup } from "../../apps/web/src/lib/features.ts";
-import { movedTo, NAV, RECORDS } from "../../apps/web/src/lib/nav.ts";
+import { NAV, RECORDS } from "../../apps/web/src/lib/nav.ts";
 import { createDockerClient } from "../docker-engine/docker.ts";
 import * as core3 from "../../drivers/core3/tools.ts";
 import * as source from "../../drivers/swg-source/tools.ts";
@@ -123,17 +123,6 @@ describe("the navigation after #329", () => {
     for (const gone of ["Modes", "Team", "Names", "Prompts", "Memory", "Tools", "Now"]) expect(labels).not.toContain(gone);
     // the agents' page is called Agents, at /agents (#425)
     expect(NAV.find((g) => g.group === "Team")?.items.map((i) => [i.label, i.to])).toEqual([["In-game agents", "/agents"], ["External agents", "/agents/external"], ["Rules", "/rules"]]);
-  });
-
-  it("opens every old address at its new place", () => {
-    expect(movedTo("/records", "")).toBe("/activity");
-    expect(movedTo("/memory", "")).toBe("/agents");
-    expect(movedTo("/prompts", "")).toBe("/agents");
-    expect(movedTo("/prompts", "#name-holocron")).toBe("/agents#name-holocron");
-    expect(movedTo("/prompts", "#story")).toBe("/agents/external#author");
-    expect(movedTo("/prompts", "#review")).toBe("/feedback");
-    expect(movedTo("/team", "#support")).toBe("/agents#support");
-    expect(movedTo("/agents", "")).toBeUndefined();
   });
 });
 

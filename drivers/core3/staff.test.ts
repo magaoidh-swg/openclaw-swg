@@ -8,14 +8,15 @@ import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { offeredNow, runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
 import { policyNow, roleContext, saveMode } from "../../packages/core/modes.ts";
-import { classOf, insideModes, limitProblems, limitsText } from "../../packages/core/roles.ts";
+import { saveRuleset } from "../../packages/core/ruleset-now.ts";
+import { classGaps, insideModes, limitProblems, limitsText } from "../../packages/core/roles.ts";
 import { groupOf, mustStay, switchedOffRefusal } from "../../packages/core/agent-tools.ts";
 import { narrowed } from "../../packages/core/agent-tools-now.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
 import { UNASKED } from "./held.ts";
-import { BOOK, changesSomething, CLASSES, DEVELOPER, MODES, roleOptions, STAFF } from "./roles.ts";
+import { BOOK, changesSomething, CLASSES, DEVELOPER, MODES, PARAMETERS, roleOptions, STAFF } from "./roles.ts";
 import { manualClock, type SwgSettings } from "./server.ts";
 import { ring, staffEvent } from "./staff.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
@@ -43,9 +44,12 @@ async function boot(prepare: (g: MadeUpCore3) => void = () => undefined, more: R
   const settings: SwgSettings = { ...resolveSettings({ ...TEST_CONFIG, protectedCharacters: ["Owner"], ruleset: "custom", rules: AS_BEFORE, ...more }), socketPath: engine.socketPath, requestTimeoutMs: 5_000, luaWaitMs: 50, pollIntervalMs: 10 };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: settings.requestTimeoutMs });
   const plain: McpOptions = { name: "core3", version: "test", instructions: "", role: "developer", tools: [...createTools(settings, docker, manualClock("2026-12-11T00:00:00.000Z")), withDocs(guideTool("guide", GUIDES))] };
-  const { options, approvals } = withModeApprovals(BOOK, plain, settings);
-  // the roles' context as main.ts gives it: the test list and the ruleset as they stand
-  const staff = roleOptions(options, STAFF, roleContext(settings));
+  // the roles' context as main.ts gives it: the test list and the ruleset as they stand, and who is on the team (the
+  // admin level the game reports; this game takes tells from its staff only, so every one who asks is, unless a test says)
+  const admins = (more.admins as string[] | undefined) ?? ["ann", "bob", "owner"];
+  const context = { ...roleContext(settings), team: async (player: string) => admins.includes(player) };
+  const { options, approvals } = withModeApprovals(BOOK, plain, settings, { context });
+  const staff = roleOptions(options, STAFF, context);
   const store = () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
   let n = 0;
   /** A call in a turn of the runner that `asker` started: the service says who asked, never the model. */
@@ -73,7 +77,7 @@ describe("the Core3 modes", () => {
     expect(kinds["A player is never killed, frozen or stripped of anything."]).toBe("refusal");
     expect(kinds["It reads the server's scripts and documents, not its configuration."]).toBe("bound");
     // an agent is told every one, in the role's order
-    expect(limitsText(STAFF).startsWith("It changes the character of the member of the team who asked in game; another character only where the Rules let the team touch another player.")).toBe(true);
+    expect(limitsText(STAFF).startsWith("It changes only the character of the member of the team who asked in game, whatever the Rules say of another player.")).toBe(true);
   });
 
   it("a tool switched off for the Game Master (#427) is held by the same code as on SWG Source: off its list, refused in a turn, and every tool has a heading", async () => {
@@ -132,7 +136,7 @@ describe("the staff mode in a turn", () => {
   it("refuses a change for anyone but the asker, and anything from outside a turn, before the game is asked", async () => {
     const { game, staff, inTurn } = await boot();
     const other = await inTurn("ann", "grant", { kind: "credits", player: "Bob", amount: 100 });
-    expect(other.text).toMatch(/acts on ann only: grant for bob touches another player, and the rule "What a player may ask that touches another player" \(Nobody\) of this server's ruleset \([A-Za-z]+\) lets nobody ask for it\. It is refused, and not kept for approval/);
+    expect(other.text).toBe("error: this turn was started by ann, and the staff role acts on ann only: grant for bob is refused, whatever the Rules say of another player, and not kept for approval");
     const outside = await runTool(staff, "spawn", { action: "place", player: "Ann", template: "rancor" }, { id: "x", client: "someone" });
     expect(outside.text).toMatch(/acts only for the member of the team who asked in game/);
     const nobody = await inTurn("ann", "player", { action: "revive" });
@@ -146,22 +150,21 @@ describe("the staff mode in a turn", () => {
     expect(unasked.isError).toBe(true);
   });
 
-  it("gives every tool and action of the Game Master a class (#510): every change it makes is a request", () => {
+  it("gives every tool and every variant of what it does of the Game Master a class (#510): every change it makes is a request", () => {
     const tools = createTools(resolveSettings(TEST_CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 }));
-    const missing: string[] = [];
-    for (const name of STAFF.tools as readonly string[]) {
-      if (!(name in CLASSES)) {
-        missing.push(name);
-        continue;
-      }
-      const props = (tools.find((t) => t.name === name)?.parameters as { properties?: Record<string, { enum?: string[] }> } | undefined)?.properties ?? {};
-      for (const args of props.action?.enum ? props.action.enum.map((action) => ({ action })) : [{}]) {
-        const kind = classOf(BOOK, name, args);
-        if (kind === undefined) missing.push(`${name} ${JSON.stringify(args)}`);
-        else expect(kind, `${name} ${JSON.stringify(args)}`).toBe(changesSomething(name, args) ? "request" : "read");
-      }
-    }
+    const names = STAFF.tools as readonly string[];
+    const { missing, wrong } = classGaps(BOOK, tools, names, PARAMETERS);
     expect(missing).toEqual([]);
+    expect(wrong).toEqual([]);
+    for (const name of names) {
+      const spec = CLASSES[name];
+      const kinds = typeof spec === "object" ? Object.values(spec.values) : [spec];
+      for (const kind of kinds) expect(["read", "request"], name).toContain(kind);
+    }
+    expect((CLASSES.grant as { arg: string }).arg).toBe("kind");
+    // a new kind of grant, with no class, fails
+    const grown = tools.map((t) => (t.name === "grant" ? { ...t, parameters: { ...t.parameters, properties: { ...(t.parameters as { properties: Record<string, { enum?: string[] }> }).properties, kind: { type: "string", enum: ["credits", "item", "skill"] } } } } : t));
+    expect(classGaps(BOOK, grown, names, PARAMETERS).missing).toEqual(["grant kind=skill: no class"]);
   });
 
   it("parks credits over the cap for a person, and runs them once approved", async () => {
@@ -193,8 +196,43 @@ describe("the staff mode in a turn", () => {
     // Custom: gifts when asked never, the rest as before
     const custom = await boot(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, askedGifts: "never" } });
     expect((await custom.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 100 })).text).toContain("(Custom) gives nothing because it was asked");
-    // a move is no gift: it is held by nothing of this
-    expect((await official.inTurn("ann", "player", { action: "revive", player: "Ann" })).text).not.toContain("ruleset");
+    // a move is no gift, but under Official nobody asks for themselves: a tell queued before the switch is refused when
+    // its call is made, whatever routed it (#510)
+    expect((await official.inTurn("ann", "player", { action: "revive", player: "Ann" })).text).toContain('the rule "What a player may ask for themselves" (Nobody) of this server\'s ruleset (Official) lets nobody ask for it');
+    expect((await relaxed.inTurn("ann", "player", { action: "revive", player: "Ann" })).text).not.toMatch(/^error/);
+  });
+
+  it("checks who may ask for themselves when a call runs: a parked call approved after the rule was tightened is refused (#510)", async () => {
+    const { game, inTurn, approvals, store, settings } = await boot(undefined, { ruleset: "relaxed" });
+    const r = await inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 20_000 });
+    const id = Number(/waiting for approval (\d+)/.exec(r.text)?.[1]);
+    expect(id).toBeGreaterThan(0);
+    // a person sets the server to Official before anyone approves it
+    await saveRuleset(settings, { ruleset: "official" }, "operator", "2026-12-11T00:01:00.000Z");
+    const a = await approvals.approve(id, "operator");
+    expect(a.state).not.toBe("done");
+    expect(game.online.get("Ann")!.cash).toBe(500);
+    expect(game.console).toEqual([]);
+    // Bob, no admin, under Relaxed (the team asks for themselves): refused when his call is made
+    const team = await boot(undefined, { ruleset: "relaxed", admins: ["ann"] });
+    expect((await team.inTurn("bob", "player", { action: "revive", player: "Bob" })).text).toMatch(/lets the team alone ask for it, and bob is not on the team/);
+  });
+
+  it("acts on the one who asked only, even where a Custom ruleset lets the team touch another player (#510)", async () => {
+    const { game, inTurn } = await boot(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, forSelf: "everyone", forOthers: "everyone" } });
+    for (const [tool, args] of [
+      ["grant", { kind: "credits", player: "Bob", amount: 100 }],
+      ["player", { action: "revive", player: "Bob" }],
+      ["spawn", { action: "place", player: "Bob", template: "rancor" }],
+    ] as const) {
+      const r = await inTurn("ann", tool, args);
+      expect(r.isError, tool).toBe(true);
+      expect(r.text, tool).toBe(`error: this turn was started by ann, and the staff role acts on ann only: ${tool} for bob is refused, whatever the Rules say of another player, and not kept for approval`);
+    }
+    expect(game.console).toEqual([]);
+    expect(game.online.get("Bob")!.cash).toBe(0);
+    // her own is made
+    expect((await inTurn("ann", "player", { action: "revive", player: "Ann" })).text).not.toMatch(/^error/);
   });
 
   it("holds a grant above the cap for a person, and under Developer (reward caps and budgets off) gives it; a protected character waits under both (#426)", async () => {

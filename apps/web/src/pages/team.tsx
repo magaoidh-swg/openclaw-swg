@@ -2,12 +2,11 @@
 // (Support, the Game Master), and External agents, a tab for each that works outside the game (the Writer),
 // one agent shown at a time. Its header has the switch that turns it on or
 // off; under it, short sections: its names in game, what it may do, its limits, its model, and its
-// prompts and lessons. The address's hash opens a tab (/agents#support) or a name's row
-// (/agents#name-holocron); /team, the Modes page and the Names page open it at the same place, and
-// /agents#author the External agents page. The Tester and Developer keys are on Connect a coding agent;
-// the reviewer's switch beside Review feedback.
+// prompts and lessons. The address's hash opens a tab (/agents#support, /agents/external#author) or a
+// name's row (/agents#name-holocron). The Tester and Developer keys are on Connect a coding agent; the
+// reviewer's switch beside Review feedback.
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Autonomy, Marks, Part, Policy } from "@/components/agent-parts";
 import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
@@ -28,9 +27,9 @@ import { LESSON_LIMITS, isNames, nameScope, SCOPES, scopeLine, toolOf } from "@/
 import { useLoad } from "@/lib/live";
 import { toolLabel } from "@/lib/modes";
 import { agentToolsLink, toolsCount } from "@/lib/agent-tools";
-import { waitingNamesText } from "@/lib/names";
+import { forwardedLine, FORWARDING_UNKNOWN, waitingNamesText } from "@/lib/names";
 import type { RulesView } from "@/lib/rules";
-import { AGENTS_PAGE, agentElsewhere, EXTERNAL_PAGE, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentGroup, type AgentModel } from "@/lib/team";
+import { AGENTS_PAGE, EXTERNAL_PAGE, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentGroup, type AgentModel } from "@/lib/team";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
 import { LessonList } from "@/pages/memory";
@@ -507,7 +506,12 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
         <OnOff agent={agent} title={title} shared={shared} />
       </header>
       {inside ? (
-        <Group title="Names in game" aside={chatNames.length ? <span>The game&apos;s chat server delivers tells for: {chatNames.join(", ")}</span> : undefined}>
+        <Group title="Names in game" aside={chatNames.length ? <span>chatNames says the game hands over: {chatNames.join(", ")}</span> : undefined}>
+          {names.length ? (
+            <p className="text-sm" data-forwarded>
+              Which of its names the game hands over: {forwardedLine(names.map((n) => n.name), chatNames, shared.names?.heard)} <span className="text-muted-foreground">{FORWARDING_UNKNOWN}</span>
+            </p>
+          ) : null}
           <Names role={role} title={title} mode={mode} {...(model ? { model } : {})} shared={shared} />
         </Group>
       ) : names.length && shared.names ? (
@@ -710,10 +714,7 @@ export function AgentsPage({ group = "in-game" }: { group?: AgentGroup }) {
   useEffect(() => setSavedModes(undefined), [modes.data]);
   // a name's row is drawn once its agent's tab is the open one, which needs the names
   useScrollToHash(Boolean(agents.data && names.data !== undefined));
-  // /agents#qa, #developer and #reviewer were cards of the page with every agent on it: their settings are elsewhere
-  const elsewhere = agentElsewhere(hash, group);
   const words = PAGES[group];
-  if (elsewhere) return <Navigate to={elsewhere} replace />;
   const reload = () => {
     agents.reload();
     names.reload();

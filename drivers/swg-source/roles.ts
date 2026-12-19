@@ -170,7 +170,7 @@ export const ROLES: readonly Role[] = [
     limits: [
       within("What it does for whom is the server's Rules, checked on every call of a turn a player started: what a player may ask for themselves, what touches another player, and what touches everyone. A call the Rules refuse is answered with the rule, and nothing waits for approval."),
       never("A request (a gift, a move, a heal, creatures spawned, a badge, a quest granted or cleared) is made only in a turn a player's tell started, or an answer or a decision that continues one: never in a turn the game started, never from outside a turn, and never with no character named."),
-      within("A scene or a prop beside a character is story work inside a story this server runs for them (a story of the lore, story action=start) and in a turn the game started; in a player's turn anywhere else it is a request, held like spawn."),
+      within("A scene or a prop beside a character is story work in a turn the game started; in a turn a player asked it is a request, held like spawn, whatever story it names. A story of the lore started with story action=start stages its own steps."),
       within("A quest granted or completed, a badge or a collection slot given, and a quest written with a reward are gifts: where the Rules give nothing because it was asked, none is made in a player's turn."),
       within("A player is moved, healed, revived, cleared of buffs or given a waypoint. Creatures are spawned around a character."),
       never("A player is never killed, frozen, made invulnerable or stripped of skills."),
@@ -377,8 +377,12 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
  */
 export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   // reads, and the service's own records
-  guide: "read", approval: "read", online: "read", situation: "read", inspect: "read", catalog: "read", find: "read", read: "read", history: "read",
-  events: "read", journal: "read", inventory: "read", scene_events: "read", lore: "read", notes: "read", resources: "read", ticket: "read", logs: "read",
+  guide: "read", online: "read", situation: "read", inspect: "read", catalog: "read", find: "read", read: "read", history: "read",
+  events: "read", journal: "read", inventory: "read", scene_events: "read", lore: "read", logs: "read",
+  approval: { arg: "action", values: { read: "read", list: "read" } },
+  notes: { arg: "action", values: { read: "read", add: "read", remove: "read" } },
+  resources: { arg: "action", values: { report: "read", type: "read", changes: "read", refresh: "read", density: "read", richest: "read" } },
+  ticket: { arg: "action", values: { open: "read", verify: "read", plan: "read", act: "read", ask: "read", confirm: "read", close: "read", read: "read", list: "read" } },
   // everyone: a headline, the login message, an arc, a world change
   news: { arg: "action", values: { read: "read", login_read: "read", add: "world", remove: "world", login_set: "world", login_clear: "world" }, absent: "read" },
   arc: {
@@ -393,11 +397,15 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
     values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "read", archive: "read", start: "story", restage: "story", rehearse: "request", rehearsal: "request" },
   },
   chronicle: { arg: "action", values: { status: "read", create: "story", advance: "story", abandon: "story" } },
-  narrate: "story",
+  narrate: { arg: "how", values: { message: "story", box: "story", comm: "story", mail: "story" } },
   ask: { arg: "action", values: { open: "story", answer: "read", list: "read" }, absent: "story" },
   // directs an actor a scene placed (which was held when it was placed); a target other than the asker is another player
-  actor: "story",
-  // creatures or objects beside a character: story work inside a story this server runs for them, a request elsewhere
+  actor: {
+    arg: "do",
+    values: { say: "story", emote: "story", mood: "story", name: "story", move: "story", follow: "story", stay: "story", face: "story", attack: "story", calm: "story", flee: "story", react: "story", leave: "story" },
+  },
+  // creatures or objects beside a character: story work in a turn the game started; a request in one a player asked
+  // (whatever story it names) and outside a turn (`asCalled` in packages/core/roles.ts)
   scene: "staged",
   prop: "staged",
   // a player's requests for a character
@@ -408,7 +416,7 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
       heal: "request", revive: "request", warp: "request", clearbuffs: "request", revoke_skills: "request", kill: "request", freeze: "request", unfreeze: "request", invulnerable: "request", vulnerable: "request",
     },
   },
-  grant: "request",
+  grant: { arg: "kind", values: { static_item: "request", template: "request", credits: "request", skill: "request", xp: "request", buff: "request", badge: "request", frog: "request" } },
   spawn: "request",
   collection: { arg: "action", values: { status: "read", slot: "read", add: "request" } },
   badge: { arg: "action", values: { has: "read", grant: "request", revoke: "request" } },
@@ -417,6 +425,28 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   lots: (args) => (args.delta === undefined || args.delta === null ? "read" : "request"),
   // a tell reaches the character it names, who is someone else than the asker
   tell: "others",
+};
+
+/**
+ * The enum arguments of an in-game tool that are a value of the call, not what it does (#510): its class does not depend
+ * on them. Every other enum argument of such a tool is what its class is read from, and `CLASSES` names each of its
+ * values: roles.test.ts fails for a new one (`classGaps`).
+ */
+export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
+  logs: ["source"],
+  catalog: ["kind"],
+  lore: ["kind", "planet"],
+  guide: ["topic"],
+  quest: ["state"],
+  faction: ["faction", "status"],
+  player: ["planet", "color"],
+  story: ["move", "result", "status"],
+  world: ["kind", "side", "weather"],
+  scene: ["toughness"],
+  // what an actor does when a player comes near or attacks: still the actor's, held by whom it names
+  actor: ["when", "then"],
+  ask: ["kind"],
+  ticket: ["closed_as", "status"],
 };
 
 /** Does a chronicle's create promise a reward, its own or a quest's that follows it? */

@@ -1821,13 +1821,22 @@ names its character (`asker`) and says whether a player asked for it (`asked`):
 | A call with a key outside a turn: the web application, an external agent | None | No |
 
 `asked` is kept on the turn (column `turn.asked`), so a decision taken after a restart continues the
-turn the same way. Every call made with the token goes through `refusal` (`packages/core/roles.ts`)
+turn the same way, and an answer in a window reads it back from the store with the turn that opened the
+window (`storeLookups` in `drivers/swg-source/wake.ts`): an answer to a window a tell's turn opened may make
+that player's request, one to a window a game-started turn opened may not. Everything that asks whether a
+player asked reads this stored `asked`, never the token's character alone: Support's plan runs with nobody
+asked (its autonomy, `planAlone`) only when the turn it is written in was asked, and the ticket is that
+character's. Every call made with the token goes through `refusal` (`packages/core/roles.ts`)
 before the approval policy and before the tool.
 
 **Every call has a class.** One table in each driver, `CLASSES` (`drivers/swg-source/roles.ts`,
-`drivers/core3/roles.ts`), gives every tool and every action of a tool one class (`CallClass`), read
-by `classOf`. A test fails for a tool or an action of an in-game role that has none, and for a call
-classed `read` that changes something. A call whose class cannot be read is taken for a request.
+`drivers/core3/roles.ts`), gives every tool and every variant of what it does one class (`CallClass`), read
+by `classOf`: a tool's discriminator is the enum argument its class is read from (`action`, an actor's `do`,
+`narrate`'s `how`, `grant`'s `kind`), and every value of it is named. Every other enum argument of an in-game
+tool is listed in the driver's `PARAMETERS` as a value of the call (a planet, a colour, what to look up). Each
+driver's test runs `classGaps` over the tools as they are: it fails for a tool with no class, an enum argument
+that is in neither table, a value of a discriminator with no class (a new kind of grant, a new thing an actor
+does), and a call classed `read` that changes something. A call whose class cannot be read is taken for a request.
 
 | Class | What it is | Held by |
 |---|---|---|
@@ -1836,16 +1845,19 @@ classed `read` that changes something. A call whose class cannot be read is take
 | `others` | A call that reaches another character by what it is (`tell`) | `forOthers` |
 | `world` | A change for every player: an arc, a world change, a headline, the login message | `forWorld` |
 | `story` | The Game master's storytelling: a story of the lore started or restaged, a quest it writes, a waypoint, words, a window, an actor directed | Who it names |
-| `staged` | Something put beside a character: `scene`, `prop` | Story work inside a story this server runs for that character; elsewhere a request |
+| `staged` | Something a model puts beside a character: `scene`, `prop` | Story work in a turn the game started; in a turn a player asked, and outside a turn, a request |
 
-A **staged** call is story work when the turn was not asked (the game started it, and it acts on its
-own character only), or when its `story` names a playable story the service runs for that character
-now (its run record is `running` for the same player, read through `storyRunning`; a phase of an
-approved arc runs its stories this way). The agent's own notebook (`story action=open`) is no story
-the server runs. Anywhere else, in a turn a player asked, it is a request: held by `forSelf`, and the
-refusal says that `story action=start` starts one of the lore. `actor` directs an actor that a scene
-placed, which was held when it was placed: it is story work, and a target other than the asker is
-another player. On Core3 every change the Game master can make is a request.
+A **staged** call is resolved by the turn before anything else holds it (`asCalled`): story work only
+when the turn was not asked (the game started it for the story or the scene that woke it, and it acts on
+its own character only). In a turn a player asked it is always a request, held by `forSelf`, whatever
+`story` it names: a model can name any story, the agent's own notebook or a story of the lore it started
+in the same turn, so naming one proves nothing. With a key outside a turn it is refused as a request is.
+The one exemption is the story runner's own staging of an approved step (`drivers/swg-source/storyrun.ts`,
+through `asService` in `gm.ts`): that is the service doing what a person approved, not a model's call, and
+it goes through no role at all. The refusal says that `story action=start` starts one of the lore, whose
+own steps stage what it needs. `actor` directs an actor that a scene placed, which was held when it was
+placed: it is story work, and a target other than the asker is another player. On Core3 every change the
+Game master can make is a request.
 
 **Gifts.** A quest granted or completed, a badge given, a collection's slot, and the rewards of a
 quest the Game master writes (`chronicle action=create` with `rewards` or `then`) are gifts, as a
@@ -1869,6 +1881,13 @@ request is refused ("nobody asked, so it is refused, and not kept for approval")
 outside a turn makes none, whatever the key. A ticket's approved plan (Support) is a person's yes: it
 is held to `forOthers` and `forWorld`, not to `forSelf`.
 
+`forSelf` is checked on every call when it runs, for every role that makes requests, Core3's Game master
+(`forStaff`) too: its tells are routed by the same switch, but a turn queued before a person tightened the
+rule, or a call parked before it and approved after, is held to the rule as it is when the call is made.
+**Core3's Game master acts on the one who asked only** (`acts: "asker"`), whatever `forOthers` says: a
+Custom ruleset that lets the team touch another player opens that to SWG-Source's Game master, never to
+Core3's, which does what the team asks for themselves.
+
 ```mermaid
 flowchart TD
     turnCall["A call in a turn<br/>(the token names its character)"] --> cls["Its class<br/>(CLASSES in the driver)"]
@@ -1886,7 +1905,7 @@ flowchart TD
     world -- yes --> fw{"forWorld"}
     fw -- "allows the asker" --> req
     fw -- "refuses" --> refW["Refused: the rule named"]
-    world -- no --> req{"A request, or staged<br/>outside a running story?"}
+    world -- no --> req{"A request?<br/>(staged is one here)"}
     req -- no --> policy["The approval policy<br/>then the tool"]
     req -- yes --> fs{"forSelf"}
     fs -- "allows the asker" --> policy
@@ -1932,7 +1951,12 @@ A restart after the migration changes nothing: every decision is read from the s
 **What the Agents pages show.** The menu's Team group has **In-game agents** (`/agents`: Support and
 the Game master, each with the names players reach it by, "Players reach it in game by /tell gm") and
 **External agents** (`/agents/external`: the Writer, with where it is reached, and a line to Connect a
-coding agent). `/agents#author` opens the External agents page. The Game master's card lists its part
+coding agent). Which page an agent is on is the service's word (`inGame` on `/api/agents` and
+`/api/modes`), and no old address or anchor is redirected. Each in-game agent's names say which of them
+the game hands over: the service cannot read the game's chat configuration (`[ChatServer] agentChatName`),
+so it says, for each name, whether a tell for it has come (the game hands it over), whether the setting
+`chatNames` lists it, or neither; the Setup page offers `gm` and `support` only when `chatNames` lists
+them, else a name it lists, and says why. The Game master's card lists its part
 of the Rules: the three switches, gifts, the admin level and rehearsals.
 
 ### Who may use a name

@@ -135,26 +135,3 @@ export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => b
   if (item.to === "/rules") return "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom) and each switch.";
   return item.about;
 }
-
-/** The address of the Agents page (`AGENTS_PAGE` in team.ts; this file imports nothing of the application's but types). */
-const AGENTS = "/agents";
-
-/**
- * Where an old address opens now (#329, #425): a page that became a part of another, or that has another address.
- * Undefined for every other address.
- */
-export function movedTo(path: string, hash: string): string | undefined {
-  const anchor = decodeURIComponent(hash.replace(/^#/, ""));
-  if (path === "/records") return "/activity";
-  // the Agents page was at /team: the same agent, the same name
-  if (path === "/team") return `${AGENTS}${hash && hash !== "#" ? (hash.startsWith("#") ? hash : `#${hash}`) : ""}`;
-  if (path === "/memory") return AGENTS;
-  if (path === "/prompts") {
-    // a name's prompt card was #name-<name>; a Studio job's was #<job>
-    if (anchor.startsWith("name-")) return `${AGENTS}#${anchor}`;
-    if (anchor === "review") return "/feedback";
-    if (["chat", "story", "arc"].includes(anchor)) return `${AGENTS}/external#author`;
-    return AGENTS;
-  }
-  return undefined;
-}

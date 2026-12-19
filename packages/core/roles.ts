@@ -167,12 +167,6 @@ export interface RoleContext {
    * cannot say, and the character is then not taken for one. Unset: nobody is, but those a name for the team let in.
    */
   team?(player: string, signal?: AbortSignal): Promise<boolean | undefined> | boolean | undefined;
-  /**
-   * Is this story one the service runs for this character now (#510): a story of the lore started for them (`story
-   * action=start`, or an arc's phase's story), still running? A scene or a prop placed inside one is story work; one
-   * placed anywhere else in a turn a player asked is a request. Unset: no story is, and every such call is a request.
-   */
-  storyRunning?(story: string, player: string, signal?: AbortSignal): Promise<boolean> | boolean;
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
@@ -223,15 +217,28 @@ export interface RoleBook {
  * - `world`: changes the world for every player (an arc, a world change, a headline, the login message): `forWorld`.
  * - `story`: the game master's own storytelling for the character it names (a quest it writes, words, a window, a
  *   waypoint, a story of the lore started, an actor of a scene directed). Held by who it names, not by `forSelf`.
- * - `staged`: creatures or objects put beside a character (a scene, a prop). Story work inside a story the service
- *   runs for that character (`RoleContext.storyRunning`, the call's `story`), and in a turn the game started; in a
- *   turn a player asked, anywhere else, a request under the same switch as spawn.
+ * - `staged`: creatures or objects put beside a character (a scene, a prop) by a model's call. Story work in a turn the
+ *   game started (it acts on its own character, for the story or scene that woke it); in a turn a player asked, and
+ *   with a key outside a turn, a request under the same switch as spawn, whatever story it names (`asCalled`). The
+ *   story runner's own staging of an approved step is the service's (`asService`), not a model's call, and is no call
+ *   of a role at all.
  */
 export type CallClass = "read" | "request" | "others" | "world" | "story" | "staged";
 export const CALL_CLASSES: readonly CallClass[] = ["read", "request", "others", "world", "story", "staged"];
 
 /** A tool's class: one for every call, one for each value of an argument (its action), or one read from its arguments. */
 export type ClassSpec = CallClass | { arg: string; values: Readonly<Record<string, CallClass>>; absent?: CallClass } | ((args: Record<string, unknown>) => CallClass);
+
+/**
+ * What a call is for who may ask (#510): its class in the driver's table, a changing call with none a request, and a
+ * `staged` call resolved by the turn it is made in. Story work only in a turn the game started; in a turn a player
+ * asked, and outside a turn, a request: a model names any story it likes, so naming one proves nothing.
+ */
+export function asCalled(book: Pick<RoleBook, "classes">, tool: string, args: Record<string, unknown>, of: TurnOf | undefined): Exclude<CallClass, "staged"> {
+  const kind = classOf(book, tool, args) ?? "request";
+  if (kind !== "staged") return kind;
+  return of !== undefined && !of.asked ? "story" : "request";
+}
 
 /** A call's class in a driver's table; undefined when the tool, or the value of its action, has none. */
 export function classOf(book: Pick<RoleBook, "classes">, tool: string, args: Record<string, unknown>): CallClass | undefined {
@@ -242,6 +249,59 @@ export function classOf(book: Pick<RoleBook, "classes">, tool: string, args: Rec
   const v = args[spec.arg];
   if (v === undefined || v === null || v === "") return spec.absent;
   return typeof v === "string" ? spec.values[v] : undefined;
+}
+
+/**
+ * What is missing from a driver's class table for these tools (#510), for each driver's test: a tool with no class; an
+ * enum argument that is neither the one its class reads (its discriminator, whose every value the table names) nor one
+ * the driver lists as a value of the call (`parameters`: a planet, a colour, a kind of thing to look up); a value of the
+ * discriminator with no class, or one the tool does not have any more; and a call classed `read` that changes something,
+ * or one that changes nothing classed otherwise (`samples`: more calls to try, for a class read from the arguments). A
+ * new variant of what a tool does fails here until a person gives it a class.
+ */
+export function classGaps(
+  book: Pick<RoleBook, "classes" | "changes">,
+  tools: readonly Pick<ToolDefinition, "name" | "parameters">[],
+  names: readonly string[],
+  parameters: Readonly<Record<string, readonly string[]>> = {},
+  samples: Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>> = {},
+): { missing: string[]; wrong: string[] } {
+  const missing: string[] = [];
+  const wrong: string[] = [];
+  for (const name of new Set(names)) {
+    const spec = book.classes?.[name];
+    if (spec === undefined) {
+      missing.push(`${name}: no class`);
+      continue;
+    }
+    const props = ((tools.find((t) => t.name === name)?.parameters as { properties?: Record<string, { enum?: unknown[] }> } | undefined)?.properties ?? {}) as Record<string, { enum?: unknown[] }>;
+    const enums = Object.entries(props).filter(([, v]) => Array.isArray(v.enum)) as Array<[string, { enum: unknown[] }]>;
+    const by = typeof spec === "object" ? spec : undefined;
+    for (const [arg, def] of enums) {
+      if (parameters[name]?.includes(arg)) continue;
+      if (by?.arg !== arg) {
+        missing.push(`${name}: its argument ${arg} (${def.enum.join(", ")}) is neither what its class is read from nor a value of the call`);
+        continue;
+      }
+      for (const v of def.enum) if (typeof v !== "string" || !(v in by.values)) missing.push(`${name} ${arg}=${String(v)}: no class`);
+    }
+    if (by) {
+      const has = props[by.arg]?.enum;
+      if (!has) missing.push(`${name}: its class is read from ${by.arg}, which has no list of values`);
+      else for (const v of Object.keys(by.values)) if (!has.includes(v)) wrong.push(`${name} ${by.arg}=${v} is classed, and the tool has no such value`);
+    }
+    // each value of the discriminator that has a class (one with none is said above)
+    const classed = by ? (props[by.arg]?.enum ?? []).filter((v): v is string => typeof v === "string" && v in by.values) : [];
+    const calls: Array<Record<string, unknown>> = [{}, ...classed.map((v) => ({ [by!.arg]: v })), ...(samples[name] ?? [])];
+    for (const args of calls) {
+      const kind = classOf(book, name, args);
+      // a discriminator that is required has no class for no value: the tool refuses that call itself
+      if (kind === undefined && by && args[by.arg] === undefined) continue;
+      if (kind === undefined || !CALL_CLASSES.includes(kind)) missing.push(`${name} ${JSON.stringify(args)}: no class`);
+      else if ((kind === "read") === book.changes(name, args)) wrong.push(`${name} ${JSON.stringify(args)} is ${kind}`);
+    }
+  }
+  return { missing, wrong };
 }
 
 /**
@@ -377,10 +437,14 @@ export async function refusal(
   if (role.changes === "ticket" && !planned && tool !== "ticket" && !role.free?.includes(tool) && changes) {
     return `the ${role.name} role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval. Open a ticket (ticket action=open), verify by reading, and write this call into the plan (action=plan); when a person has approved the plan, ticket action=act makes it`;
   }
-  // A role for the one who asks: nothing from outside a turn a player's tell started, and a change names the asker.
+  // A role for the one who asks (Core3's Game master): nothing from outside a turn a player's tell started, a change names
+  // the asker, and nobody else, whatever the Rules say of another player (#510): it does what the team asks for themselves.
   if (role.acts === "asker" && changes) {
     if (of === undefined || !of.asked) return `the ${role.name} role acts only for the member of the team who asked in game, in a turn their tell started: this call came from outside one, and nothing was done`;
-    if (!playersNamed(args).length) return `the ${role.name} role acts on ${of.asker}, who asked, and this call names no character: give ${of.asker} as the player`;
+    const named = playersNamed(args);
+    if (!named.length) return `the ${role.name} role acts on ${of.asker}, who asked, and this call names no character: give ${of.asker} as the player`;
+    const others = named.filter((n) => n !== of.asker);
+    if (others.length) return `this turn was started by ${of.asker}, and the ${role.name} role acts on ${of.asker} only: ${tool} for ${others.join(", ")} is refused, whatever the Rules say of another player, and not kept for approval`;
   }
   // A call made in a turn of this application's runner is held by what it does and who it touches (#510): the player
   // who asked, another player, or everyone. Only a turn's token sets the turn. The ticket tool holds it for tickets.
@@ -390,7 +454,8 @@ export async function refusal(
   }
   // A request is made for the player who asked in game, in a turn: never from outside one (#510). The developer holds
   // every tool and QA changes test characters; a ticket's planned call is a person's approval.
-  if (of === undefined && !planned && role.inside && role.tools !== "all" && changes && (classOf(book, tool, args) ?? "request") === "request") {
+  // A staged call (a scene, a prop) is a request here too.
+  if (of === undefined && !planned && role.inside && role.tools !== "all" && changes && asCalled(book, tool, args, of) === "request") {
     return `${tool} is a request a player makes for a character, and the ${role.name} role makes one only for the player who asked in game, in a turn their tell started: this call came from outside one, and nothing was done`;
   }
   // Who it may act on. Reads are for everyone a role's tools can read.
@@ -419,16 +484,18 @@ export function ruleNamed(rules: Pick<RulesetNow, "ruleset" | "switches">, id: S
  * was asked for by nobody: it acts on its character alone, makes no request, and stages what its story needs.
  *
  * A turn a player's tell started (or an answer or a decision that continues one): another player named is `forOthers`;
- * a change for everyone is `forWorld`; a request for the asker alone is `forSelf` (a `staged` call is one unless it is
- * inside a story the service runs for that character), except for a role that does nothing but requests (`forStaff`):
- * which tells reach it is decided where a tell is routed, by the same switch. "The team" is a player on the told name's
+ * a change for everyone is `forWorld`; a request for the asker alone is `forSelf` (a `staged` call is one: `asCalled`).
+ * `forSelf` is checked on every call, also for a role that does nothing but requests (`forStaff`, whose tells are
+ * routed by the same switch): a queued turn or a parked approval is held to the rule as it is when the call runs, not
+ * as it was when the tell was routed. "The team" is a player on the told name's
  * own list (`team`), or one the game says is an admin now (`ctx.team`); never what a name's access is. With no ruleset to
  * read (a test of the roles alone) another player is refused and the rest is allowed, as before rulesets. A call of a
  * support ticket's approved plan (`planned`) is held to the first two, not to who may ask for themselves.
  */
 async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext, of: TurnOf, planned: boolean, signal?: AbortSignal): Promise<string | undefined> {
   const asker = of.asker;
-  const kind: CallClass = classOf(book, tool, args) ?? "request";
+  const kind = asCalled(book, tool, args, of);
+  const staged = classOf(book, tool, args) === "staged";
   const named = playersNamed(args);
   const others = named.filter((n) => n !== asker);
   const what = `${tool}${typeof args.action === "string" ? ` action=${args.action}` : ""}`;
@@ -467,13 +534,11 @@ async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Reco
   }
   // a call of a ticket's approved plan is a person's: who may ask for themselves does not hold it
   if (planned) return undefined;
-  const story = typeof args.story === "string" && args.story.trim() ? args.story.trim() : undefined;
-  const staged = kind === "staged" && !(story && ctx.storyRunning && (await Promise.resolve(ctx.storyRunning(story, named[0] ?? asker, signal)).catch(() => false)));
-  if (kind === "request" || staged) {
+  if (kind === "request") {
     if (!named.length) return `${tool} is a request for a character, and this call names none: give ${asker}, who asked, as the player`;
-    if (!others.length && !role.forStaff) {
+    if (!others.length) {
       const why = await may("forSelf");
-      const as = staged ? `, because it puts something beside them outside a story this server runs for them (story action=start starts one of the lore)` : "";
+      const as = staged ? `, because it puts something beside them in a turn they asked for, whatever story it names (story action=start starts one of the lore, whose own steps stage what it needs)` : "";
       if (why !== undefined) return `${what} for ${asker} is a request for themselves${as}, and ${why}. It is refused, and not kept for approval`;
     }
   }

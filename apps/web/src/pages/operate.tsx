@@ -16,7 +16,7 @@ import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
 import { heldBy, modeTitle } from "@/lib/modes";
-import { roleWord, teamAddress } from "@/lib/team";
+import { agentAddress, roleWord } from "@/lib/team";
 import { useLoad } from "@/lib/live";
 import type { TableFilter } from "@/lib/table";
 import { toolGroup, TOOL_GROUPS } from "@/lib/features";
@@ -58,7 +58,7 @@ function useModeList(): Mode[] | undefined {
 function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined }) {
   return (
     <Badge asChild variant="outline">
-      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do">
+      <Link to={agentAddress(name, modes?.find((m) => m.name === name)?.inGame)} className="relative z-10" title="What this agent may do">
         {roleWord(name, modeTitle(name, modes))}
       </Link>
     </Badge>

@@ -237,8 +237,10 @@ export interface NameList {
   words?: Record<string, string>;
   /** The ruleset's switches about names (the Rules page): the widest a name of an agent that does nothing but requests may be, and whether a name may be the team's alone. */
   rules?: NameRules;
-  /** Every name the game's chat server writes tells for (the service's setting chatNames). */
+  /** Every name the game's chat server writes tells for, as the service's setting chatNames says: it cannot read the game's configuration. */
   chatNames?: string[];
+  /** The names (lower case) a tell from the game has come for, with when the newest came (#510): the game hands those over. */
+  heard?: Record<string, string>;
   names: TellName[];
 }
 
@@ -1194,6 +1196,8 @@ export interface ApprovalList {
 export interface Mode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): its tab is on In-game agents, any other's on External agents. */
+  inGame?: boolean;
   summary: string;
   purpose: string;
   tools: string[];

@@ -173,11 +173,6 @@ async function main(): Promise<void> {
     templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
     // who is on the team, for the Rules that decide by who a call touches (#510): the game's admin table, as inspect reads it
     team: teamCheck(async (player, signal) => (game ? parseStaffFlags(await game.gm.inspect({ player }, signal)).admin : undefined)),
-    // a story of the lore this server runs for that character now (#510): a scene or a prop inside it is story work
-    storyRunning: async (story, player) => {
-      const run = await game?.gm.storyRun(story).catch(() => undefined);
-      return run !== undefined && run.state === "running" && run.player.toLowerCase() === player.trim().toLowerCase();
-    },
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and

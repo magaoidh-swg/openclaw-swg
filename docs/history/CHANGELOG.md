@@ -27,10 +27,18 @@ An existing store loses the Sandbox (store migration 47): its agent rows, its sw
   does, and is never parked for approval. A ticket's approved plan is held by `forOthers` and `forWorld` only.
 - **A request only when a player asked.** A turn the game or the clock started (a scene sensed, a quest finished,
   a player back) acts on its character only and makes no request: nobody asked. A call with a key outside a turn
-  makes none either. The turn keeps whether a player asked (`turn.asked`); an answer or a decision continues it.
-  "The team" is the told name's own list or what the game says (its admin table), never the name's access.
-- **A scene or a prop** is story work inside a playable story this server runs for that character; elsewhere, in
-  a turn a player asked, it is a request held by `forSelf`.
+  makes none either. The turn keeps whether a player asked (`turn.asked`); an answer in a window and a decision
+  continue it, read back from the store. Support's plan runs with nobody asked (its autonomy) only in a turn a
+  player asked, by that turn's stored `asked`. "The team" is the told name's own list or what the game says (its
+  admin table), never the name's access.
+- **A scene or a prop** placed by a model is story work only in a turn the game started; in a turn a player asked,
+  whatever story it names, it is a request held by `forSelf`, and with a key outside a turn it is refused as a
+  request is. The story runner's own staging of an approved step is the service's and is held by none of this.
+- **Every variant has a class.** The test of the class tables reads every enum argument of every in-game tool
+  (`classGaps`): what the call does (`action`, an actor's `do`, `narrate`'s `how`, `grant`'s `kind`) is classed value
+  by value, the rest is listed as a value of the call (`PARAMETERS`), and a new variant with no class fails it.
+- **Core3's Game master** acts on the one who asked only, whatever a Custom ruleset says of another player, and
+  `forSelf` is checked again when each call runs: a queued turn or a parked approval is held to the rule as it is.
 - **Gifts.** A quest granted or completed, a badge, a collection's slot and the rewards of a quest the Game master
   writes count as gifts: refused under "Gifts when asked" `never`, held to the reward table and the budgets, and
   recorded as given.
@@ -39,14 +47,19 @@ An existing store loses the Sandbox (store migration 47): its agent rows, its sw
   another player (only Custom, a person's choice, may open that).
 - **Two Agents pages.** Team in the menu has **In-game agents** (`/agents`: Support and the Game Master, with the
   names players reach each by) and **External agents** (`/agents/external`: the Writer, with where it is reached).
-  `/agents#author` opens the External agents page. The glossary has "In-game agent", "External agent" and
-  "Request".
+  Which page an agent is on is the service's word (`inGame` on `/api/agents` and `/api/modes`). The glossary has
+  "In-game agent", "External agent" and "Request".
 - **A tell to an external agent** (a Writer name kept from before, or a name of the Writer, Tester, Developer or
   Reviewer) is refused with the reason `external`, and the sender is told where that agent is reached.
 - **Gone:** the Sandbox role on SWG-Source and its key `SWG_MCP_TOKEN_STAFF` there; reading `rules.sandbox` in a
-  settings file. On Core3 the agent called Sandbox is renamed Game master and keeps the mode id `staff`.
-- The game's chat server writes tells only to the names in its `agentChatName` and the service's `chatNames`: a
-  new server is offered `gm` and `support`. Nothing in the game changes.
+  settings file; the old addresses `/team`, `/modes`, `/names`, `/prompts`, `/memory` and the old anchors
+  `/agents#qa`, `#developer`, `#reviewer`, `#author` (no redirect: links go where things are now). On Core3 the
+  agent called Sandbox is renamed Game master and keeps the mode id `staff`.
+- **Set in the game's configuration:** `[ChatServer] agentChatName=gm,support` (with the chat server patch), and the
+  same names in this service's `chatNames`. The service cannot read the game's chat configuration: the Setup and
+  In-game agents pages say, for each name, whether a tell for it has come (the game hands it over), whether
+  `chatNames` lists it, or neither; the Setup page offers `gm` and `support` only when `chatNames` lists them.
+  Nothing in the game changes.
 
 ### The lists still drawn by hand use the shared table (#489)
 

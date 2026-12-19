@@ -2986,10 +2986,10 @@ describe("approvals: a risky action waits for a person", () => {
     const { options, approvals, tickets, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
-    const agent = (name: string, args: Record<string, unknown>, role?: string, asker?: string) => {
+    const agent = (name: string, args: Record<string, unknown>, role?: string, asker?: string, asked = true) => {
       const named = role ? roleNamed(role) : undefined;
-      // with an asker: a turn that character's tell started (#510)
-      return runTool(named ? roleOptions(options, named, context) : options, name, args, { id: "1", client: "openclaw", ...(asker ? { asker, asked: true } : {}) });
+      // with an asker: a turn that character's tell started (#510), or with `asked` false one the game started about them
+      return runTool(named ? roleOptions(options, named, context) : options, name, args, { id: "1", client: "openclaw", ...(asker ? { asker, ...(asked ? { asked: true } : {}) } : {}) });
     };
     /** The operator in the web application: the same call main.ts makes for them. */
     const operator = (name: string, args: Record<string, unknown>) => runTool(options, name, args, { id: "web-1", client: "web", role: "operator", person: "operator" });
@@ -3388,9 +3388,11 @@ describe("approvals: a risky action waits for a person", () => {
       const builder = "object/tangible/terminal/terminal_character_builder.iff";
       expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder }, "gamemaster")).text).toBe(refusedFor(builder, "the character builder terminal, which hands out items, skills and credits (script terminal.terminal_character_builder)"));
       // a script nobody here has read is not vouched for
-      expect((await agent("prop", { player: "kira", name: "A statue", text: "It hums.", template: "object/tangible/made_up/humming_statue.iff" }, "gamemaster")).text).toContain("the script made_up.hum, which this service has not read and so cannot vouch for");
+      // (a prop in a turn the game started about kira, for her story: story work, #510; outside a turn it is refused as a request)
+      expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster")).text).toMatch(/^error: prop is a request a player makes for a character/);
+      expect((await agent("prop", { player: "kira", name: "A statue", text: "It hums.", template: "object/tangible/made_up/humming_statue.iff" }, "gamemaster", "kira", false)).text).toContain("the script made_up.hum, which this service has not read and so cannot vouch for");
       // a building is not a prop at all
-      expect((await agent("prop", { player: "kira", name: "A house", text: "x", template: "object/building/player/player_house_generic_small_style_01.iff" }, "gamemaster")).text).toContain("template: a server object template under object/static/ or object/tangible/");
+      expect((await agent("prop", { player: "kira", name: "A house", text: "x", template: "object/building/player/player_house_generic_small_style_01.iff" }, "gamemaster", "kira", false)).text).toContain("template: a server object template under object/static/ or object/tangible/");
       // a draft arc whose phase would place one, and a story whose thing to find is one, are refused before they are saved
       const arc = await agent("draft", { kind: "arc", title: "A bank in the desert", summary: "x", text: "x", data: { phases: [{ title: "One", text: "x", world: [{ kind: "object", template: bank, ...at }] }] } }, "author");
       expect(arc.text).toBe(refusedFor(bank, "a bank terminal (script terminal.bank)"));
@@ -3443,7 +3445,8 @@ describe("approvals: a risky action waits for a person", () => {
         expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder })).text).not.toContain("error");
         expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." })).text).not.toContain("error");
         // the game master's crate never keeps them, and its working objects are refused as before
-        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster")).text).not.toContain("error");
+        // (in a turn the game started about kira, for her story: a prop is story work there, #510)
+        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster", "kira", false)).text).not.toContain("error");
         expect(sent("prop").map((c) => `${c.params.name} ${c.params.scripts ?? "-"}`)).toEqual(["A terminal keep", "A crate -", "A crate -"]);
       });
     }
@@ -4463,7 +4466,7 @@ describe("approvals: a risky action waits for a person", () => {
     });
 
     it("a support plan runs without a person under autonomous, inside its list and counts; the rest waits (#144, slice 6)", async () => {
-      const { tell, claim, connect, end, store, calls, world, sent, agent } = await inside({ online: ["kira", "testa", "tobin"] });
+      const { tell, claim, connect, end, store, calls, world, sent, agent, desk } = await inside({ online: ["kira", "testa", "tobin"] });
       const now = () => new Date().toISOString();
       await store.saveContent({ id: "theed-fountain", kind: "place", title: "Theed fountain", summary: "A good spot.", text: "By the fountain.", data: JSON.stringify({ planet: "naboo", x: -4870, z: 4120 }), author: "human" }, "operator", now());
       await store.setContentState("theed-fountain", "approved", "operator", now());
@@ -4563,6 +4566,19 @@ describe("approvals: a risky action waits for a person", () => {
       await agent("ticket", { action: "verify", ticket: m, text: "Read." }, "support");
       const plain = await agent("ticket", { action: "plan", ticket: m, text: "Heal.", calls: [{ tool: "player", args: { player: "testa", action: "heal" } }] }, "support");
       expect((await store.getApproval(Number(/approval (\d+)/.exec(plain.text)?.[1])))?.reason).toContain("a plan runs without a person only in a turn of a name answered here");
+
+      // a turn the game started about testa (a login): its token names her, but nobody asked, as the store keeps the turn (#510)
+      expect(await desk.wake({ kind: "game", mode: "support", player: "testa", source: "event:login-testa", text: "testa logged in" })).toMatchObject({ added: true });
+      const g = (await claim()) as ClaimedTurn;
+      expect(await store.getTurn(g.n)).toMatchObject({ player: "testa", asked: false });
+      const gc = await connect(g);
+      const k = Number(/^ticket (\d+)/.exec(await gc.call("ticket", { action: "open", text: "stuck" }))?.[1]);
+      await gc.call("inspect", { player: "testa" });
+      await gc.call("ticket", { action: "verify", ticket: k, text: "Read." });
+      const woke = await gc.call("ticket", { action: "plan", ticket: k, text: "Heal.", calls: [{ tool: "player", args: { player: "testa", action: "heal" } }] });
+      expect(woke).toMatch(/waits for a person: approval \d+/);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(woke)?.[1])))?.reason).toContain("it waits because the turn was started by the game about testa, not by a tell of theirs");
+      await end(g.n, { state: "done", reply: "Noted." });
     });
 
     it("the review job (#144, slice 7): a run's token opens the reviewer's tools, which change nothing; it drafts from open feedback, names stripped", async () => {
@@ -4813,6 +4829,41 @@ describe("approvals: a risky action waits for a person", () => {
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", new Date().toISOString());
       await tell("mira", "draft another", "Writer");
       expect(await claim()).toBeUndefined();
+    });
+
+    it("an answer in a window keeps who asked from the store: it continues a tell's turn with its requests, and a game-started turn's with none (#510)", async () => {
+      const { tell, claim, connect, end, store, calls, desk, wakes, teamGm } = await inside({ admins: ["mira"], online: ["mira", "kira"] });
+      await teamGm();
+      const warp = { player: "mira", action: "warp", scene: "naboo", x: -4856, z: 4162 };
+      // mira's tell opens a window (its question kept with the turn, as ask does); she answers it
+      await tell("Mira", "take me somewhere", "GM");
+      const t = (await claim()) as ClaimedTurn;
+      expect(await store.getTurn(t.n)).toMatchObject({ kind: "tell", asked: true });
+      await end(t.n, { state: "done", reply: "Where to?" });
+      await store.kvSet("ask:qa-where-1", JSON.stringify({ id: "qa-where-1", player: "mira", turn: t.n, purpose: "agent" }));
+      expect(await wakes([line({ type: "answer", id: "qa-where-1", player: "Mira", answer: "Theed" })])).toBe(1);
+      const a = (await claim()) as ClaimedTurn;
+      expect(a).toMatchObject({ kind: "answer", name: "GM", player: "mira" });
+      // the answer's turn is asked, read back from the store: her request is made
+      expect(await store.getTurn(a.n)).toMatchObject({ asked: true });
+      expect(await (await connect(a)).call("player", warp)).not.toMatch(/^error/);
+      expect(calls.filter((x) => x.params.action === "warp").map((x) => x.params.player)).toEqual(["mira"]);
+      await end(a.n, { state: "done", reply: "You are in Theed." });
+
+      // a turn the game started about mira opens a window; her answer continues a turn nobody asked: no request
+      expect(await desk.wake({ kind: "story", mode: "gamemaster", player: "mira", source: "event:returned-mira", text: "mira is back" })).toMatchObject({ added: true });
+      const g = (await claim()) as ClaimedTurn;
+      expect(await store.getTurn(g.n)).toMatchObject({ kind: "story", asked: false });
+      await end(g.n, { state: "done", reply: "Welcome back." });
+      await store.kvSet("ask:qa-where-2", JSON.stringify({ id: "qa-where-2", player: "mira", turn: g.n, purpose: "agent" }));
+      expect(await wakes([line({ type: "answer", id: "qa-where-2", player: "Mira", answer: "Theed" })])).toBe(1);
+      const b = (await claim()) as ClaimedTurn;
+      expect(b).toMatchObject({ kind: "answer", name: "GM", player: "mira" });
+      expect(await store.getTurn(b.n)).toMatchObject({ asked: false });
+      expect(await (await connect(b)).call("player", warp)).toMatch(/^error: player action=warp is a request a player makes for a character, and this turn was started by the game about mira, not by a tell of theirs: nobody asked, so it is refused, and not kept for approval/);
+      expect(calls.filter((x) => x.params.action === "warp")).toHaveLength(1);
+      expect(await store.approvals({})).toEqual([]);
+      await end(b.n, { state: "done", reply: "Nothing." });
     });
 
     it("a restart ends a running turn as interrupted and tells its player; a turn nobody claims expires", async () => {

@@ -15,7 +15,7 @@ import { WriterButton, WriterPanel } from "@/components/writer-panel";
 import { WriterProvider } from "@/components/writer-provider";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
-import { aboutFor, movedTo, RECORDS } from "@/lib/nav";
+import { aboutFor, RECORDS } from "@/lib/nav";
 import { SetupPage, useSetupOffered } from "@/pages/setup";
 import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
@@ -37,7 +37,6 @@ import { ConnectPage } from "@/pages/connect";
 import { ModelUsePage } from "@/pages/usage";
 import { TellsPage } from "@/pages/names";
 import { AgentsPage } from "@/pages/team";
-import { teamAddress } from "@/lib/team";
 import { RoadmapPage } from "@/pages/roadmap";
 import { TurnsPage } from "@/pages/turns";
 
@@ -87,17 +86,6 @@ function Home() {
   const offered = useSetupOffered();
   if (offered === undefined) return null;
   return offered ? <Navigate to="/setup" replace /> : <NowPage />;
-}
-
-/** The Modes and Names pages' old addresses (#328): the Agents page, at the agent or the name they pointed at. */
-function ToAgents({ page }: { page: "modes" | "names" }) {
-  return <Navigate to={teamAddress(page, useLocation().hash)} replace />;
-}
-
-/** An address of a page that became a part of another (#329) or moved (#425): Records, Prompts, Memory, Team. */
-function Moved() {
-  const { pathname, hash } = useLocation();
-  return <Navigate to={movedTo(pathname, hash) ?? "/"} replace />;
 }
 
 /** Records (#329): one page with a tab for each record this server keeps; each tab keeps its own address. */
@@ -232,10 +220,6 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/rules" element={<RulesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/agents/external" element={<AgentsPage key="external" group="external" />} />
-          {/* its address before (#425), and the pages it replaced (#328) */}
-          <Route path="/team" element={<Moved />} />
-          <Route path="/modes" element={<ToAgents page="modes" />} />
-          <Route path="/names" element={<ToAgents page="names" />} />
           <Route path="/connect" element={<ConnectPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
@@ -254,9 +238,8 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
             <Route path="/audit" element={<AuditPage />} />
           </Route>
           {/* pages that became a part of another (#329) */}
-          <Route path="/records" element={<Moved />} />
-          <Route path="/prompts" element={<Moved />} />
-          <Route path="/memory" element={<Moved />} />
+          {/* the menu's Records opens its first tab */}
+          <Route path="/records" element={<Navigate to="/activity" replace />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
