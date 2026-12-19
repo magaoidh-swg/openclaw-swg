@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Writer proposes a job's model on Settings** (#481, step 5). The panel can now act on the Settings
+  page's model for each job: `fill_form` proposes a job's provider, model and effort beside the saved ones, the
+  person takes each with **Use** and saves the job with its own **Save**. A model or an effort changes what the
+  server pays, so nothing is set by the Writer. Only a hosted provider whose key is set may be proposed: a model on
+  the person's own machine (Ollama) or another OpenAI-compatible server is refused back to the Writer. The page's
+  form kind is now `settings` (the arc schedule and the jobs together), in place of `arc_schedule`.
 - **Native conversation and theater studies** (#397, #398). The [conversation study](../proposals/actor-conversation.md) traces custom lines and answer labels through stock prose. The [theater study](../proposals/theater-set-pieces.md) specifies the placement and cleanup checks needed to offer a stock set piece.
 
 - **Writer draft intent and shared conversations** (#576). The composer in the Writers' room sends an

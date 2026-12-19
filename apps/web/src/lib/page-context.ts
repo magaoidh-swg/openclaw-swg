@@ -88,7 +88,7 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/usage": { shows: ["list"] },
   "/events": { shows: ["list"] },
   "/audit": { shows: ["list"], secrets: true },
-  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { arc_schedule: "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save" } },
+  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { settings: "The Settings page's form. How the arcs on the roadmap are run on this server (on a server with arcs): whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). And the model of each job (<job>_provider, <job>_model, <job>_effort): a model or an effort changes what the server pays, so every value you give is shown to the person as a proposal beside the saved one, and only a hosted provider whose key is set is proposed, never a model on the person's own machine. Nothing is saved by you: the person presses Use, then the job's Save" } },
   "/connect": { shows: ["list"], secrets: true },
   "/words": { shows: ["list"] },
   "/tools": { own: { label: "Tools", group: "Setup", about: "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call." }, shows: ["list"] },

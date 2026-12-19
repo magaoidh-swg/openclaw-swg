@@ -9,7 +9,7 @@ import json
 import os
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -38,6 +38,7 @@ from studio.forms import (
     suggests,
     tools_for,
 )
+from studio.models import JOBS
 from studio.page import ANSWER_HEADING, SHOWN_CLOSE, SHOWN_OPEN, PageState, pages
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -928,3 +929,87 @@ async def test_a_note_a_greeting_and_a_tool_reply_reach_the_model_only_as_data_b
     for prompt in page.model.prompts:
         for words in (NOTE_ORDER, GREETING_ORDER, REPLY_ORDER):
             assert words not in str(prompt["system"])
+
+
+# The Settings page's one form (#481, step 5): the arc schedule and each job's model. A model or an effort changes what
+# the server pays, so the page shows every value as a proposal; the Studio takes the form's tool only from that page.
+SETTINGS_TOOLS = {"fill_form": FILL, "open_page": MOVE, "open_entry": MOVE, "set_filter": MOVE}
+SETTINGS_PAGE = {"route": "/settings", "shows": [], "tools": sorted(SETTINGS_TOOLS)}
+SETTINGS_FORM = {
+    "kind": "settings",
+    "fields": {"answer_provider": "anthropic", "answer_model": "claude-haiku-5-5", "answer_effort": "low"},
+}
+SETTINGS_ASK = {"tools": SETTINGS_TOOLS, "form": SETTINGS_FORM, "page": SETTINGS_PAGE}
+
+
+def test_the_settings_form_is_offered_only_by_the_settings_page() -> None:
+    settings = PageState(route="/settings")
+    form = FormState.model_validate(SETTINGS_FORM)
+    tool_ = offered(["fill_form"], settings, form)["fill_form"]
+    # the definition is the service's, for the form's kind: each job's provider, model and effort, all proposed, and
+    # only hosted providers to propose, never a model on the person's own machine
+    properties = cast("dict[str, dict[str, Any]]", tool_.parameters["properties"])
+    for job, kind in JOBS.items():
+        provider = properties[f"{job}_provider"]
+        assert kind.label in str(provider["description"])
+        assert provider["enum"] == ["anthropic", "openai", "xai"]
+        for part in ("provider", "model", "effort"):
+            assert "proposed to the person, not set" in str(properties[f"{job}_{part}"]["description"])
+    # its words are the registry's: what the form is for, never what a browser says it is
+    assert set(settings.info.forms) == {"settings"}
+    assert "never a model on the person's own machine" in settings.info.forms["settings"]
+    page = PageTools({"fill_form": tool_}, form, seen=settings)
+    assert page.form_words == settings.info.forms["settings"]
+    # a page that lists model use, or the jobs' records, does not offer it
+    for route in ("/usage", "/audit", "/connect"):
+        with pytest.raises(ValueError, match=f"fill_form: not a tool the page {route} may give the Writer"):
+            offered(["fill_form"], PageState(route=route), form)
+    # and the Settings form's tool is not another form's: a lore entry's form has no job's model
+    with pytest.raises(ValueError, match="not a tool of the form open now"):
+        offered(["fill_form"], settings, FormState(kind="theme"))
+
+
+@needs_database
+@script(
+    Step(tool="fill_form", args={"answer_provider": "ollama", "answer_model": "qwen3:14b"}),
+    Step(tool="fill_form", args={"answer_provider": "anthropic", "answer_model": "claude-sonnet-5-5"}),
+    Step(text="I proposed Claude Sonnet for answering players: press Use, then Save."),
+)
+async def test_a_job_model_the_settings_page_refuses_goes_back_to_the_writer_which_proposes_again(page: Page) -> None:
+    usage = await page.ask("Put the in-game answers on a better model.", **SETTINGS_ASK)
+    # the page's own tool, on the page that offers it: the turn waits for the page to run it
+    assert usage.status_code == 200
+    assert [(call["toolName"], call["toolCallId"]) for call in of(usage.text, "b")] == [("fill_form", "t1")]
+    assert sorted(spec["name"] for spec in page.model.prompts[0]["specs"]) == [
+        "fill_form",
+        "lore",
+        "open_entry",
+        "open_page",
+        "set_filter",
+    ]
+    assert "The Settings page's form" in str(page.model.prompts[0]["system"])
+    # the page refuses a local model: nothing is proposed, the Writer reads why and proposes again
+    refused = (
+        "Refused, nothing was set in the form. Answering a player in game: provider is one of anthropic, openai, xai."
+        " Fix it and set it again."
+    )
+    second = await page.answer("t1", refused, "error-text", "fill_form", **SETTINGS_ASK)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(second.text, "b")] == [("fill_form", "t2")]
+    told = [
+        block["toolResult"]
+        for message in page.model.prompts[1]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert told[0]["status"] == "error"
+    assert "provider is one of anthropic, openai, xai" in answered(told[0]["content"][0]["text"])
+    proposed = (
+        "Shown to the person as a proposal beside the saved value, not set: answer_provider, answer_model."
+        " The form keeps its value until they press Use."
+    )
+    last = await page.answer("t2", proposed, "text", "fill_form", **SETTINGS_ASK)
+    assert "".join(of(last.text, "0")).startswith("I proposed Claude Sonnet")
+    # the form's saved values went with the message as data, and the Writer held nothing that saves
+    assert form_in(page.model.prompts[0]) == FormState.model_validate(SETTINGS_FORM).told()
+    for prompt in page.model.prompts:
+        assert "draft" not in [spec["name"] for spec in prompt["specs"]]

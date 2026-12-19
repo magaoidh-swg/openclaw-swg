@@ -1,5 +1,5 @@
 // A plain form lends the Writer its tool while it is open (#481, step 5): a ticket's answer, a name's form, an arc's
-// dates, the arc schedule, the Rules. The rules of the tool are lib/page-form.ts; this is where the form's values
+// dates, the Settings page's (the arc schedule and each job's model), the Rules. The rules of the tool are lib/page-form.ts; this is where the form's values
 // meet the Writer's one conversation (components/writer-provider.tsx), and where a person sees what it set (a line
 // with Undo for each field of free text) and what it proposed (beside the saved value, with Use and Dismiss). Nothing
 // here saves: the page's own button does. A form is one entry's: its marks and proposals go with that entry, and a
@@ -102,11 +102,13 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
 }
 
 /** Under a plain form: what the Writer set, each with Undo, and what it proposed beside what is saved, each with Use and Dismiss. */
-export function PageFormLines({ form, writer }: { form: PlainForm; writer: PageFormWriter }) {
+export function PageFormLines({ form, writer, only }: { form: PlainForm; writer: PageFormWriter; only?: readonly string[] }) {
   const label = (name: string) => form.fields.find((f) => f.name === name)?.label ?? name;
   const words = (name: string, value: string) => form.fields.find((f) => f.name === name)?.choices?.find((c) => c.value === value)?.label ?? (value || "(empty)");
-  const set = Object.entries(writer.set);
-  const proposed = Object.entries(writer.proposals);
+  // a page whose one form is drawn in several parts (Settings: the schedule, each job) shows each part's lines in it
+  const mine = ([name]: [string, unknown]) => !only || only.includes(name);
+  const set = Object.entries(writer.set).filter(mine);
+  const proposed = Object.entries(writer.proposals).filter(mine);
   if (!set.length && !proposed.length) return null;
   return (
     <div aria-label="What the Writer did in this form" className="flex flex-col gap-1.5 rounded-md border border-dashed p-2 text-sm">

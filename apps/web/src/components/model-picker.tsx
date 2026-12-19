@@ -20,11 +20,8 @@ export interface ModelFieldsState {
   problem?: string;
 }
 
-/** The fields' state, starting from what is saved, with the provider's models read again when the provider changes. */
-export function useModelFields(start: { provider: ProviderId; model: string; effort: Effort }): ModelFieldsState {
-  const [provider, setProvider] = useState(start.provider);
-  const [model, setModel] = useState(start.model);
-  const [effort, setEffort] = useState(start.effort);
+/** The models a provider lists, asked again when the provider changes; empty when it could not be asked. */
+export function useModelList(provider: ProviderId): { models: string[]; problem?: string } {
   const [models, setModels] = useState<string[]>([]);
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
@@ -42,20 +39,35 @@ export function useModelFields(start: { provider: ProviderId; model: string; eff
       current = false;
     };
   }, [provider]);
+  return { models, ...(problem ? { problem } : {}) };
+}
+
+/** A provider, a model and an effort, as a job or an agent names them. */
+export interface ModelChoice {
+  provider: ProviderId;
+  model: string;
+  effort: Effort;
+}
+
+/**
+ * The fields' state from a value held elsewhere (the Settings page's one form, #481): a person's change of the
+ * provider starts its model and effort again, as on any other page.
+ */
+export function useModelFieldsOf(value: ModelChoice, onChange: (next: ModelChoice) => void): ModelFieldsState {
+  const list = useModelList(value.provider);
   return {
-    provider,
-    model,
-    effort,
-    setProvider: (p) => {
-      setProvider(p);
-      setModel("");
-      setEffort("default");
-    },
-    setModel,
-    setEffort,
-    models,
-    ...(problem ? { problem } : {}),
+    ...value,
+    setProvider: (p) => onChange({ provider: p, model: "", effort: "default" }),
+    setModel: (m) => onChange({ ...value, model: m }),
+    setEffort: (e) => onChange({ ...value, effort: e }),
+    ...list,
   };
+}
+
+/** The fields' state, starting from what is saved, with the provider's models read again when the provider changes. */
+export function useModelFields(start: ModelChoice): ModelFieldsState {
+  const [value, setValue] = useState(start);
+  return useModelFieldsOf(value, setValue);
 }
 
 /** The three fields. `id`: unique on the page; `label`: what they choose a model for, for a screen reader. */

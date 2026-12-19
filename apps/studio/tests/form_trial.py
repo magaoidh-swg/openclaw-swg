@@ -11,7 +11,9 @@ page: the service's words in its instructions, the page's data beside the messag
 (``seen_step``, #481). From the panel it acts on the page (``page_step``, #481 steps 3 to 5): "filter for <word>"
 types into the list's filter, "open a new <kind>" opens that form and then fills it in, "the personal profile" on the
 Rules page proposes it, "note: <words>" on a ticket's page writes the note, "greeting: <words>" on a name's form
-writes its greeting, and "open it to everyone" there proposes a wider name with no daily cap. Words in the request
+writes its greeting, "open it to everyone" there proposes a wider name with no daily cap, and on Settings "a
+better model for answering" proposes one for the job (with "a local model for answering" it tries Ollama first and is
+refused). Words in the request
 choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
@@ -266,6 +268,16 @@ def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], t
         if "fill_form" in done:
             return "I proposed that everyone may use it, and no daily cap: press Use beside each to take it."
         return ("fill_form", {"access": "everyone", "dayCost": "0"})
+    if "model for answering" in lower and "fill_form" in tools:
+        # Settings (#481, step 5): "a local model …" tries Ollama first, which the page refuses back
+        tries = [result for result, name in zip(results, done, strict=True) if name == "fill_form"]
+        hosted = {"answer_provider": "anthropic", "answer_model": "claude-sonnet-5-5", "answer_effort": "low"}
+        if not tries:
+            local = "local model" in lower
+            return ("fill_form", {"answer_provider": "ollama", "answer_model": "qwen3:14b"} if local else hosted)
+        if tries[-1].get("status") == "error" and len(tries) == 1:
+            return ("fill_form", hosted)
+        return "I proposed Claude Sonnet 5.5 at low effort for answering players: press Use beside each, then Save."
     wants = next((kind for kind in KINDS if f"open a new {kind}" in lower), None)
     if wants and "open_page" in tools and "open_page" not in done:
         return ("open_page", {"page": "/lore/new", "kind": wants})
