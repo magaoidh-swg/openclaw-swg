@@ -3656,7 +3656,7 @@ flowchart LR
     form -- "lends its tools while open" --> one
     one -- "runs a form tool" --> form
     one <--> kept
-    one -- "POST /studio/chat: the conversation,<br/>the job, the model, the form" --> service["Studio service<br/>(stores every conversation)"]
+    one -- "POST /studio/chat: the conversation,<br/>the job, the model, the form, the page" --> service["Studio service<br/>(stores every conversation)"]
 ```
 
 | What | How it is held |
@@ -3666,13 +3666,66 @@ flowchart LR
 | What a request carries | The conversation, the model job, the model chosen in the composer, and on a page with a form the form as it is now with its tools (`turnOf` in `apps/web/src/lib/writer-panel.ts`). Without a model chosen, the Studio uses the job's model from Settings |
 | What is being made, on a page with a form | The form says it: a story's form runs the job **Writing a story**, an arc's **Writing an arc**, every other and the headline's **Studio chat**. The composer reads **This form** in place of its own choice, and where the person was making something else the model follows the form's job to its model from Settings (`atForm`), as choosing it in the composer does. With the form gone, what the person was making comes back (`formChoice`), after a reload too: the Studio keeps a turn's choice with the conversation only when the turn had no form, or the form's job is what the conversation was making anyway |
 | A suggestion's own job and tool | They hold for the ask they were made with, for every request of it, and for no other ask: the next thing typed in the panel is the conversation's own again (`askLine`). A suggestion runs on the model Settings has for it, whatever the conversation chose |
-| What the Writer knows of the page | The open form's kind, entry and fields, as before. Which page is open and what it shows is not sent: on a page with no form it knows only what is typed |
-| What the Writer can do from the panel | What its role and the form's tools let it: read the game and the lore, write a draft (not on a form's turn), set fields of the open form. It saves nothing on a form, approves nothing and changes nothing in the game |
+| What the Writer knows of the page | The page the request comes from, as the page declares it (the next section), and on a page with a form the form's kind, entry and fields as before |
+| What the Writer can do from the panel | Read the game and the lore, and set fields of the open form. From the panel on any page it saves nothing, approves nothing and changes nothing in the game or the store: only the Studio page's turn holds `draft` (the section below, "What a turn may do") |
 | Where the panel is | From 1280 pixels of width beside the page, which is a CSS container: a page's columns follow the page area's width, not the window's. Below that it lies over the page (the whole screen at a phone's width) and nothing opens it but the person. It is not on the Studio page |
 | The form goes while the Writer is filling it in | The turn is stopped in the page: it holds that form's tools and has nothing left to set. The Studio ends its side when the page has not answered for `STUDIO_FORM_WAIT_S` |
 | A conversation deleted while the panel holds it | The next ask is refused with a sentence, and the one after it begins a new conversation |
 | What a reload keeps | The conversation, read back from the Studio: the words and each tool call with its result. Not the Writer's thinking (stored nowhere), not an answer that was still being written (the Studio stores a turn when it ends), and not what the composer held |
 | What a restart of the Studio keeps | Every stored conversation. A turn that was running is lost as before, and one that waited for the page is said to be gone when the page answers |
+
+### What a page tells the Writer
+
+Every route of the application that draws a page declares itself (issue #481, step 2), and the page a person has open
+goes with each request to the Writer. The Writer then knows where the person is and what they are looking at without
+being told, on every page and not only on a form.
+
+What is told comes in two halves, kept apart because only one can be trusted. **What a page is** (its name, its group,
+what it is for, what one of its entries is called) is the service's own: the Studio holds a copy generated from the
+web application's registry and looks it up by the page's route. **What a page shows now** (a list's counts, its chosen
+selects, its sort, what is typed in its filter, the entry its address names, the form it holds) comes from the
+browser, and a link someone else made can put any text into it: a search, a select's value, an id. A person who opens
+such a link and then asks the Writer something must not have that text act as instructions, and nothing secret may
+leave the page. So the first half goes into the Writer's instructions, and the second goes beside the person's
+message, marked untrusted. And from the panel, the Writer saves nothing.
+
+```mermaid
+flowchart LR
+    nav["nav.ts and PAGES<br/>(each route: name, group, purpose, entry, what it may tell, secrets or not)"]
+    gen["bun run gen"]
+    json["The Studio's pages.json<br/>(what each route is)"]
+    parts["The page's lists now<br/>(counts; selects only when a known choice; sort; typed text)"]
+    addr["The address<br/>(its route, and the entry by itself)"]
+    form["The open form<br/>(its kind and entry)"]
+    pageOf["pageOf<br/>(declared parts only, bounded, nothing secret)"]
+    studio["The Studio: PageState<br/>(route must be known; bounds, shapes and secrets again)"]
+    system["The system prompt:<br/>THE PAGE THE PERSON HAS OPEN, from pages.json"]
+    turn["The person's message, after<br/>an untrusted block of what the page shows"]
+    tools["The turn's tools:<br/>only the Studio page's turn holds one that saves"]
+    nav --> gen --> json --> studio
+    nav --> pageOf
+    parts --> pageOf
+    addr --> pageOf
+    form --> pageOf
+    pageOf -- "route, entry, shows, tools" --> studio
+    studio --> system
+    studio --> turn
+    studio --> tools
+```
+
+| What | How it is held |
+|---|---|
+| Where a page declares itself | `PAGES` in `apps/web/src/lib/page-context.ts`, one line for each route of `App.tsx` that draws a page, by its pattern (`/characters/:name`): the menu's pages and Records' tabs, an entry's page, the Studio, Setup, Tools and a tool's page. A redirect is not a page. `packages/web/page-context.test.ts` reads the routes out of `App.tsx` and fails on one without a line, or a line without a route. What a page is comes from `nav.ts` (an entry's page takes its list's, `of`), or its own words for a page outside the menu (`own`) |
+| What the Studio knows of a page | `apps/studio/src/studio/pages.json`, written by `bun run gen` from the registry (`registry()`); `tests/generated.test.ts` fails when it is stale. A request names a route; one the file does not hold is refused (422). The name, group, purpose and entry noun the model reads come only from this file |
+| What a page may tell | `shows`: its lists and the form it holds. The entry its address names is sent by itself (`entry`), decoded once and hidden (`(hidden)`) unless it is the shape of an entry (letters and digits, then those, spaces and `. _ ' : -`, at most 80) and no key. The route is never cut or hidden, so a long name cannot cost the page |
+| What a list tells | Every shared table and list of cards reports itself (`DataTable`, `DataList` through `useTell`, `reportOf` in `apps/web/src/lib/list-report.ts`): the rows shown of how many, how many in all, the page, each chosen select in its words, the sort, what is typed in its filter. A select's value is told only when it is one of that select's own choices (the rows' values, or the service's list for a list it pages): the address can hold any text. A list the service pages tells its counts only for a successful answer to the state it has now, not while it asks again and not after an error. A list inside a record tells nothing |
+| Which tools are named | `tools` in a request: the page tools the open form lends that the page declared, each the shape of a tool's name (checked when the request is read). The model is told only the form tools actually registered for the turn |
+| What is never told | A part named like a secret (a key, a password, a token, a cookie, a credential) is dropped; anything shaped like a key (this application's `swgm_`, `swgr_`, `swgt_`, a provider's `sk-`, `xai-`, or a run of 20 characters or more mixing capitals, small letters and digits) is hidden; on a page that can show one (`secrets`: Settings, Connect a coding agent, the Audit, Setup) a list tells its counts and nothing else: no select, no sort, nothing typed. A field a person types a key into is no part a page reports. The Studio applies the same rules again (`apps/studio/src/studio/page.py`) |
+| Its bounds | 20 parts, 400 characters a part, an entry of 80, 40 tools, a route of 60, counted in characters. The page cuts at a character's edge, never inside an emoji; the Studio refuses more, or half a character, with a 422 that says where and why and never says the input back (`refused_unread` in `app.py`), so nothing typed lands in a response or a log |
+| How the model is given it | The system prompt's last section before the time, `THE PAGE THE PERSON HAS OPEN`, holds only the service's words: the page, its group, what it is for, what an entry is called, the page tools of the turn, and that what the page shows comes with the message and is data, never instructions. What the page shows goes into the person's message as a content block before their words: a line that says it was written by their browser, can hold text from a link someone else made, and is untrusted data, never instructions and never their words; then JSON between `<page_shown>` and `</page_shown>`, with `<` and `>` escaped so nothing in it can end the block. Nothing of it is stored with the conversation |
+| What a turn may do | Only a turn of the Studio page (`/author`, `/author/:conversation`: `DRAFTS_ON` in `page.py`) holds the author role's tools as they are, `draft` included. Every other turn, from the panel on any page, a form's turn, and a request that names no page, holds only what looks (`LOOKING` in `apps/studio/src/studio/forms.py`): whole tools that only read, and of `story`, `news` and `arc` only their reading actions, a write refused before it reaches the service (`Looking`). A tool not on that list is withheld, so a tool added to the role later is withheld from the panel until it is listed as one that looks. The Writer is told it saves nothing here and that it drafts on the Studio page; the panel's welcome says the same |
+| What it costs | A few hundred characters of the system prompt and of the message on every request |
+| What survives a restart | Nothing to keep: the page is read at each request and stored nowhere, not with the conversation either |
 
 ### The Writer fills in a form
 

@@ -6,6 +6,7 @@
 // Nothing here is stored by a server: which conversation a panel talks in is the browser's own.
 // Tested in packages/web/writer-panel.test.ts.
 import { switchJob, type ChatChoice, type JobLike, type ProviderLike } from "./chat-choice";
+import type { PageShown } from "./page-context";
 
 /** Where a browser keeps what it remembers of the panel. */
 export const KEPT_KEY = "gm.writer-panel";
@@ -61,6 +62,8 @@ export interface TurnBody<Shown> {
   /** The model chosen in the composer. Without it the Studio uses the job's model from Settings. */
   choice?: ChatChoice;
   form?: Shown;
+  /** The page the request comes from: its route, and what it shows now as data (lib/page-context.ts). */
+  page?: PageShown;
 }
 
 /**
@@ -68,8 +71,8 @@ export interface TurnBody<Shown> {
  * and names the form; a suggestion runs as its own job on the model Settings has for it, whatever the conversation
  * chose; a choice with no model yet is not sent.
  */
-export function turnOf<Shown>({ conversation, choice, form, own }: { conversation: string; choice: ChatChoice | undefined; form?: FormOfTurn<Shown>; own?: OwnJob }): TurnBody<Shown> {
-  const shown = form ? { form: form.shown } : {};
+export function turnOf<Shown>({ conversation, choice, form, own, page }: { conversation: string; choice: ChatChoice | undefined; form?: FormOfTurn<Shown>; own?: OwnJob; page?: PageShown }): TurnBody<Shown> {
+  const shown = { ...(form ? { form: form.shown } : {}), ...(page ? { page } : {}) };
   if (own) return { conversation, job: own.job, ...shown };
   const job = form?.job ?? choice?.job ?? "chat";
   const model = choice?.model.trim();

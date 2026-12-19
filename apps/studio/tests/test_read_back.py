@@ -61,6 +61,7 @@ class Misplaced:
         instructions: str | None = None,
         lessons: Sequence[str] = (),
         page: object = None,
+        seen: object = None,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, choice, instructions, lessons
         yield ToolStarted("1", "draft", MISPLACED)
