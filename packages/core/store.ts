@@ -3165,8 +3165,11 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async saveStoryRun(run, data) {
+      // A scene can finish an awaited bridge call after its run has ended. A late save must
+      // never bring a terminal run back into the active index.
       await db.run(`insert into story_run (story, player, plan, state, data) values (?, ?, ?, ?, ?)
-        on conflict (story) do update set state = excluded.state, data = excluded.data`, [run.story, run.player, run.content, run.state, data]);
+        on conflict (story) do update set state = excluded.state, data = excluded.data
+        where story_run.state = 'running'`, [run.story, run.player, run.content, run.state, data]);
     },
 
     async activeStoryRuns(player, plan) {

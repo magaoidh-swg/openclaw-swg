@@ -64,7 +64,9 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.queuedStoryStarts(player)).toEqual([]);
       await s.useStoryReservation(story.story, 1500);
       expect(await s.budgetGiftSum({ role: start.role, client: start.client, agent: null })).toBe(500);
-      await s.saveStoryRun({ ...story, state: "done" }, "{}");
+      await s.saveStoryRun({ ...story, state: "done" }, '{"state":"done"}');
+      await s.saveStoryRun(story, '{"state":"running"}');
+      expect(await s.storyRunData(story.story)).toBe('{"state":"done"}');
       expect(await s.activeStoryRuns(player, id)).toEqual([]);
       expect(await s.budgetGiftSum({ player })).toBe(0);
 
