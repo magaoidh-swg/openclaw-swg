@@ -86,7 +86,7 @@ voice chat details are never written. The service opens a ticket for it
 | `whois` | `player` | `oid=<n> online=<0/1>` |
 | `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed= god= admin=` (`admin`: the account is in the server's admin table; `adminLevel=<n>`, its `AdminLevel` there, is issue #200 and is read when present) |
 | `quest` | `player`, `action`; see below (bridge 9: `signal`) | event |
-| `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count` | event with `objects` |
+| `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`, and from bridge 10 `loot` with `level` and `allow`), `name`, `count`; see [direct loot grants](#direct-loot-grants-392) | event with `objects` |
 | `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`, `kill`, `freeze`, `unfreeze`, `invulnerable`, `vulnerable`) | event |
 | `faction` | `player`, `action` = `get`; `set` with `faction` (Rebel, Imperial, neutral) and `status` (covert, declared, onleave); `standing` with `faction` and `value` (-5000 to 5000) | event |
 | `badge` | `player`, `action` (`has`, `grant`, `revoke`), `name` (collection slot) | event |
@@ -106,10 +106,10 @@ voice chat details are never written. The service opens a ticket for it
 | `chronicle` | `player`, `action`; see below | event; `start` and `status` with `objects` (the chronicles) |
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`, and from bridge 9 `timer`), `text`, and `title`, `portrait`, `seconds`, `from`, `elapsed`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
 | `timer_close` | Bridge 9. `player`, optional `page`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
-| `world` | `action` (`place`, `check`, `remove`, `gcw`, and from bridge 9 `gcw_status`); see below. No player | reply: `objects=`, `alive=`, `removed=`, `region= imperial=`, or for `gcw_status` `region= imperial= points=` / `scene= regions=` |
+| `world` | `action` (`place`, `check`, `remove`, `gcw`, from bridge 9 `gcw_status`, and from bridge 10 `read`); see below. No player | reply: `objects=`, `alive=`, `removed=`, `region= imperial=`, for `gcw_status` `region= imperial= points=` / `scene= regions=`, or for `read` `scene= read=` |
 | `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 | `news` | `action` (`set`, `clear`, and from bridge 9 `get`), `scene`, and for `set` `title` (up to 60 characters), `text` (1 to 1000 characters), from bridge 9 `ttl` (60 to 86400 s, required) and `stamp`; see below. No player | reply: `set scene=<scene> chars=<n> ttl=<s>`, `cleared scene=<scene>`, or `set=0 scene=` / `set=1 scene= chars= left= stamp=` |
-| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, from bridge 7 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `lease= leaseLeft= interestCap= reserved=` |
+| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, from bridge 7 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant=` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
@@ -258,6 +258,75 @@ and no `left`. Only players are reported, except in `held` and in the threshold 
 (`attacked`, `half`, `low`, `defeated`), whose `who` is whoever dealt the hit, a pet or an NPC
 included.
 
+### Direct loot grants (#392)
+
+From bridge 10 (`hello` answers `lootGrant=1`; not in a game yet) `grant` takes `kind=loot`: one
+roll of the game's own loot code (`library/loot.java`, `makeLootInContainer`) into the player's
+inventory, as a creature's corpse is filled. It is a player verb like every `grant`: the reply is
+`OK <id> accepted` (or `ERROR <id> no such player` / `player offline`), and the outcome is a
+`result` event with `objects`.
+
+```text
+game any runScript gm.gm_bridge grant id=g8&player=Testa&kind=loot&name=creature%2Fpeko_peko_albatross_high&count=2&level=80&allow=object%2Ftangible%2Fcomponent%2Farmor%2Ffeather_peko_albatross.iff
+  OK g8 accepted
+```
+
+| Param | |
+|---|---|
+| `name` | One of the reviewed tables, `<table>` or `<table>:<column>` of `datatables/loot/loot_types/`: `creature/krayt_dragon_high`, `creature/krayt_dragon_low`, `creature/peko_peko_albatross_high`, `creature/ris_armor_components:gurk_king`, `creature/ris_armor_components:woolamander`. The bridge holds the same list as the service's catalog (`LOOT_TABLES`, in `drivers/swg-source/loot.ts` and in `gm_bridge_player.java`); another name is refused |
+| `count` | How many rolls: a whole number from 1 to 50. One roll makes one object at most |
+| `level` | The level of the roll (weapons, armour, components and medicine are randomized to it): a whole number from 1 to 90. Required |
+| `allow` | Every outcome the service checked, separated by commas: a static item's name (`item_medpack`), an object template (`object/tangible/…/x.iff`), or `resource`, the row that makes nothing |
+
+**Refused before anything is rolled**, each with `ok:false`, `objects:[]` and `detail` starting
+`loot grant refused: `:
+
+- `name: one of the reviewed loot tables (…)`; `count: a whole number from 1 to 50`;
+  `level: a whole number from 1 to 90`; `allow: the outcomes the service checked, separated by
+  commas` (none given); `allow: outcome names (static items, object templates, resource),
+  separated by commas` (a name outside `[A-Za-z0-9_./-]{1,200}`).
+- `the game has no loot table <name>`: the compiled table or its column is missing.
+- `<name> gives required items besides the roll`: its `strRequiredItems` column holds any.
+- `<name> has no rows to roll`; and for an item table the roll would reach, `the loot item table
+  <ref> has no rows the game can roll`, `the loot item table <ref> names <row> without one column`,
+  or `the loot item table <ref> is not one the bridge follows (a bad name, a loop, or more than 8
+  deep)`.
+- `<name> can roll <outcome>, which allow does not hold`: every outcome the table can reach, in its
+  item tables and in the nested `loot_items/<table>:<column>` rows they name (followed as
+  `createLootItem` follows them), must be in `allow`.
+- `count: at most <k> rolls of <name> fit in one answer`: the answer names every object and
+  `detail` is at most 3,000 characters, so `k` is counted from the longest outcome the table can
+  reach and an object id of 19 digits. With today's tables: 32 for
+  `creature/ris_armor_components:woolamander`, 37 for `creature/peko_peko_albatross_high`, 41 for
+  `creature/ris_armor_components:gurk_king`; the two Krayt tables take all 50.
+- `no inventory`; `the inventory has room for <free> of <count> item(s)` (`getVolumeFree`, one
+  place for each roll).
+- `player offline: not connected and in the world when the verb ran; nothing done`, when the
+  player left between the reply and the verb.
+
+A failure before the roll that is none of these (a script exception) answers `ok:false` with
+`detail` `exception: …`; nothing was rolled.
+
+**The roll.** `makeLootInContainer` is called once, with `count` and `level`. The answer is what
+the inventory gained: its contents are read before the roll and again in a `finally` block after
+it, so a roll that fails part way still answers what it made. An object whose outcome (its static
+item name, else its template) is not in `allow` is destroyed at once, is not counted, and is
+written to the game server's log, channel `gm_bridge`. Then the `result` is `ok:true`, even when
+nothing was made:
+
+```json
+{"ts":"2026-12-15T12:00:00Z","type":"result","id":"g8","ok":true,"player":"Testa","detail":"rolled loot creature/peko_peko_albatross_high L80 x1 of 2: 123=object/tangible/component/armor/feather_peko_albatross.iff","objects":["123"]}
+```
+
+`detail` is `rolled loot <name> L<level> x<made> of <count>:`, then ` <oid>=<outcome>` for each
+object made, in the order of `objects`; when nothing was made it ends at the colon. A roll of
+`resource` makes nothing. The game makes a static item even in a full inventory (overloaded);
+a template it cannot place in the inventory is not made.
+
+**What it leaves.** The objects made are the player's: the game's own state, which stays. The
+bridge keeps nothing of the roll. It needs no lease: like every grant it is a request, not
+something placed.
+
 ### `chronicle` (Chronicles quests)
 
 A quest is too long for one console line, so it is built in steps kept on the player until `start`.
@@ -265,11 +334,61 @@ A quest is too long for one console line, so it is built in steps kept on the pl
 | `action` | Params | Behaviour |
 |---|---|---|
 | `draft` | `title` (1–60), `text` (1–500), `by` (the chronicler's name) | Starts a draft, replacing any earlier one |
-| `task` | `relic`, `title` (1–60), `text` (1–300); by kind `count`, `message`, `drop`; optional waypoint `planet`, `x`, `z`, `place`; optional `target` on a kill task | Adds one task. The relic must be a slot of `saga_relic_book`; perform and retrieve relics are refused. `relic_goto_global_generic` needs the waypoint |
+| `task` | `relic`, `title` (1–60), `text` (1–300); by kind `count`, `message`, `drop`, and from bridge 10 `what` on a perform task; optional waypoint `planet`, `x`, `z`, `place`; optional `target` on a kill task | Adds one task. The relic must be a slot of `saga_relic_book`. From bridge 10 a perform relic is taken ([below](#perform-tasks-bridge-10)); a retrieve relic is refused. `relic_goto_global_generic` needs the waypoint |
 | `start` | | The game's own shared-chronicle creation builds the quest (no relic cost, no builder window), then it is activated as its menu would. Refused at 4 active chronicles |
 | `status` | | Active chronicles: object id, title, chronicler, current task |
 | `advance` | `oid` | Completes the current task of that chronicle |
 | `abandon` | `oid` | Abandons it and destroys the holocron |
+
+#### Perform tasks (bridge 10)
+
+`hello` answers `chroniclePerform=1` (issue #393; not in a game yet). `task` takes a perform relic:
+a slot of `saga_relic_book` whose collection is `saga_relic_perform` (41 rows of `collection.tab`,
+each naming a `cell_name` and a `duration` of 120 seconds), and `what`, the kind of performance:
+`0` any (the default when it is left out), `1` dance, `2` music, `3` juggling.
+
+```text
+game any runScript gm.gm_bridge chronicle id=g7&player=Testa&action=task&relic=relic_perform_eisley_cantina&title=The%20set&text=Perform%20inside&what=2
+  OK g7 accepted
+  result detail: task 1 added: perform relic_perform_eisley_cantina
+```
+
+Refused, each with a failed `result`: `what` other than `0` to `3` (`what: a whole number from 0
+to 3 (0 any performance, 1 dance, 2 music, 3 juggling)`); `what` on another relic (`what: only a
+perform relic takes a performance type`); a perform relic whose row names no cell (`relic <relic>
+names no room to perform in (no cell_name in its row of collection.tab)`; none does today); a
+retrieve relic (`relic <relic> is a retrieve task, which the game never completes; use a find task
+and place the object with prop`). A waypoint (`planet`, `x`, `z`, `place`) is taken as on any task.
+
+The task is written `<n>~<relic>~<title>~<text>~0`, so the game's own builder weighs it as a
+perform task and marks the quest as entertaining; at `start`, before activation, `what` is written
+onto the task (objvar `what` in its data), which the game reads before the relic's own.
+
+**How it completes.** The game's own handlers on the quest item never complete a perform task:
+`quest_holocron`'s `CheckPerformanceComplete` reads the played time of the quest item instead of
+the player's (the game answers -1 for an object that is not a player), so the time left never runs
+out; and a start outdoors reads the name of no cell. The watcher `gm.gm_chronicle`, attached last
+and so first in the quest item's script list, handles `startPerform` and `CheckPerformanceComplete`
+on the quests the bridge starts and returns `SCRIPT_OVERRIDE`, so the game's handlers do not run:
+
+- When the player starts a performance, each open perform task of the current phase whose kind
+  fits (`what` 0, or the same kind) and whose cell the player stands in (by the cell's name, as the
+  game checks it; never outdoors) starts its clock: the player's played time plus the duration,
+  kept in the quest item's script variables. A new start replaces it; the game's own `stopPerform`
+  clears it.
+- When the duration has passed, the task completes if it is still open in the current phase, its
+  clock is the one that start set (a timer of an earlier start does nothing), the player is
+  connected, in the world and still giving that kind of performance (the game's `active_dance`,
+  `active_music` or `active_juggle` script on them) in that cell, and their played time has reached
+  the end. Not reached yet: it looks again when it would be. Not performing, another kind or
+  another cell: the clock is cleared and the task stays open.
+- The completion is the game's own (`setTaskComplete`): the journal, the next phase, the quest's
+  experience, and the watcher's `chronicle` event `task`.
+
+A performance that was already running when the task opened does not count: the player starts one
+after. A logout ends it. The cell is checked by its name only, as the game does: a cell of that
+name in another building counts too (the main room of every cantina is `cantina`). Nothing is kept
+but the quest item's script variables and the task's `what`, which goes with the quest item.
 
 **Tasks open together.** A `task` with `with=1` is open at the same time as the task before
 it. At `start`, before activation, it is moved into that task's phase (the game allows four to a
@@ -309,7 +428,8 @@ it is activated. The watcher writes `chronicle` events, each once: `activated`; 
 number of the task just completed and the total; `complete`; `abandoned` (by the player in the
 journal, or by this verb); `destroyed` for a quest removed before it ever ran. It has handlers
 for the messages the game's own quest script receives and for the quest object being moved, looks
-one second later, and changes nothing.
+one second later, and changes nothing, except that from bridge 10 it times and completes perform
+tasks ([above](#perform-tasks-bridge-10)).
 
 The quest shows `by` as its chronicler and carries the player's own station id, so the game treats
 it as self-made: no rating window (its chronicler payout would go to the player), no chronicle
@@ -331,6 +451,7 @@ and places it again after a restart.
 | `remove` | `oids` | `removed=<oid>,…` |
 | `gcw` | `side` (`imperial`, `rebel`), `points` (1–50000), and `region` (a row of `gcw_score_category`) or `scene`, `x`, `z` (the `gcw_region…` at that point) | `region=<name> imperial=<percent>` |
 | `gcw_status` | Bridge 9. `region` (a row of `gcw_score_category`) **or** `scene` (a planet). Read only; any game server | `region=<name> imperial=<percent\|unknown> points=<n>`, or `scene=<planet> regions=<name>:<percent\|unknown>:<points>,…` |
+| `read` | Bridge 10. `oids` (1 to 3). Read only; no lease; any game server | `scene=<scene> read=<n>`, then one entry per id ([below](#reading-objects-back-bridge-10)) |
 
 A creature cannot be created from a console handler, which has no script context. So an `npc`
 change places an unseen **keeper** (`object/tangible/ground_spawning/patrol_waypoint.iff` with
@@ -356,6 +477,29 @@ object would come back after a restart with nothing to remove it. Such an object
 once and the call answers `ERROR <id> the game saves objects of <template> (persistByDefault); the
 bridge places only what goes with its lease; nothing placed`. Any other step that fails after
 creation destroys what was made and answers an error (`… ; nothing placed`).
+
+#### Reading objects back (bridge 10)
+
+`read` (issue #557; not in a game yet) says where objects are, so the service can confirm where a
+placed object landed. It changes nothing, needs no lease and no player, and answers on any game
+server for the objects that game server holds. `oids` is 1 to 3 object ids, separated by commas
+(an answer is one line, cut at 1,500 characters); the reply has one entry per id, in the order
+asked:
+
+```text
+game <pid> runScript gm.gm_bridge world id=w5&action=read&oids=123,456
+  OK w5 scene=tatooine read=2 | oid=123 here=1 in=0 cell=none x=3470 y=12 z=-4850 template=object/tangible/container/drum/large_plain_crate_s01.iff change=c7 lease=mk3v9q2 | oid=456 here=0
+```
+
+- `here=0`: this game server does not hold the object: there is none, or another game server is
+  authoritative for it (ask each pid of `game enumerate`).
+- `here=1`, then: `in=` the cell or container that holds it (`0` in the world); `cell=` the name of
+  the cell it stands in (`none` outdoors); `x= y= z=` its position in the world, in whole metres;
+  `template=`; `change=` its `gm_world` tag (what `world` and `lair` placed; `none` otherwise); and
+  `lease=` the id of the lease it was placed under (objvar `gm_lease.id`, on everything the bridge
+  places; `none` otherwise). Any object is read, not only the bridge's.
+
+Refused: `ERROR <id> bad oid <text>`; `ERROR <id> oids: 1 to 3 object ids, separated by commas`.
 
 #### What a placed object keeps (bridge 7)
 
@@ -572,7 +716,7 @@ known". It changes nothing.
 From bridge 10 (issue #538) it ends with what the bridge needs from the game and found there:
 
 ```text
-OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine detached=1 builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1
+OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine detached=1 builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1
 ```
 
 - `lease=<0|1> leaseLeft=<seconds>`: the service's lease on the game server that answered
@@ -583,6 +727,9 @@ OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine detached=1 builder=0 
   `/tell` as a character's name, asked with the game's own check (`isNameReserved`, which reads
   `datatables/name/reserved.tab`). `0` means a player can take that name: the bridge's edit to the
   table is not in the running game.
+- `chroniclePerform=1`: `chronicle` takes perform relics and completes them
+  ([perform tasks](#perform-tasks-bridge-10)).
+- `lootGrant=1`: `grant` takes `kind=loot` ([direct loot grants](#direct-loot-grants-392)).
 
 What `hello` cannot see from inside the game is not in it: whether the login hook attaches the
 player script, whether the survey tool notes the resource, whether the NewsNet template attaches
@@ -1063,7 +1210,7 @@ game any runScript gm.gm_bridge handback id=<id>&player=<name>[&from=<n>]
 | The weather | No; a restart clears it | `weather set` back to `was` |
 | War score (`world gcw`) | Yes, on the Tatooine planet object | No undo in the game: the same points for the other side |
 | A waypoint of `waypoint add` | Yes, with the character; it carries nothing of the bridge's | `waypoint remove` with the ids `add` answered |
-| Grants, skills, experience, badges, collections, faction, quests | Yes: they are the game's own and carry no mark | The service's journal of what it granted |
+| Grants (the objects of a loot roll among them), skills, experience, badges, collections, faction, quests (a perform task's `what` among them) | Yes: they are the game's own and carry no mark | The service's journal of what it granted |
 
 ### The off contract (bridge 10)
 
@@ -1128,7 +1275,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
 | 8 | No new verb. `ask` takes `kind=ok`, a message with an OK button only (issue #313); `hello` answers `builder=` and `builderCredits=` (issue #267); a line of the game's own message window (`ChroniclesMessageBoxCompleted`) in the game server's log, channel `gm_bridge` (`BRIDGE_ANSWERS_SINCE`: `askOk`, `builder`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 26 |
 | 9 | `timer_close` (issue #396). Answers of existing verbs: `quest action=signal` and the waiting steps in `quest action=status` (issue #391); `narrate how=timer` (issue #396); `world action=gcw_status` (issue #499); `news set` takes `ttl` and `stamp`, the edition ends by itself, and `news action=get` (issues #394, #407, #395). Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 |
-| 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 31 (open) |
+| 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Then: `chronicle` takes perform relics and `gm.gm_chronicle` completes them (issue #393), `grant kind=loot` (issue #392), `world action=read` (issue #557), and `hello` answers `chroniclePerform=1 lootGrant=1`. Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull requests 31 and 32 (open) |
 
 **Bridge 10 needs a service that speaks it: deploy the service first.** A game running bridge 10
 beside a service that does not hold the lease writes no player observation at all (no `login`,
