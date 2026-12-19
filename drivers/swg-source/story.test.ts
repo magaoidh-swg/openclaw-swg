@@ -222,7 +222,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, scriptsRan: [] as string[], gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, spawnMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 , readAnswer: undefined as ((said: string) => string) | undefined };
+  const world = { next: 9000, pages: 700000, gcwPending: [] as string[], windows: new Map<string, Map<string, number[]>>(), cleaning: new Set<string>(), scriptsRan: [] as string[], gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, spawnMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 , readAnswer: undefined as ((said: string) => string) | undefined };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -297,7 +297,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const pid = line[1] === "any" ? (world.zones.tatooine ?? "13") : (line[1] ?? "");
           const left = more.bridge10 === true ? Math.max(0, (ten.leased.get(pid) ?? 0) - world.clock) : 900;
           const evalOn = more.eval ?? (["bridge10", "bridge9", "bridge8", "detaching", "placeSight", "placeVerb"].some((k) => more[k] === true) ? 0 : 1);
-          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine scripted=refuse builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}${more.finalTen === false ? "" : ` payout=loot:none,xp:stock handbackClean=1 handbackMode=${ten.modes.size ? 1 : 0}`}\n` };
+          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine scripted=refuse builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}${more.finalTen === false ? "" : ` payout=loot:none,xp:stock handbackClean=1 handbackMode=${ten.modes.size ? 1 : 0}${more.askEnds === false ? "" : " askEnds=1 gcwPending=1"}`}\n` };
         }
         if (m[1] === "weather") {
           // as the game answers it (issue #213): kept in the planet object's script variable, so a new process of the planet starts clear
@@ -496,6 +496,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
             const how = close();
             return how ? result(true, `${how} page=${open}`) : result(false, `page ${open} could not be closed (the player's client is not connected); still the open bar`);
           }
+          // bridge 10: no bar opens while a handback clean of the character runs
+          if (world.cleaning.has(player)) return result(false, "a handback clean of this character is running; no window opens until it ends");
           const text = params.text ?? "";
           const seconds = Number(params.seconds);
           const elapsed = params.elapsed === undefined ? 0 : Number(params.elapsed);
@@ -564,10 +566,27 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           let ok = true;
           let detail = "";
           let objects: string[] | undefined;
-          if (m[1] === "ask" && world.noWindow) {
+          // bridge 10 (askEnds=1): the windows each player has open, by question, with their pages; seconds and action=close
+          // in gm_bridge_player.java's words, and nothing opens while a handback clean of the character runs
+          const mine = world.windows.get(params.player ?? "") ?? new Map<string, number[]>();
+          world.windows.set(params.player ?? "", mine);
+          if (m[1] === "ask" && params.action === "close") {
+            const pages = mine.get(params.ask ?? "") ?? [];
+            mine.delete(params.ask ?? "");
+            detail = pages.length ? `closed ask=${params.ask} page=${pages.join(",")}` : `no window ask=${params.ask}`;
+          } else if (m[1] === "ask" && world.cleaning.has(params.player ?? "")) {
+            ok = false;
+            detail = "a handback clean of this character is running; no window opens until it ends";
+          } else if (m[1] === "ask" && !/^[0-9]{1,5}$/.test(params.seconds ?? "") || (m[1] === "ask" && (Number(params.seconds) < 1 || Number(params.seconds) > 3600))) {
+            ok = false;
+            detail = "seconds: 1 to 3600 (how long the window stays open)";
+          } else if (m[1] === "ask" && world.noWindow) {
             ok = false;
             detail = "the window could not be opened (the player's client is not connected)";
-          } else if (m[1] === "ask") detail = `asked ${params.ask} (${params.kind}); the answer is an "answer" event`;
+          } else if (m[1] === "ask") {
+            mine.set(params.ask ?? "", [...(mine.get(params.ask ?? "") ?? []), ++world.pages]);
+            detail = `asked ${params.ask} (${params.kind}); the answer is an "answer" event`;
+          }
           else if (params.action === "add") {
             const oid = String(++world.next);
             world.waypoints.set(oid, `${params.planet} ${params.x} ${params.z} ${params.name}`);
@@ -610,12 +629,15 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
               const row = Object.values(scores).find((r) => params.region !== undefined && r[params.region] !== undefined)?.[params.region];
               if (!row) return { code: 0, stdout: `ERROR ${params.id} region: not a war score category (gcw_region_<planet>_<n>)\n` };
               const [imperial, points] = row.split(":");
-              return { code: 0, stdout: `OK ${params.id} region=${params.region} imperial=${imperial} points=${points}\n` };
+              // bridge 10 (gcwPending=1): a grant this game server took that the score does not show yet, after the score
+              const waiting = world.gcwPending.filter((e) => e.startsWith(`${params.region}:`));
+              return { code: 0, stdout: `OK ${params.id} region=${params.region} imperial=${imperial} points=${points}${waiting.length ? ` pending=${waiting.join(",")}` : ""}\n` };
             }
             if (!/^[a-z0-9_]{1,40}$/.test(params.scene ?? "")) return { code: 0, stdout: `ERROR ${params.id} scene: a planet's name\n` };
             const rows = scores[params.scene ?? ""];
             if (!rows) return { code: 0, stdout: `ERROR ${params.id} scene: ${params.scene} has no war regions\n` };
-            return { code: 0, stdout: `OK ${params.id} scene=${params.scene} regions=${Object.entries(rows).map(([c, v]) => `${c}:${v}`).join(",")}\n` };
+            const waiting = world.gcwPending.filter((e) => Object.keys(rows).some((c) => e.startsWith(`${c}:`)));
+            return { code: 0, stdout: `OK ${params.id} scene=${params.scene} regions=${Object.entries(rows).map(([c, v]) => `${c}:${v}`).join(",")}${waiting.length ? ` pending=${waiting.join(",")}` : ""}\n` };
           }
           if (params.action === "gcw") return { code: 0, stdout: `OK ${params.id} region=${params.region ?? "gcw_region_naboo_1"} imperial=${params.side === "imperial" ? 62 : 41}\n` };
           if (params.mobile === "no_such_creature") return { code: 0, stdout: `ERROR ${params.id} the character could not be created (unknown mobile?)\n` };
@@ -2451,7 +2473,7 @@ describe("a playable story", () => {
     expect(await read()).toContain("THIS STORY IS RUN BY THE SERVER for kira");
 
     // the message: its window with OK shown by the service (#313); OK completes its task for the player (#304), who travels
-    const asks = calls.filter((c) => c.method === "ask");
+    const asks = calls.filter((c) => c.method === "ask" && c.params.action !== "close");
     expect(asks.map((c) => `${c.params.kind} ${c.params.title}: ${c.params.text}`)).toEqual(["ok Dravis calls: Pell owes me four thousand. Find him."]);
     expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toEqual([]);
     await server.gm.gameEvents([answerEvent(asks[0]?.params.ask ?? "", "yes", { kind: "ok" })]);
@@ -2582,7 +2604,7 @@ describe("a playable story", () => {
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
     const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
     const ev = (kind: string, extra: Record<string, unknown> = {}) => quest(kind, { title: "The Warden's Parcel", tasks: 4, ...extra });
-    const boxes = () => calls.filter((c) => c.method === "ask" && c.params.kind === "ok").map((c) => `${c.params.title}: ${c.params.text}`);
+    const boxes = () => calls.filter((c) => c.method === "ask" && c.params.action !== "close" && c.params.kind === "ok").map((c) => `${c.params.title}: ${c.params.text}`);
     const advanced = () => calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`);
 
     // the message is a task this server completes, not the game's own window, whose OK was seen not to complete it
@@ -2597,7 +2619,7 @@ describe("a playable story", () => {
     expect(boxes()).toHaveLength(2);
     expect(advanced()).toEqual([]);
     // OK: its task is completed for the player
-    await server.gm.gameEvents([answerEvent(calls.find((c) => c.method === "ask")?.params.ask ?? "", "yes", { kind: "ok" })]);
+    await server.gm.gameEvents([answerEvent(calls.find((c) => c.method === "ask" && c.params.action !== "close")?.params.ask ?? "", "yes", { kind: "ok" })]);
     expect(advanced()).toEqual(["700 task 1"]);
 
     // the find: placed when the message's task is done
@@ -2646,7 +2668,7 @@ describe("a playable story", () => {
     game.world.noWindow = false;
     const login = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
     await game.server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
-    const asks = game.calls.filter((c) => c.method === "ask");
+    const asks = game.calls.filter((c) => c.method === "ask" && c.params.action !== "close");
     expect(asks.map((c) => c.params.title)).toEqual(["Dravis calls", "Dravis calls"]);
     expect(advanced()).toEqual([]);
     await game.server.gm.gameEvents([answerEvent(asks[1]?.params.ask ?? "", "yes", { kind: "ok" })]);
@@ -2660,7 +2682,7 @@ describe("a playable story", () => {
     const id = /draft (\S+) saved/.exec(await game.server.gm.draft(story))?.[1] ?? "";
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
     const run = /as story (\S+):/.exec(await game.server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
-    const asks = () => game.calls.filter((c) => c.method === "ask");
+    const asks = () => game.calls.filter((c) => c.method === "ask" && c.params.action !== "close");
     const advanced = () => game.calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`);
     const read = () => game.server.gm.story({ action: "read", story: run });
     const login = () => {
@@ -3395,7 +3417,7 @@ describe("a reward with a choice (#402)", () => {
     const store = await sharedStore({ file }, {});
     const story = /story (\S+) opened/.exec(await game.server.gm.story({ action: "open", player: "kira", title: "The Camp", brief: BRIEF }))?.[1] ?? "";
     const grants = () => game.calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name ?? ""} ${c.params.count ?? ""}`.replace(/\s+/g, " ").trim());
-    const asks = () => game.calls.filter((c) => c.method === "ask").map((c) => c.params);
+    const asks = () => game.calls.filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params);
     // in the order they were written
     const gifts = async () => (await store.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).sort((a, b) => a.n - b.n).map((g) => `${g.state} ${g.kind} ${g.value} "${g.text}"`);
     return { ...game, file, store, story, grants, asks, gifts };
@@ -3432,6 +3454,42 @@ describe("a reward with a choice (#402)", () => {
     expect(asks()).toHaveLength(1);
   });
 
+  it("bridge 10: its window is sent for an hour; one the game closed by itself waits again and opens at a word, never stuck open, and a lapse closes one still up", async () => {
+    const { server, story, asks, calls } = await made();
+    const T0 = tick;
+    try {
+      const closes = () => calls.filter((c) => c.method === "ask" && c.params.action === "close" && c.params.ask === "rc-700").length;
+      await server.gm.chronicle({ ...camp, story });
+      await server.gm.gameEvents([event("complete")]);
+      expect(asks().map((a) => `${a.ask} ${a.seconds}`)).toEqual(["rc-700 3600"]);
+      // still up: a word does not stack a second window on it
+      tick += 120_000;
+      await server.gm.gameEvents([heard()]);
+      expect(asks()).toHaveLength(1);
+      // its hour is over: the clock's sweep lets it wait again, and says so; nothing is paid
+      tick += 3_600_000;
+      await server.gm.sweepChoices();
+      expect(closes()).toBe(1);
+      expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": the window to choose its reward ended without a pick (its time ran out). It opens again at kira\'s next login, or when they speak near one of this server\'s characters');
+      expect(await server.gm.playerHistory({ player: "kira" })).toContain("its window is not up");
+      await server.gm.gameEvents([heard()]);
+      expect(asks()).toHaveLength(2);
+      // the lease it was opened under ended: a word a minute later finds it gone and opens it again at once
+      await server.lease.lost("the bridge is not leased on this game server (lease action=renew first)", "13");
+      tick += 61_000;
+      await server.gm.gameEvents([heard()]);
+      expect(asks()).toHaveLength(3);
+      expect(closes()).toBe(2);
+      // fourteen days with no pick: it lapses, and the window still up is closed in the game
+      tick += 15 * 86_400_000;
+      await server.gm.sweepChoices();
+      expect(closes()).toBe(3);
+      expect(await server.gm.story({ action: "read", story })).toContain("no reward was chosen in 14 days, so none is paid");
+    } finally {
+      tick = T0;
+    }
+  });
+
   it("a closed window pays nothing and opens again when they speak after a minute and at their next login, also after a restart of the service", async () => {
     const { server, file, grants, asks, gifts, story } = await made();
     const T0 = tick;
@@ -3456,7 +3514,7 @@ describe("a reward with a choice (#402)", () => {
       // the service restarts: the choice is in the store, and the login after it opens the window again
       const second = await boot(file);
       await second.server.gm.gameEvents([login()]);
-      expect(second.calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-700"]);
+      expect(second.calls.filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params.ask)).toEqual(["rc-700"]);
       await second.server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
       expect(second.calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name}`)).toEqual(["static_item item_stimpack_a_02_01"]);
       // the first service sees the same answer: it is settled in the store, so it pays nothing
@@ -3501,11 +3559,11 @@ describe("a reward with a choice (#402)", () => {
     await store.kvSet("chronicle:800", JSON.stringify({ player: "kira", spec: { title: "Eyes on the Camp", rewards: [], choose: camp.choose } }));
     await server.gm.gameEvents([event("complete", "800")]);
     // sent, and refused by the game: the player is not in it
-    expect(calls.filter((c) => c.method === "ask")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "ask" && c.params.action !== "close")).toHaveLength(1);
     expect(await server.gm.playerHistory({ player: "kira" })).toContain("its window is not up");
     const again = await boot(file, ["kira"]);
     await again.server.gm.gameEvents([login()]);
-    expect(again.calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-800"]);
+    expect(again.calls.filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params.ask)).toEqual(["rc-800"]);
   });
 
   it("refuses a choice that is not a list of 2 to 8 labelled rewards of the game, and holds every option to the reward table", async () => {
@@ -3551,7 +3609,7 @@ describe("a reward with a choice (#402)", () => {
     // written with its choice, promised at the most valuable option
     expect((await store.gifts({ player: "kira", states: ["promised"] })).map((g) => g.text).sort()).toEqual(["The Lost Crate: the reward to choose", 'the game\'s own experience for completing "The Lost Crate"']);
     await server.gm.gameEvents([quest("task", { task: 1 }), quest("complete")]);
-    expect(calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-700"]);
+    expect(calls.filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params.ask)).toEqual(["rc-700"]);
     await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 2 })]);
     expect(calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name} ${c.params.count}`)).toEqual(["xp quest_combat 2000"]);
   });
@@ -3767,7 +3825,7 @@ describe("a reward with a choice (#402)", () => {
       // the follow-up is written, with its choice promised
       expect(sent.filter((c) => c.method === "chronicle" && c.params.action === "start")).toHaveLength(2);
       await roomy.gm.gameEvents([event("complete", "701")]);
-      expect(sent.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-701"]);
+      expect(sent.filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params.ask)).toEqual(["rc-701"]);
       await Promise.all([roomy.gm.gameEvents([answerEvent("rc-701", "choice", { index: 1 })]), roomy.gm.gameEvents([answerEvent("rc-701", "choice", { index: 1 })])]);
       expect(sent.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.count}`)).toEqual(["credits 500", "credits 300"]);
       void store;
@@ -7307,7 +7365,7 @@ describe("a question in a window", () => {
     const id = /^question (qa-\S+) is open in a window for kira: yes or no\./.exec(asked)?.[1] ?? "";
     expect(id).toMatch(/^qa-[A-Za-z0-9]+$/);
     expect(asked).toContain(`ask action=answer id=${id}`);
-    expect(calls.filter((c) => c.method === "ask").map((c) => c.params)).toMatchObject([{ player: "kira", ask: id, kind: "yesno", title: "Dravis's offer", text: "Do you take the job?" }]);
+    expect(calls.filter((c) => c.method === "ask" && c.params.action !== "close").map((c) => c.params)).toMatchObject([{ player: "kira", ask: id, kind: "yesno", title: "Dravis's offer", text: "Do you take the job?" }]);
     expect(await server.gm.ask({ action: "answer", id, wait_seconds: 0 })).toMatch(new RegExp(`^question ${id} \\(kira, yes or no\\): "Do you take the job\\?": still open, asked \\d+ s ago\\. No answer is recorded after 5 minute\\(s\\)$`));
     await server.gm.gameEvents([answerEvent(id, "yes", { kind: "yesno" })]);
     expect(await server.gm.ask({ action: "answer", id })).toBe(`question ${id} (kira, yes or no): "Do you take the job?": answered yes`);
@@ -7318,7 +7376,7 @@ describe("a question in a window", () => {
     const list = await server.gm.ask({ action: "open", player: "kira", kind: "list", text: "How do you go in?", choices: ["Over the wall", "Through the gate"], minutes: 10 });
     const second = /question (qa-\S+) is open/.exec(list)?.[1] ?? "";
     expect(list).toContain("1. Over the wall; 2. Through the gate");
-    expect(calls.filter((c) => c.method === "ask")[1]?.params).toMatchObject({ kind: "list", choices: "Over the wall|Through the gate" });
+    expect(calls.filter((c) => c.method === "ask" && c.params.action !== "close")[1]?.params).toMatchObject({ kind: "list", choices: "Over the wall|Through the gate" });
     await server.gm.gameEvents([answerEvent(second, "choice", { index: 1, text: "Through the gate" })]);
     expect(await server.gm.ask({ action: "answer", id: second })).toContain('chose 2, "Through the gate"');
 
@@ -7363,6 +7421,87 @@ describe("a question in a window", () => {
     // a service started again on the same store still has every question
     const again = await boot(file, ["kira"], true);
     expect(await again.server.gm.ask({ action: "answer", id: closed, wait_seconds: 0 })).toContain("closed the window");
+  });
+});
+
+describe("bridge 10: windows end at their time, their lease, a login or a clean (askEnds)", () => {
+  /** The windows opened, and the closes sent, for a question. */
+  const opened = (calls: Awaited<ReturnType<typeof boot>>["calls"], id?: string) => calls.filter((c) => c.method === "ask" && c.params.action !== "close" && (id === undefined || c.params.ask === id));
+  const closes = (calls: Awaited<ReturnType<typeof boot>>["calls"], id?: string) => calls.filter((c) => c.method === "ask" && c.params.action === "close" && (id === undefined || c.params.ask === id)).map((c) => `${c.params.player} ${c.params.ask}`);
+  const until = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 200 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 5));
+    expect(await ok()).toBe(true);
+  };
+  const warnings = () => {
+    const lines: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: unknown) => void lines.push(String(line));
+    closers.push(async () => void (console.warn = warn));
+    return lines;
+  };
+
+  it("an agent's question: its window is sent with the question's time, and every end the service decides closes it in the game", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const warned = warnings();
+    const open = async (minutes?: number) => /question (qa-\S+) is open/.exec(await server.gm.ask({ player: "kira", text: "Do you take the job?", ...(minutes ? { minutes } : {}) }))?.[1] ?? "";
+    // the question's minutes are the window's seconds: the game closes it when "no answer" is recorded here
+    const timed = await open(10);
+    expect(opened(calls, timed).map((c) => c.params.seconds)).toEqual(["600"]);
+    expect(world.windows.get("kira")?.get(timed)).toHaveLength(1);
+    tick += 11 * 60_000;
+    expect(await server.gm.sweepAsks()).toBe(1);
+    expect(closes(calls, timed)).toEqual([`kira ${timed}`]);
+    expect(await server.gm.ask({ action: "answer", id: timed, wait_seconds: 0 })).toContain("no answer in 10 minute(s)");
+    // an answer after the service ended it is not recorded, and is logged once at warning level
+    await server.gm.gameEvents([answerEvent(timed, "yes", { kind: "yesno" }), answerEvent(timed, "no", { kind: "yesno" })]);
+    expect(await server.gm.ask({ action: "answer", id: timed, wait_seconds: 0 })).toContain("no answer in 10 minute(s)");
+    expect(warned.filter((l) => l.includes(`an answer came for question ${timed}`))).toHaveLength(1);
+
+    // a login (a planet change is one too) ends a question asked before it: the game closed its window
+    const before = await open();
+    tick += 1000;
+    const login = { ts: new Date(tick).toISOString(), type: "login", player: "Kira", oid: "2", scene: "naboo" };
+    await server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    expect(closes(calls, before)).toEqual([`kira ${before}`]);
+    expect(await server.gm.ask({ action: "answer", id: before, wait_seconds: 0 })).toContain("no answer: the window ended before its time (the player logged in again or changed planet, and the game closed it)");
+
+    // the lease it was opened under ended on a game server: the game closed the window, and the service ends the question
+    await server.lease.round();
+    const leased = await open();
+    expect(await server.gm.sweepAsks()).toBe(0);
+    await server.lease.lost("the bridge is not leased on this game server (lease action=renew first)", "13");
+    expect(await server.gm.sweepAsks()).toBe(1);
+    expect(closes(calls, leased)).toEqual([`kira ${leased}`]);
+    expect(await server.gm.ask({ action: "answer", id: leased, wait_seconds: 0 })).toContain("the game master's lease it was opened under ended");
+    // a handback clean of the character closed its windows too
+    const cleaned = await open();
+    tick += 1000;
+    const clean = { ts: new Date(tick).toISOString(), type: "handback", id: "h1", player: "Kira", oid: "8100", how: "planet", ok: true, detail: "handback Kira cleaned: items=0 looked=1 checked=1 kept=none left=none observer=detached" };
+    await server.gm.gameEvents([{ ...clean, raw: JSON.stringify(clean) }]);
+    await until(async () => (await server.gm.ask({ action: "answer", id: cleaned, wait_seconds: 0 })).includes("a handback clean of the character closed it"));
+    expect(closes(calls, cleaned)).toEqual([`kira ${cleaned}`]);
+  });
+
+  it("no window opens without the lease, nor while a handback clean of the character runs: one sentence each, and nothing is sent", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-ends-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true, { bridge9: true });
+    await server.lease.round();
+    // switched off in the game: no lease is held, so a window would never answer
+    await server.gm.setLease(false, "a test of the switch", "operator");
+    const sent = opened(calls).length;
+    await expect(server.gm.ask({ player: "kira", text: "Do you take the job?" })).rejects.toThrow(/^no window was opened: a window opened without the game master's lease never answers, and the lease is not held on every game server now \(the game master is switched off in the game/);
+    await expect(server.gm.narrate({ player: "kira", how: "timer", text: "The shuttle lifts off in", seconds: 60 })).rejects.toThrow("no window was opened: a window opened without the game master's lease never answers");
+    expect(opened(calls)).toHaveLength(sent);
+    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "timer")).toEqual([]);
+    // switched on: the lease is taken again, and windows open
+    await server.gm.setLease(true, undefined, "operator");
+    expect(await server.gm.ask({ player: "kira", text: "Do you take the job?" })).toMatch(/^question qa-\S+ is open in a window for kira/);
+    // a handback clean runs: the game refuses, in its words, and the service says so in one sentence
+    world.cleaning.add("kira");
+    await expect(server.gm.ask({ player: "kira", text: "And now?" })).rejects.toThrow("no window was opened: a handback clean of kira is running in the game, and no window opens until it ends (its handback event)");
+    expect(await server.gm.narrate({ player: "kira", how: "timer", text: "The shuttle lifts off in", seconds: 60 })).toContain("no window was opened: a handback clean of kira is running in the game");
+    world.cleaning.delete("kira");
   });
 });
 
@@ -7411,14 +7550,14 @@ describe("a playable story that branches on a choice", () => {
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
     const run = /as story (\S+):/.exec(await game.server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
     // the opening message is a window with OK (#313): the player presses it, and the game reports its task done
-    const ok = game.calls.find((c) => c.method === "ask" && c.params.kind === "ok")?.params.ask ?? "";
+    const ok = game.calls.find((c) => c.method === "ask" && c.params.action !== "close" && c.params.kind === "ok")?.params.ask ?? "";
     await game.server.gm.gameEvents([answerEvent(ok, "yes", { kind: "ok" })]);
     await game.server.gm.gameEvents([quest("700", "task", { task: 1 })]);
     const ask = choiceAsks(game.calls).at(-1)?.params.ask ?? "";
     return { ...game, store, run, ask };
   }
   /** The windows that ask the choice (not the opening message's window with OK). */
-  const choiceAsks = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "ask" && c.params.kind === "list");
+  const choiceAsks = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "ask" && c.params.action !== "close" && c.params.kind === "list");
   /** The tasks this server completed for a choice: not the opening message's, which it completes at its OK (#304, #313). */
   const answered = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "chronicle" && c.params.action === "advance" && !(c.params.oid === "700" && c.params.task === "1"));
   const drafts = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").map((c) => c.params.title);
@@ -7507,6 +7646,45 @@ describe("a playable story that branches on a choice", () => {
     await server.gm.gameEvents([answerEvent(ask, "choice", { index: 0 }), answerEvent(ask, "choice", { index: 1 })]);
     expect(answered(calls)).toHaveLength(1);
     expect((await server.gm.storyRun(run))?.chose).toBe(0);
+  });
+
+  it("bridge 10: the choice's window is sent for an hour; one the game closed by itself waits as a closed one, and one still up is closed before it opens again and when the story ends", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-choice-")), "stories.db");
+    const { server, calls, run, ask } = await asked(file);
+    const T0 = tick;
+    try {
+      const sentFor = () => calls.filter((c) => c.method === "ask" && c.params.ask === ask).map((c) => c.params.action ?? `open ${c.params.seconds}`);
+      const read = () => server.gm.story({ action: "read", story: run });
+      const heard = { ts: "t", type: "scene", scene: "w-abcdefgh", actor: "9100", kind: "heard", who: "Kira", text: "hello?", raw: "{}" };
+      expect(sentFor()).toEqual(["open 3600"]);
+      // restaged while it is up: closed in the game first, then opened again under the same id
+      await server.gm.story({ action: "restage", story: run });
+      expect(sentFor()).toEqual(["open 3600", "close", "open 3600"]);
+      // its hour is over: the clock ends it, closes it in the game, and it waits as a closed one does
+      tick += 3_601_000;
+      await server.gm.rehearsalTick();
+      expect((await server.gm.storyRun(run))?.staged?.ask).toMatchObject({ id: ask, state: "closed", endedBy: "time" });
+      expect(sentFor()).toEqual(["open 3600", "close", "open 3600", "close"]);
+      expect(await read()).toContain(`"Dravis's offer": its window ended without an answer (its time ran out). It is opened again when kira next arrives or speaks, and by story action=restage`);
+      // a word opens it again
+      await server.gm.gameEvents([heard]);
+      expect(sentFor()).toHaveLength(5);
+      // the lease it was opened under ended on a game server: the game closed it, and so does the clock here
+      await server.lease.lost("the bridge is not leased on this game server (lease action=renew first)", "13");
+      await server.gm.rehearsalTick();
+      expect((await server.gm.storyRun(run))?.staged?.ask).toMatchObject({ state: "closed", endedBy: "lease" });
+      expect(sentFor().at(-1)).toBe("close");
+      tick += 61_000;
+      await server.gm.gameEvents([heard]);
+      expect(sentFor().at(-1)).toBe("open 3600");
+      // the story ends while its window is up: the window goes with it
+      const closesBefore = sentFor().filter((a) => a === "close").length;
+      await server.gm.gameEvents([quest("700", "abandoned")]);
+      expect(sentFor().filter((a) => a === "close")).toHaveLength(closesBefore + 1);
+      expect(answered(calls)).toEqual([]);
+    } finally {
+      tick = T0;
+    }
   });
 
   it("a service restart in the middle loses nothing: the answer is taken by the service that comes after, and a game restart asks again", async () => {
@@ -9480,7 +9658,7 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
   });
 
   it("reads who holds a war region, or every region of a planet, and changes nothing", async () => {
-    const { server, calls } = await boot(undefined, ["kira"], true, { bridge9: true });
+    const { server, calls, world } = await boot(undefined, ["kira"], true, { bridge9: true });
     expect(changesSomething("world", { action: "gcw_status", region: "gcw_region_tatooine_9" })).toBe(false);
     expect(await server.gm.world({ action: "gcw_status", region: "gcw_region_tatooine_9" })).toBe("gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all)");
     expect(await server.gm.world({ action: "gcw_status", planet: "tatooine" })).toBe(
@@ -9492,11 +9670,19 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
       ].join("\n"),
     );
     expect(await server.gm.world({ action: "gcw_status", planet: "naboo" })).toBe("naboo: 1 war region\n- gcw_region_naboo_1: Imperial 50%, Rebel 50% (a tie; 12 points in all)");
+    // bridge 10: a grant the score does not show yet is said beside it, never added to it
+    world.gcwPending = ["gcw_region_tatooine_9:rebel:50", "gcw_region_tatooine_1:imperial:200", "gcw_region_tatooine_1:rebel:10"];
+    expect(await server.gm.world({ action: "gcw_status", region: "gcw_region_tatooine_9" })).toBe("gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all); 50 Rebel points granted and not yet counted by the game (about a minute; not in the figures above)");
+    expect((await server.gm.world({ action: "gcw_status", planet: "tatooine" })).split("\n").slice(1, 3)).toEqual([
+      "- gcw_region_tatooine_1: no side holds it (under one point in all); 200 Imperial points and 10 Rebel points granted and not yet counted by the game (about a minute; not in the figures above)",
+      "- gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all); 50 Rebel points granted and not yet counted by the game (about a minute; not in the figures above)",
+    ]);
+    world.gcwPending = [];
     // the game's own refusals, as it words them
     await expect(server.gm.world({ action: "gcw_status", region: "gcw_region_nowhere_1" })).rejects.toThrow("the game refused the war score read: region: not a war score category (gcw_region_<planet>_<n>)");
     await expect(server.gm.world({ action: "gcw_status", planet: "kashyyyk_main" })).rejects.toThrow("the game refused the war score read: scene: kashyyyk_main has no war regions");
     // to any game server, read only
-    expect(sentOf(calls).map((c) => `${c.target} ${c.params.region ?? c.params.scene}`)).toEqual(["any gcw_region_tatooine_9", "any tatooine", "any naboo", "any gcw_region_nowhere_1", "any kashyyyk_main"]);
+    expect(sentOf(calls).map((c) => `${c.target} ${c.params.region ?? c.params.scene}`)).toEqual(["any gcw_region_tatooine_9", "any tatooine", "any naboo", "any gcw_region_tatooine_9", "any tatooine", "any gcw_region_nowhere_1", "any kashyyyk_main"]);
     // the service's own checks, before anything is sent
     const before = sentOf(calls).length;
     await expect(server.gm.world({ action: "gcw_status" })).rejects.toThrow("gcw_status takes region");
@@ -10152,7 +10338,7 @@ describe("a character of a phase offers its story to whoever says its word (#500
       ({ ts: new Date(x.at ?? tick).toISOString(), type: "scene", scene: change?.id, actor: x.actor ?? actor, kind: x.kind ?? "heard", who, ...(x.whoOid === null ? {} : { whoOid: x.whoOid ?? OID[who.toLowerCase()] }), text, raw: "{}" }) as never;
     const answer = (id: string, said: string, who = "kira", extra: Record<string, unknown> = {}) => answerEvent(id, said, { kind: "yesno", player: who, oid: OID[who], ts: new Date(tick).toISOString(), ...extra });
     const yes = (id: string, who = "kira", extra: Record<string, unknown> = {}) => answer(id, "yes", who, extra);
-    const asks = () => game.calls.filter((c) => c.method === "ask" && c.params.ask?.startsWith("qo-")).map((c) => c.params);
+    const asks = () => game.calls.filter((c) => c.method === "ask" && c.params.action !== "close" && c.params.ask?.startsWith("qo-")).map((c) => c.params);
     const starts = () => game.calls.filter((c) => c.method === "chronicle" && c.params.action === "start").map((c) => c.params.player);
     const log = async () => (await store.arcLog(arc, 200)).filter((l) => l.kind === "offer").map((l) => l.text);
     const question = async (id: string) => JSON.parse((await store.kvGet(`ask:${id}`)) ?? "null") as { state: string; offer?: { stage: string; run?: string; speaker: string; actor: string } } | null;

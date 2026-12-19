@@ -34,6 +34,9 @@ describe("the war condition", () => {
     expect(sentence({ kind: "war", region: bestine, side: "rebel", share: 70 })).toBe("the Rebels hold at least 70% of gcw_region_tatooine_9");
     expect(warNow(bestine, facts({ [bestine]: { imperial: 62, points: 1834, read: READ } }))).toBe("Imperial 62%, Rebel 38% (read 2027-01-02 09:58 UTC)");
     expect(warNow(bestine, facts({}))).toBe("who holds gcw_region_tatooine_9 is not known yet: it has not been read from the game");
+    // points a grant gave that the game has not counted yet are said beside the share, never added to it (bridge 10)
+    expect(warNow(bestine, facts({ [bestine]: { imperial: 48, points: 900, read: READ, pending: { imperial: 200 } } }))).toBe("Imperial 48%, Rebel 52% (read 2027-01-02 09:58 UTC; 200 Imperial point(s) granted and not yet counted by the game)");
+    expect(check({ kind: "war", region: bestine, side: "imperial" }, facts({ [bestine]: { imperial: 48, points: 900, read: READ, pending: { imperial: 200 } } }))).toMatchObject({ met: false, why: "the Empire has 48% of gcw_region_tatooine_9 (read 2027-01-02 09:58 UTC; 200 Imperial point(s) granted and not yet counted by the game)" });
     expect(untilWhy({ kind: "war", region: bestine, side: "imperial" }, facts({ [bestine]: { imperial: 62, points: 1834, read: READ } }))).toBe("the Empire holds gcw_region_tatooine_9 (the war score read 2027-01-02T09:58Z)");
   });
 });

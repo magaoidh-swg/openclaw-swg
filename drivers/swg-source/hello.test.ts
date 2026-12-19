@@ -4,7 +4,7 @@ import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bri
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
 /** What bridge 10's final scripts add to hello (#566): without them a bridge 10 is spoken to as an older one. */
-const FINAL = " scripted=refuse payout=loot:none,xp:stock handbackClean=1 handbackMode=0";
+const FINAL = " scripted=refuse payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
 
 describe("what the bridge says it is", () => {
@@ -71,7 +71,7 @@ describe("what the bridge says it is", () => {
   });
 
   it("reads bridge 10's final hello: scripted=refuse, payout, handbackClean and handbackMode, and speaks only to it (issue #566)", () => {
-    const final = "protocol=2 bridge=10 verbs=hello,handback,prop,world eval=0 scene=tatooine scripted=refuse lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0";
+    const final = "protocol=2 bridge=10 verbs=hello,handback,prop,world eval=0 scene=tatooine scripted=refuse lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1";
     const ten = parseHello(final, BOOT);
     expect(ten).toMatchObject({ bridge: 10, scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackClean: true, handbackMode: false });
     expect(ten && finalTenLacks(ten)).toEqual([]);
@@ -85,11 +85,20 @@ describe("what the bridge says it is", () => {
     expect(bridgeCheck(ten).lines).toContain("placed creatures pay by default: loot none, experience stock");
     // a bridge 10 from before its final scripts (detached=1, no payout, no clean) is refused as an older one
     const early = parseHello("protocol=2 bridge=10 verbs=hello,handback,prop,world eval=0 scene=tatooine detached=1 lease=1 leaseLeft=900 interestCap=8 reserved=gm:1,support:1", BOOT);
-    expect(early && finalTenLacks(early)).toEqual([`scripted=${FINAL_TEN.scripted}`, "payout=loot:none,xp:stock", "handbackClean=1"]);
+    expect(early && finalTenLacks(early)).toEqual([`scripted=${FINAL_TEN.scripted}`, "payout=loot:none,xp:stock", "handbackClean=1", "askEnds=1", "gcwPending=1"]);
     expect(speaksRequired(early)).toBe(false);
-    expect(early && requiredSentence(early)).toBe("this service speaks GM bridge 10; the game runs bridge 10 from before its final scripts (its hello does not answer scripted=refuse payout=loot:none,xp:stock handbackClean=1): install the bridge release gm-bridge-10, compile, and restart the game");
+    expect(early && requiredSentence(early)).toBe("this service speaks GM bridge 10; the game runs bridge 10 from before its final scripts (its hello does not answer scripted=refuse payout=loot:none,xp:stock handbackClean=1 askEnds=1 gcwPending=1): install the bridge release gm-bridge-10, compile, and restart the game");
     expect(bridgeCheck(early).ok).toBe(false);
     expect(bridgeCheck(early).lines).toContain("missing: scripted=refuse in hello (the final scripts of GM bridge 10)");
+    // windows that end and the war score's pending grants (swgsource-dsrc pull request 34): a bridge 10 without them is too old, in one sentence
+    expect(ten).toMatchObject({ askEnds: true, gcwPending: true });
+    const noEnds = parseHello(final.replace(" askEnds=1 gcwPending=1", ""), BOOT);
+    expect(noEnds && finalTenLacks(noEnds)).toEqual(["askEnds=1", "gcwPending=1"]);
+    expect(speaksRequired(noEnds)).toBe(false);
+    expect(noEnds && requiredSentence(noEnds)).toBe("this service speaks GM bridge 10; the game runs bridge 10 from before its final scripts (its hello does not answer askEnds=1 gcwPending=1): install the bridge release gm-bridge-10, compile, and restart the game");
+    const noPending = parseHello(final.replace(" gcwPending=1", ""), BOOT);
+    expect(noPending && finalTenLacks(noPending)).toEqual(["gcwPending=1"]);
+    expect(bridgeCheck(noPending).lines).toContain("missing: gcwPending=1 in hello (the final scripts of GM bridge 10)");
     // a payout this service does not know is a lack too, and words it does not read are left out
     const other = parseHello(final.replace("payout=loot:none,xp:stock", "payout=loot:stock,xp:stock"), BOOT);
     expect(other && finalTenLacks(other)).toEqual(["payout=loot:none,xp:stock"]);

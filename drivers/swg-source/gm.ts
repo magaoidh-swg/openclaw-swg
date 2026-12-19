@@ -128,6 +128,7 @@ import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, has
 import { closeSentence, readClose, readTimer, timerSentence, type CloseAnswer, type TimerAnswer } from "./countdown.js";
 import { createPhaseBar } from "./phasebar.js";
 import { readWarScore, warScoreText } from "./warscore.js";
+import { HANDBACK_CLEANING, handbackCleaningSentence, windowGone } from "./windows.js";
 import { bridgeWarReader, createWarFacts, warUntilProblems } from "./warfacts.js";
 import { createVerbs } from "./verbs.js";
 import { LEASE_LAPSED, LEASE_OFF_KEY, leaseConfirmed, leaseOffValue, leaseRefused, type GiveBack, type LeaseView, type OffReport } from "./lease.js";
@@ -328,6 +329,10 @@ export interface GmDeps {
     switchOn: (signal?: AbortSignal) => Promise<string[]>;
     /** A game server process in handback mode, or no longer (#566): no renewal is sent to one that is. */
     setHandback?: (pid: string, on: boolean) => void;
+    /** The lease token windows are opened under now (lease.ts `epoch`, windows.ts). */
+    epoch?: () => string;
+    /** Before a window opens: the lease token, once every game server holds the lease (renewed first); throws one sentence otherwise (lease.ts `forWindows`). */
+    forWindows?: (signal?: AbortSignal) => Promise<string>;
   };
   /** Look the `result` event with this id up in the whole events file (late results). */
   findResult: (id: string, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
@@ -2101,8 +2106,16 @@ export function createGm(given: GmDeps) {
     const seconds = wholeIn(p.seconds, "seconds (the bar's whole time)", 1, TIMER_SECONDS_MAX);
     const elapsed = wholeIn(p.elapsed, "elapsed (the seconds already gone)", 0, seconds - 1, 0);
     await verbs.needAnswer("narrate how=timer", "narrateTimer", signal);
+    // bridge 10: the bar closes at the end of the lease it was opened under, so it opens only while the lease is held
+    await verbs.windowLease(signal);
     const detail = `countdown bar for ${player}, ${seconds} s${elapsed ? ` (${elapsed} s already gone)` : ""}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`;
-    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => timerSentence((out ? (out.timer = readTimer(ev.ok !== false, ev.detail ?? "")) : readTimer(ev.ok !== false, ev.detail ?? "")), player));
+    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => {
+      if (ev.ok === false && (ev.detail ?? "").trim() === HANDBACK_CLEANING) {
+        if (out) out.timer = readTimer(false, ev.detail ?? "");
+        return handbackCleaningSentence(player);
+      }
+      return timerSentence(out ? (out.timer = readTimer(ev.ok !== false, ev.detail ?? "")) : readTimer(ev.ok !== false, ev.detail ?? ""), player);
+    });
   }
 
   interface EvalRun {
@@ -2412,6 +2425,8 @@ export function createGm(given: GmDeps) {
   }
 
   /** The verbs of bridge 1: what the bridge is, a question in a window, a waypoint, the login message, a place on the map (verbs.ts). */
+  /** The lease token windows are opened under now (lease.ts `epoch`); undefined when no lease is kept (a test's game). */
+  const leaseEpoch = (): string | undefined => d.lease?.epoch?.();
   const verbs = createVerbs({
     settings: s,
     iso: d.iso,
@@ -2424,6 +2439,9 @@ export function createGm(given: GmDeps) {
     sleep: d.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     store: () => stories(),
     ...(d.lease ? { leaseOff: (d.lease as NonNullable<GmDeps["lease"]>).isOff } : {}),
+    // bridge 10: a window opens only while this service holds the lease, and is taken as closed once it is another (windows.ts)
+    ...(d.lease?.forWindows ? { windowLease: d.lease.forWindows } : {}),
+    leaseEpoch,
     resultWaitMs: s.resultWaitMs,
     record,
     journal: () => journal,
@@ -2474,14 +2492,17 @@ export function createGm(given: GmDeps) {
   const choices = createRewardChoices({
     store: () => stories(),
     iso: d.iso,
-    ask: (player, id, title, text, list, signal) => verbs.sendAsk(player, id, "list", title, text, list, signal),
+    ask: (player, id, title, text, list, seconds, signal) => verbs.sendAsk(player, id, "list", title, text, list, seconds, signal),
+    close: (player, id) => verbs.closeAsk(player, id),
+    leaseEpoch,
     // An agent's question still open, or a story's window up (at a login: one the runner opens again, after this): a
-    // list window opened now would cover it and lose its answer.
+    // list window opened now would cover it and lose its answer. A window the game closed by itself is not up (windows.ts).
     busy: async (player, why) => {
       const who = player.toLowerCase();
+      const now = Date.parse(d.iso());
       for (const run of await runner.runs()) {
         const ask = run.state === "running" && run.player.toLowerCase() === who ? run.staged?.ask : undefined;
-        if (ask && (ask.state === "open" || (why === "login" && ask.state === "closed"))) return true;
+        if (ask && ((ask.state === "open" && (why === "login" || !windowGone(ask, now, leaseEpoch()))) || (why === "login" && ask.state === "closed"))) return true;
       }
       // the game closes every window at a logout: at a login no question of an agent's is up
       return why !== "login" && (await verbs.askOpenFor(player));
@@ -2768,13 +2789,16 @@ export function createGm(given: GmDeps) {
       for (const c of await store.worldChanges()) if (c.key === key) await takeOut(store, c, specOf(c), boot);
     },
     // A story's choice: a list in a window. The story was approved by a person, question and answers and all.
-    ask: (player, id, title, text, choices) => verbs.sendAsk(player, id, "list", title, text, choices),
+    ask: (player, id, title, text, choices, seconds) => verbs.sendAsk(player, id, "list", title, text, choices, seconds),
     // A story's plain message with an OK button only (bridge 8): false, and nothing sent, on an older bridge or a game not up.
-    okWindow: async (player, id, title, text) => {
+    okWindow: async (player, id, title, text, seconds) => {
       if (!asksOk(await verbs.bridgeInfo().catch(() => undefined))) return false;
-      await verbs.sendAsk(player, id, "ok", title, text, undefined);
-      return true;
+      return verbs.sendAsk(player, id, "ok", title, text, undefined, seconds);
     },
+    askClose: (player, id) => verbs.closeAsk(player, id),
+    leaseEpoch,
+    // a story's window that ended without an answer frees a reward's window it held back
+    windowEnded: (player) => choices.reopen(player, "freed"),
     // a notice step (#556, #558): the game notices its fact and writes an interest event; set again at every login
     notice: (player, key, run, step) => interests.add(player, key, run, step),
     unnotice: (player, key) => interests.clear(player, key),
@@ -5252,8 +5276,17 @@ export function createGm(given: GmDeps) {
         if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);
         // a clean's end in handback mode, and a login that ends what was said of a cleaned character (bridge 10, #566)
         if (ev.type === "handback" || ev.type === "login") tens.heard(ev);
-        if (ev.type === "handback") continue;
+        if (ev.type === "handback") {
+          // a handback clean closed the character's windows and countdown bar (bridge 10): what was open is ended here too
+          // (not waited for: handback mode's events come for every character of a game server at once; none of these throws)
+          const who = ev.player?.split(" ")[0];
+          if (who) void verbs.windowsGone(who, ev.ts, "clean").then(() => runner.windowsGone(who, ev.ts, "clean")).then(() => choices.windowsGone(who, ev.ts));
+          continue;
+        }
         if (ev.type === "login" && ev.player) {
+          // the logout dropped every window, and a planet change (also a login) closes what it carried over: the
+          // questions asked before this login end with no answer (a story's are the runner's, a reward's below)
+          await verbs.windowsGone(ev.player, ev.ts, "login");
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
           await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
           await api.wakeFor(ev.player.toLowerCase(), signal);

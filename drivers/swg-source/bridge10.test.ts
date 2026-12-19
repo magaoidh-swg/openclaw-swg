@@ -12,9 +12,10 @@ import { addParams, createInterests, holdsAlready, type InterestNotice, noticeKe
 import { createLease, HANDBACK_REFUSAL, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseConfirmed, leaseLine, leaseRefused, NOT_LEASED, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS, saysNotLeased } from "./lease.ts";
 import type { GameServerRow } from "./parse.ts";
 import { gracefulStop } from "./stop.ts";
+import { windowGone } from "./windows.ts";
 
 const HELLO_10 =
-  "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0";
+  "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1";
 /** The game's refusal of a placement without the lease (gm_bridge.java, requireLease). */
 const NOT_LEASED_TEXT = "the bridge is not leased on this game server (lease action=renew first); nothing placed";
 
@@ -578,6 +579,79 @@ describe("the lease on each game server process (#539)", () => {
     expect(off?.level).toBe("off");
     expect(off?.head).toContain("(a quiet evening; by a person, 2026-12-19 10:00)");
     expect(leaseWords({ on: true, processes: [] }, now)?.head).toBe("No game server has been leased yet: it is tried every minute");
+  });
+});
+
+describe("the lease token windows are opened under (askEnds; windows.ts)", () => {
+  it("stays while every lease is renewed in time, and changes whenever one may have ended, so a window opened under it is taken as closed", async () => {
+    const c = cluster();
+    await c.lease.round();
+    const first = c.lease.epoch();
+    // renewed in time: the same lease in the game, the same token
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(c.lease.epoch()).toBe(first);
+    // renewed only after the lease last confirmed ran out: the game started a new one, and closed the windows of the old
+    c.advance(LEASE_TTL_S * 1000 + 1000);
+    await c.lease.round();
+    const second = c.lease.epoch();
+    expect(second).not.toBe(first);
+    // a process said it holds no lease
+    await c.lease.lost(NOT_LEASED, "13");
+    const third = c.lease.epoch();
+    expect(third).not.toBe(second);
+    // handback mode on a process ended the lease there
+    c.lease.setHandback("10", true);
+    expect(c.lease.epoch()).not.toBe(third);
+    const fourth = c.lease.epoch();
+    // a process that stopped: what was opened under its lease is gone
+    c.lease.setHandback("10", false);
+    c.games.splice(c.games.findIndex((g) => g.pid === "13"), 1);
+    await c.lease.round();
+    expect(c.lease.epoch()).not.toBe(fourth);
+    const fifth = c.lease.epoch();
+    // a new process's first lease closes nothing: no window was opened under a lease there
+    c.games.push({ pid: "16", ospid: "310", address: "10.0.0.3", scene: "corellia" });
+    await c.lease.round();
+    expect(c.lease.epoch()).toBe(fifth);
+    // the switch turned off: every lease is given up
+    await c.lease.switchOff();
+    expect(c.lease.epoch()).not.toBe(fifth);
+  });
+
+  it("opens a window only once every process holds the lease, renewing first, and says why not in one sentence", async () => {
+    const c = cluster();
+    // nothing leased yet: a round leases them, then the token is given
+    expect(await c.lease.forWindows()).toBe(c.lease.epoch());
+    expect(c.renewals()).toEqual(["10", "13"]);
+    // leased: nothing is sent to answer
+    await c.lease.forWindows();
+    expect(c.renewals()).toHaveLength(2);
+    // a process in handback mode holds none, and none is renewed there: no window opens
+    c.lease.setHandback("13", true);
+    await expect(c.lease.forWindows()).rejects.toThrow(/^no window was opened: a window opened without the game master's lease never answers, and the lease is not held on every game server now \(tatooine \(process 13\): no lease: in handback mode/);
+    c.lease.setHandback("13", false);
+    expect(await c.lease.forWindows()).toBe(c.lease.epoch());
+    // switched off in the game
+    c.setOff(OFF);
+    await expect(c.lease.forWindows()).rejects.toThrow("the game master is switched off in the game (a quiet evening)");
+  });
+
+  it("judges a window by its time and its token; one of an earlier run of the service stays until this run sees a lease end", () => {
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    const soon = "2026-12-19T12:05:00Z";
+    // its time
+    expect(windowGone({ ends: "2026-12-19T12:00:00Z", lease: "run1.0" }, now, "run1.0")).toBe("time");
+    expect(windowGone({ ends: soon, lease: "run1.0" }, now, "run1.0")).toBeUndefined();
+    // this run: another token is a lease that ended
+    expect(windowGone({ ends: soon, lease: "run1.0" }, now, "run1.1")).toBe("lease");
+    // no lease kept (a test's game) or none recorded: only the time counts
+    expect(windowGone({ ends: soon }, now, "run1.3")).toBeUndefined();
+    expect(windowGone({ ends: soon, lease: "run1.0" }, now, undefined)).toBeUndefined();
+    // an earlier run: a renewal of a live lease keeps its id, so a restart of the service alone closes nothing
+    expect(windowGone({ ends: soon, lease: "run0.4" }, now, "run1.0")).toBeUndefined();
+    // until this run has seen a lease end
+    expect(windowGone({ ends: soon, lease: "run0.4" }, now, "run1.1")).toBe("lease");
   });
 });
 

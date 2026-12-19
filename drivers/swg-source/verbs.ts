@@ -43,6 +43,7 @@ import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_REQUIRED, bridgeName, bri
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
+import { HANDBACK_CLEANING, handbackCleaningSentence, WINDOW_END_WORDS, windowGone, windowSeconds, type WindowEnd, type WindowMark } from "./windows.js";
 
 type Params = Record<string, string | number | undefined>;
 
@@ -73,6 +74,13 @@ export interface VerbDeps {
   /** Send a verb that only reads and return its result's text (gm.ts). */
   readVerb: (method: BridgeMethod, params: Params, signal?: AbortSignal) => Promise<string>;
   guardProtected: (player: string, what: string) => void;
+  /**
+   * Before a window opens: the lease token it is opened under, once every game server holds this service's lease
+   * (lease.ts `forWindows`); throws one sentence when it is not held. Unset: no lease is kept (a test's game).
+   */
+  windowLease?: (signal?: AbortSignal) => Promise<string>;
+  /** The lease token now (lease.ts `epoch`): a window opened under another one is closed in the game. Unset: no lease is kept. */
+  leaseEpoch?: () => string | undefined;
 }
 
 /** A question an agent or a ticket asked, as it is kept under ask:<id>. A story's choice is kept with its run. */
@@ -83,9 +91,13 @@ export interface Question {
   title: string;
   text: string;
   choices?: string[];
-  /** When the window was opened, and when "no answer" is recorded. */
+  /** When the window was opened, and when "no answer" is recorded: the window's own end in the game (bridge 10, `seconds`). */
   asked: string;
   expires: string;
+  /** The lease token the window was opened under (windows.ts): once it is not the service's, the game has closed the window. */
+  lease?: string;
+  /** How a question that ended with no answer ended, when the window did not just run out of time (windows.ts). */
+  endedBy?: WindowEnd;
   /** Who asked: a role and a client, and the agent when its token named one. */
   by: string;
   /** What it is for: an agent's own question, the "is it fixed?" of a ticket, a report's "what happened?", or a story a character offered (#500). */
@@ -148,6 +160,8 @@ const LOGIN_ARC = "login:arc";
 /** The message this service had set when the game master was switched off in the game: set again when it is switched on. */
 const LOGIN_GIVEN_BACK = "login:given-back";
 export const ASK_WAIT_DEFAULT_S = 20;
+/** How long a message with an OK button and nothing to answer stays open (`notice`): the game closes it then. */
+export const NOTICE_WINDOW_S = 600;
 export const ASK_WAIT_MAX_S = 50;
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
@@ -184,7 +198,9 @@ export function questionLine(q: Question, now: number): string {
     case "closed":
       return `${head}: the player closed the window without answering`;
     case "no_answer":
-      return `${head}: no answer in ${minutes} minute(s) (the window was left open, or the player logged out). Ask again when they are back`;
+      return q.endedBy && q.endedBy !== "time"
+        ? `${head}: no answer: the window ended before its time (${WINDOW_END_WORDS[q.endedBy]}). Ask again when they are back`
+        : `${head}: no answer in ${minutes} minute(s) (the window was left open, or the player logged out). Ask again when they are back`;
     default:
       return q.answer === "choice" ? `${head}: chose ${(q.index ?? 0) + 1}, "${q.said ?? ""}"` : q.answer === "text" ? `${head}: typed "${q.said ?? ""}"` : `${head}: answered ${q.answer}`;
   }
@@ -309,18 +325,62 @@ export function createVerbs(d: VerbDeps) {
   /** An offer whose Yes is recorded and whose start is not over: it is resumed, by its question's id, after a restart. */
   const pending = (q: Question | undefined): boolean => q?.offer?.stage === "accepted" || q?.offer?.stage === "starting";
 
-  /** Send the window to the game and wait for the game's word that it is open. Throws when it is not. */
-  async function sendAsk(player: string, id: string, kind: AskKind | "ok", title: string, text: string, choices: readonly string[] | undefined, signal?: AbortSignal): Promise<void> {
+  /**
+   * Send the window to the game and wait for the game's word that it is open. `seconds`: its time, after which the game
+   * closes it (bridge 10; 1 to 3600, always sent). Opened only while this service holds the lease: a window opened
+   * without it never answers. Answers when it closes and the lease token it was opened under. Throws when it is not open.
+   */
+  async function sendAsk(player: string, id: string, kind: AskKind | "ok", title: string, text: string, choices: readonly string[] | undefined, seconds: number, signal?: AbortSignal): Promise<WindowMark> {
     await need("ask", signal);
     if (kind === "ok") {
       // an older bridge refuses the kind: never sent to find out
       const info = await bridgeInfo(signal);
       if (info && !asksOk(info)) throw new Refusal(speaksRequired(info) ? `a message with an OK button needs bridge ${BRIDGE_ANSWERS_SINCE.askOk}; the game runs ${bridgeName(info)}: update the game's scripts` : requiredSentence(info), 4);
     }
-    const reply = await d.bridge("ask", { player, ask: id, kind, title: forGameChat(title), text: forGameChat(text), choices: choices?.map(forGameChat).join("|") }, signal);
+    const lease = await windowLease(signal);
+    const time = windowSeconds(Date.parse(d.iso()) + seconds * 1000, Date.parse(d.iso()));
+    const ends = new Date(Date.parse(d.iso()) + time * 1000).toISOString();
+    const reply = await d.bridge("ask", { player, ask: id, kind, title: forGameChat(title), text: forGameChat(text), choices: choices?.map(forGameChat).join("|"), seconds: time }, signal);
     if (!reply.ok) throw new Refusal(`the bridge refused ask: ${reply.text || "no reason given"}`, 4);
     const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
-    if (ev?.ok === false) throw new Refusal(`the window was not opened: ${ev.detail || "no reason given"}`, 4);
+    if (ev?.ok === false) throw new Refusal(ev.detail?.trim() === HANDBACK_CLEANING ? handbackCleaningSentence(player) : `the window was not opened: ${ev.detail || "no reason given"}`, 4);
+    return { ends, ...(lease !== undefined ? { lease } : {}) };
+  }
+
+  /** The lease token a window is opened under, or a refusal in one sentence when the lease is not held (nothing is sent). */
+  async function windowLease(signal?: AbortSignal): Promise<string | undefined> {
+    if (!d.windowLease) return undefined;
+    try {
+      return await d.windowLease(signal);
+    } catch (e) {
+      if (e instanceof Refusal) throw e;
+      throw new Refusal(e instanceof Error ? e.message : String(e), 4);
+    }
+  }
+
+  /**
+   * Close every window of a question in the game (`ask action=close`, bridge 10): the service ended it, so no window of
+   * it stays up. `no window` is fine, and so is a player who is not in the game (the logout closed it). Never throws:
+   * answers what the game said, and logs a close the game refused.
+   */
+  async function closeAsk(player: string, id: string, signal?: AbortSignal): Promise<string> {
+    try {
+      const reply = await d.bridge("ask", { player, ask: id, action: "close" }, signal);
+      if (!reply.ok) {
+        if (/offline/i.test(reply.text)) return `no window ask=${id} (${player} is not in the game)`;
+        console.warn(`[swg-gamemaster] the windows of question ${id} could not be closed: ${reply.text || "no reason given"}`);
+        return `not closed: ${reply.text || "no reason given"}`;
+      }
+      const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
+      if (ev?.ok === false) {
+        console.warn(`[swg-gamemaster] the windows of question ${id} could not be closed: ${ev.detail || "no reason given"}`);
+        return `not closed: ${ev.detail || "no reason given"}`;
+      }
+      return ev?.detail ?? "sent, result not seen";
+    } catch (e) {
+      console.warn(`[swg-gamemaster] the windows of question ${id} could not be closed: ${e instanceof Error ? e.message : String(e)}`);
+      return `not closed: ${e instanceof Error ? e.message : String(e)}`;
+    }
   }
 
   /** The answers of a list, checked: 2 to 8 lines, none with the separator. */
@@ -361,7 +421,12 @@ export function createVerbs(d: VerbDeps) {
     await updateList<OpenEntry>(ASK_OPEN, (list) => [...list.filter((e) => e.id !== q.id), { id: q.id, player: q.player.toLowerCase(), expires: q.expires }]);
     await updateList<string>(ASK_INDEX, (list) => [...list.filter((id) => typeof id === "string"), q.id].slice(-ASK_INDEX_MAX));
     try {
-      await sendAsk(q.player, q.id, q.kind, q.title, q.text, q.choices, signal);
+      // the window's time is the question's: it closes in the game when "no answer" is recorded here
+      const mark = await sendAsk(q.player, q.id, q.kind, q.title, q.text, q.choices, windowSeconds(Date.parse(q.expires), Date.parse(d.iso())), signal);
+      if (mark.lease !== undefined) {
+        q.lease = mark.lease;
+        await moveQuestion(q.id, (was) => ({ ...was, lease: mark.lease }));
+      }
     } catch (e) {
       await moveQuestion(q.id, (was) => ({ ...was, state: "no_answer", ended: d.iso(), said: `never asked: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) }));
       await forgetOpen(q.id);
@@ -426,12 +491,24 @@ export function createVerbs(d: VerbDeps) {
     return !!q.offer && ev.oid === q.offer.speaker && ev.kind === "yesno" && Number.isFinite(at) && at >= Date.parse(q.asked) - ANSWER_EARLY_MS && at <= Date.parse(q.expires);
   }
 
+  /** The questions an answer came for after they ended: each is logged once. */
+  const warnedLate = new Set<string>();
+
   /** The game reported an answer: record it with its question. A story's choice is not kept here (storyrun.ts reads the same event). Never throws. */
   async function answered(ev: AgentEvent): Promise<void> {
     try {
       if (!ev.id || !ASK_ID.test(ev.id)) return;
       const q = await loadQuestion(ev.id);
-      if (!q || q.state !== "open") return;
+      if (!q) return;
+      if (q.state !== "open") {
+        // the game answers only a window that is still in its time and under its lease: this should not happen any more
+        if (!warnedLate.has(q.id)) {
+          warnedLate.add(q.id);
+          if (warnedLate.size > 500) warnedLate.delete(warnedLate.values().next().value as string);
+          console.warn(`[swg-gamemaster] an answer came for question ${q.id}, which this service had already ended (${q.state}${q.endedBy ? `, ${WINDOW_END_WORDS[q.endedBy]}` : ""}); it is kept in the events and not recorded`);
+        }
+        return;
+      }
       // an answer is the player's the window was opened for: one that names nobody, or another character, is not recorded
       if (!ev.player || ev.player.trim().toLowerCase() !== q.player.toLowerCase()) return;
       // an offer's: from the character who said the word, to its yes/no window, in its time (#500)
@@ -468,7 +545,8 @@ export function createVerbs(d: VerbDeps) {
       const now = Date.parse(d.iso());
       for (const e of await openEntries()) {
         if (e.player !== who || Date.parse(e.expires) <= now) continue;
-        if ((await loadQuestion(e.id))?.state === "open") return true;
+        const q = await loadQuestion(e.id);
+        if (q?.state === "open" && !windowGone({ ends: q.expires, ...(q.lease ? { lease: q.lease } : {}) }, now, d.leaseEpoch?.())) return true;
       }
     } catch {
       // the store could not be read: nothing is known to be open
@@ -497,14 +575,14 @@ export function createVerbs(d: VerbDeps) {
     let over = 0;
     try {
       const now = Date.parse(d.iso());
+      const epoch = d.leaseEpoch?.();
       for (const e of await openEntries()) {
         const q = await loadQuestion(e.id);
         if (q?.state === "open") {
-          if (Date.parse(q.expires) > now) continue;
-          const done = await moveQuestion(q.id, (was) => (was.state === "open" ? { ...was, state: "no_answer", ended: d.iso() } : undefined));
-          if (!done) continue;
-          await close(done);
-          over += 1;
+          // its time is over, or the game closed its window at the end of the lease it was opened under (windows.ts)
+          const gone = windowGone({ ends: q.expires, ...(q.lease ? { lease: q.lease } : {}) }, now, epoch);
+          if (!gone) continue;
+          if (await endQuestion(q.id, gone)) over += 1;
         } else if (pending(q)) await close(q as Question);
         else await forgetOpen(e.id);
       }
@@ -512,6 +590,42 @@ export function createVerbs(d: VerbDeps) {
       console.error(`[swg-gamemaster] questions could not be looked at: ${e instanceof Error ? e.message : String(e)}`);
     }
     return over;
+  }
+
+  /**
+   * End an open question with no answer, the service's own decision (its time, its lease, a login, a clean): every
+   * window of it is closed in the game first (`ask action=close`), then whoever it was for is told. Answers whether it
+   * was this call that ended it.
+   */
+  async function endQuestion(id: string, how: WindowEnd): Promise<boolean> {
+    const q = await loadQuestion(id);
+    if (q?.state !== "open") return false;
+    await closeAsk(q.player, q.id);
+    const done = await moveQuestion(q.id, (was) => (was.state === "open" ? { ...was, state: "no_answer", ended: d.iso(), ...(how !== "time" ? { endedBy: how } : {}) } : undefined));
+    if (!done) return false;
+    await close(done);
+    return true;
+  }
+
+  /**
+   * The game closed every window of this player opened before `at` (a login: the logout dropped them, or a planet change
+   * closed them; a handback clean): each open question of theirs asked before it ends with no answer. Never throws.
+   */
+  async function windowsGone(player: string, at: string, how: "login" | "clean"): Promise<number> {
+    let n = 0;
+    try {
+      const who = player.toLowerCase();
+      const when = Date.parse(at);
+      for (const e of await openEntries()) {
+        if (e.player !== who) continue;
+        const q = await loadQuestion(e.id);
+        if (q?.state !== "open" || !(Date.parse(q.asked) < when)) continue;
+        if (await endQuestion(q.id, how)) n += 1;
+      }
+    } catch (e) {
+      console.error(`[swg-gamemaster] the windows of ${player} could not be looked at: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return n;
   }
 
   /** ask: an agent's question to a player in a window, and its answer. */
@@ -549,7 +663,7 @@ export function createVerbs(d: VerbDeps) {
     const q = await openQuestion({ player, kind, title, text, ...(choices ? { choices } : {}), minutes, purpose: "agent", prefix: "qa" }, signal);
     return [
       `question ${q.id} is open in a window for ${player}: ${kind === "yesno" ? "yes or no" : kind === "list" ? choices?.map((c, i) => `${i + 1}. ${c}`).join("; ") : "a line of text"}.`,
-      `Read the answer with ask action=answer id=${q.id} (it waits). When the player closes the window that is the answer "closed"; with no answer in ${minutes} minute(s), "no answer" is recorded: the game says nothing when a player logs out.`,
+      `Read the answer with ask action=answer id=${q.id} (it waits). When the player closes the window that is the answer "closed"; with no answer in ${minutes} minute(s) the game closes the window and "no answer" is recorded. It is "no answer" sooner when the player logs out or changes planet, or the game master's lease ends: the game closes the window then and says nothing.`,
       "journalled (not undoable)",
     ].join("\n");
   }
@@ -575,7 +689,7 @@ export function createVerbs(d: VerbDeps) {
     const info = await bridgeInfo(signal).catch(() => undefined);
     if (!info || !hasVerb(info, "ask") || !asksOk(info)) return false;
     try {
-      await sendAsk(player, `qn-${d.newId()}`.slice(0, 40), "ok", title, text, undefined, signal);
+      await sendAsk(player, `qn-${d.newId()}`.slice(0, 40), "ok", title, text, undefined, NOTICE_WINDOW_S, signal);
       return true;
     } catch {
       return false;
@@ -930,6 +1044,9 @@ export function createVerbs(d: VerbDeps) {
     has,
     ask,
     sendAsk,
+    closeAsk,
+    windowLease,
+    windowsGone,
     askOpenFor,
     openFor,
     openOffer,

@@ -116,6 +116,20 @@ describe("who holds a war region, cached", () => {
   });
 });
 
+describe("points granted and not counted yet (bridge 10 gcwPending)", () => {
+  it("keeps them beside the score as the game reports it: the share a condition decides on is the game's", async () => {
+    const s = setup({ gcw_region_tatooine_9: { region: "gcw_region_tatooine_9", imperial: 48, points: 900, pending: { imperial: 200 } } });
+    s.war.war("gcw_region_tatooine_9");
+    await s.war.facts();
+    expect(s.war.war("gcw_region_tatooine_9")).toEqual({ imperial: 48, points: 900, read: "2027-01-02T10:00:00.000Z", pending: { imperial: 200 } });
+    // the next read after the game counted them has none
+    s.scores.gcw_region_tatooine_9 = { region: "gcw_region_tatooine_9", imperial: 58, points: 1100 };
+    s.move(WAR_READ_MS);
+    await s.war.facts();
+    expect(s.war.war("gcw_region_tatooine_9")?.pending).toBeUndefined();
+  });
+});
+
 describe("the bridge's reader", () => {
   it("reads the protocol's answer for one region, and nothing else", async () => {
     const replies: Record<string, { ok: boolean; text: string }> = {
@@ -131,6 +145,9 @@ describe("the bridge's reader", () => {
     expect(await read("gcw_region_nowhere_1")).toBeUndefined();
     expect(await read("gcw_region_odd_1")).toBeUndefined();
     expect(sent[0]).toEqual({ action: "gcw_status", region: "gcw_region_tatooine_9" });
+    // bridge 10: a grant not counted yet is read beside the score, and the score stays the game's
+    replies.gcw_region_tatooine_5 = { ok: true, text: "region=gcw_region_tatooine_5 imperial=40 points=100 pending=gcw_region_tatooine_5:imperial:50" };
+    expect(await read("gcw_region_tatooine_5")).toEqual({ region: "gcw_region_tatooine_5", imperial: 40, points: 100, pending: { imperial: 50 } });
     // an older bridge: nothing is sent
     const old = bridgeWarReader({
       needAnswer: async () => {

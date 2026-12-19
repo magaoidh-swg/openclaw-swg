@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Windows end where the game ends them** (#566, bridge 10 `askEnds=1`). Every `ask` carries
+  `seconds` (what is left of a question's minutes; an hour for a story's choice or message and a reward
+  choice), and the service sends `ask action=close` whenever it ends a question itself (its time, a
+  story abandoned or restaged, a reward choice set aside).
+- **Silently ended windows are recorded** (#566). The game closes a window at its time, at the end of
+  the lease it was opened under, at a logout or planet change and at a handback clean, writing nothing:
+  a question becomes "no answer" with the reason, a story's choice or message is closed and opens again
+  at the next arrival, word or restage, and a reward choice goes back to waiting and opens again at the
+  next login, word or freed window. Nothing stays open forever.
+- **Windows open only under the lease** (#566). `ask` and `narrate how=timer` first make sure every
+  game server holds the lease (renewing once), and otherwise are refused in one sentence; the game's
+  refusal while a handback clean runs is answered in one sentence too.
+- **A late answer is logged once** (#566). An `answer` for a question the service already ended is
+  ignored as before and logged once at warning level.
+- **`hello` must answer `askEnds=1 gcwPending=1`** (#566). A bridge 10 without them is too old, and the
+  service says which mark is missing.
+- **War points not counted yet are said** (#566, bridge 10 `gcwPending=1`). `gcw_status` reads the
+  optional ` pending=<region>:<side>:<points>` suffix (a malformed one makes the answer unreadable); the
+  `world` tool and the war facts an arc's `until` reads keep the game's score as it is and say "N points
+  granted and not yet counted by the game" beside it, never adding them.
+
 - **Identical approval requests keep one number** (#566). Concurrent agent calls wait for the
   same call to finish checking and parking its approval. A rules change creates one replacement.
 

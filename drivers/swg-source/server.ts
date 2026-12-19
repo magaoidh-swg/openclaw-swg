@@ -708,6 +708,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         switchOff: (signal, deadline) => lease.switchOff(signal, deadline),
         switchOn: (signal) => lease.switchOn(signal),
         setHandback: (pid, on) => lease.setHandback(pid, on),
+        epoch: () => lease.epoch(),
+        forWindows: (signal) => lease.forWindows(signal),
       },
       actorGone: (oid) => goneActors.get(oid),
       findResult,

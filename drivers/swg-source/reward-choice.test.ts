@@ -62,7 +62,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     const rc = createRewardChoices({
       store: async () => wrapped,
       iso: () => "2026-12-16T12:00:00.000Z",
-      ask: async () => undefined,
+      ask: async () => ({}),
       pay: async (_p, r) => (paid.push(`${r.kind} ${r.name ?? r.count}`), "result: 1 grant kira ok done"),
       log: async () => undefined,
       journal: () => undefined,
@@ -114,7 +114,7 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     const rc = createRewardChoices({
       store: async () => wrapped,
       iso: () => "2026-12-16T12:00:00.000Z",
-      ask: async (_player, id) => void asked.push(id),
+      ask: async (_player, id) => (asked.push(id), {}),
       pay: async () => "result: 1 grant kira ok done",
       log: async () => undefined,
       journal: () => undefined,
