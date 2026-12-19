@@ -128,6 +128,10 @@ function boot(
         if (cmd[0] === "tail" && cmd.at(-1) === EVENTS) {
           return events.data ? { code: 0, stdout: events.data.toString("utf8") } : { code: 1, stderr: `tail: cannot open '${EVENTS}': No such file or directory` };
         }
+        if (cmd[0] === "awk" && cmd.at(-1)?.endsWith("master_item.tab") && cmd.some((arg) => arg.includes("{ print; exit }"))) {
+          return { code: 0, stdout: "weapon_rifle_dlt20_x\tobject/weapon/ranged/rifle/rifle_dlt20.iff\t\t0\t0\t\n" };
+        }
+        if (cmd[0] === "cat" && cmd.at(-1)?.endsWith("/rifle_dlt20.tpf")) return { code: 0, stdout: "@class object_template 0\nmoveFlags = [MF_player]\n" };
         // a name looked up before a tool sends anything (names.ts): this game's tables have every name
         if (cmd[0] === "awk" || cmd[0] === "test") return { code: 0 };
         if (cmd[0] === "grep" && cmd.at(-1)?.endsWith(".tab")) {
@@ -194,7 +198,8 @@ describe("bridge calls", () => {
   it("encodes the query, waits for the result, journals object ids", async () => {
     const { server, calls, engine } = await boot();
     const text = await server.gm.grant({ player: "Kira", kind: "static_item", name: "weapon_rifle_dlt20_x", count: 2 });
-    expect(calls).toHaveLength(1);
+    // the grant, then the inventory read for what it made (#557)
+    expect(calls.map((c) => c.method)).toEqual(["grant", "inventory"]);
     expect(calls[0]).toMatchObject({ method: "grant", params: { player: "kira", kind: "static_item", name: "weapon_rifle_dlt20_x", count: "2" } });
     const id = calls[0]?.params.id ?? "";
     expect(text).toContain(`grant ${id} accepted: static_item weapon_rifle_dlt20_x x2 to kira`);
@@ -450,7 +455,7 @@ describe("guards", () => {
 
   it("bulk grants and big credit grants need a person; hard caps hold", async () => {
     const { server, calls } = await boot();
-    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "x", count: 11 })).rejects.toThrow(/bulk grant/);
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "weapon_rifle_dlt20_x", count: 11 })).rejects.toThrow(/bulk grant/);
     await expect(server.gm.grant({ player: "kira", kind: "credits", count: 2_000_000 })).rejects.toThrow(/above the cap/);
     await expect(asPerson("operator", () => server.gm.grant({ player: "kira", kind: "template", name: "object/x.iff", count: 101 }))).rejects.toThrow(/1 to 100/);
     await expect(server.gm.spawn({ player: "kira", mobile: "rancor", count: 21 })).rejects.toThrow(/1 to 20/);

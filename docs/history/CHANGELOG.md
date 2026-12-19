@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Agents page's names, prompts and lessons use the shared table** (#489). Each agent's names in game, the names kept from before, a name's prompt versions, its latest runs, and its lessons are the shared list or table inside the agent's tab: just their rows while they fit on one page, and a text filter, selects, a sort and pages once they do not. The Writer's job prompts and lesson scopes are the same. Read whole: names, versions and lessons are written by people, not by the game's traffic. No store migration. Nothing in the game.
+
+- **Getting started and installing the GM bridge** (#175, #212, #278). The guide gives a
+  service-only preview, a stock-server install using the published bridge, and the exact
+  arguments for building from the forks. It explains the bridge 10 lease requirement and
+  which service to start first. The bridge installer names files when a patch check fails,
+  and the release guide gives commands to reverse the installation.
+
+
+- **Quest budgets and queued story starts** (#549). Reset the game master's store and clear outstanding quests written by the game master when upgrading. **Store migration 49** creates the story run and reservation tables and indexes the story plans named by arc phases. Open stories list queued starts, which can be cancelled by plan and player and expire after seven days. Login rechecks the original agent's permissions and any newly exceeded budget. Chronicle XP is counted from the task weights, relic levels and game rates. The same bound is promised when the quest starts. An over-budget story waits for approval under Official even when the operator starts it. Ground quests with unreadable payouts or follow-on effects wait while caps are enabled, and loot choices are priced by their value.
+
 - **Fishing and gambling studies** (#559, #560). The [fishing study](../proposals/fishing.md)
   identifies where the game knows what it caught. The [gambling study](../proposals/gambling.md)
   explains why to leave payout announcements out. Neither changes play.
@@ -35,6 +46,21 @@ a release gives that heading its version and starts an empty one.
   anything, a story or an arc. Before, an unknown provider, effort or job came back as a list of field errors.
   Nothing runs and the conversation keeps its last choice, kept as it ran (the model's name trimmed). With one
   provider set up, the composer's model menu shows it as text, not as a choice. No store migration.
+
+### What fits, and why (#557)
+
+No store migration. Reset the store if it contains unsettled grants from a development build that predates the
+new claim record.
+
+- **`catalog kind=fit`** explains whether an object fits its use and site. World objects, props, and item or
+  template grants use the same refusal reasons, including grants paid by a quest or an arc. The service reads
+  maps, regions and templates on demand and refuses when the necessary facts stay unknown. The place check
+  detects player-house bounds even when bridge 9 truncates the name.
+- **Concurrent grants share one claim.** The store claims a request before sending to the game. A missing result
+  keeps the claim and budget reservation open until the service can settle it or a developer reads back the
+  inventory and clears it. Given and `history` show the unsettled request id.
+- **Read-back.** A partial batch records what the game made and reports what is missing. The service looks for
+  new item ids in the player's inventory and for placed world objects on their planet.
 
 ### Rule profiles by the kind of server (#511)
 

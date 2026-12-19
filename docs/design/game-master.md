@@ -681,6 +681,7 @@ stateDiagram-v2
 | An event's herald | Game memory only; not saved (a world change `wh-…`) | **No**: placed again within a minute of the game being up, like any world change | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | A reward with a choice not made yet: where it stands (waiting, open, closed, paying), when the quest completed, when its window was last opened, the pick being paid, the promise that holds it | The store (the key-value rows `chronicle:<id>`, and one row `reward-choice:<id>` for each choice not settled) | Yes: the window, which is in the game's memory only, opens again at the next login | Yes | Yes: it waits for their login, and lapses after 14 days |
+| A story in play or waiting for login, and its remaining reward reservation | The store (`story_run` and `story_start`, migration 49) | Yes: the journal and the runner keep their place | Yes: the approved plan version, original giver and reservation survive | Yes: a queued start is checked again at login and expires after seven days |
 | The lore: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
@@ -1580,6 +1581,74 @@ flowchart TD
     K --> H
 ```
 
+### What fits a use and a place (#557)
+
+A name that resolves can still be the wrong thing to place or give: a working terminal, a datapad's control
+device, a crate only staff can move, a point in a player's house. `catalog kind=fit` answers four questions for one
+name and one use, and says why at each step. World objects, props and grants use these same decisions. The rules are
+`packages/core/fit.ts` (no I/O); the reads are `drivers/swg-source/fit.ts`; the design input is
+[How the service can learn what fits](../proposals/game-systems-and-hooks.md#how-the-service-can-learn-what-fits).
+
+| Step | What is read | A no, or not known |
+|---|---|---|
+| name | The compiled template the game loads (`data/…/x.iff`, and its time as the build), or the static item's `master_item.tab` row and the compiled table | No source and no compiled file: no. A source with no compiled file: not known |
+| factory | The shape of the name: a world object (`object/static/`, `object/tangible/`), another template (in an inventory), a static item (its factory), a datapad object (`object/intangible/`), a creature, a structure | A datapad object, a creature or a structure: no. A game system makes it with its owner and state, which the service cannot rebuild |
+| use | What the template does (`templateClass`), its chain's `moveFlags` (who may move it), `noTrade`; for a static item its unique, level and skill columns and the no-trade tables | To place: working, or not a world object. To give a template: a terminal or an object only staff can move (`MF_gm`). To give a static item: a working template. An unread template or missing move flags for a bare template give an unknown answer |
+| place | The place check, the building whose bounds reach the point, the planet's region table, the player cities' halls on the remembered map, and how far a city reaches (`city_rank.tab`) | Under water or too steep, inside a player's building (`object/building/player/`, `faction_perk/`), within the widest city radius of a player city's hall, in a `storytellerblocked` region: no. A region table, a map or a city table that could not be read: not known |
+| read-back | What the service checks after it made the object | A world object: `world action=check` on its planet. A gift: the count the game made and the inventory |
+
+A step that is not known refuses: the answer is `not known: refused` with the reason, never a guess. A city of the
+game's own (a region with `municipal` set) is no player's, and a prop stands in its streets as its decorations do.
+
+```mermaid
+flowchart TD
+    A["catalog kind=fit query=name use=place or give at=planet x z"] --> B["name: compiled template or item row"]
+    B --> C["factory: by the shape of the name"]
+    C --> D["use: scripts, type, moveFlags, noTrade"]
+    D --> E{"use=place and a point given?"}
+    E -- yes --> F["place: check, player building, region, player city"]
+    E -- no --> G["read-back: how arrival is checked"]
+    F --> G
+    G --> H{"every step yes?"}
+    H -- yes --> I["allowed"]
+    H -- "a no" --> J["refused, with the step and its reason"]
+    H -- "a not known" --> K["not known: refused, with the reason"]
+```
+
+**The same rules where things are made.**
+
+- World objects and props require a yes at the requested point. A world object moved to clear a player structure
+  also needs a yes at its final point. A prop beside a character uses a checked outdoor point two metres from
+  where the game reported them. A point in or within the collision bounds of a player's building, a player city,
+  or a blocked region is refused. Bridge 9 sends only the last 40 characters of a building's name, so the check
+  recognizes shortened house names and refuses when the shortened name leaves ownership unclear.
+- The service reads the planet's map and region table on demand. The map reader uses the bridge's eval setting.
+  Unavailable or incomplete data produces the same refusal as the catalog. World NPCs and lairs also check their
+  final anchor point. The scene and spawn bridge verbs choose creature positions around a player themselves,
+  so their scattered points cannot be checked in advance. Actor commands direct creatures already in the game.
+- Manual grants, quest rewards and arc payouts check a static item's template or bare template from the game's
+  files. An unread use is refused. The developer's mode can override the object restrictions in a manual call.
+- The store claims each grant before dispatch, using its player, kind, name and amount. The request and its budget
+  reservation survive a restart. A repeated call reads a late result, settles the original gift and sends nothing.
+  When the result stays unknown, the claim stays open and appears on Given and in `history`. The developer can
+  use `grant action=clear_unsettled player=<name> request=<id>` to read the visible inventory, see matching items
+  and clear the claim. That action releases the reservation and never sends a gift.
+- `world action=check` reads back a world object on the planet that made it. A grant records the count the game
+  made and checks the returned ids against the first 60 inventory entries. A partial batch reports the remainder.
+
+**What needs a bridge verb.** A read of one object's cell, exact position, template and owner tag after it is
+placed, and of `getCityAtLocation` and `isInStorytellerBlockedRegion` at a point on its planet's game server, need
+a read-only verb that bridge 9 does not have: a `world action=read oids=<id>` answering `scene`, `cell`, `x y z`,
+`template` and the `gm_world` tag, and the place verb answering the city id and the blocked region of each point.
+Until then the player city is judged from the planet's map and the widest city radius, and the blocked region from
+the region table.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The unsettled grants (`grant:unsettled:<player>:<kind>:<name>:<count>` in the store's key-value table) and the promised gifts. What was read of templates and tables is kept ten minutes in memory and read again |
+| And a restart or a new build of the game? | Each answer names the compiled file and its time, so a new build shows. What is kept in memory is read again within ten minutes |
+| What does it cost? | A few short commands in the cluster container (`stat`, `cat`, `awk`) per name, kept ten minutes, and the place check of one point |
+
 ### A name is checked before anything is sent
 
 A tool that names something of the game (a creature, an item, a relic, a quest) used to find out
@@ -2000,7 +2069,7 @@ the call ("what story acts on cannot be read now"): nothing is decided on a gues
 | Tool | What the service reads | How it is held |
 |---|---|---|
 | `story action=start` | The character the plan is for (`for`), when the call names none; whether any quest or branch of it can put creatures that fight into the world (a hunt that spawns them, or a scene whose cast fights or ambushes: `stagesFight` in `storyrun.ts`); whether its quests pay, a reward to choose included | Who it is for, as a named character is (a protected one waits for a person, whoever starts it). A story that can stage a fight is `staged`: anyone can fight what it spawns, as with `spawn`. One whose quests pay is a gift (`askedGifts`), its rewards held to the budgets with the game's own experience for each quest |
-| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | The service checks who the story is for. A protected character's own request follows the rule for what a player may ask for themselves. Other changes to its story are held for approval. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. `close` of a running story goes through the runner (`runner.end`): first its quest's promises are let go and its record marked ended, so a completion that still comes pays nothing more; then the run is ended, what it placed is taken out, and its quest is abandoned in the journal. The answer says the quest is out of the journal only when the game's result says so; otherwise it is kept and taken out at the player's next login, until the game says it is |
+| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | The service checks who the story is for. A protected character's own request follows the rule for what a player may ask for themselves. Other changes to its story are held for approval. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. Closing stops the runner and releases its authored rewards. Native XP stays reserved until the game confirms the quest was removed or reports its completion. The service retries a failed removal at the player's next login |
 | `actor` | The character and the story its scene placed it for (`actor:<oid>`, `existing`) | Who it was placed for, even when the call names no target. The row holds for the game's run it was placed in (the game's start mark) and the scene's minutes, and is removed when the actor is defeated, expires or is taken out (undo, stop everything, the runner): an object id the game gives again after a restart is nobody's. An actor with no row standing is refused in a turn: whom it acts on is not known. `do=react when=near then=attack` is refused for every role but the developer: it would fight whoever walks by, a protected character too, when no call of the service is made; a fight starts with `do=attack target=`, or answers an attacker (`when=attacked`, `half`, `low`) |
 | `chronicle action=advance`, `abandon` | Nothing more | A request (`forSelf`, only in a turn a player asked). `advance` may complete the quest, whose completion pays: a gift. Advancing a quest this server did not write waits for a person while the caps are held: what the game pays for it cannot be read |
 | `chronicle action=create` | Nothing more (its rewards, a reward to choose included, say that it is a gift) | Story work. The whole chain is held to the budgets, each quest's rewards and the game's own experience for completing it, and promised: the first quest's under `chronicle:<oid>`, its follow-ups' under `chronicle:<oid>:then`, dropped when the first is abandoned and written again for the next quest when it starts |
@@ -2030,13 +2099,17 @@ written). What is counted is what the game pays (#543):
 - **A ground quest of the game** (`quest action=grant`, `complete`, `signal`): what its tables say
   (`questPayout` in `drivers/swg-source/quest-items.ts`). Each reward task as it runs (`reward.java`: its
   row's experience, credits, items, weapons, armour, loot and badge), and the quest's own row of the quest
-  list when it completes (`groundquests.java`: credits, items, loot, the most of one exclusive choice, a
+  list when it completes (`groundquests.java`: credits, items, loot, the most valuable exclusive choice, a
   badge, and experience from the game's table `quest/quest_experience.tab` by the quest's level and tier,
   unless its level is below 1 or its tier below 0, when the row's own amount is paid; tier 0 pays none).
-  Faction standing and the Civil War's points are not counted: no budget counts them. A quest whose tables
-  cannot be read is counted as one quest (a gift of kind `quest`) and waits for a person while the caps are held. A signal can finish the quest, so each one is
-  counted as the whole quest, even when its step needs more signals; this holds for a call of an approved
-  Support plan too.
+  A task that creates a quest item counts that item too. Faction standing and Civil War points have no budget value.
+  If the tables are malformed, a payout cell cannot be read, or a task can trigger another payout through a quest or signal,
+  the call waits for a person while caps are enabled. The known amounts are counted, with a gift of kind
+  `quest` when nothing can be read. The stock task allowlist includes movement, conversation, timers, and
+  other objectives whose scripts pay nothing. The reader also counts the `REWARD_CREDITS` deposit in
+  `destroy_multi` and `destroy_multi_and_loot`. Ground XP accounts for the same native modifiers as
+  Chronicle XP, with the social style multiplier only for types that take that path.
+  A signal can finish the quest, so each one counts as the whole quest, including in an approved Support plan.
 - **A reward to choose** (`choose`, #402): promised at the worth of its most valuable option, and the pick
   recorded as given when it is paid.
 - **A collection's slot**: its count. A slot that completes its collection pays the collection's own
@@ -2044,17 +2117,51 @@ written). What is counted is what the game pays (#543):
   while the caps are held.
 - **A quest the Game master writes**: its rewards, and the game's own experience for completing it, which
   the game pays whatever the rewards say (`docs/knowledge/a-completed-chronicle-always-pays-experience.md`).
-  The service cannot read the game's weight for it, so it counts the reward table's experience line for the
-  character's level, a lower bound, as an entry of its own. It is not counted as a gift for `askedGifts`:
-  a quest with no reward is still no gift by what it says.
+  The game sets quest level from the highest relic level in the task list
+  (`player/player_saga_quest.java` lines 640–805). It calculates each task's weight from its type, relic
+  level and difficulty, count and loot drop rate, then sums the weights after dropping the lightest zero,
+  one or two (`library/pgc_quests.java` lines 857–1016). Completion multiplies the tier-1 XP for that
+  relic level by half the sum clamped to 5–25. It then halves the result for the quest's creator, which
+  the bridge sets to the recipient's station (`library/pgc_quests.java` lines 1324–1369 and
+  `gm/gm_bridge_player.java` lines 1841–1860). The completion-time player-level cap in
+  `library/groundquests.java` lines 1379–1418 can only lower that base XP. The bound covers later level
+  changes by taking the full tier-1 row. When relic data is missing it uses the largest readable tier-1
+  row, with 501 XP as the stock level-cap estimate when the table is missing.
 
-With the caps and budgets off (`caps: off`) nothing waits for what cannot be read: it is paid and recorded.
+  Completion can occur as any profession. The stock upper bounds for the social style, species and
+  inspiration modifiers are 3.4, 1.10 and 2.15 respectively (`library/xp.java` lines 173–177,
+  279–305, 325–399 and 1242–1340, the species XP and buff tables, and `systems/buff/buff_handler.java`
+  lines 447–462 and 2106–2139). Native `PlayerObject.cpp` lines 782–877 apply the configured multiplier
+  or the character's `xp_multiplier` override, then the configured GCW bonus when applicable. The
+  normal skill cap can only lower the result. The service reads the live rates and reserves the larger
+  of the server rate and any observed character override. For an unreadable rate or an offline
+  character's unreadable override it uses 20× as the supported fallback maximum, with a 15% stock GCW
+  bonus when the configured bonus cannot be read. Those fallback assumptions apply to stock tables
+  and rates. A custom server with higher unreadable rates or altered XP buffs must expose its rates
+  or account for those changes before using these budgets.
 
-Still open, in #549: a written quest's own experience is an estimate from the character's level, which can
-be under what the game pays; a story queued for a player who is offline reserves no budget until it
-starts; the reader of a ground quest's payout can answer an amount that is incomplete without saying so;
-a reaction an actor has loaded (`attacked`, `half`, `low`) is not checked again when it fires, which needs
-the bridge; and starting a story reads every active run and every running arc.
+  For a level-90 character completing one level-90 travel task, the tier-1 row is 501 and the weight
+  multiplier is 5. After truncating the creator's half to 1,252 XP and applying the worst-case
+  completion modifiers with the game's rounding, the 1× engine default and 15% GCW bonus give
+  a bound of 11,575 XP, or 1,158 credits' worth. The 3× configuration gives 34,727 XP, or 3,473 credits'
+  worth. The same bound is checked and recorded. When relics or XP rows cannot be read, the call
+  waits for approval while caps are enabled, and the record uses the stock-based estimate. The
+  reward table still holds authored rewards, which determine whether the quest counts as a gift
+  under `askedGifts`.
+
+Story admission serializes check and reservation within one service process per store. Run one
+game master per store. The reservation covers the native XP and authored rewards for the quests and
+branches. It survives restarts and appears in the open story list until the player logs in, someone
+cancels the start by its plan and player, or seven days elapse. An expired queued start stops
+counting immediately and is dropped at the player's next login. At login the service checks the
+agent and its current permissions, the plan version, audience and budgets, excluding this start's own
+reservation. The same approved budget categories still apply across changes in day totals. A newly
+exceeded budget goes to Approvals, including when the operator first starts an over-budget story
+under Official. Refusals are logged and release the reservation. The quest's gift promises take over
+as the run writes each quest. Ending the run releases what is left. Rehearsals leave queued
+reservations available for their intended run.
+
+Checking deferred actor reactions (`attacked`, `half`, `low`) when they fire needs the bridge.
 
 The ruleset's three switches say who may ask what:
 
@@ -4886,7 +4993,7 @@ sequenceDiagram
 | The game restarts | The same: the creatures of a hunt are put back by the world reconciler, and a find or a scene is set up again at the player's next login |
 | The service restarts | Nothing is lost: the run is in the store. A scene whose lines were being said is set up again at the next login, or with `story action=restage` |
 | The player abandons the quest | Everything placed for it is taken out, and the story is closed as abandoned |
-| The character is offline when it is started | It starts at their next login |
+| The character is offline when it is started | The store reserves its full payout for seven days. At login the service rechecks the original caller, plan version, audience and budgets before writing anything to the journal |
 | Can a started story be changed? | No. A run keeps the plan as it was when it started, and the cast entries it resolved then; an edit of the lore changes the next start |
 | A scene's character is a cast entry | The group names `cast`, the entry's id, instead of `creature` (never both). Save and approval refuse unless that entry exists, is a cast entry, is approved, names a creature, and is for the step's planet: the sentence names both planets. Staged, the character is that creature, under the entry's title unless the group gives a name, with the entry's bearing. One that answers by itself is told the entry's summary, its text and what it knows, as a placed character is. The run stores that resolution when it starts, with the plan, so a restart of the service keeps it and a later edit of the entry does not change the run. Where the steps are listed, the group shows the entry's title (and the group's name when it gives one) with the entry's id after it, and a line's speaker shows that name; an archived entry shows "archived" beside its name, and an entry that is no longer in the lore shows its id and says so. The story form's cast picker offers the entries for the step's planet, and an entry for every planet; with no planet on the step yet it offers all, and one already chosen that no longer fits stays, marked as not for this planet |
 | What can a scene not do? | Branch on what the player says. The beats are played in order; anything the player says is answered by the in-game agent, outside the script. A story branches on a `choice`: what the player picks in a window |

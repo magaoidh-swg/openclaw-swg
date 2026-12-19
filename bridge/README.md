@@ -65,16 +65,21 @@ game server process, sends `only` with attack reactions, and has the bridge 10 `
 entries), then the game image with bridge 10; never the other way round
 ([the protocol's versions](../docs/design/gm-bridge-protocol.md#6-versions)).
 
+The current 0.58.0 service does not renew the lease. Use the published
+[GM bridge 9](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9) with that
+service. The commands below use the version 10 archive name for a maintainer's local build or
+a published archive once available.
+
 ## Install it on a stock SWG Source server
 
-On the machine (or in the container) that holds your server's `swg-main` checkout, with `git`:
+On the machine (or in the container) that holds your server's `swg-main` checkout, with `git`. Run the installer with `sh` so archives made on Windows work after unpacking on Linux:
 
 ```bash
 sha256sum -c gm-bridge-10.tar.gz.sha256
 tar -xzf gm-bridge-10.tar.gz
 cd gm-bridge-10 && sha256sum -c SHA256SUMS
-./install.sh --check /swg-main      # what is there and what is not; changes nothing
-./install.sh /swg-main              # add the scripts, apply the edits
+sh ./install.sh --check /swg-main      # what is there and what is not; changes nothing
+sh ./install.sh /swg-main              # add the scripts, apply the edits
 ```
 
 `install.sh` checks every part first and changes nothing when one would not apply cleanly: a
@@ -87,7 +92,7 @@ what is installed as it is. It changes files under `/swg-main/dsrc` only (and `/
 2. **Configure.** Leave `[GameServer] gmBridgeEval` unset: it lets an agent run code inside the
    game, and nothing needs it. For tells only: `[ChatServer] agentChatName=GM,Support` (the names
    players `/tell`, the two the game reserves; comma-separated, no spaces) in
-   `exe/linux/localOptions.cfg`, after `./install.sh --with-src /swg-main` and `ant compile_src`
+   `exe/linux/localOptions.cfg`, after `sh ./install.sh --with-src /swg-main` and `ant compile_src compile_chat`
    (the C++ server: a long build).
 3. **Restart the game, with nobody online and after a backup of its database.**
 4. **Check it** (below).
@@ -108,9 +113,29 @@ The game keeps some of what the bridge did, so take it out in two steps.
    Chronicle holocron with its watcher. Take those away (`act action=vulnerable`,
    `chronicle action=abandon`, and `waypoint action=remove` for the waypoints the service made).
    Grants, quests and war score are the game's own and stay, as any player's would.
-2. **Remove the files.** Reverse the patches (`git apply -R patches/dsrc.patch` in `dsrc`, and
-   `patches/src.patch` in `src` when it was applied), delete the nine scripts and `GM-BRIDGE.md`,
-   compile and restart. A character that logged in while the bridge was installed keeps
+2. **Remove the files.** Use the unpacked release that was installed. From its directory,
+   set the absolute checkout and release paths:
+
+   ```sh
+   main=/swg-main
+   bundle=$(pwd -P)
+   sh ./install.sh --check --with-src "$main"
+   git -C "$main/dsrc" apply --reverse --check "$bundle/patches/dsrc.patch"
+   git -C "$main/src" apply --reverse --check "$bundle/patches/src.patch"
+   ```
+
+   Omit `--with-src` and the `src` commands if you installed only the Java side. If a check
+   fails, resolve the difference before removing files. After the checks pass:
+
+   ```sh
+   git -C "$main/dsrc" apply --reverse --whitespace=nowarn "$bundle/patches/dsrc.patch"
+   git -C "$main/src" apply --reverse --whitespace=nowarn "$bundle/patches/src.patch"
+   (cd "$bundle/files/dsrc" && find . -type f -print) |
+     while IFS= read -r file; do rm -- "$main/dsrc/$file"; done
+   ```
+
+   Remove the `agentChatName` setting if you added it, then compile and restart.
+   A character that logged in while the bridge was installed keeps
    `gm.gm_bridge_player` in its saved list of scripts, which the game can then no longer load
    (*unverified* in a running game: a line in the game's log is expected).
 

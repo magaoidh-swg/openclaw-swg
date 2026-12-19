@@ -1,9 +1,9 @@
 #!/bin/sh
 # Install a release of the GM bridge of swg-gamemaster into a SWG Source server's checkout (swg-main).
 #
-#   ./install.sh --check <swg-main>        say what is installed and what is not; change nothing
-#   ./install.sh <swg-main>                add the bridge's scripts and edit five of the game's files
-#   ./install.sh --with-src <swg-main>     also patch the C++ chat server (tells to the agents' names)
+#   sh ./install.sh --check <swg-main>        say what is installed and what is not; change nothing
+#   sh ./install.sh <swg-main>                add the bridge's scripts and edit five of the game's files
+#   sh ./install.sh --with-src <swg-main>     also patch the C++ chat server (tells to the agents' names)
 #
 # It changes only files under <swg-main>/dsrc (and <swg-main>/src with --with-src). It checks
 # everything first and changes nothing when anything would not apply cleanly. It does not compile,
@@ -94,7 +94,11 @@ done
 state=$(patch_state "$dsrc" "$here/patches/dsrc.patch")
 echo "  dsrc edits   $state (base_player, base_class, survey_tool_script, terminal_newsnet.tpf, reserved.tab)"
 [ "$state" = open ] && missing=$((missing + 1))
-[ "$state" = conflict ] && conflicts=$((conflicts + 1))
+if [ "$state" = conflict ]; then
+  conflicts=$((conflicts + 1))
+  echo "The dsrc patch does not match this checkout." >&2
+  apply_in "$dsrc" "$here/patches/dsrc.patch" --reverse --check >&2 || true
+fi
 
 srcstate=""
 if [ -f "$here/patches/src.patch" ]; then
@@ -107,6 +111,10 @@ if [ -f "$here/patches/src.patch" ]; then
   if [ "$withsrc" = 1 ]; then
     [ "$srcstate" = open ] && missing=$((missing + 1))
     [ "$srcstate" = applied ] || [ "$srcstate" = open ] || conflicts=$((conflicts + 1))
+    if [ "$srcstate" = conflict ]; then
+      echo "The chat server patch does not match this checkout." >&2
+      apply_in "$main/src" "$here/patches/src.patch" --reverse --check >&2 || true
+    fi
   fi
 elif [ "$withsrc" = 1 ]; then
   die "this release has no chat server patch (it was cut without --src)"
@@ -148,8 +156,8 @@ Installed GM bridge $bridge into $main. Next, in this order:
 EOF
 if [ "$withsrc" = 1 ]; then
   cat <<EOF
-   and the C++ server, for the chat server's change (a long build):
-     ant compile_src
+   and the C++ server, including the chat server (a long build):
+     ant compile_src compile_chat
 EOF
 fi
 cat <<EOF
@@ -160,6 +168,5 @@ cat <<EOF
 3. Restart the game, with nobody online and after a backup of its database.
 4. Check it: the bridge answers hello with its version and verbs.
      docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check
-   (a service image that runs on Node: node in place of bun)
    (from the swg-gamemaster stack), or by hand, see README.md.
 EOF
