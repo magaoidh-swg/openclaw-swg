@@ -17,7 +17,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { offText, type AgentIdentity } from "./agents.js";
 import { lessonsForName } from "./lessons.js";
-import { offeredNow, type McpOptions, type Offered, type Refused } from "./mcp.js";
+import { offeredNow, type McpOptions, type Offered, type Refused, type TurnCaller } from "./mcp.js";
 import { notesBlock } from "./notes.js";
 import { openTicketsBlock, TURN_TICKETS_MAX } from "./ticket.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
@@ -172,7 +172,7 @@ export interface TurnDesk {
   /** The next turn the runner may run, with its token; undefined when there is none. */
   claim(): Promise<ClaimedTurn | undefined>;
   /** The view a turn's token opens: its mode for the player who asked. Undefined: no running turn has it. */
-  open(token: string): Promise<{ agent?: { id: string; name: string }; options: McpOptions; asker: string; turn: number } | Refused | undefined>;
+  open(token: string): Promise<(TurnCaller & { agent?: { id: string; name: string }; options: McpOptions }) | Refused | undefined>;
   /** The runner says how a turn ended. The reply is sent; a turn that had ended already (Stop) is left as it is. */
   report(n: number, r: TurnReport): Promise<Turn | undefined>;
   get(n: number): Promise<Turn | undefined>;
@@ -466,7 +466,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       // Who the turn is for, and whether that player asked for it (#510): only a turn a tell started, or an answer or a
       // decision that continues one, makes a request. On the team: the told name lists them; the game's admins are asked
       // through the roles' context on the call that needs it. Never what the name's access is.
-      const turnOf = { asker: t.player, turn: t.n, ...(t.asked ? { asked: true } : {}), ...(t.asked && onList(findName(await names(), t.name), t.player) ? { team: true } : {}) };
+      const turnOf = { asker: t.player, turn: t.n, asked: t.asked };
+      const team = t.asked && onList(findName(await names(), t.name), t.player);
       const options: McpOptions = {
         ...view,
         // Every call of the turn is counted by the service, and the one over the limit ends it.
@@ -478,11 +479,10 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
             await close(now, "over_limit", `it made more than its ${limits.calls} tool calls`);
             return `turn ${t.n} has made its ${limits.calls} tool calls, and it is over: this call was not made`;
           }
-          const { asked: _asked, team: _team, ...rest } = by ?? {};
-          return view.limits?.(tool, args, signal, { ...rest, ...turnOf });
+          return view.limits?.(tool, args, signal, { ...by, ...turnOf, team });
         },
       };
-      return { ...(agent ? { agent: { id: agent.id, name: agent.name } } : {}), options, asker: t.player, turn: t.n };
+      return { ...(agent ? { agent: { id: agent.id, name: agent.name } } : {}), options, ...turnOf };
     },
 
     async report(n, r) {

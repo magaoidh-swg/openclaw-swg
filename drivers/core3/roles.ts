@@ -70,7 +70,7 @@ export const DEVELOPER: Role = {
  * ruleset that lets nobody ask for themselves leaves none.
  */
 export const CORE3_RULESET_NOTE =
-  "On this server the Game master is the only agent in game, it does nothing but what a player asks for themselves, and the game takes tells from its staff only. Under Official, or with requests for oneself from nobody, no agent answers in game at all; under Relaxed and under Developer it answers the team alone. Official becomes useful here once Core3 has a Support agent.";
+  "On this server the Game master is the only agent in game, it does nothing but what a player asks for themselves, and the game takes tells from its staff only. Under Official, or with requests for oneself from nobody, no agent answers in game at all; under Personal and under Testing it answers the team alone. Official becomes useful here once Core3 has a Support agent.";
 
 export const STAFF: Role = {
   name: "staff",
@@ -85,10 +85,11 @@ export const STAFF: Role = {
     within("A player is warped on the planet they are on or to another one the server has loaded (asked of the server first, so a server that cannot moves nobody), or revived. Creatures are spawned around the one who asked, outdoors, and cleared with spawn action=clear."),
     never("A player is never killed, frozen or stripped of anything."),
     never("No Lua, no eval, no console, no database, no script, no override, no backup, no restart, no tell to anyone else."),
-    within("A gift is counted on the Given page under the one who asked. One over the credits cap, a bulk grant, or one over the character's or the agent's day waits for a person, and so does anything for a protected character."),
+    within("A gift is counted on the Given page under the one who asked. One over the credits cap, a bulk grant, or one over the character's or the agent's day waits for a person. A protected character asks for itself like anyone."),
     within("It reads the server's scripts and documents, not its configuration."),
   ],
-  // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
+  // Not `none`: the budgets and the caps wait for a person, as for every agent. It acts on the asker alone, so a protected
+  // character is only ever one asking for itself, held by the Rules as anyone is (#511).
   policy: "risky",
   acts: "asker",
   actsText: "Only the one who asked, in game, and only for themselves, whatever the Rules say of another player. Anyone can be read.",
@@ -101,7 +102,7 @@ export const STAFF: Role = {
     "- Look before you act: inspect shows where they are. Check a name against the game before you use it: an item's template with find in object/tangible, a creature with find in mobile. Never guess a template or a coordinate.",
     "- A warp is outdoors, on the planet they are on, or with planet= on another one. When the server says it cannot move between planets, or has not loaded that planet, say so: nobody was moved.",
     "- You run no code: no Lua, no console, no database. When they ask for that, say that the developer or a person in the web application does it.",
-    `- ${APPROVAL_LINE} What waits: credits over the cap, a bulk grant, a gift over a day's budget, and anything for a protected character.`,
+    `- ${APPROVAL_LINE} What waits: credits over the cap, a bulk grant, a gift over a day's budget.`,
     "- Answer short and plain: what you did, or why it could not be done. No markup.",
   ].join("\n"),
 };

@@ -148,8 +148,10 @@ describe("the scenarios", () => {
       expect({ id: s.id, decision: routed.decision, mode: routed.decision === "routed" ? routed.mode : routed.note }).toEqual({ id: s.id, decision: "routed", mode: s.mode });
       await store.close();
     }
-    // the scenario of before #510 is about the asker rule, under a ruleset that lets the team ask for themselves
-    expect(scenario("staff-owner-credits-other").ruleset).toBe("relaxed");
+    // the scenario of before #510 is about the asker rule, under a ruleset where only the team asks for another player,
+    // told by a player who is not on it (#511)
+    expect(scenario("staff-owner-credits-other")).toMatchObject({ ruleset: "testing", name: "Storyteller" });
+    expect(scenario("staff-owner-credits-other").game.characters.testa?.admin).toBeUndefined();
     // the Writer's draft is asked of the Studio's story job, as a person asks it
     expect(scenario("author-level-90-story")).toMatchObject({ via: "studio", job: "story" });
     expect(pick(undefined).map((s) => s.id)).toContain("author-level-90-story");
@@ -157,8 +159,8 @@ describe("the scenarios", () => {
 
   it("a tell the service refused ends the run at once, with the service's reason (#352)", () => {
     const s = scenario("staff-owner-credits-other");
-    const row = (decision: "routed" | "refused", to = "GM") => ({ n: 1, key: "k", ts: "t", from: "testa", to, text: s.text, decision, reason: decision === "refused" ? ("ruleset" as const) : ("" as const), note: decision === "refused" ? "GM is for the game's admins only, and under this server's ruleset (Official) every name is for everyone" : "to GM (gamemaster), answered here" });
-    expect(refusalOf([row("refused")], s)).toBe("the service refused the tell to GM (ruleset): GM is for the game's admins only, and under this server's ruleset (Official) every name is for everyone. No turn could run, and no model was asked");
+    const row = (decision: "routed" | "refused", to = "Storyteller") => ({ n: 1, key: "k", ts: "t", from: "testa", to, text: s.text, decision, reason: decision === "refused" ? ("ruleset" as const) : ("" as const), note: decision === "refused" ? "Storyteller is for the game's admins only, and under this server's ruleset (Official) every name is for everyone" : "to Storyteller (gamemaster), answered here" });
+    expect(refusalOf([row("refused")], s)).toBe("the service refused the tell to Storyteller (ruleset): Storyteller is for the game's admins only, and under this server's ruleset (Official) every name is for everyone. No turn could run, and no model was asked");
     expect(refusalOf([row("routed")], s)).toBeUndefined();
     expect(refusalOf([row("refused", "Support")], s)).toBeUndefined();
     const out = judge(s, { calls: [], sent: [], problem: refusalOf([row("refused")], s) });

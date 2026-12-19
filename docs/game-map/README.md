@@ -290,7 +290,7 @@ on one planet is sent to that planet's process id. Every other verb is handed to
 the game's own libraries (sections 1 to 5).
 
 **Inside swg-gamemaster.** A tell becomes a turn (`packages/core/turns.ts:1-11`); the runner in the
-Studio service claims it and runs the model for that name's mode (Game master, Support, Sandbox,
+Studio service claims it and runs the model for that name's mode (Game master, Support,
 narrator); the model calls tools over `/mcp`; the service checks mode, budget and approval and makes
 the bridge calls. The story runner, the news sync and the arc clock act on the events and the clock
 with no model. The lore (seven kinds: setting, theme, event, cast, place, story, arc;

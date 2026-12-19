@@ -129,10 +129,10 @@ export interface HttpOptions {
   roleAgent?: (role: string) => Promise<{ agent: AgentRef } | Refused | undefined>;
   /**
    * The turn a turn's token belongs to (packages/core/turns.ts): the view of its mode, its agent,
-   * the player who asked, and the turn's number. Asked only for a token with the turn prefix.
+   * the turn's player and number, and whether that player asked. Asked only for a token with the turn prefix.
    * Undefined: no running turn has it (it ended, was stopped, or never was), and the request gets 401.
    */
-  turn?: (token: string) => Promise<{ agent?: AgentRef; options: McpOptions; asker: string; turn: number } | Refused | undefined>;
+  turn?: (token: string) => Promise<(TurnCaller & { agent?: AgentRef; options: McpOptions }) | Refused | undefined>;
   /**
    * The reviewer's view for a review run's token (packages/core/review.ts): asked only for a token
    * with the review prefix. Undefined: no running review has it, and the request gets 401.
@@ -150,11 +150,14 @@ export const TOKEN_MIN = 24;
 export const MCP_PATH = "/mcp";
 export const HEALTH_PATH = "/healthz";
 
+/** Caller details resolved by the service from a turn token. */
+export type TurnCaller = { asker: string; turn: number; asked: boolean };
+
 /**
  * `told`: what this request's client is told, when the view offers less than it holds (`offeredNow`, read by the
  * caller before the server is made): its tool list and instructions. A call is still run through the whole view.
  */
-export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker: string; turn: number }, told?: Offered): Server {
+export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: TurnCaller, told?: Offered): Server {
   const names = new Set<string>();
   for (const t of o.tools) {
     if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
@@ -175,7 +178,7 @@ export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker:
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal, ...(agent ? { agent } : {}), ...(turn ? { asker: turn.asker, turn: turn.turn } : {}) });
+    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal, ...(agent ? { agent } : {}), ...turn });
     return { content: done.content, isError: done.isError };
   });
   if (resources.length) {
@@ -268,7 +271,7 @@ export async function runTool(
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;
   // The policy is read inside the try: until it is known, the strictest stands.
-  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}) };
+  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn, ...(by.asked ? { asked: true } : {}) } : {}) };
   // The turn goes with the call itself: a call is parked in the catch below, outside asCaller, where
   // callerNow() knows no turn, and an approval without its turn wakes nobody when a person decides (#248).
   const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) };
@@ -354,7 +357,7 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
    * The view the request's token opens: the whole server, a role's, an agent's, or none. Every
    * token of the configuration is compared; a token that is none of them is asked of the agents.
    */
-  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef; turn?: { asker: string; turn: number } } | Refused | undefined> => {
+  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef; turn?: TurnCaller } | Refused | undefined> => {
     let view = sameToken(header, http.token) ? o : undefined;
     let roleName = view ? o.role : undefined;
     for (const role of roles)
@@ -372,7 +375,8 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     if (bearer?.startsWith(TURN_TOKEN_PREFIX)) {
       const found = http.turn ? await http.turn(bearer) : undefined;
       if (!found || "refused" in found) return found;
-      return { options: found.options, ...(found.agent ? { agent: found.agent } : {}), turn: { asker: found.asker, turn: found.turn } };
+      const { options, agent, asker, turn, asked } = found;
+      return { options, ...(agent ? { agent } : {}), turn: { asker, turn, asked } };
     }
     // A review run's token opens the reviewer's tools while the run lasts (#144, slice 7), as the reviewer's agent.
     if (bearer?.startsWith(REVIEW_TOKEN_PREFIX)) {

@@ -1406,7 +1406,7 @@ export const api = {
   tools: () => request<{ driver?: string; features?: string[]; actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
-  /** The server's ruleset: its profile (Official, Relaxed, Developer or Custom), and every switch with its words. */
+  /** The server's ruleset: its profile (Official, Personal, Testing or Custom), and every switch with its words. */
   ruleset: () => request<RulesView>("/api/ruleset"),
   /** Change the ruleset, or under Custom some switches. ruleset null: back to the configuration's. A change that loosens it carries the password. */
   saveRuleset: (change: { ruleset?: string | null; switches?: Record<string, string>; password?: string }) => post<RulesView>("/api/ruleset", change),

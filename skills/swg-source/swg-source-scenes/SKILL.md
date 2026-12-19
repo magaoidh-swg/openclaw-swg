@@ -101,7 +101,7 @@ Every actor in earshot reports the same spoken line. Answer once, with the actor
 
 - At most 6 actors per call. A scene with more than a dozen is a crowd, not a conversation.
 - An `attack` on a protected character, and a scene cast at one, wait for a person's approval
-  (`waiting for approval <n>`; see `approval`).
+  (`waiting for approval <n>`; see `approval`), unless that character asked for it itself in its own turn.
 - An actor that holds cannot be killed. If the player is meant to fight it, say `attack` first or
   cast it with `hold=false`.
 - If the player says stop, or logs out, end the scene at once and clean up.
