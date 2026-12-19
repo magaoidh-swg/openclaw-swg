@@ -6,6 +6,10 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
+  value of one roll. When a game bridge advertises `lootGrant=1`, direct grants reserve
+  that maximum for every roll and account for the items the result actually reports.
+
 - **Quest budgets and queued story starts** (#549). Reset the game master's store and clear outstanding quests written by the game master when upgrading. **Store migration 49** creates the story run and reservation tables and indexes the story plans named by arc phases. Open stories list queued starts, which can be cancelled by plan and player and expire after seven days. Login rechecks the original agent's permissions and any newly exceeded budget. Chronicle XP is counted from the task weights, relic levels and game rates. The same bound is promised when the quest starts. An over-budget story waits for approval under Official even when the operator starts it. Ground quests with unreadable payouts or follow-on effects wait while caps are enabled, and loot choices are priced by their value.
 
 - **Fishing and gambling studies** (#559, #560). The [fishing study](../proposals/fishing.md)

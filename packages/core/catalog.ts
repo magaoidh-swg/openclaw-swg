@@ -39,6 +39,7 @@ export const LOOKUP_KINDS = {
   lair: { what: "lair type", many: "lair types", checks: "lair" },
   quest: { what: "quest", many: "quests", checks: "quest" },
   mood: { what: "bearing", many: "bearings", fixed: true },
+  loot: { what: "loot table", many: "loot tables" },
 } as const satisfies Record<string, { what: string; many: string; checks?: NameKind; fixed?: true }>;
 export type LookupKind = keyof typeof LOOKUP_KINDS;
 

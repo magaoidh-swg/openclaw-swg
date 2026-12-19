@@ -451,7 +451,7 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   catalog: ["kind", "use"],
   lore: ["kind", "planet"],
   guide: ["topic"],
-  grant: ["kind"],
+  grant: ["kind", "level"], // A loot table and its level are parameters of the same gift request.
   quest: ["state"],
   faction: ["faction", "status"],
   player: ["planet", "color"],

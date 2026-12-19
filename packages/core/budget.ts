@@ -110,6 +110,8 @@ export interface GiftItem {
   kind: string;
   name?: string;
   amount: number;
+  /** A bounded payout whose value was derived from the game data. */
+  value?: number;
 }
 
 /** What one object is counted as. The service cannot see what an item sells for, so every object counts the same. */
@@ -150,7 +152,7 @@ export function rewardGifts(rewards: ReadonlyArray<{ kind: string; name?: string
   return (rewards ?? []).map((r) => ({ kind: r.kind, ...(r.name ? { name: r.name } : {}), amount: r.count ?? 1 }));
 }
 
-export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + creditValue(g.kind, g.amount, g.name), 0);
+export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + (g.value ?? creditValue(g.kind, g.amount, g.name)), 0);
 
 /** One answer of a reward with a choice (#402): the line the player picks, and what it pays. */
 export interface GiftOption {

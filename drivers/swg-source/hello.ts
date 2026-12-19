@@ -134,6 +134,8 @@ export interface BridgeInfo {
    */
   builder?: boolean;
   builderCredits?: boolean;
+  /** The bridge can validate and roll a direct loot grant. */
+  lootGrant?: boolean;
 }
 
 /** A game that does not answer `hello`: the verbs every bridge had before the scripts carried a version. */
@@ -158,6 +160,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const flag = (v: string | undefined) => (v === "1" || v === "0" ? v === "1" : undefined);
   const builder = flag(field("builder"));
   const builderCredits = flag(field("builderCredits"));
+  const lootGrant = flag(field("lootGrant"));
   return {
     boot,
     hello: true,
@@ -169,6 +172,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     ...(detached === "1" || detached === "0" ? { detached: detached === "1" } : {}),
     ...(builder !== undefined ? { builder } : {}),
     ...(builderCredits !== undefined ? { builderCredits } : {}),
+    ...(lootGrant !== undefined ? { lootGrant } : {}),
   };
 }
 

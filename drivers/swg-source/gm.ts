@@ -119,7 +119,7 @@ import {
 import { Refusal } from "./parse.js";
 import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
-import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
+import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, LEVEL_MAX, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
 import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
@@ -132,6 +132,7 @@ import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
+import { createLoot, LOOT_NAME, lootDelivery } from "./loot.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
@@ -511,8 +512,6 @@ export function createGm(d: GmDeps) {
   };
   /** Names checked against the game's tables (names.ts): the story check and every tool ask here. */
   const names = createNames({ exec: d.exec, mainPath: d.mainPath, now: d.now });
-  /** The game's names as rows a form picks from (lookup.ts, #432): read where the names above are checked. */
-  const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now });
   /** What an object template does, from the game's own files (templates.ts): the roles refuse a working one. */
   const templateClass = createTemplateReader({ exec: d.exec, mainPath: d.mainPath, now: d.now });
   /** What fits a use and a place, and why (fit.ts, #557): catalog kind=fit, a gift's object, a world object's place. */
@@ -526,6 +525,16 @@ export function createGm(d: GmDeps) {
       return map ? { read: map.read, halls: map.places.filter((p) => p.category === "cityhall").map((p) => ({ name: p.name, x: p.x, z: p.z })) } : undefined;
     },
   });
+  const loot = createLoot({
+    read: async (relative, signal) => {
+      if (!d.mainPath) return undefined;
+      const result = await d.exec(["cat", "--", d.mainPath(relative)], { allowFail: true }, signal).catch(() => undefined);
+      return result?.code === 0 ? result.stdout : undefined;
+    },
+    refusal: (name, signal) => fit.objectRefusal(name, "give", signal),
+  });
+  /** The game's names as rows a form picks from (lookup.ts, #432). */
+  const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now, loot });
   /** Whether this call places the template with its scripts kept (scripts=keep): the developer's mode, for a template that does something. */
   const keepScriptsOf = async (template: string | undefined, signal?: AbortSignal): Promise<boolean> =>
     !!template && !isService() && callerNow()?.role === DEVELOPER_NAME && keepsScripts(true, await templateClass(template, signal).catch(() => undefined));
@@ -1393,12 +1402,12 @@ export function createGm(d: GmDeps) {
   const grantPrefix = (player: string) => `${UNSETTLED_GRANT_PREFIX}${player.toLowerCase()}:`;
   const grantKey = (player: string, item: GiftItem) => `${grantPrefix(player)}${item.kind}:${item.name ?? ""}:${item.amount}`;
   const activeGrants = new Set<string>();
-  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number): Promise<void> {
+  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number, value?: number): Promise<void> {
     const promise = was.promise ?? (await store.gifts({ ref: `grant:${was.id}`, states: ["promised"], limit: 1 }))[0]?.n;
     if (promise === undefined) return;
     const { item } = was;
     await store.settleGift(promise, made > 0 ? "given" : "dropped", d.iso(),
-      made > 0 && made !== item.amount ? { amount: made, value: creditValue(item.kind, made, item.name) } : undefined);
+      made > 0 && (value !== undefined || made !== item.amount) ? { amount: made, value: value ?? creditValue(item.kind, made, item.name) } : undefined);
   }
 
   const unsettledNote = (id: string) => `not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown (request ${id})`;
@@ -1422,6 +1431,10 @@ export function createGm(d: GmDeps) {
   }
 
   async function finishLateGrant(store: Store, row: { k: string; v: string }, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string> {
+    if (was.loot) {
+      const lines = await settleLoot(store, row.k, row.v, was, player, ev, signal);
+      return [`not sent again: request ${was.id} has a result: ${formatEvent(ev)}`, ...lines].join("\n");
+    }
     const delivery = deliveryOf(was.item.amount, ev.ok !== false, ev.detail, ev.objects);
     const made = delivery.made ?? was.item.amount;
     await settleGrantGift(store, was, made);
@@ -1432,6 +1445,23 @@ export function createGm(d: GmDeps) {
     if (partial) lines.push(partial);
     if (ev.ok !== false && ev.objects?.length) lines.push(await inventoryReadBack(player, ev.objects, signal));
     return lines.join("\n");
+  }
+
+  async function settleLoot(store: Store, key: string, raw: string, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string[]> {
+    const delivery = lootDelivery(was.item.name!, was.item.amount, was.loot!, ev.ok, ev.detail, ev.objects);
+    if (!delivery) return [`the game did not return a checked list of the objects made. ${unsettledNote(was.id)}`];
+    const entry = journal.find((entry) => entry.id === was.id);
+    if (entry) {
+      applyResult(entry, ev);
+      if (ev.detail) entry.detail = ev.detail;
+      if (!delivery.made) entry.undoable = false;
+      save();
+    }
+    await settleGrantGift(store, was, delivery.made, delivery.value);
+    await store.kvSwap(key, raw, undefined);
+    const lines = [delivery.made ? `recorded as given: ${delivery.made} of ${was.item.amount}, worth ${fmt(delivery.value)} credits` : "the game gave nothing, and nothing is recorded as given"];
+    if (ev.objects?.length) lines.push(await inventoryReadBack(player, ev.objects, signal));
+    return lines;
   }
 
   /** An explicit developer decision after reading the visible inventory. An unreadable inventory keeps the claim. */
@@ -1449,10 +1479,10 @@ export function createGm(d: GmDeps) {
       const visible = /inventory (\d+) item\(s\):(.*)/.exec(inventory);
       if (!visible) throw new Refusal(`the game's inventory reply for ${player} could not be read; grant ${id} still stands`);
       const items = [...(visible[2] ?? "").matchAll(/ (\d+)=(\S+)/g)];
-      const matching = items.filter((item) => item[2] === was.item.name).map((item) => item[1]);
-      const read = `read back: ${player}'s inventory reports ${visible[1]} item(s), ${items.length} listed${was.item.name ? `; ${matching.length} match ${was.item.name}${matching.length ? ` (ids ${matching.join(", ")})` : ""}` : ""}. Delivery remains unknown from this inventory.`;
+      const matching = items.filter((item) => was.loot ? was.loot.outcomes.includes(item[2] ?? "") : item[2] === was.item.name).map((item) => item[1]);
+      const read = `read back: ${player}'s inventory reports ${visible[1]} item(s), ${items.length} listed${was.item.name ? `; ${matching.length} match ${was.loot ? "the table’s possible outcomes" : was.item.name}${matching.length ? ` (ids ${matching.join(", ")})` : ""}` : ""}. Delivery remains unknown from this inventory.`;
       const result = await grantResult(id, signal);
-      if (result) return `${read}\n${await finishLateGrant(store, row, was, player, result, signal)}`;
+      if (result && (!was.loot || lootDelivery(was.item.name!, was.item.amount, was.loot, result.ok, result.detail, result.objects))) return `${read}\n${await finishLateGrant(store, row, was, player, result, signal)}`;
       if (await store.kvGet(row.k) !== row.v) throw new Refusal(`grant ${id} changed while the inventory was read; ${read}`);
       await settleGrantGift(store, was, 0);
       if (!(await store.kvSwap(row.k, row.v, undefined))) throw new Refusal(`grant ${id} changed while the promise was released; ${read}`);
@@ -1606,7 +1636,7 @@ export function createGm(d: GmDeps) {
     entry: Omit<JournalEntry, "t" | "id">,
     signal?: AbortSignal,
     meaning?: (ev: AgentEvent) => string,
-  ): Promise<Placed> {
+  ): Promise<Placed & { event?: AgentEvent }> {
     accepted(method, reply);
     const e = record({ t: d.iso(), id: reply.id, ...entry });
     const ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
@@ -1622,7 +1652,7 @@ export function createGm(d: GmDeps) {
     }
     if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
     else lines.push("journalled (not undoable)");
-    return { text: lines.join("\n"), id: reply.id, ...(ev ? { ok: ev.ok !== false } : {}), ...(ev?.detail ? { detail: ev.detail } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
+    return { text: lines.join("\n"), id: reply.id, ...(ev ? { ok: ev.ok !== false, event: ev } : {}), ...(ev?.detail ? { detail: ev.detail } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
   }
 
   /** What a call that fills `out` answered (#543): the caller reads the typed result there. */
@@ -2628,6 +2658,8 @@ export function createGm(d: GmDeps) {
       if (k === "badge") {
         name = nameArg(p.name, SLOT_NAME, "kind=badge needs name: the badge's collection slot name (letters, digits, _), such as bdg_community_live_event; find it with find under datatables/collection");
         if (p.count !== undefined && p.count !== null && p.count !== "" && Number(p.count) !== 1) throw new Refusal("kind=badge: a badge is held once, so count is 1 or left out");
+      } else if (k === "loot") {
+        name = nameArg(p.name, LOOT_NAME, "loot name: table or table:column from catalog kind=loot");
       } else if (k !== "frog" && k !== "credits") {
         if (typeof p.name !== "string" || !ITEM_NAME.test(p.name.trim())) {
           throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
@@ -2638,6 +2670,8 @@ export function createGm(d: GmDeps) {
           throw new Refusal("a treasure map is given as kind=static_item name=item_treasure_map_<tier> (item_treasure_map_1_10 … item_treasure_map_81_90, the tier of the character's level): the bare template has no tier and cannot place its treasure");
         }
       }
+      if (k !== "loot" && p.level !== undefined) throw new Refusal("level is only for kind=loot");
+      const lootLevel = p.level === undefined ? undefined : wholeIn(p.level, "loot level", 1, LEVEL_MAX);
       let count: number | undefined;
       if (k === "credits") {
         count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
@@ -2662,6 +2696,18 @@ export function createGm(d: GmDeps) {
         }
         let sending = false;
         try {
+          if (k === "loot") {
+            const checked = await loot.check(name!, signal);
+            if (!("bound" in checked)) throw new Refusal(`loot ${name}: ${checked.why}`);
+            const info = await verbs.bridgeInfo(signal);
+            if (!info?.lootGrant || !hasVerb(info, "grant")) {
+              const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+              throw new Refusal(`a loot grant needs a game bridge that reports lootGrant=1 (${installed}). Nothing was given.`, 4);
+            }
+            const level = lootLevel ?? Math.min(LEVEL_MAX, (await levelOf(player, signal)) ?? 1);
+            item.value = checked.bound.worth * item.amount;
+            was.loot = { level, outcomes: checked.bound.outcomes };
+          }
           if (!developer && name && (k === "static_item" || k === "template")) {
             if ((factoryOf(name) === "static_item") !== (k === "static_item")) throw new Refusal(`kind=${k} does not match ${name}; use the kind shown by catalog kind=fit`);
             await needObjectFit(name, "give", signal);
@@ -2674,12 +2720,12 @@ export function createGm(d: GmDeps) {
             const promise = await recordGift(player, item, "promised", { ...from, source: from?.source ?? "tool", text: from?.text ?? detail, ref: `grant:${was.id}` });
             if (promise === undefined) throw new Refusal("the grant could not be recorded, so nothing was sent");
             was.promise = promise;
-            const reserved = JSON.stringify(was);
-            if (!(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
-            raw = reserved;
           }
+          const reserved = JSON.stringify(was);
+          if (reserved !== raw && !(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
+          raw = reserved;
           const method = k === "badge" ? "badge" : "grant";
-          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count };
+          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count, level: was.loot?.level, allow: was.loot?.outcomes.join(",") };
           const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
           sending = true;
           const reply = await d.bridge(method, params, signal);
@@ -2687,6 +2733,10 @@ export function createGm(d: GmDeps) {
           const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable }, signal);
           const lines = [sent.text];
           if (sent.ok === undefined) return `${sent.text}\n${unsettledNote(was.id)}`;
+          if (was.loot && sent.event) {
+            lines.push(...await settleLoot(store, key, raw, was, player, sent.event, signal));
+            return lines.join("\n");
+          }
           const delivery = deliveryOf(item.amount, sent.ok, sent.detail, sent.objects);
           const made = delivery.made ?? item.amount;
           await settleGrantGift(store, was, made);

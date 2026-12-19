@@ -55,6 +55,7 @@ in `swgsource-src`.
 | [The limits of one console call](console-call-limits.md) | A request is one line of 2,000 bytes; a reply from a console handler is cut at 1,500 characters |
 | [Planets start when first visited](planets-start-when-first-visited.md) | A planet nobody has travelled to has no game server: nothing to read, check or place |
 | [A zone's restart is told by its process number](a-zones-restart-is-a-new-process-number.md) | `game enumerate` lists a number the central server never gives twice; there is no start time |
+| [Loot rolls follow more than one table](loot-roll-tables.md) | The outer table may add required drops and the item rows can point at another table |
 | [A grant can make fewer than it was asked](a-grant-can-make-fewer-than-it-was-asked.md) | The bridge's grant stops at the first object it cannot make and answers success with how many it made; who may move an object is its template's moveFlags |
 | [A placed object works as its template says](a-placed-object-works-as-its-template-says.md) | A terminal placed by the bridge banks, sells or builds characters for anyone; the service reads a template's files and places only scenery, containers and signs |
 | [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes, a place on the map and a planet's news are gone with a restart; the service places them again. A waypoint and the login message are the game's own, and are saved |

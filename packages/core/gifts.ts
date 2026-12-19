@@ -18,6 +18,7 @@ export interface UnsettledGrant {
   detail: string;
   item: GiftItem;
   promise?: number;
+  loot?: { level: number; outcomes: readonly string[] };
 }
 
 /** The web gift lists show which promises are awaiting a grant result and give the request id. */
@@ -208,7 +209,7 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
           kind: item.kind,
           ...(item.name ? { name: item.name } : {}),
           amount: item.amount,
-          value: creditValue(item.kind, item.amount, item.name),
+          value: item.value ?? creditValue(item.kind, item.amount, item.name),
           source: from?.source ?? "tool",
           ...(from?.story ? { story: from.story } : {}),
           ...(from?.arc ? { arc: from.arc } : {}),

@@ -70,7 +70,9 @@ doubt there is none: two in three of the game's own quests pay no credits at all
 - **Budgets.** The server counts everything it gives, in credits' worth (credits as they are,
   10 experience as 1, an object as 1,000, a skill as 5,000, a buff as 100): for one character in
   a day, for everything you give in a day, and for one arc in all. A quest's rewards count from
-  the moment you write the quest.
+  the moment you write the quest. A direct loot grant uses `catalog kind=loot`. Before a roll the
+  budget counts the most valuable possible drop for each try. The gift record counts the objects
+  the game reports. Direct rolls require a game bridge that advertises `lootGrant=1`.
 - **Over a budget or above the table, the call is parked** like any risky action, and the reason
   says the numbers ("this would bring kira to 104,000 of 100,000 credits today"). Do not send a
   smaller amount to get under it: the day's total is what counts, and a person reads what you

@@ -1581,6 +1581,22 @@ flowchart TD
     K --> H
 ```
 
+### Direct loot grants (#392)
+
+The initial loot catalog reads reviewed creature tables and named columns from the running
+game's source files, then follows their item tables and nested columns. Every possible object
+must pass the same give check as a direct grant. Tables that add required drops, reach
+unreviewed item tables, or can produce quest, collection, dynamic or unread items are refused.
+For one roll, the budget holds the highest value among reachable outcomes under the ordinary
+gift valuation. The grant reserves that value for every requested roll, then settles only the
+number and value of the objects the game reported and reads those IDs back from inventory.
+An identical pending grant is settled from its result without sending another roll.
+
+Bridge 10 can serve the catalog. Rolling requires a bridge that advertises
+[`lootGrant=1`](gm-bridge-protocol.md#direct-loot-grants-392) and checks the compiled tables
+against the service's reviewed outcomes. Treasure maps still give players the game's treasure
+hunt. Chronicle, arc and story payouts can adopt direct rolls after the dev-stack proof.
+
 ### What fits a use and a place (#557)
 
 A name that resolves can still be the wrong thing to place or give: a working terminal, a datapad's control

@@ -233,12 +233,12 @@ export function isNamed(list: readonly string[], name: string): boolean {
   return list.some((x) => x.trim().toLowerCase() === n);
 }
 
-export const GRANT_KINDS = ["static_item", "template", "credits", "skill", "xp", "buff", "badge", "frog"] as const;
+export const GRANT_KINDS = ["static_item", "template", "loot", "credits", "skill", "xp", "buff", "badge", "frog"] as const;
 export type GrantKind = (typeof GRANT_KINDS)[number];
 /** Kinds that make objects in the inventory; undo destroys them. Credits, skills, xp and buffs are not undoable. */
-export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "frog"];
+export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "loot", "frog"];
 /** Kinds whose `count` is a number of objects. For credits and xp it is the amount. */
-export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
+export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template", "loot"];
 
 /** A datatable name, skill, buff, xp type or object template path. */
 export const ITEM_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
