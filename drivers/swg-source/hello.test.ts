@@ -29,6 +29,8 @@ describe("what the bridge says it is", () => {
     expect(BRIDGE_SINCE.timer_close).toBe(9);
     expect(BRIDGE_ANSWERS_SINCE.narrateTimer).toBe(9);
     expect(BRIDGE_ANSWERS_SINCE.gcwStatus).toBe(9);
+    // an edition that ends by itself (news set ttl) and news action=get, from bridge 9 (issue #394): an answer, not a verb
+    expect(BRIDGE_ANSWERS_SINCE.newsEnds).toBe(9);
     expect(BRIDGE_NEWEST).toBe(9);
   });
 

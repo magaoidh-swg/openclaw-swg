@@ -30,9 +30,9 @@ describe("news action=read names a headline's source as the News page does (#447
 describe("the News page", () => {
   it("says whether this game's terminals show the editions, from what its bridge said", () => {
     expect(terminalWords(undefined)).toMatch(/^The game is not up/);
-    expect(terminalWords({ bridge: 2, hello: true, news: true })).toMatch(/^This game's NewsNet terminals show each planet's edition under Read Headline\. With no news/);
-    expect(terminalWords({ bridge: 0, hello: false, news: false })).toMatch(/game's own war headline, not the editions: the game runs bridge 0 \(no hello\), and the editions need bridge 1/);
-    expect(terminalWords({ bridge: 1, hello: true, news: false })).toContain("bridge 1, without the verb news");
+    expect(terminalWords({ bridge: 9, hello: true, news: true })).toMatch(/^This game's NewsNet terminals show each planet's edition under Read Headline\. With no news/);
+    expect(terminalWords({ bridge: 0, hello: false, news: false })).toMatch(/game's own war headline, not the editions: the game runs bridge 0 \(no hello\), and the editions need bridge 9/);
+    expect(terminalWords({ bridge: 8, hello: true, news: false })).toContain("the game runs bridge 8, and the editions need bridge 9");
   });
 
   it("says what the switch of a model that writes the news does, on and off", () => {

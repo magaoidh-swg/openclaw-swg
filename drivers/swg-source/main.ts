@@ -41,6 +41,8 @@ import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
+import { NEWS_CLEAR_WAIT_MS } from "./gm.js";
+import { gracefulStop } from "./stop.js";
 import type { RunState } from "./storyrun.js";
 import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
@@ -538,7 +540,22 @@ async function main(): Promise<void> {
   setInterval(() => void tick(), 60_000).unref();
   for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions, ...(webAllow ? { allow: webAllow.entries } : {}), proxies: webProxies })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp; developer (the main token, ${options.tools.length} tools)${roles.length ? `; other roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
-  for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
+  // A graceful stop: one deadline from the signal. The news is cleared in the time it leaves, every
+  // planet not cleared is logged, and the process exits by it whatever the game does (stop.ts).
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const gm = game?.gm;
+    void gracefulStop({
+      waitMs: NEWS_CLEAR_WAIT_MS,
+      ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline) } : {}),
+      close: () => http.close(),
+      log: (line) => console.error(`[swg-gamemaster] ${line}`),
+      exit: (code) => process.exit(code),
+    });
+  };
+  for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, stop);
 }
 
 main().catch((e) => fail(e instanceof Error ? e.message : String(e)));

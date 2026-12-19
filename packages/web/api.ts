@@ -1916,10 +1916,11 @@ export function createWeb(o: WebOptions): WebHandler {
         names: await newsNames(store, o.newsNames !== false),
         // What a character that answers by itself remembers once the news has run out: the arcs that ended, how many and for how long.
         past: pastOf(await store.kvGet(PAST_KEY)),
-        // What the bridge said it is: whether the NewsNet terminals show the editions. Left out when it is not known.
+        // What the bridge said it is: whether the NewsNet terminals show the editions (the verb news, and bridge 9's
+        // edition that ends by itself: the service sends no other game the news). Left out when it is not known.
         ...(await (async () => {
           const b = await o.newsBridge?.().catch(() => undefined);
-          return b ? { bridge: { bridge: b.bridge, hello: b.hello, news: b.verbs.includes("news") } } : {};
+          return b ? { bridge: { bridge: b.bridge, hello: b.hello, news: b.hello && b.bridge >= 9 && b.verbs.includes("news") } } : {};
         })()),
         // Whether a model writes each new headline again for a person to publish, and since when. Left out on a server that has no model for it.
         ...(o.newsModel ? { model: { since: (await newsModelSince(store)) ?? null } } : {}),

@@ -363,8 +363,8 @@ a NewsNet terminal there shows it; without one the terminal shows the game's own
   planet object. `gm.gm_news` shows the edition only while that time is not over; after it, or after
   `clear`, "Read Headline" shows the game's own headline again. So **a game master that stops
   sending leaves the game's own news behind within `ttl`**, with nothing saved and no call needed.
-  The caller sends the edition again before `ttl` runs out (the service resends every ten minutes, so
-  a `ttl` of a few resends is the margin). The time is the game server's own clock: the caller's
+  The caller sends the edition again before `ttl` runs out (the service sends `ttl=900` and resends
+  every five minutes: three resends within it). The time is the game server's own clock: the caller's
   clock never meets it.
 - `stamp` marks the newest headline of the edition (#395); the same text sent again keeps the same
   stamp. Each terminal keeps the last stamp it showed in its own script variable (`gm_news.shown`),

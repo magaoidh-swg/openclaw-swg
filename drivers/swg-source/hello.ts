@@ -87,6 +87,9 @@ export const BRIDGE_ANSWERS_SINCE = {
   narrateTimer: 9,
   // world takes action=gcw_status: a war region's score read, or a planet's regions (issue #499; swgsource-dsrc pull request 27)
   gcwStatus: 9,
+  // news set takes ttl (required) and the edition ends by itself on the game's own clock; news action=get says what a
+  // planet holds (issue #394; swgsource-dsrc pull request 27). The service sends the news only to such a game
+  newsEnds: 9,
 } as const;
 
 /** Whether this game's bridge gives that later answer. */

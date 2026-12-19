@@ -15,9 +15,9 @@ interface Said {
 /** One sentence on whether this game's NewsNet terminals show the editions now. */
 export function terminalWords(bridge: Bridge): string {
   if (!bridge) return "The game is not up, so it is not known whether its NewsNet terminals show the editions. The service sends each planet its edition within a minute of the planet being up.";
-  if (bridge.news) return `This game's NewsNet terminals show each planet's edition under Read Headline. With no news, a terminal shows the game's own war headline.`;
-  const runs = bridge.hello ? `bridge ${bridge.bridge}, without the verb news` : "bridge 0 (no hello)";
-  return `This game's NewsNet terminals show the game's own war headline, not the editions: the game runs ${runs}, and the editions need bridge 1. Update the game's scripts; until then the news is told by characters and read by agents.`;
+  if (bridge.news) return `This game's NewsNet terminals show each planet's edition under Read Headline. With no news, a terminal shows the game's own war headline, and so it does within 15 minutes when the game master stops sending.`;
+  const runs = bridge.hello ? `bridge ${bridge.bridge}` : "bridge 0 (no hello)";
+  return `This game's NewsNet terminals show the game's own war headline, not the editions: the game runs ${runs}, and the editions need bridge 9. Update the game's scripts; until then the news is told by characters and read by agents.`;
 }
 
 /** What the switch "A model writes the news" says it does, on or off. */
