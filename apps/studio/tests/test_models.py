@@ -324,3 +324,30 @@ def test_a_choice_made_in_the_chat_is_checked_against_the_provider() -> None:
         picked(SETTINGS, vault, ChatChoice(provider="ollama", model="qwen3:14b", thinking="on"), providers)
     with pytest.raises(ValueError, match="no API key"):
         picked(SETTINGS, vault, ChatChoice(provider="openai", model="gpt-5"), providers)
+
+
+def test_every_part_of_a_choice_made_in_the_chat_is_refused_with_one_sentence() -> None:
+    """What the page never offers is still refused by the service, in a sentence that says nothing of what was sent."""
+    vault = Vault(SecretStr("s" * 32))
+    providers: dict[ProviderId, ProviderSaved] = {
+        "anthropic": ProviderSaved(id="anthropic", key=vault.seal("sk-ant-" + "k" * 20)),
+    }
+    good = {"job": "chat", "provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low", "thinking": "on"}
+    assert picked(SETTINGS, vault, ChatChoice.model_validate(good), providers).source == "chat"
+    for bad, words in [
+        ({"provider": "made-up-provider"}, "there is no such provider"),
+        ({"provider": ""}, "there is no such provider"),
+        ({"model": "   "}, "no model is chosen"),
+        ({"effort": "ultra"}, "takes effort default, low, medium, high, xhigh, max"),
+        ({"thinking": "maybe"}, "thinking is on, off or the model's default"),
+        ({"job": "voice"}, "what you are making must be"),
+        ({"job": "answer"}, "what you are making must be"),
+    ]:
+        with pytest.raises(ValueError, match=words) as refused:
+            picked(SETTINGS, vault, ChatChoice.model_validate(good | bad), providers)
+        said = str(refused.value)
+        assert "\n" not in said
+        assert said.count(". ") == 0, said
+        for value in bad.values():
+            if value.strip():
+                assert value not in said, said

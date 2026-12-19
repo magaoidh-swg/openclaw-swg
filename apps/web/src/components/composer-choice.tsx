@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { studio } from "@/lib/api";
 import { switchJob, switchProvider, type ChatChoice, type JobLike, type ProviderLike, type Thinking } from "@/lib/chat-choice";
-import { MAKING_CHOICES, NOTHING_CHOSEN, SEASON, THINKING_CHOICES, effortWord, jobOf, makingLabel, modelLabel, modelName, offered, problemLine, shown } from "@/lib/composer-choice";
+import { MAKING_CHOICES, NOTHING_CHOSEN, SEASON, THINKING_CHOICES, effortWord, inMenu, jobOf, makingLabel, modelLabel, modelName, offered, onlyProvider, problemLine, shown } from "@/lib/composer-choice";
 import { cn } from "@/lib/utils";
 
 /** A control of the composer's row: small, with no border of its own inside the composer's. */
@@ -71,7 +71,8 @@ function useModels(provider: string, wanted: boolean): string[] | undefined {
 export function ModelMenu({ choice, onChange, providers }: { choice: ChatChoice | undefined; onChange: (c: ChatChoice) => void; providers: ProviderLike[] }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const current = choice ?? NOTHING_CHOSEN;
+  const current = inMenu(choice, providers);
+  const only = onlyProvider(choice, providers);
   const label = modelLabel(choice, providers);
   const has = shown(current, providers);
   const models = useModels(current.provider, open);
@@ -88,19 +89,30 @@ export function ModelMenu({ choice, onChange, providers }: { choice: ChatChoice 
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-2rem)] gap-3 p-3">
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-          <Label htmlFor={`${id}-provider`}>Provider</Label>
-          <Select value={current.provider} onValueChange={(v) => onChange(switchProvider(current, v, providers))}>
-            <SelectTrigger id={`${id}-provider`} size="sm" className={IN_MENU}>
-              <SelectValue placeholder="Choose a provider" />
-            </SelectTrigger>
-            <SelectContent>
-              {offered(choice, providers).map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {only ? (
+            <>
+              <span className="text-sm leading-none font-medium">Provider</span>
+              <span id={`${id}-provider`} className="truncate px-2 text-xs" title="The only provider set up on the Settings page">
+                {only.label}
+              </span>
+            </>
+          ) : (
+            <>
+              <Label htmlFor={`${id}-provider`}>Provider</Label>
+              <Select value={current.provider} onValueChange={(v) => onChange(switchProvider(current, v, providers))}>
+                <SelectTrigger id={`${id}-provider`} size="sm" className={IN_MENU}>
+                  <SelectValue placeholder="Choose a provider" />
+                </SelectTrigger>
+                <SelectContent>
+                  {offered(choice, providers).map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </>
+          )}
           {has.model ? (
             <>
               <Label htmlFor={`${id}-model`}>Model</Label>

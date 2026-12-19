@@ -4668,13 +4668,16 @@ The Studio service does five jobs with a model: the chat, writing a story, writi
 character's line, and answering a player for a name that is answered here (the runner). The
 Settings page stores, for each job, a provider, one of its models and an effort: what a new
 conversation starts with. The person says in the Studio what they are making, and that names the
-job. Above the conversation they may then choose another provider, model, effort, and for
+job. In the composer's model menu they may then choose another provider, model, effort, and for
 Anthropic thinking on or off; that choice is sent with every turn and kept with the conversation.
+With one provider set up the menu shows it and offers no other. The page offers only what is
+valid; the Studio checks it again (`picked` in `apps/studio/src/studio/models.py`), because any
+request can say anything.
 
 ```mermaid
 flowchart TD
     turn["A chat turn, with the job the person chose"] --> picked{"Did the chat send<br/>a choice of its own?"}
-    picked -- yes --> check{"Is the provider set up,<br/>and does it take this effort<br/>and thinking?"}
+    picked -- yes --> check{"Is it anything, a story or an arc,<br/>a provider this service knows and that is set up,<br/>a model named, an effort<br/>and thinking that provider takes?"}
     check -- no --> refuse["Refused with a sentence (422);<br/>nothing runs"]
     check -- yes --> keep["Kept with the conversation<br/>(studio.conversation.choice)"]
     keep --> reach
@@ -4700,6 +4703,8 @@ flowchart TD
 | What is effort? | Anthropic: `output_config.effort`. OpenAI, xAI and compatible servers: `reasoning_effort`. Ollama has none. "The provider's default" sends nothing |
 | What is thinking? | Anthropic only: on sends `thinking: {type: adaptive}` (the model decides how long, guided by the effort), the model's default sends nothing (every current Claude model then thinks adaptively), and a thinking budget (`budget_tokens`) is never sent: these models refuse it. Off is sent as the model takes it (`thinking_off` in `models.py`): `{type: disabled}` on Claude Haiku 5.5 at effort high or below, `{type: between_tools}` on Claude Sonnet 5.5 at effort high or below, and refused with a sentence on a model that always thinks (Claude Opus 5.5, Fable, Mythos). The others have no switch: their effort decides. What the model thinks is streamed to the chat as it happens and is not stored |
 | What survives a restart? | Every conversation's choice, with the conversation. A chat that is open in a browser keeps its choice too, because it sends it with each turn |
+| What is refused, and how? | A choice the Studio cannot run: an unknown provider, one with no key or address, no model, an effort or thinking the provider does not take, a job other than anything, a story or an arc (and a turn without a choice that names a job other than those or a suggestion). Each is a 422 with one sentence that does not say back what was sent, and nothing runs or is kept: the conversation keeps its last choice |
+| How is a run counted? | Under its job (`chat`, `story`, `arc`), with the provider, model and effort it actually ran on (`record_call`); the Model use page has a line for each model at each effort |
 
 A turn stops when the same tool call is refused three times in a row for the same reason. The
 person is told what was refused and that nothing more was saved.
