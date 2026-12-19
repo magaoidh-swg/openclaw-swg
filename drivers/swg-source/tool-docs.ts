@@ -177,7 +177,7 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   handback: {
-    when: "After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only.",
+    when: "To read the login message and handback mode on each game server process, or check the bridge's scripts and objvars on an online character and what they carry. The Setup page starts a clean, starts handback mode or ends it.",
     examples: [
       { ask: "Did the bridge leave anything server-wide?", args: {} },
       { ask: "What did the bridge leave on kira?", args: { player: "kira" } },

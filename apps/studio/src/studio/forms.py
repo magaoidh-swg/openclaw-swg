@@ -159,6 +159,7 @@ class PageAnswer:
 
     text: str
     is_error: bool = False
+    proposal: JsonValue = None
 
 
 class FormToolRefused(ValueError):
@@ -265,6 +266,10 @@ class PageTools:
     def answered(self, call_id: str) -> bool:
         return call_id in self._answers
 
+    def proposal(self, call_id: str) -> JsonValue:
+        answer = self._answers.get(call_id)
+        return answer.proposal if answer and not answer.is_error else None
+
     def waits(self) -> bool:
         """Is a call waiting for the page now?"""
         return any(not future.done() for future in self._waiting.values())
@@ -330,13 +335,19 @@ class FormTurn:
         # the game master's tool calls not yet shown: one is streamed with its result, never before it
         self.held: dict[str, Any] = {}
         # the form tool calls of this turn: only their answers are taken from the page
-        self.calls: set[str] = set()
+        self.calls: dict[str, str] = {}
         self.serving = False
         self.timed_out = False
         self.waited = 0.0
         self.wait_s = wait_s
         self._timer: asyncio.TimerHandle | None = None
         self._since = 0.0
+
+    def proposal_parts(self, call_id: str, *, failed: bool) -> list[JsonValue]:
+        if failed or self.calls.get(call_id) != "fill_form":
+            return []
+        proposal = self.page.proposal(call_id)
+        return [{"type": "page-proposal", "proposal": proposal}] if proposal is not None else []
 
     def _waits(self, call_id: str) -> None:
         self.frames.put_nowait(Waiting(call_id))

@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- Official refuses stock loot on creature placement before an approval can be requested.
+- The Writer remembers which values it proposed on other forms and whether the person used or dismissed them.
+- Handback reports the read for each game server process and describes the bridge's clean, handback mode and resume.
+- Setup refreshes lease and handback information after each handback action.
+- Closed approvals report when the retry finished and what it returned.
+- The tool and bridge docs explain that a no-loot corpse can keep carried weapons, with no loot permission.
+- War score reads say when the game has yet to report points after an adjustment is submitted.
+
 - **Identical approval requests keep one number** (#566). Concurrent agent calls wait for the
   same call to finish checking and parking its approval. A rules change creates one replacement.
 

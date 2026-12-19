@@ -108,7 +108,8 @@ function BridgeInGame() {
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [player, setPlayer] = useState("");
-  const [left, setLeft] = useState<HandbackView>();
+  const [readback, setReadback] = useState<{ who: string; view: HandbackView }>();
+  const left = readback?.view;
   const [reading, setReading] = useState(false);
   const [acted, setActed] = useState<HandbackActed>();
   const [acting, setActing] = useState(false);
@@ -128,11 +129,11 @@ function BridgeInGame() {
       setBusy(false);
     }
   };
-  const read = async (from?: number) => {
+  const read = async (who = player.trim().toLowerCase(), from?: number) => {
     setReading(true);
     try {
-      const who = player.trim().toLowerCase();
-      setLeft(await api.get<HandbackView>(`handback${who ? `?player=${encodeURIComponent(who)}${from !== undefined ? `&from=${from}` : ""}` : ""}`));
+      const view = await api.get<HandbackView>(`handback${who ? `?player=${encodeURIComponent(who)}${from !== undefined ? `&from=${from}` : ""}` : ""}`);
+      setReadback({ who, view });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -152,6 +153,8 @@ function BridgeInGame() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      lease.reload();
+      if (readback) await read(readback.who);
       setActing(false);
     }
   };
@@ -215,15 +218,15 @@ function BridgeInGame() {
       ) : null}
       <p className="font-medium">What the bridge left</p>
       <p className="text-muted-foreground">
-        Before or after the bridge is taken out of the game (the bridge&apos;s guide, &quot;Take it out&quot;): what the game keeps of it. With no character: the login message. With an online character&apos;s name: the bridge&apos;s scripts and objvars on them and on what their inventory and datapad hold. It changes nothing.
+        Leave the character blank to read the login message and handback mode on each game server. Enter an online character&apos;s name to see the bridge&apos;s scripts and objvars on the character and their inventory and datapad.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="max-w-56" placeholder="A character (optional)" value={player} onChange={(e) => setPlayer(e.target.value)} />
-        <Button size="sm" variant="outline" disabled={reading} onClick={() => void read()}>
+        <Button size="sm" variant="outline" disabled={reading || acting} onClick={() => void read()}>
           Read what the bridge left
         </Button>
-        {left?.player?.more ? (
-          <Button size="sm" variant="ghost" disabled={reading} onClick={() => void read((left.player?.from ?? 0) + (left.player?.looked ?? 0))}>
+        {readback && left?.player?.more ? (
+          <Button size="sm" variant="ghost" disabled={reading || acting || readback.who !== player.trim().toLowerCase()} onClick={() => void read(readback.who, (left.player?.from ?? 0) + (left.player?.looked ?? 0))}>
             Next page
           </Button>
         ) : null}
@@ -260,10 +263,10 @@ function BridgeInGame() {
             End handback mode only ends it: it leases nothing and attaches nothing again. Observers come back at each character&apos;s next login, and the lease when you switch the game master on (above).
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" disabled={acting} onClick={() => void act("clean")}>
+            <Button size="sm" variant="outline" disabled={acting || reading} onClick={() => void act("clean")}>
               {player.trim() ? "Clean this character" : "Handback mode on, clean everyone"}
             </Button>
-            <Button size="sm" variant="outline" disabled={acting} onClick={() => void act("resume")}>
+            <Button size="sm" variant="outline" disabled={acting || reading} onClick={() => void act("resume")}>
               End handback mode
             </Button>
           </div>

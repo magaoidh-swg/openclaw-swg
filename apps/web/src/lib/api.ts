@@ -461,7 +461,7 @@ export interface LeaseView {
 /** What the bridge left (GET /api/handback, #540): server-wide, or one character's page. */
 export interface HandbackView {
   text: string;
-  here?: { motd: boolean; mode: boolean; scene: string };
+  processes?: Array<{ pid: string; scene: string; read?: { motd: boolean; mode: boolean; scene: string }; problem?: string }>;
   player?: { player: string; scripts: string[]; objvars: string[]; items: Array<{ oid: string; scripts: string[]; objvars: string[] }>; from: number; looked: number; more: boolean };
   /** A character cleaned since this service started, read from their clean (no observer is left to answer, #566). */
   clean?: HandbackClean;

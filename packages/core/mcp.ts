@@ -320,7 +320,9 @@ async function dispatchTool(o: McpOptions, by: Parameters<typeof runTool>[3], as
     content = [{ type: "text", text: `${ERROR_PREFIX}${unprepared}` }];
   } else {
     try {
-      // The view's limits come first: what a role may never do is refused, not kept for a person.
+      // A tool can refuse a call under a rule that binds every role, before any approval can be requested.
+      const blocked = await tool.preflight?.(args, by.signal);
+      if (blocked !== undefined) throw new Error(blocked);
       const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}), ...(by.asked ? { asked: true } : {}), ...(by.team ? { team: true } : {}), role, ...(by.person !== undefined ? { person: by.person } : {}) });
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";
