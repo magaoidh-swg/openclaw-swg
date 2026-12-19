@@ -210,18 +210,27 @@ export interface BudgetQuestion {
 }
 
 /** The budgets this gift would go over, each as one sentence with the numbers. None: it fits. */
-export function overBudget(q: BudgetQuestion): string[] {
-  const out: string[] = [];
+export interface BudgetReason {
+  key: "character" | "agent" | "arc" | "table";
+  text: string;
+}
+
+export function overBudgetReasons(q: BudgetQuestion): BudgetReason[] {
+  const out: BudgetReason[] = [];
   if (q.characterToday + q.value > q.budgets.characterDay) {
-    out.push(`this would bring ${q.player} to ${fmt(q.characterToday + q.value)} of ${fmt(q.budgets.characterDay)} credits today (the budget for one character in a day)`);
+    out.push({ key: "character", text: `this would bring ${q.player} to ${fmt(q.characterToday + q.value)} of ${fmt(q.budgets.characterDay)} credits today (the budget for one character in a day)` });
   }
   if (q.agent && q.agent.today + q.value > q.budgets.agentDay) {
-    out.push(`this would bring what ${q.agent.name} gave today to ${fmt(q.agent.today + q.value)} of ${fmt(q.budgets.agentDay)} credits (the budget for one agent in a day)`);
+    out.push({ key: "agent", text: `this would bring what ${q.agent.name} gave today to ${fmt(q.agent.today + q.value)} of ${fmt(q.budgets.agentDay)} credits (the budget for one agent in a day)` });
   }
   if (q.arc && q.arc.spent + q.value > q.budgets.arc) {
-    out.push(`this would bring the arc ${q.arc.id} to ${fmt(q.arc.spent + q.value)} of ${fmt(q.budgets.arc)} credits (the budget for one arc in all)`);
+    out.push({ key: "arc", text: `this would bring the arc ${q.arc.id} to ${fmt(q.arc.spent + q.value)} of ${fmt(q.budgets.arc)} credits (the budget for one arc in all)` });
   }
   return out;
+}
+
+export function overBudget(q: BudgetQuestion): string[] {
+  return overBudgetReasons(q).map((reason) => reason.text);
 }
 
 /** The start of the day `nowMs` is in (UTC), as the store's timestamps are written: budgets for a day count from here. */

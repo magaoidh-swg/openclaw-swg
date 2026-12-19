@@ -50,7 +50,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, storyStartCutoff, storyStartExpires, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -78,7 +78,7 @@ async function outlineOf(store: Store, kind: string, data: string): Promise<stri
 /** Where a story the server runs stands, from what the runner keeps in the store. */
 async function runOf(store: Store, story: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const raw = await store.kvGet(`run:${story}`);
+    const raw = await store.storyRunData(story);
     if (!raw) return undefined;
     const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; branch?: number; staged?: { ask?: { state: "open" | "closed" | "answered" }; scene?: { played: boolean; fighters: string[] } }; waiting?: { task: number; zone: string; why: string; since: string } };
     // the quest that is in the journal: the plan's own, or the branch of the answer the player gave at its choice
@@ -1824,7 +1824,7 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/runs") {
-      const ids = JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[];
+      const ids = await store.activeStoryRuns();
       const out: Array<Record<string, unknown>> = [];
       for (const id of ids) {
         const run = await runOf(store, id);
@@ -1860,7 +1860,7 @@ export function createWeb(o: WebOptions): WebHandler {
         w.changes += 1;
         if (c.arc && !w.arcs.includes(c.arc)) w.arcs.push(c.arc);
       }
-      for (const id of JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[]) {
+      for (const id of await store.activeStoryRuns()) {
         const run = await runOf(store, id);
         const w = run?.waiting as { zone: string } | undefined;
         if (w) at(w.zone).stories.push(id);
@@ -2155,6 +2155,10 @@ export function createWeb(o: WebOptions): WebHandler {
       const since = new Date(now() - 24 * 60 * 60 * 1000).toISOString();
       const info = await o.info().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
       return json(res, 200, { ...info, store: { kind: store.kind, where: store.where, schema: SCHEMA_VERSION }, last24h: await store.counts(since), heads: await store.heads() });
+    }
+    if (path === "/api/story-starts") {
+      const starts = await store.queuedStoryStarts(undefined, storyStartCutoff(new Date(now()).toISOString()));
+      return json(res, 200, starts.map(({ plan, player, ts }) => ({ plan, player, expires: storyStartExpires(ts) })));
     }
     if (path === "/api/stories") {
       const status = q.get("status");

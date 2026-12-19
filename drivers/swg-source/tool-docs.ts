@@ -277,6 +277,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Start the story about Pell's debt for kira.", args: { action: "start", plan: "what-pell-owes-k3f9", player: "kira" } },
       { ask: "Kira says the men at the cantina are gone and her quest will not move.", args: { action: "restage", story: "what-pell-owes-x2b7" } },
       { ask: "What stories are in progress?", args: { action: "list" } },
+      { ask: "Cancel the queued story about Pell for kira.", args: { action: "cancel", plan: "what-pell-owes-k3f9", player: "kira" } },
       {
         ask: "Start a story for kira.",
         args: {

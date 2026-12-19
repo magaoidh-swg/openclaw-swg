@@ -179,7 +179,8 @@ async function main(): Promise<void> {
     callFacts: (tool, args, signal) => game?.gm.callFacts(tool, args, signal),
     turnStory: (turn, signal) => game?.gm.turnStory(turn, signal),
   });
-  const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
+  const { options, approvals, tickets, refreshStoryCaller, whenDecided } = withApprovals(plain, settings, undefined, context);
+  game?.gm.onStoryStartApproval(approvals.park, refreshStoryCaller);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
   // exit: 0 complete, 1 not complete, 2 the game cannot be asked. Nothing is changed (bridge/README.md).
   if (process.argv.includes("--bridge-check")) {

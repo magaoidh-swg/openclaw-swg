@@ -14,9 +14,14 @@ itself, whatever the quest's reward list holds, and it cannot be told to pay not
   `pgc_quests.getTaskLevel` :444 starts at 1). `getQuestExperienceReward` returns nothing only for a
   level below 1 or tier 0 (`script/library/groundquests.java:1379-:1388`), neither of which a
   chronicle has.
-- The cap of half the character's current level (`groundquests.getQuestXpCap`, :1410) is applied
-  **before** the weight: with the weight at least 5, one completed chronicle pays at least
-  2.5 times that cap (1.25 times with the player's own account id), more than a whole level.
+- The cap of half the XP required for the character's level (`groundquests.getQuestXpCap`, :1410) is applied
+  **before** the weight. The amount before weighting is the smaller of that cap and the tier-one XP
+  table's entry for the relic-derived quest level. Either can limit the award.
+- The social XP path multiplies by 3.4. Species and inspiration can further change the grant
+  (`script/library/xp.java`:165, :275, :373 and :1242). The native then applies the character or server
+  XP multiplier and the faction bonus in `PlayerObject::grantExperiencePoints`
+  (`engine/server/library/serverGame/src/shared/object/PlayerObject.cpp`:782).
+  The native skill cap can lower the final amount.
 - Abandoning a chronicle (`pgc_quests.setQuestAbandoned`, :1600) pays nothing.
 - GM bridge 8 cannot change a chronicle's level or weight: `objvar` acts on the player only
   (`gm_bridge_player.java` `doObjvar`), and `chronicle action=task` takes no level.
@@ -28,7 +33,10 @@ level 14, with the level's abilities and item. Then read in the scripts above.
 **What it means for us.**
 
 - Every completed chronicle of a story pays the character the game's quest experience, on top of
-  what the story's reward list pays. A reward check that counts only the reward list leaves it out.
+  what the story's reward list pays. The budget uses the relic levels, task weights and rate
+  modifiers to price the grant when the quest is written. The same bound stays on the promise
+  until the quest settles. The game handles its own Chronicles currency in the completion script.
+  [Payout calculation](../design/game-master.md).
 - A quest that must pay nothing (a rehearsal) must never complete: the runner writes it with one
   more task that only this server could complete and never does, and takes the quest out of the
   journal when the story's own tasks are done (`REHEARSAL_HELD_TASK` in

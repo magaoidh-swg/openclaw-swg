@@ -54,7 +54,7 @@ seven days), server events that are running or near, and how many characters, pl
 playable stories there are to use (`kind=cast`, `kind=place`, `kind=story`). Use a character
 who exists before you invent one, and do not contradict a theme or an event. An approved playable
 story is a whole story already written and checked: read it with `lore id=<id>`, and start it for the
-character with `story action=start plan=<id>` rather than writing one like it. A line that ends with
+character with `story action=start plan=<id>` rather than writing one like it. An offline start appears in `story action=list` for seven days. Cancel it with `story action=cancel plan=<id> player=<name>`. A line that ends with
 planets, such as `[naboo, rori]`, applies only there; `lore planet=<planet>` (with `kind=` too)
 keeps only what applies on that planet.
 
