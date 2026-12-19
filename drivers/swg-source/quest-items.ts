@@ -117,15 +117,15 @@ export interface PaidLine {
 }
 
 function payoutRows(text: string, required: readonly string[]): Array<Record<string, string>> | undefined {
-  const [header, types, ...body] = text.trimEnd().split(/\r?\n/);
+  const [header, types, ...body] = text.split(/\r?\n/);
   const columns = header?.split("\t") ?? [];
   const fieldTypes = types?.split("\t") ?? [];
   if (columns.some((c) => !/^[A-Za-z_][A-Za-z_0-9]*$/.test(c)) || new Set(columns).size !== columns.length ||
       required.some((c) => !columns.includes(c)) || fieldTypes.length !== columns.length ||
       fieldTypes.some((type) => !/^[a-zA-Z](?:\([^\r\n]*\))?(?:\[[^\r\n]*\])?$/.test(type))) return undefined;
   const rows = body.filter((line) => line.trim()).map((line) => line.split("\t"));
-  // Some source rows omit empty cells at the end. Defaulted columns need the compiled table.
-  if (rows.some((cells) => cells.length > columns.length || fieldTypes.some((type, i) => type.includes("[") && !cells[i]?.trim() &&
+  // A short row could be a truncated read. Defaulted payout columns need the compiled table.
+  if (rows.some((cells) => cells.length !== columns.length || fieldTypes.some((type, i) => type.includes("[") && !cells[i]?.trim() &&
     /(?:EXPERIENCE|LOOT|BANK_CREDITS|ALLOW_REPEATS|CREATE_ITEM|GRANT_QUEST|SIGNALS_ON_|REWARD|^(?:LEVEL|TIER|ITEM|WEAPON|ARMOR|COUNT))/.test(columns[i] ?? "")))) return undefined;
   return rows.map((cells) => Object.fromEntries(columns.map((c, i) => [c, (cells[i] ?? "").trim()])));
 }

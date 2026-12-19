@@ -149,6 +149,7 @@ describe("what a quest pays, from its tables (#543)", () => {
     expect(questXp(tab(["LEVEL", "TIER_1_EXPERIENCE"], [["12", "0"]]), 12, 1)).toBe(0);
     const list = tab(["LEVEL", "TIER"], [["5", "0"]]);
     expect(questPayout("not a task table", list).unknown).toContain("its task table is empty or malformed");
+    expect(questPayout(tab(["ATTACH_SCRIPT", "BANK_CREDITS"], [["quest.task.ground.reward"]]), list).unknown).toContain("its task table is empty or malformed");
     const task = tab(["ATTACH_SCRIPT", "GRANT_QUEST_ON_COMPLETE"], [["quest.task.ground.nothing", "quest/next_pays"]]);
     expect(questPayout(task, list).unknown.join(" ")).toContain("quest/next_pays");
   });
