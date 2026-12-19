@@ -1763,7 +1763,7 @@ export function createGm(given: GmDeps) {
       return chronicleXp(tasks, tables.relics, tables.tierOne, rates);
     });
     const payouts = quests.flatMap((q, i) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]);
-    return { quests, payouts, bounds };
+    return { payouts, bounds };
   }
 
   async function holdUnknownChronicleXp(bounds: readonly { unknown: string[] }[]): Promise<void> {
@@ -1784,11 +1784,13 @@ export function createGm(given: GmDeps) {
     const caller = current ? { ...current, passed: [] as string[], reasonKeys: undefined } : callerNow();
     const check = async () => {
       if (queued) guardProtected(player, `a story for ${player}`);
-      for (const named of await arcsNaming(await stories(), content.id)) {
+      const arcs = await arcsNaming(await stories(), content.id);
+      const arc = queued?.arc ?? arcs[0]?.arc.id;
+      for (const named of arcs) {
         await heldToWho(named.arc, player, `starting "${content.title}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
       }
       const { payouts, bounds } = await storyQuestPayouts(player, plan, content.title, signal);
-      await holdToBudget(player, payouts, undefined, signal, queued, true);
+      const limits = await holdToBudget(player, payouts, arc, signal, queued, true);
       await holdUnknownChronicleXp(bounds);
       // A person who approved a reason when it was queued did not approve a different reason at login.
       if (saved?.person !== undefined) {
@@ -1797,14 +1799,15 @@ export function createGm(given: GmDeps) {
         const changed = caller?.passed.filter((reason) => keys(caller, reason).some((key) => !approved.has(key))) ?? [];
         if (changed.length) throw new NeedsApproval(`a queued story needs a new decision at login: ${changed.join("; ")}`);
       }
-      return { value: totalValue(payouts.flatMap(worstCase)), giver: giver() };
+      return { arc, value: totalValue(payouts.flatMap(worstCase)), giver: giver(), limits };
     };
     const cost = saved && caller ? await asCaller(caller, check) : await check();
     const identity: Caller = caller ?? { tool: "story", args, role: "gamemaster", client: "", policy: "risky", passed: [] };
     return {
       giver: cost.giver,
+      limits: cost.limits,
       reservation: { player, plan: content.id, version: content.version, ts: d.iso(), role: identity.role, client: identity.client, agent: identity.agent?.id,
-        caller: JSON.stringify({ ...identity, args }), value: cost.value },
+        caller: JSON.stringify({ ...identity, args }), value: cost.value, arc: cost.arc },
     };
   }
 
@@ -2683,16 +2686,23 @@ export function createGm(given: GmDeps) {
       );
       return team ? undefined : `${why} lets the team alone ask for it, and ${team === false ? `${player} is not on the team` : `the game could not confirm that ${player} is on the team`}`;
     },
-    // what each quest of the offered story may pay, promised with the arc at the Yes: the acceptance's hold on the
-    // budgets until each quest is written and promises its own (storyrun.ts lets each go then, and the rest at the end)
-    reserve: async (player, plan, title, arc, ref, signal) => {
-      const { quests, bounds } = await storyQuestPayouts(player, plan, title, signal);
-      for (const [k, q] of quests.entries()) {
-        const choice = mostValuable(pickOptions(q.choose))?.gifts[0];
-        for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), ...xpItems(bounds[k]!)]) {
-          await recordGift(player, item, "promised", { source: "quest", arc, ref: `${ref}:${k}`, text: `held for "${q.title}" of "${title}", accepted from a character's offer`, giver: { role: "service", client: "" } });
-        }
-      }
+    reserve: async (player, plan, story, arc, offer, expires) => {
+      const { payouts, bounds } = await storyQuestPayouts(player, plan, story.title);
+      const capped = await capsNow();
+      const key = { player, plan: story.id, offer };
+      const unknown = [...new Set(bounds.flatMap((xp) => xp.unknown))];
+      if (capped && unknown.length) return "the Chronicle experience bound cannot be proved: " + unknown.join("; ");
+      const over = await gifts.overFor(player, payouts, arc, undefined, key);
+      if (over.length) return "its rewards are over for " + player + ": " + over.join("; ");
+      const now = d.iso();
+      if (now >= expires) return "the Yes is too old to start it now";
+      const store = await stories();
+      if (await store.reserveStoryStart({
+        ...key, arc, expires, ts: now, version: story.version, role: "service", client: "", caller: "{}",
+        value: totalValue(payouts.flatMap(worstCase)),
+      }, capped ? { arc: budgets.arc, characterDay: budgets.characterDay } : undefined)) return undefined;
+      const changed = await gifts.overFor(player, payouts, arc, undefined, key);
+      return changed.length ? "its rewards are over for " + player + ": " + changed.join("; ") : "a start is already reserved for this story";
     },
     windowOpen: verbs.askOpenFor,
     openFor: verbs.openFor,
@@ -3784,7 +3794,7 @@ export function createGm(given: GmDeps) {
           ...(await storiesGone(store, arc)).map((g) => `STORY NOT IN THE LORE: phase ${g.phase + 1} "${g.phaseTitle}" names ${g.story}${g.title ? ` ("${g.title}")` : ""}, which is ${g.gone}. Runs of it in play still count; no new one can be started.`),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
-            const spent = await store.giftSum({ arc: id });
+            const spent = await store.budgetGiftSum({ arc: id }, undefined, d.iso());
             if (!(await capsNow())) return `BUDGET: ${fmt(spent)} credits' worth given or promised by this arc. ${arcBudgetLine(phases, Number.POSITIVE_INFINITY) ?? "Its phases pay nothing."}`;
             return `BUDGET: ${fmt(spent)} of ${fmt(budgets.arc)} credits' worth given or promised by this arc; ${fmt(left(budgets.arc, spent))} left. ${arcBudgetLine(phases, budgets.arc) ?? "Its phases pay nothing."}`;
           })(),
@@ -3902,6 +3912,7 @@ export function createGm(given: GmDeps) {
     async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[]; lore: LoreMove[]; themes: ThemeMove[] }> {
       const store = await stories();
       const at = nowMs ?? Date.parse(d.iso());
+      await store.sweepStoryOffers(new Date(at).toISOString());
       const done = await clockArcs(store, at, {
         budgetArc: await arcBudgetNow(),
         news: await newsOptions(),
@@ -3968,7 +3979,7 @@ export function createGm(given: GmDeps) {
           const cutNote = cut.length ? `cut to the reward table for ${level.known ? `level ${level.level}` : "level 1 (the level could not be read)"}: ${cut.join("; ")}` : "";
           // The arc's budget is for all of it: what its phases paid and what the quests written for it pay.
           const worth = totalValue(rewardGifts(rewards));
-          const spent = await store.giftSum({ arc: due.arc });
+          const spent = await store.budgetGiftSum({ arc: due.arc }, undefined, d.iso());
           if (capped && spent + worth > budgets.arc) {
             const why = `NOT paid: the ${what}'s budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(worth)}`;
             await store.markPayoutPaid(due.n, why, d.iso());
@@ -4904,7 +4915,7 @@ export function createGm(given: GmDeps) {
           throw new Refusal(`a perform relic needs a game bridge that reports chroniclePerform=1 (${installed}). No quest was written.`, 4);
         }
       }
-      // `charged`: the arc a story the runner started for an arc's offer counts against (#500), never a call's argument
+      // `charged`: the arc the story run counts against, never a call's argument
       const budgetArc = forArc ?? charged;
       const rates = await nativeXpRates(player, signal);
       const bounds = chain.map((q) => chronicleXp(q.tasks, tables.relics, tables.tierOne, rates));

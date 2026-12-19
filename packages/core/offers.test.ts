@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkPhases } from "./arc.ts";
 import { CHRONICLES_MAX, decide, OFFER_PURPOSE, OFFER_REST_MS, OFFER_REST_NO_MS, offerPurpose, offerWindow, restAfter, type OfferFacts } from "./offers.ts";
-import { everyQuest, pathIndex, type Plan } from "./plan.ts";
+import { everyQuest, type Plan } from "./plan.ts";
 import { checkWorldSpec, OFFERS_ID, worldIdFor, worldText } from "./world.ts";
 
 const now = Date.parse("2026-12-19T12:00:00Z");
@@ -42,15 +42,11 @@ describe("whether a character offers its story (#500)", () => {
     expect(long.text).toMatch(/… It goes in your journal/);
   });
 
-  it("finds a quest of the plan, or a branch of it, where everyQuest lists it: what an acceptance reserved for it", () => {
+  it("includes all playable branches in the quests an acceptance reserves", () => {
     const step = { kind: "go", title: "Go", text: "Go.", planet: "naboo", x: 1, z: 2, place: "There" };
     const choice = { kind: "choice", title: "Which", text: "Which way?", question: "Which way?", options: [{ label: "Left", steps: [step] }, { label: "Stay", steps: [] }, { label: "Right", steps: [step] }] };
     const plan = { quests: [{ title: "One", text: "t", steps: [choice], rewards: [] }, { title: "Two", text: "t", steps: [step], rewards: [] }] } as unknown as Plan;
-    const all = everyQuest(plan).map((q) => q.title);
-    expect(all).toHaveLength(4);
-    expect([pathIndex(plan, 0), pathIndex(plan, 0, 0), pathIndex(plan, 0, 2), pathIndex(plan, 1)]).toEqual([0, 1, 2, 3]);
-    expect(pathIndex(plan, 0, 1)).toBe(-1);
-    expect(pathIndex(plan, 2)).toBe(-1);
+    expect(everyQuest(plan).map((q) => q.title)).toEqual(["One", "Left", "Right", "Two"]);
   });
 
   it("rests longer after a No", () => {

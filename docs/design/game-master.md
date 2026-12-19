@@ -681,7 +681,7 @@ stateDiagram-v2
 | An event's herald | Game memory only; not saved (a world change `wh-…`) | **No**: placed again within a minute of the game being up, like any world change | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | A reward with a choice not made yet: where it stands (waiting, open, closed, paying), when the quest completed, when its window was last opened, the pick being paid, the promise that holds it | The store (the key-value rows `chronicle:<id>`, and one row `reward-choice:<id>` for each choice not settled) | Yes: the window, which is in the game's memory only, opens again at the next login | Yes | Yes: it waits for their login, and lapses after 14 days |
-| A story in play or waiting for login, and its remaining reward reservation | The store (`story_run` and `story_start`, migration 49) | Yes: the journal and the runner keep their place | Yes: the approved plan version, original giver and reservation survive | Yes: a queued start is checked again at login and expires after seven days |
+| A story in play or waiting for login, and its remaining reward reservation | The store (`story_run` and `story_start`) | Yes: the journal and the runner keep their place | Yes: the approved plan version, original giver and reservation survive | Yes: a queued start is checked again at login and expires after seven days |
 | The lore: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
@@ -2346,7 +2346,11 @@ written). What is counted is what the game pays (#543):
 
 Story admission serializes check and reservation within one service process per store. Run one
 game master per store. The reservation covers the native XP and authored rewards for the quests and
-branches. It survives restarts and appears in the open story list until the player logs in, someone
+branches, including the most valuable reward option for each quest. A plain start uses the
+first current arc that names the story in arc ID order. A queued start keeps that arc at login,
+or picks up the current arc if it had none. The reservation and the quest promises count
+against the same arc. An offered start takes its arc from the offer.
+A queued reservation survives restarts and appears in the open story list until the player logs in, someone
 cancels the start by its plan and player, or seven days elapse. An expired queued start stops
 counting immediately and is dropped at the player's next login. At login the service checks the
 agent and its current permissions, the plan version, audience and budgets, excluding this start's own
@@ -3458,14 +3462,14 @@ the question in `verbs.ts`):
 7. Yes: one caller moves `accepted` to `starting` (another answer handler, or the sweep, finds it
    claimed). Then everything again: the Yes not older than ten minutes, the switch, the phase still
    running and naming the story, the player not walked away, the keeper and the actor, online. Then,
-   **one step for each arc at a time**, every check of `decide` (but the open window, which is this
-   one) and the promise of the whole story: what each quest of it may pay (`everyQuest`, its rewards,
-   its most valuable reward to choose and the game's own experience), promised with the arc under
-   `offer:<question>:<k>`. Two Yeses at once are never both inside the same remaining amount. Then
-   the switch, the phase and online again, and the runner's online-only start (`startNow`: never
-   queued for a later login), as the service, with the arc, the question's id and what was promised.
-   The run carries the arc: each quest it writes promises and pays with the arc, and lets go what
-   was promised for it at the Yes; the run's end lets go the rest (a branch not taken). Finishing
+   every check of `decide` (apart from the open window, which is this one). The service reserves
+   the whole story in `story_start` under the player, plan and question ID. Its write checks the
+   applicable character-day and arc budgets in one statement. PostgreSQL acquires the budget
+   locks in order before taking the statement's snapshot. Then the service checks the switch,
+   phase and player again. The runner's online-only start (`startNow`) requires the matching
+   unexpired reservation and attaches it when it creates the run. Each quest it writes promises
+   and pays with the arc, taking over its share of the reservation. The run's end releases the
+   remainder. Finishing
    the story puts the player in the phase's ledger, as any story the phase names; a quest of it does
    not by itself. Stage `started`. If it cannot start, nothing is started, the promise is let go,
    the arc's log says why, and the game shows the reason in a window with an OK button (bridge 8;
@@ -3488,25 +3492,27 @@ nobody asked an agent to give anything; what the story pays is fixed by a person
 earned by finishing it. `agentGives` would allow it either way: a quest's own reward is earned. What
 also holds it: the switch "Characters that offer stories", off until a person turns it on; `caps`
 (the reward table and the budgets, the arc's included, checked before the window and again on Yes,
-where the arc's check and the promise are one serialised step; refused rather than parked, since no
-person is there to approve while a player waits; with `caps` off nothing is over); and who the arc
+where the store checks and reserves the arc's budget atomically. A player gets a refusal when the
+budget is spent. With `caps` off nothing is over); and who the arc
 is for. A protected character is guarded against others only: the speaker is the only character an
 offer acts on, so a protected character's own word and Yes start it (the owner's decision on #500).
 A character placed by hand offers nothing (`world` refuses `offers`); a phase's character offers
 only a story the phase names (refused at the arc's save).
 
-**What #549 is to cover for it.** The arc's serialised step lives in one process, and the promise
-is gift rows by ref: the reservation of queued story starts (#549, `story_start`) is the one place
-this belongs once it holds an arc. It must take, for an offer: the arc (its total counted against
-`budgetArc` with the promises and payouts), the whole path's worth (`everyQuest`, the most valuable
-choice, the game's experience for each quest), a key that is the offer's question, an online-only
-start that never queues, its release as each quest is written and the rest at the run's end or on a
-refusal, and an atomic check-and-insert against the arc's remaining amount in the store, so that two
-processes cannot both pass.
+An offer Yes uses the same `story_start` reservation as a queued start. It covers the full
+path, including the game's XP and the most valuable reward option of every quest. SQLite checks
+the arc's remaining budget in the insert statement. PostgreSQL also takes a transaction lock for
+the arc before that statement, so a second Yes sees the first reservation. The row carries the
+question ID, and a resumed Yes excludes that same reservation from its budget check. An unstarted
+Yes stops counting after ten minutes or when refused. The service clock deletes expired
+unattached offers. Plain starts use the same atomic reservation check, including when queued
+offline and when their payout is recalculated at login. A capped start checks the applicable
+character, agent and arc amounts together. The Given, character, arc and Audit pages show the
+same counted amounts, with story reservations shown separately from recorded gifts and promises.
 
 | Question | Answer |
 |---|---|
-| Where is it kept? | The offer in the change's `spec` (JSON); the switch, the question with its binding and stage (`ask:qo-…`), the open list, the rest, a walk away (`offer:left:…`) and which way an offer-only character was placed (`offer:listens:…`) in the store's key-value table; what a Yes promised in `gift` (ref `offer:<question>:<k>`, with the arc); the run (with its arc, question and promise) and the arc's log as before. No migration |
+| Where is it kept? | The offer in the change's `spec` (JSON); the switch, the question with its binding and stage (`ask:qo-…`), the open list, the rest, a walk away (`offer:left:…`) and which way an offer-only character was placed (`offer:listens:…`) in the store's key-value table; what a Yes reserved in `story_start` with its arc and question ID; the run with its arc and question; the arc's log. |
 | What survives a restart of the service? | Everything written. A window open across it is answered as before: its answer is read from the event file. A word said while the service was down is not answered (older than 30 s). A Yes recorded before the stop is started once by the sweep; a start made before the stop is found by the question's id and not made again |
 | What survives a restart of the game? | The character is placed again by the world sync, keeper and actor anew: a window opened at the actor before starts nothing on its Yes ("not the one in the game now"); the player says the word again |
 | The keeper puts back a character that was gone? | The new actor answers to the word, and its Yes starts the story; a window of the one that is gone does not |

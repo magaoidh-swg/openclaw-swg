@@ -15,7 +15,7 @@ import { accountKey } from "../../packages/core/attendance.js";
 import { accountLabel, AUDIT_DAYS_DEFAULT, AUDIT_DAYS_MAX, LOG_LINES_TO_ADD, notCovered, parseLogging, parseTeam, teamScript, type LoggingFacts, type LogReadOutcome, type NotCovered, type TeamRead } from "../../packages/core/audit.js";
 import { fmt } from "../../packages/core/budget.js";
 import { joinHousekeeping, LOG_READ_BYTES, LOG_ROWS_MAX, parseLogChunk, readGameLog, safeLogPath, teamIndex, type GameLogAction, type Housekeeping, type LogFile, type TeamIndex } from "../../packages/core/game-log.js";
-import type { Store } from "../../packages/core/store.js";
+import type { BudgetGiftAmounts, Store } from "../../packages/core/store.js";
 import { changesSomething } from "./changes.js";
 import { accountSecret } from "./events.js";
 import { Refusal } from "./parse.js";
@@ -48,6 +48,7 @@ export interface AuditReport {
   since: string;
   days: number;
   given: {
+    budget: BudgetGiftAmounts;
     byGiver: Array<{ giver: string; gifts: number; value: number }>;
     recent: Array<{ ts: string; giver: string; player: string; what: string; value: number; source: string; state: string }>;
   };
@@ -218,7 +219,9 @@ export function createAudit(d: AuditDeps) {
     async report(days: number = AUDIT_DAYS_DEFAULT, signal?: AbortSignal, o: { housekeeping?: boolean } = {}): Promise<AuditReport> {
       if (!Number.isInteger(days) || days < 1 || days > AUDIT_DAYS_MAX) throw new Refusal(`days: how far back, a whole number from 1 to ${AUDIT_DAYS_MAX}`);
       const store = await d.store();
-      const since = new Date(Date.parse(d.iso()) - days * 86_400_000).toISOString();
+      const now = d.iso();
+      const since = new Date(Date.parse(now) - days * 86_400_000).toISOString();
+      const budget = await store.budgetGiftAmounts({ since }, now);
       const gifts = (await store.gifts({ since })).filter((g) => g.state !== "dropped");
       const by = new Map<string, { gifts: number; value: number }>();
       for (const g of gifts) {
@@ -237,6 +240,7 @@ export function createAudit(d: AuditDeps) {
         since,
         days,
         given: {
+          budget,
           byGiver: [...by].map(([giver, v]) => ({ giver, ...v })).sort((a, b) => b.value - a.value),
           recent: gifts.slice(0, ROWS).map((g) => ({ ts: g.ts, giver: g.source === "tool" ? whoOf(g) : `the service (${g.source})`, player: g.player, what: `${g.kind}${g.name ? ` ${g.name}` : ""} x${g.amount}`, value: g.value, source: g.source, state: g.state })),
         },
@@ -270,7 +274,9 @@ export function gameLogLine(a: GameLogAction): string {
 /** The report as the tool answers it: plain lines. */
 export function auditLines(r: AuditReport): string {
   const out: string[] = [`AUDIT, the last ${r.days} day(s) (since ${r.since.slice(0, 16)}Z). Read only. It names characters and accounts: never paste it into a public place.`];
+  const { spent, given, promised, reserved } = r.given.budget;
   out.push("", "WHAT WAS GIVEN, BY WHOM");
+  out.push(`${fmt(spent)} credits' worth counted (${fmt(given)} given, ${fmt(promised)} promised, ${fmt(reserved)} reserved for story starts).`);
   if (!r.given.byGiver.length) out.push("nothing");
   for (const g of r.given.byGiver) out.push(`- ${g.giver}: ${g.gifts} gift(s), ${fmt(g.value)} credits' worth`);
   for (const g of r.given.recent.slice(0, 20)) out.push(`  ${g.ts.slice(0, 16)}Z ${g.giver} gave ${g.player} ${g.what} (${fmt(g.value)}, ${g.state})`);

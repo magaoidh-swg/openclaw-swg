@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
+  and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
+  reservation on first start. Capped starts check character, agent and arc budgets atomically
+  wherever they apply, including offline starts and their recalculation at login. The runner
+  attaches the matching reservation before it writes a quest. The service clock clears expired
+  unattached offers. Budget views and the audit include unpaid reservations separately.
 - **Story content, the Writers' room and Server lore** (#512). The menu's group Write is now **Story
   content**, the Studio page is the **Writers' room** and the Lore page is **Server lore**: Star Wars
   has its own lore, and these pages hold what this server adds to it. The words change everywhere a
