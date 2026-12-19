@@ -12,7 +12,7 @@ import { starting, switchJob, type ChatChoice } from "@/lib/chat-choice";
 import { NOTHING_CHOSEN } from "@/lib/composer-choice";
 import { FORM_STEPS, problemWords } from "@/lib/form-tools";
 import { inOrder } from "@/lib/in-order";
-import { pageOf, type Fact } from "@/lib/page-context";
+import { pageOf, type ListReport } from "@/lib/page-context";
 import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
 import { toThread, type StoredMessage } from "@/lib/stored-thread";
@@ -67,11 +67,11 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   const attached = useRef<(() => WriterForm) | undefined>(undefined);
   const asks = useRef(askLine<OwnTurn>());
   // what the open page shows now, as its parts report it (lib/page-told.ts), and where it is: read at each request
-  const facts = useRef(new Map<string, Fact>());
+  const facts = useRef(new Map<string, ListReport>());
   const telling = useMemo<Telling>(
     () => ({
-      tell: (id, fact) => {
-        if (fact) facts.current.set(id, fact);
+      tell: (id, report) => {
+        if (report) facts.current.set(id, report);
         else facts.current.delete(id);
       },
     }),

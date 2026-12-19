@@ -6,7 +6,8 @@ the person typed (every field the form's tool offers: a lore entry's, or the New
 it did. On an arc's form it goes on with the arc's rows: two phases, a world change, what the second phase pays
 and how the arc can end (``arc_steps``). On a story's form it writes the story whole with set_story: its level and
 two quests with their steps (``story_step``). Asked for a suggestion (the form offers suggest_field alone) it
-suggests one value for that field (``suggest_step``). Asked "what do you see" it says back the page the request named
+suggests one value for that field (``suggest_step``). Asked "what do you see" it says back what it was given of the
+page: the service's words in its instructions, the page's data beside the message, and the tools it holds
 (``seen_step``, #481). Words in the request choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
@@ -26,7 +27,7 @@ from strands.models import Model
 from studio.agent import StrandsRunner
 from studio.app import create_app
 from studio.config import load_settings
-from studio.page import SEEN_CLOSE, SEEN_OPEN
+from studio.page import SHOWN_OPEN
 
 USAGE = {"inputTokens": 1200, "outputTokens": 80, "totalTokens": 1280}
 TITLE_MAX = 80
@@ -38,7 +39,8 @@ def asked(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
     results: list[dict[str, Any]] = []
     for message in messages:
         blocks: list[dict[str, Any]] = message.get("content", [])
-        said = " ".join(str(block["text"]) for block in blocks if "text" in block)
+        # the person's own words are the last text: before them may come what the page shows (#481), as data
+        said = next((str(block["text"]) for block in reversed(blocks) if "text" in block), "")
         if message.get("role") == "user" and said.strip():
             text, results = said.strip(), []
         results += [block["toolResult"] for block in blocks if "toolResult" in block]
@@ -282,16 +284,24 @@ AS_A_MODEL_SUMMARY = (
 )
 
 
-# Typed into the request: the scripted model says back what the page told it (#481 step 2), as it got it.
+# Typed into the request: the scripted model says back what it was given of the page (#481 step 2), as it got it.
 WHAT_DO_YOU_SEE = "what do you see"
 
 
-def seen_step(system: str) -> str:
-    """The page as the system prompt holds it, or that it holds none."""
-    if SEEN_OPEN not in system:
-        return "The page told me nothing."
-    start = system.index(SEEN_OPEN)
-    return f"The page told me:\n\n```\n{system[start : system.index(SEEN_CLOSE) + len(SEEN_CLOSE)]}\n```"
+def seen_step(system: str, messages: list[dict[str, Any]], specs: list[dict[str, Any]]) -> str:
+    """What the service said of the page (system prompt), what the page showed (beside the message), and the tools."""
+    start = system.find("THE PAGE THE PERSON HAS OPEN")
+    if start < 0:
+        start = system.find("THIS TURN NAMES NO PAGE")
+    rules = system[start : system.index("\n\nNow: ")] if start >= 0 else "(nothing)"
+    last = next((m for m in reversed(messages) if m.get("role") == "user"), {})
+    texts = [str(block["text"]) for block in last.get("content", []) if "text" in block]
+    shown = next((text for text in texts if SHOWN_OPEN in text), "(nothing)")
+    tools = ", ".join(sorted(str(spec["name"]) for spec in specs)) or "none"
+    return (
+        f"The service told me, in my instructions:\n\n```\n{rules}\n```\n\n"
+        f"Beside your message, marked as untrusted:\n\n```\n{shown}\n```\n\nThe tools I hold: {tools}."
+    )
 
 
 class ScriptedModel(Model):
@@ -319,7 +329,7 @@ class ScriptedModel(Model):
         suggest = next((spec for spec in specs if spec["name"] == "suggest_field"), None)
         system = str((args[1] if len(args) > 1 else kwargs.get("system_prompt")) or "")
         step = (
-            seen_step(system)
+            seen_step(system, messages, specs)
             if WHAT_DO_YOU_SEE in text.lower()
             else suggest_step(suggest, results, system)
             if suggest is not None

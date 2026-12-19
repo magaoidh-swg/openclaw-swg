@@ -16,7 +16,7 @@ import { useLoad } from "@/lib/live";
 import type { Serve } from "@/lib/serve";
 import { ariaSort, askOf, change, narrowed, nextSort, optionsOf, PAGE_SIZES, pageOf, rangeWords, readState, servedOptions, servedView, viewOf, writeState, type FilterOption, type SortDirection, type SortValue, type TableFilter, type TableSpec, type TableState, type TableView } from "@/lib/table";
 import { cn } from "@/lib/utils";
-import { listFact, type Fact } from "@/lib/page-context";
+import { answers, reportOf } from "@/lib/list-report";
 import { useTell } from "@/lib/page-told";
 
 /** A column of a `DataTable`. */
@@ -96,6 +96,10 @@ interface Shown<T> {
   /** Undefined until the service has answered. */
   view: TableView<T> | undefined;
   options: (f: TableFilter<T>) => FilterOption[];
+  /** A select's own choices, without the one the address asks for: only one of these is told to the Writer. */
+  known: (f: TableFilter<T>) => ReadonlySet<string>;
+  /** Whether `view` is a successful answer to the state the list has now: only then are its counts told. */
+  current: boolean;
   error?: string;
   reload: () => void;
 }
@@ -134,7 +138,7 @@ function useRows<T>(p: Shared<T>, spec: TableSpec<T>): Shown<T> {
     if (page !== undefined) open(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.show, rows.length]);
-  return { inner, state, set, href, view: viewOf(rows, spec, state), options: (f) => optionsOf(rows, f, state.filters[f.id]), reload: () => undefined };
+  return { inner, state, set, href, view: viewOf(rows, spec, state), options: (f) => optionsOf(rows, f, state.filters[f.id]), known: (f) => new Set(optionsOf(rows, f).map((o) => o.value)), current: true, reload: () => undefined };
 }
 
 /** A list the service pages: it is asked for what the address says, and its answer is the page. */
@@ -166,6 +170,9 @@ function useServed<T>(p: Shared<T>, serve: Serve<T>, spec: TableSpec<T>): Shown<
     href,
     view: answer ? servedView(answer.rows, answer, state.size) : undefined,
     options: (f) => servedOptions(choices.data?.[f.id], f, state.filters[f.id]),
+    known: (f) => new Set((choices.data?.[f.id] ?? []).map((c) => c.value)),
+    // the answer is the list's now only when it answered what the address asks now, and no ask after it failed
+    current: !page.error && answers(page.data?.asked, new URLSearchParams(askOf(state, spec)).toString()),
     ...(page.error ? { error: page.error } : {}),
     reload: page.reload,
   };
@@ -361,20 +368,9 @@ function ServedFrame<T>({ serve, ...f }: FrameProps<T> & { serve: Serve<T> }) {
   return <Shell {...f} shown={useServed(f.p, serve, f.spec)} />;
 }
 
-/** What a list tells the Writer of itself (lib/page-context.ts): its counts, its chosen selects and sort, what is typed. A list inside a record tells nothing. */
-function factOf<T>(spec: TableSpec<T>, state: TableState, view: TableView<T> | undefined, inner: boolean): Fact | undefined {
-  if (inner || !view) return undefined;
-  const chosen = (spec.filters ?? []).flatMap((f) => {
-    const value = state.filters[f.id];
-    return value ? [{ label: f.label, word: f.word?.(value) ?? value }] : [];
-  });
-  const sort = state.sort ? `${state.sort.by}, ${state.sort.dir === "desc" ? "descending" : "ascending"}` : undefined;
-  return listFact(spec.prefix?.replace(/\.$/, "") || "list", view, chosen, sort, state.q);
-}
-
 function Shell<T>({ p, spec, sorts, children, shown }: FrameProps<T> & { shown: Shown<T> }) {
   const { inner, state, set, href, view, options, error, reload } = shown;
-  useTell(factOf(spec, state, view, inner));
+  useTell(reportOf(spec, shown));
   // inside a record, a list that fits on one page is only its rows
   const bare = inner && view !== undefined && view.total <= PAGE_SIZES[0] && !narrowed(state);
   return (

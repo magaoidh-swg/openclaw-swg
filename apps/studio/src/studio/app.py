@@ -21,7 +21,10 @@ from assistant_stream import RunController, create_run
 from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
 from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Path, Query, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware import Middleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from strands import Agent
 
@@ -1322,6 +1325,19 @@ async def settle_jobs(app: FastAPI, settings: Settings, client: httpx.AsyncClien
     await asyncio.to_thread(settle_runner, runner, jobs)
 
 
+async def refused_unread(_: Request, error: Exception) -> JSONResponse:
+    """A request that does not hold to its model is refused with where and why, never with what was sent (#481).
+
+    FastAPI's own answer says the input back: whatever a link put into a page, or a key typed on Settings, would land in
+    the response and in a log, and half of a character in it would fail to be written at all.
+    """
+    errors = error.errors() if isinstance(error, RequestValidationError) else []
+    said = [
+        {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))} for e in errors
+    ]
+    return JSONResponse(jsonable_encoder({"detail": said}), status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 def create_app(  # noqa: PLR0913 - each part is given by tests
     settings: Settings,
     *,
@@ -1384,6 +1400,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         openapi_url="/studio/openapi.json",
         # Before any route: a request that changes something comes from the web application's own page (#415).
         middleware=[Middleware(SameOriginOnly)],
+        exception_handlers={RequestValidationError: refused_unread},
     )
     api = APIRouter(prefix="/studio")
     conversation_routes(api, settings)

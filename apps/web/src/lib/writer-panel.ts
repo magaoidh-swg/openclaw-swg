@@ -62,7 +62,7 @@ export interface TurnBody<Shown> {
   /** The model chosen in the composer. Without it the Studio uses the job's model from Settings. */
   choice?: ChatChoice;
   form?: Shown;
-  /** The page the request comes from: what it is and what it shows now (lib/page-context.ts). */
+  /** The page the request comes from: its route, and what it shows now as data (lib/page-context.ts). */
   page?: PageShown;
 }
 

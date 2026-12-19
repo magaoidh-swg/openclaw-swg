@@ -74,7 +74,7 @@ describe("what a request to the Studio carries", () => {
   });
 
   it("is the page it comes from, with a form, with a suggestion and with neither (#481 step 2)", () => {
-    const page = { address: "/stories", name: "Stories", group: "In the game", about: "Stories.", shows: [], tools: [] };
+    const page = { route: "/stories", shows: [], tools: [] };
     const shown = { kind: "theme", fields: { title: "" } };
     expect(turnOf({ conversation: ID, choice: MINE, page })).toEqual({ conversation: ID, job: "chat", choice: MINE, page });
     expect(turnOf({ conversation: ID, choice: MINE, form: { job: "chat", shown }, page })).toMatchObject({ form: shown, page });

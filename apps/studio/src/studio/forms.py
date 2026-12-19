@@ -4,7 +4,8 @@ A form tool is not the game master's: it runs in the page, on the form's own sta
 It is the one exception to "the Writer holds the author role's tools and nothing else", and it is narrow:
 
 - the Studio takes from a request only the tools named in ``FORM_TOOLS``, and only for a turn that comes from a form;
-- on such a turn the Writer does not hold ``draft`` (``WITHHELD``): it fills the form, the person saves;
+- on such a turn, as on every turn that is not the Studio page's (``page.DRAFTS_ON``), the Writer holds only the
+  tools that look (``LOOKING``, ``tools_for``): it fills the form, the person saves;
 - a form tool changes neither the store nor the game. What it sets is checked by the page with the rules a typed
   value goes through and by the service's check that saves nothing, and the save is checked in full again.
 
@@ -25,11 +26,12 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, Field, JsonValue
 from strands.tools.tools import PythonAgentTool
-from strands.types.tools import ToolResult, ToolUse
+from strands.types.events import ToolResultEvent
+from strands.types.tools import AgentTool, ToolGenerator, ToolResult, ToolSpec, ToolUse
 
 # The tools a page may offer the Writer. A request that offers any other name is refused.
 # set_fields: the fields of any form. set_story: a playable story's quests and steps, whole
@@ -51,7 +53,25 @@ FORM_TOOLS = frozenset(
     }
 )
 # The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.
-WITHHELD = frozenset({"draft"})
+# What a turn holds when it may not save (#481): every turn but the Studio page's, a form's turn included. Of the
+# author role's tools (drivers/swg-source/roles.ts), those that only look; of those that also write, only the actions
+# that look (an action left out is the tool's default, which is a read where "" is listed). A tool not named here
+# is withheld, draft first: a tool added to the role later is withheld until it is listed here as one that looks.
+LOOKING: Mapping[str, frozenset[str] | None] = {
+    "guide": None,
+    "approval": None,
+    "online": None,
+    "situation": None,
+    "inspect": None,
+    "lore": None,
+    "catalog": None,
+    "find": None,
+    "read": None,
+    "resources": None,
+    "arc": frozenset({"list", "read", "roadmap"}),
+    "story": frozenset({"read", "list", "brief"}),
+    "news": frozenset({"", "read"}),
+}
 # The kind a form names when it holds a headline of the news, not a lore entry.
 NEWS_FORM = "news"
 # How long a conversation a form's box kept to itself is kept after its last ask (#480): it was the box's working
@@ -292,12 +312,78 @@ def page_tool(name: str, spec: OfferedTool, page: PageTools) -> PythonAgentTool:
     )
 
 
-def tools_for(service_tools: Sequence[Any], page: PageTools | None) -> list[Any]:
-    """The tools of one turn: the game master's; on a form's turn without ``draft``, and with the form tools."""
-    if page is None:
+class Looking(AgentTool):
+    """One of the game master's tools that also writes, held so that only its actions that look can be called."""
+
+    def __init__(self, tool: AgentTool, actions: frozenset[str]) -> None:
+        super().__init__()
+        self._tool = tool
+        self._actions = actions
+
+    @property
+    def tool_name(self) -> str:
+        return self._tool.tool_name
+
+    @property
+    def tool_type(self) -> str:
+        return self._tool.tool_type
+
+    @property
+    def tool_spec(self) -> ToolSpec:
+        spec = dict(self._tool.tool_spec)
+        named = sorted(action for action in self._actions if action)
+        spec["description"] = f"{spec.get('description', '')}\nOn this turn only these actions: {', '.join(named)}."
+        schema = spec.get("inputSchema")
+        inner = schema.get("json") if isinstance(schema, dict) else None
+        action = inner.get("properties", {}).get("action") if isinstance(inner, dict) else None
+        if isinstance(inner, dict) and isinstance(action, dict) and isinstance(action.get("enum"), list):
+            narrowed = {**action, "enum": [value for value in action["enum"] if value in self._actions]}
+            spec["inputSchema"] = {"json": {**inner, "properties": {**inner["properties"], "action": narrowed}}}
+        return cast("ToolSpec", spec)
+
+    async def stream(self, tool_use: ToolUse, invocation_state: dict[str, Any], **kwargs: Any) -> ToolGenerator:  # noqa: ANN401 - as Strands' AgentTool
+        args = tool_use.get("input")
+        action = str(args.get("action", "")) if isinstance(args, dict) else ""
+        if action not in self._actions:
+            named = ", ".join(sorted(action for action in self._actions if action))
+            yield ToolResultEvent(
+                {
+                    "toolUseId": tool_use["toolUseId"],
+                    "status": "error",
+                    "content": [
+                        {
+                            "text": f"error: {self.tool_name} action={action or '(none)'} is not offered on this"
+                            f" turn: here you only look ({named}). Nothing was done."
+                        }
+                    ],
+                }
+            )
+            return
+        async for event in self._tool.stream(tool_use, invocation_state, **kwargs):
+            yield event
+
+
+def looking(tool: Any) -> Any | None:  # noqa: ANN401 - a Strands tool of any kind
+    """The tool as a turn that may not save holds it: whole, held to its actions that look, or not at all."""
+    name = str(getattr(tool, "tool_name", ""))
+    if name not in LOOKING:
+        return None
+    actions = LOOKING[name]
+    return tool if actions is None else Looking(tool, actions)
+
+
+def tools_for(service_tools: Sequence[Any], page: PageTools | None, *, saves: bool = False) -> list[Any]:
+    """The tools of one turn. ``saves``: the turn is the Studio page's, and holds the game master's tools as they are.
+
+    Any other turn (from the panel on any page, a form's turn) holds only what looks (``LOOKING``), and a form's turn
+    also the form tools: the agent saves nothing and approves nothing from the panel (#481).
+    """
+    if saves and page is None:
         return list(service_tools)
-    kept = [tool for tool in service_tools if str(getattr(tool, "tool_name", "")) not in WITHHELD]
-    return [*kept, *(page_tool(name, spec, page) for name, spec in page.tools.items())]
+    held = [kept for tool in service_tools if (kept := looking(tool)) is not None]
+    if page is None:
+        return held
+    return [*held, *(page_tool(name, spec, page) for name, spec in page.tools.items())]
 
 
 # The form tool of a turn that suggests: the person pressed Suggest beside one field, and the page offers this alone.
