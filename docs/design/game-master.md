@@ -1735,7 +1735,7 @@ stateDiagram-v2
 |---|---|
 | When is it asked? | On the first call that needs to know, and by the clock within a minute of the service starting; then once for each start of the game. The start of the game is the time its container started, the same mark the world reconciler uses |
 | What is bridge 0? | A game that answers `ping` and gives no reply line to `hello`: its scripts are from before they carried a version. It is taken to have every verb from before the version, and none after |
-| What does a tool do when the game lacks its verb? | It refuses before anything is sent, with one sentence that names both versions: "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts". The table of which bridge first had each verb is code (`BRIDGE_SINCE`, `drivers/swg-source/hello.ts`) |
+| What does a tool do when the game lacks its verb? | It refuses before anything is sent, with one sentence that names both versions: "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts". The table of which bridge first had each verb is code (`BRIDGE_SINCE`, `drivers/swg-source/hello.ts`). A later answer of a verb the game has (`narrate how=timer`, `world action=gcw_status`, both bridge 9) is refused the same way, naming the call: "narrate how=timer needs bridge 9; the game runs bridge 8: update the game's scripts" (`BRIDGE_ANSWERS_SINCE`, `missingAnswer`) |
 | Where is it shown? | `status` has a line for the bridge, and the Now page says what the game lacks. A page that needs a verb says so in the same sentence: the login message card of the News page, the line of a world change that is not on the map |
 | Does the game hand out what the service does not count? | From bridge 8 `hello` says whether the game was started with the character builder switched on, and whether it hands out credits. The Now page's Server card and the Settings page warn when it is on (the strongest warning when it gives credits), and say "not known" for an older bridge; `status` and `--bridge-check` say it too. It is a warning, not a lock: the setting is the game's, and only a restart changes it |
 | What survives a restart of the service? | Nothing needs to: it asks again. A restart of the game makes it ask again too |
@@ -1788,6 +1788,50 @@ sequenceDiagram
 | What survives a restart of the game? | Not the window: it is gone with the game, and nothing is written. The question ends as "no answer" when its time is over |
 | A ticket's "is it fixed?" | `ticket action=ask` opens a yes/no window when the game's bridge can ask. The player's click is recorded on the ticket as their answer by the service itself; no agent quotes it. A closed window and no answer are noted on the ticket, and the agent asks again or records a tell. On an older bridge, or for a player who is offline, the question is a tell as before |
 | Can a question be used to approve something? | No. An answer is a player's answer about their own story or their own ticket. A risky action waits for a person on the Approvals page, and no window stands in for that |
+
+### The countdown bar
+
+`narrate how=timer` shows one character the game's own countdown bar, with a prompt the agent writes and
+the seconds left, for a step with a time limit (issue #396; bridge 9). `narrate how=timer_close` takes it
+away before its end. What the game does with it is in
+[the protocol](gm-bridge-protocol.md#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) and in
+[the countdown bar takes our text](../knowledge/the-countdown-bar-takes-our-text.md): the client counts by
+itself, draws no title, shows plain seconds, and does not close the bar at zero, so the game's bridge does.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: narrate how=timer (seconds, elapsed)
+    Open --> Open: another timer: the game closes this bar and opens the new one
+    Open --> Closed: zero (the game's own message to itself), or how=timer_close
+    Open --> Gone: the player logs out, or the game restarts
+    Closed --> [*]
+    Gone --> [*]
+```
+
+| Question | Answer |
+|---|---|
+| What does the agent send? | `text` (one line, 1 to 200 characters: what the seconds count, such as "The shuttle lifts off in"), `seconds` (the bar's whole time, 1 to 3600) and `elapsed` (the seconds already gone, 0 to `seconds` - 1; default 0). A `title` is refused: the bar has none. `timer_close` takes the `page` the timer answered, or nothing for whatever bar is open |
+| What does it answer? | The result the game wrote, and one sentence read from it (`drivers/swg-source/countdown.ts`): the page id, the whole time and the time left, and whether an open bar was closed first or was already gone; for a close, closed, already gone, nothing open, another page open, or a client that is not connected. An answer the protocol does not list is shown as the game wrote it, with nothing said of the bar |
+| Who may show one? | It is storytelling for the character it names, as a box or a comm call is (`story` in `CLASSES`): the Game master and the narrator, held by who they may act on |
+| What does the service keep? | Nothing but the journal line. The game keeps the open bar's page id in a script variable for the session |
+| What survives a restart of the service? | The bar: it is the game's, and the game closes it at zero with the service down |
+| What survives a logout or a restart of the game? | Nothing: the game drops a player's windows at logout. The caller shows it again at the next login with `elapsed` worked out from its own deadline, and sends nothing once the deadline has passed. The tool's description tells the agent so |
+| On an older bridge? | Refused before anything is sent, naming both versions |
+| *Not built yet* | The service showing a bar by itself (an arc phase's last hour, a story step with its own time): issue #396 |
+
+### Who holds a war region
+
+`world action=gcw_status` reads the game's own war score: `region=<category>` for one region, or
+`planet=<name>` for every war region of the planet (issue #499; bridge 9). It changes nothing (`read`
+in `CLASSES`, and a read in `changes.ts`), and goes to any game server.
+
+| Question | Answer |
+|---|---|
+| What does it answer? | Each region with the Imperial and the Rebel share and the points of both sides together, and who holds it: "gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all)" (`drivers/swg-source/warscore.ts`). A region with under one point in all is held by no side: the engine's own read calls that 50, a tie, and the bridge answers `unknown` |
+| Where does the score come from? | From the raw score the game keeps on the Tatooine planet object, read in the call, not from the master guild's cached figure ([the protocol](gm-bridge-protocol.md#gcw_status-who-holds-a-war-region-bridge-9-not-in-a-game-yet-issue-499)) |
+| What survives a restart? | The score is the game's and the game saves it. The service keeps nothing |
+| An answer it does not know? | Refused with the game's words, never guessed at |
+| *Not built yet* | A phase or a theme that ends when a region passes a share, and the region in the situation report: issue #499 |
 
 ### A waypoint for a character
 
@@ -1913,11 +1957,11 @@ does), and a call classed `read` that changes something. A call whose class cann
 
 | Class | What it is | Held by |
 |---|---|---|
-| `read` | A read, or the service's own record (a note, a ticket) | Nothing |
+| `read` | A read, or the service's own record (a note, a ticket); who holds a war region (`world action=gcw_status`) | Nothing |
 | `request` | What a player asks for a character: a gift, a move or a heal, creatures spawned, a badge, a quest granted or completed, a collection's slot, faction, lots, a rehearsal steered | `forSelf`, or `forOthers` when it names another character; only in a turn a player asked |
 | `others` | A call that reaches another character by what it is (`tell`) | `forOthers` |
 | `world` | A change for every player: an arc, a world change, a headline, the login message | `forWorld` |
-| `story` | The Game master's storytelling: a story of the lore started or restaged, a quest it writes, a waypoint, words, a window, an actor directed | Who it names |
+| `story` | The Game master's storytelling: a story of the lore started or restaged, a quest it writes, a waypoint, words, a window, the countdown bar (`narrate how=timer`, `timer_close`), an actor directed | Who it names |
 | `staged` | Something a model puts beside a character: `scene`, `prop` | Story work in a turn the game started; in a turn a player asked, and outside a turn, a request |
 
 A **staged** call is resolved by the turn before anything else holds it (`asCalled`): story work only

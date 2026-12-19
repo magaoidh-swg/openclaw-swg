@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "resource", "place", "holiday", "weather", "lair"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "resource", "place", "holiday", "weather", "lair", "timer_close"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -304,8 +304,15 @@ export const ACTOR_NEEDS_TARGET: readonly string[] = ["follow", "face", "attack"
 export const REACT_WHEN = ["near", "attacked", "half", "low", "defeated"] as const;
 export const REACT_THEN = ["attack", "calm", "flee", "leave"] as const;
 export const ACTOR_TEXT_MAX = 400;
-export const NARRATE_HOW = ["message", "box", "comm", "mail"] as const;
-export const NARRATE_MAX = { message: 400, box: 1000, comm: 500, mail: 1000 } as const;
+/** timer and timer_close: the game's countdown bar, opened and closed (bridge 9; timer_close is a verb of its own in the game). */
+export const NARRATE_HOW = ["message", "box", "comm", "mail", "timer", "timer_close"] as const;
+export type NarrateHow = (typeof NARRATE_HOW)[number];
+/** The longest text of each way; timer_close takes none. */
+export const NARRATE_MAX = { message: 400, box: 1000, comm: 500, mail: 1000, timer: 200 } as const;
+/** The countdown bar's whole time, in seconds: the bridge's limit (gm-bridge-protocol.md, the countdown bar). */
+export const TIMER_SECONDS_MAX = 3600;
+/** The page id the timer answered, as the bridge takes it back: a non-negative int, up to ten digits. */
+export const TIMER_PAGE = /^[0-9]{1,10}$/;
 /** An object id as the bridge prints it. */
 export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
@@ -335,7 +342,9 @@ export const CHRONICLE_CHAIN_MAX = 5;
 export const SCENE_LIFE_MAX_MS = 180 * 60 * 1000;
 /** A returning player's open story wakes the agent at most this often. */
 export const STORY_WAKE_GAP_MS = 30 * 60 * 1000;
-export const WORLD_ACTIONS = ["list", "place", "remove", "sync"] as const;
+export const WORLD_ACTIONS = ["list", "place", "remove", "sync", "gcw_status"] as const;
+/** A war score category as the bridge takes it (a row of the game's gcw_score_category). */
+export const GCW_CATEGORY = /^[a-z0-9_]{3,64}$/;
 export const NEWS_ACTIONS = ["read", "add", "remove", "login_read", "login_set", "login_clear"] as const;
 /** A world change's id: w- and eight characters. */
 export const WORLD_ID = /^wv?-[a-z0-9]{8}$/;
