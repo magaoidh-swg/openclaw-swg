@@ -26,6 +26,50 @@ export function keptNote(name: { name: string; mode: string }, modes: ReadonlyAr
   return `${name.name} belongs to an agent that answers nobody in game: it answers nothing. Give it to another agent, or remove it.`;
 }
 
+/**
+ * Whether the game hands a tell for a name over to this service (#510). The game's chat server hands over only the names
+ * its own chat configuration lists (on SWG Source `[ChatServer] agentChatName`), which this service cannot read. It knows
+ * two things: the names its setting chatNames says the game lists, and the names a tell has come for. `seen`: a tell for
+ * it came, so the game hands it over; `listed`: chatNames has it and no tell came yet; `unlisted`: chatNames does not
+ * have it, and the game may never hand over a tell for it.
+ */
+export type Forwarded = "seen" | "listed" | "unlisted";
+
+/** What the service cannot know, said once wherever names are given (#510). */
+export const FORWARDING_UNKNOWN =
+  "This service cannot read the game's chat configuration: the game hands over tells only for the names it lists there (on SWG Source [ChatServer] agentChatName). The service knows the names its setting chatNames says the game lists, and the names a tell has come for.";
+
+const lowered = (names: readonly string[]) => names.map((n) => n.trim().toLowerCase());
+
+export function forwardedOf(name: string, chatNames: readonly string[], heard: Readonly<Record<string, string>> = {}): Forwarded {
+  const n = name.trim().toLowerCase();
+  if (heard[n] !== undefined) return "seen";
+  return lowered(chatNames).includes(n) ? "listed" : "unlisted";
+}
+
+export const FORWARDED_WORDS: Record<Forwarded, string> = {
+  seen: "the game has handed over a tell for it",
+  listed: "chatNames lists it, and no tell for it has come yet",
+  unlisted: "not in chatNames: the game may not hand over a tell for it. List it in the game's chat configuration and in chatNames",
+};
+
+/** Each of these names with whether the game hands it over, in one line: "gm: the game has handed over a tell for it. …". */
+export const forwardedLine = (names: readonly string[], chatNames: readonly string[], heard: Readonly<Record<string, string>> = {}): string =>
+  names.map((n) => `${n}: ${FORWARDED_WORDS[forwardedOf(n, chatNames, heard)]}.`).join(" ");
+
+/**
+ * The name the first-run setup offers an agent (#510): the product's (gm, support) when chatNames lists it, else the
+ * first name chatNames lists that no name has yet, with a note that says why. `taken`: the names the server has.
+ */
+export function offeredName(suggested: string, chatNames: readonly string[], taken: readonly string[]): { name: string; note?: string } {
+  const has = (list: readonly string[], n: string) => lowered(list).includes(n.trim().toLowerCase());
+  if (!suggested || has(chatNames, suggested)) return { name: suggested };
+  const free = chatNames.find((n) => !has(taken, n));
+  const add = `To use ${suggested}, list it in the game's chat configuration (on SWG Source [ChatServer] agentChatName) and in this service's chatNames.`;
+  if (free) return { name: free, note: `${suggested} is not among the names chatNames says the game hands over (${chatNames.join(", ")}), so ${free} is offered. ${add}` };
+  return { name: suggested, note: `${suggested} is not among the names chatNames says the game hands over${chatNames.length ? ` (${chatNames.join(", ")})` : ""}: a tell to it may never arrive. ${add}` };
+}
+
 /** What a tell to a Game Master name may start (#326). */
 export const STARTS = ["stories", "words"] as const;
 export type Starts = (typeof STARTS)[number];
@@ -53,9 +97,9 @@ export function accessText(name: { access: string; characters: readonly string[]
  * Why the ruleset refuses every tell to this name, kept from before it was chosen (the service refuses them,
  * reason ruleset); undefined when it does not.
  */
-export function rulesetNote(name: { access: string; mode: string }, mode: { title: string; forStaff?: boolean } | undefined, rules: { sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {}): string | undefined {
-  if (mode?.forStaff && rules.sandbox === "nobody") return `Refused under this server's ruleset: it lets nobody use the ${mode.title}. Every tell to this name is refused, and its sender told why.`;
-  if (mode?.forStaff && rules.sandbox === "team" && name.access === "everyone") return `Refused under this server's ruleset: it lets the team alone use the ${mode.title}, and this name is for everyone.`;
+export function rulesetNote(name: { access: string; mode: string }, mode: { title: string; forStaff?: boolean } | undefined, rules: { forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {}): string | undefined {
+  if (mode?.forStaff && rules.forSelf === "nobody") return `Refused under this server's ruleset: the ${mode.title} does nothing but requests, and the ruleset lets nobody ask for things for themselves. Every tell to this name is refused, and its sender told why.`;
+  if (mode?.forStaff && rules.forSelf === "team" && name.access === "everyone") return `Refused under this server's ruleset: it lets the team alone ask the ${mode.title} for things for themselves, and this name is for everyone.`;
   if (!mode?.forStaff && rules.adminLevel === "no" && name.access !== "everyone") return "Refused under this server's ruleset: every name is for everyone, and this one is the team's alone.";
   return undefined;
 }
@@ -69,6 +113,7 @@ export const REASON_WORDS: Record<string, string> = {
   self: "Sent by one of the names themselves",
   empty: "No text",
   ruleset: "This server's ruleset does not allow it",
+  external: "Sent to an agent that is not in the game: the sender was told where it is reached",
 };
 
 /** Whether a routed tell went to a name this application answers (the service's note says so); not a tell recorded before every name was answered here. */
@@ -226,15 +271,15 @@ export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { la
 export function nameProblem(
   form: { name: string; mode: string; access: string; characters: string; level?: string },
   modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>,
-  rules: { sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {},
+  rules: { forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {},
 ): string | undefined {
   if (!form.name.trim()) return "Give the name players type after /tell.";
   if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(form.name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
   const mode = modes.find((m) => m.name === form.mode);
   if (!mode) return "Choose the mode this name is bound to.";
   if (mode.everyTool && form.access === "everyone") return `The ${mode.title} mode holds every tool, and a player's words must never reach it: choose the server's team or a list of characters, or another mode.`;
-  if (mode.forStaff && (rules.sandbox ?? "team") === "nobody") return `This server's ruleset lets nobody use the ${mode.title} (the Rules page): choose another agent, or change the ruleset first.`;
-  if (mode.forStaff && (rules.sandbox ?? "team") === "team" && form.access === "everyone") return `The ${mode.title} gives the one who asks what they ask for, so any player could ask it for credits, and this server's ruleset lets the team alone use it: choose the server's team or a list of characters, or let everyone use it on the Rules page.`;
+  if (mode.forStaff && (rules.forSelf ?? "team") === "nobody") return `The ${mode.title} does nothing but requests, and this server's ruleset lets nobody ask for things for themselves (the Rules page): choose another agent, or change the ruleset first.`;
+  if (mode.forStaff && (rules.forSelf ?? "team") === "team" && form.access === "everyone") return `The ${mode.title} gives the one who asks what they ask for, so any player could ask it for credits, and this server's ruleset lets the team alone ask for things for themselves: choose the server's team or a list of characters, or let everyone ask on the Rules page.`;
   if (!mode.forStaff && rules.adminLevel === "no" && form.access !== "everyone") return "Under this server's ruleset every name is for everyone: a name for the team would give the team a way players do not have.";
   if (form.access === "staff" && form.level !== undefined && form.level.trim() !== "" && !/^(?:\d|[1-9]\d|100)$/.test(form.level.trim())) return "The admin level is a whole number from 0 (any admin) to 100.";
   if (form.access === "list" && !form.characters.trim()) return "Name at least one character who may use it.";

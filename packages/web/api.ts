@@ -49,7 +49,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -225,6 +225,8 @@ export interface WebTool {
 export interface WebMode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): this application's runner answers a name bound to it. */
+  inGame?: boolean;
   summary: string;
   /** Who it is for, and what for. */
   purpose: string;
@@ -402,7 +404,9 @@ export interface WebOptions {
     chatName: string;
     chatNames?: string[];
     actions: boolean;
-    /** Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name. */
+    /**
+     * Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name.
+     */
     modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; folded?: string; prompt?: string; tools?: string[]; events?: boolean }>;
     /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. */
     words?: Readonly<Record<string, string>>;
@@ -693,13 +697,13 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
   const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
-  /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
-  const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
+  /** The ruleset's switches about names (#324, #510): what a player may ask for themselves, and whether a name may be the team's alone. */
+  const nameRulesOf = async (): Promise<{ forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
     const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
-    const sandbox = of("sandbox");
+    const forSelf = of("forSelf");
     const adminLevel = of("adminLevel");
-    return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
+    return { ...(forSelf === "nobody" || forSelf === "team" || forSelf === "everyone" ? { forSelf } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
   };
 
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
@@ -767,7 +771,7 @@ export function createWeb(o: WebOptions): WebHandler {
   const WHO = /^(a-[a-z0-9]{8}|[a-z]{1,20})$/;
   /** A name agents answer to in game, as a list is asked for it. */
   const CHAT_NAME = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
-  const ID = /^[a-z0-9-]{3,48}$/;
+  const ID = STORY_ID;
   const WHEN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
   return async (req, res, path) => {
@@ -1616,7 +1620,14 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      const saved = await store.tellNames();
+      // which names the game hands over (#510): the service cannot read the game's chat configuration, only see a tell come
+      const heard: Record<string, string> = {};
+      for (const n of saved) {
+        const last = (await store.tells({ name: n.name, limit: 1 }))[0];
+        if (last) heard[n.name.toLowerCase()] = last.ts;
+      }
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], heard, modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: saved });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");
@@ -2056,6 +2067,17 @@ export function createWeb(o: WebOptions): WebHandler {
       const year = Number.isInteger(y) && y >= 2000 && y <= 2200 ? y : thisYear;
       return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1", await resourceNow())) });
     }
+    if (path === "/api/ledger") {
+      // An arc's ledger, a page at a time (#489): a row for each character in each phase, with its payout. It grows
+      // with what players do in the arc, so the service pages it. `arc` and `player` are what the page asks within.
+      const arc = text(q, "arc", CONTENT_ID);
+      const player = text(q, "player", NAME);
+      const scope = { ...(arc ? { arc } : {}), ...(player ? { player } : {}) };
+      if (q.get("choices") === "1") return json(res, 200, await store.ledgerChoices(scope));
+      const page = paging(q, LEDGER_SORTS, { phase: /^([1-9]|[1-9]\d)$/, paid: LEDGER_PAID }, { arc: CONTENT_ID, player: NAME }, true);
+      if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
+      return json(res, 200, await store.ledgerPage(scope, { ...(page.narrow.phase ? { phase: Number(page.narrow.phase) - 1 } : {}), ...(page.narrow.paid ? { paid: page.narrow.paid as LedgerPaid } : {}) }, page.ask));
+    }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
       const arcs = await store.listContent({ kind: "arc" });
@@ -2104,8 +2126,6 @@ export function createWeb(o: WebOptions): WebHandler {
         ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}),
         standing: run ? standing(run, phases, now()) : undefined,
         log: await store.arcLog(id, 200),
-        ledger: await store.participation({ arc: id, limit: 1000 }),
-        payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
           // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout

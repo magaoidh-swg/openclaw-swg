@@ -67,8 +67,13 @@ export interface AloneToday {
 
 export interface PlanFacts {
   mode: string;
-  /** The player who started the turn the plan is written in; undefined outside a turn. */
+  /** The character of the turn the plan is written in (whose ticket it may be); undefined outside a turn. */
   asker?: string;
+  /**
+   * A player asked for that turn: their tell started it, or an answer or a decision continues one (#510), as the store
+   * keeps it on the turn (`turn.asked`). A turn the game started about the character is no one asking.
+   */
+  asked: boolean;
   /** The name the turn answers as. */
   name?: string;
   /** The ticket's player. */
@@ -117,6 +122,7 @@ function callProblem(call: PlannedCallLike, f: PlanFacts): string | undefined {
  */
 export function planAlone(f: PlanFacts): AutonomyDecision {
   if (f.asker === undefined) return { ok: false, why: `a plan runs without a person only in a turn of a name answered here, for the player who asked` };
+  if (!f.asked) return { ok: false, why: `the turn was started by the game about ${f.asker}, not by a tell of theirs: a plan runs without a person only when the player asked` };
   if (f.asker !== f.player) return { ok: false, why: `the ticket is ${f.player}'s, and the turn was started by ${f.asker}` };
   if (f.pause) return { ok: false, why: `the ${f.mode} mode's autonomy is paused (by ${f.pause.by}, ${f.pause.at}${f.pause.why ? `: ${f.pause.why}` : ""}); a person resumes it on the Agents page` };
   const items = f.calls.filter((c) => c.tool === "grant");

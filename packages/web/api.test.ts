@@ -1158,11 +1158,9 @@ describe("arcs in the web API", () => {
     // the test's clock is 13:00, an hour into a three-day phase
     expect(one).toMatchObject({ run: { state: "running", phase: 0 }, standing: 'phase 1 of 2 "Rumours": 3 d left', log: [{ kind: "started" }] });
     expect((await fetch(`${base}/api/arcs/the-well-0000`, { headers: { cookie } })).status).toBe(404);
-    // who took part and what they are owed
-    expect(one).toMatchObject({ ledger: [], payouts: [] });
-    await store.addParticipation({ ts: "2026-12-16T12:30:00.000Z", player: "kira", arc: made.id, phase: 0, what: "credit", amount: 0, text: "heard the rumour" });
-    await store.addPayout({ player: "kira", arc: made.id, phase: 0, rewards: '[{"kind":"credits","count":500}]' }, "2026-12-16T12:40:00.000Z");
-    expect(await get(`arcs/${made.id}`)).toMatchObject({ ledger: [{ player: "kira", what: "credit" }], payouts: [{ player: "kira", phase: 0 }] });
+    // who took part is paged by /api/ledger (#489), not sent with the arc
+    expect(one).not.toHaveProperty("ledger");
+    expect(one).not.toHaveProperty("payouts");
     // what the arc has in the world
     expect(await get("world")).toEqual([]);
     await store.addWorldChange({ id: "w-aaaa0001", key: `${made.id}:0:0`, arc: made.id, phase: 0, kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "noble", name: "Vess Tarkin", planet: "naboo", x: -4895, z: 4106 }) }, "2026-12-16T12:45:00.000Z");
@@ -1680,7 +1678,7 @@ describe("names and tells in the data API", () => {
 
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
-    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, words: {}, names: [] });
+    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], heard: {}, modes: MODES, words: {}, names: [] });
     expect((await get("tools")).features).toEqual(["tells", "names", "turns", "usage"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
@@ -1720,6 +1718,17 @@ describe("names and tells in the data API", () => {
     // words only is a Game Master name's setting; nothing is bound to the narrator
     expect(((await (await post("names", { name: "Help", mode: "support", access: "everyone", starts: "words" })).json()) as { error: string }).error).toMatch(/the support mode has no words-only part/);
     expect(((await (await post("names", { name: "Chronicler", mode: "narrator", access: "everyone" })).json()) as { error: string }).error).toMatch(/Choose the mode Chronicler is bound to: gamemaster, support/);
+  });
+
+  it("says which names a tell from the game has come for: the game hands those over, which the service cannot read otherwise (#510)", async () => {
+    const { store, get, post } = await startWith(true);
+    for (const name of ["Support", "GM"]) expect((await post("names", { name, mode: "support", access: "everyone" })).status).toBe(200);
+    expect((await get("names")).heard).toEqual({});
+    const tell = { from: "kira", to: "support", text: "my quest item is gone", name: "Support", mode: "support", decision: "routed" as const, reason: "" as const, note: "" };
+    await store.addTell({ ...tell, ts: "2026-12-16T12:00:00.000Z", key: "a" });
+    await store.addTell({ ...tell, ts: "2026-12-16T12:05:00.000Z", key: "b" });
+    // GM has had no tell: the page says chatNames alone speaks for it
+    expect((await get("names")).heard).toEqual({ support: "2026-12-16T12:05:00.000Z" });
   });
 
   it("refuses the developer mode for a name everyone may use, with a sentence, and saves nothing", async () => {

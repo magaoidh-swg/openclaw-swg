@@ -622,11 +622,19 @@ model {
         }
         sequencer = gameSystem 'Dungeon sequencer' {
           #game #unused-by-us
-          description 'Timed, table-driven encounter sequences. dsrc/script/systems/dungeon_sequencer/, library/sequencer.java, dsrc/datatables/sequencer/'
+          description 'Authored instance and GCW invasion encounters. dsrc/script/systems/dungeon_sequencer/sequence_controller.java'
           style {
             color gray
             border dashed
           }
+        }
+        cutscene_sequencer = gameSystem 'Cutscene sequencer' {
+          #game #unused-by-us
+          description 'Stages registered actors from dsrc/datatables/sequencer/event_sequence/ through content_tools/sequencer_master_object.java and library/sequencer.java'
+        }
+        quest_waves = gameSystem 'Ground quest waves' {
+          #game #unused-by-us
+          description 'Spawns enemies from active ground quest task data. dsrc/script/quest/task/ground/wave_event_controller.java'
         }
       }
     }

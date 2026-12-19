@@ -15,7 +15,7 @@
  * `wakesOf` is pure but for the lookups it is handed (which quests, props and questions are ours).
  */
 import { createHash } from "node:crypto";
-import type { Store } from "../../packages/core/store.js";
+import { STORY_ID, type Store } from "../../packages/core/store.js";
 import type { Wake } from "../../packages/core/turns.js";
 import type { AgentEvent } from "./bridge.js";
 import { REHEARSED } from "./storyrun.js";
@@ -34,7 +34,6 @@ const HERALD = /^wh-/;
 const AGENT_QUESTION = /^q[at]-[A-Za-z0-9_-]{1,37}$/;
 export const SPOKEN_MAX = 300;
 export const MOMENTS_MAX = 6;
-const STORY_ID = /^[a-z0-9-]{3,60}$/;
 
 /** What the intake needs to know of the service's records: which quests and props are the game master's, and who asked a question. */
 export interface WakeLookups {
@@ -44,8 +43,11 @@ export interface WakeLookups {
   prop(oid: string): Promise<{ name: string; story?: string } | undefined>;
   /** A question asked in a window, and the turn that asked it. Undefined: no such question, or not asked in a turn. */
   question(id: string): Promise<{ turn: number; purpose: string } | undefined>;
-  /** A turn, for the lane an answer goes back to. */
-  turn(n: number): Promise<{ name: string; mode: string; player: string; lane: string; quiet: boolean } | undefined>;
+  /**
+   * A turn, for the lane an answer goes back to, and whether a player asked for it (#510): an answer continues the turn
+   * that opened the window, so it makes a request only when that turn could.
+   */
+  turn(n: number): Promise<{ name: string; mode: string; player: string; lane: string; quiet: boolean; asked: boolean } | undefined>;
 }
 
 const oneLine = (text: string | undefined, max: number) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -214,7 +216,7 @@ export function storeLookups(store: () => Promise<Pick<Store, "kvGet" | "getTurn
     },
     async turn(n) {
       const t = await (await store()).getTurn(n);
-      return t ? { name: t.name, mode: t.mode, player: t.player, lane: t.lane, quiet: t.quiet } : undefined;
+      return t ? { name: t.name, mode: t.mode, player: t.player, lane: t.lane, quiet: t.quiet, asked: t.asked } : undefined;
     },
   };
 }

@@ -32,7 +32,7 @@ describe("what wakes an agent", () => {
       chronicle: async () => ({ title: "What Pell Owes", story: "the-well-0000" }),
       prop: async () => ({ name: "a letter" }),
       question: async () => ({ turn: 4, purpose: "agent" }),
-      turn: async () => ({ name: "Keeper", mode: "gamemaster", player: "kira", lane: "keeper:kira", quiet: true }),
+      turn: async () => ({ name: "Keeper", mode: "gamemaster", player: "kira", lane: "keeper:kira", quiet: true, asked: false }),
     };
     const woken = await wakesOf(events, ours);
     // a story's own choice (qs-) is the server's, not an agent's
@@ -41,6 +41,14 @@ describe("what wakes an agent", () => {
       ["quest", "prop:801:found"],
       ["answer", "answer:qa-1"],
     ]);
-    expect(woken[2]?.of).toEqual({ name: "Keeper", mode: "gamemaster", player: "kira", lane: "keeper:kira", quiet: true });
+    expect(woken[2]?.of).toEqual({ name: "Keeper", mode: "gamemaster", player: "kira", lane: "keeper:kira", quiet: true, asked: false });
+  });
+
+  it("a returning player's story id is 3 to 60 characters, and a longer one wakes nobody (#533)", async () => {
+    const id = "a".repeat(60);
+    const woken = await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: id, title: "A long id" })], nothing);
+    expect(woken.map((w) => w.about)).toEqual([`story ${id}`]);
+    expect(await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: "ab", title: "short" })], nothing)).toEqual([]);
+    expect(await wakesOf([line({ type: "story", kind: "returned", player: "kira", story: "a".repeat(61), title: "too long" })], nothing)).toEqual([]);
   });
 });

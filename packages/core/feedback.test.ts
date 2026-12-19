@@ -20,6 +20,8 @@ describe("feedback", () => {
     expect(checkFeedback({ kind: "turn", subject: 12, verdict: "good" })).toMatchObject({ kind: "turn", subject: "12" });
     expect(refused({ kind: "turn", subject: "x", verdict: "good" })).toBe("subject: the turn's id");
     expect(refused({ kind: "story", subject: "Bad Id!", verdict: "good" })).toBe("subject: the story's id");
+    expect(checkFeedback({ kind: "story", subject: "a".repeat(60), verdict: "good" }).subject).toHaveLength(60);
+    expect(refused({ kind: "story", subject: "a".repeat(61), verdict: "good" })).toBe("subject: the story's id");
     expect(refused({ kind: "ticket", subject: "4", verdict: "not_good" })).toMatch(/say what was not good/);
     expect(refused({ kind: "ticket", subject: "4", verdict: "should_have_asked", text: "x" })).toBe("should have asked is for a call that ran without asking");
     expect(refused({ kind: "ticket", subject: "4", verdict: "bad" })).toMatch(/^verdict/);

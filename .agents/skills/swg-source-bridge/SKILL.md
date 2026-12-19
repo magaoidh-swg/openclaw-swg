@@ -66,8 +66,8 @@ endings.
   here. Its commit message says what the verb does and what it relies on.
 - The game's scripts are compiled into the game image. A verb exists in a game only after that
   image was built from the new commit and the game was started from it.
-- **The game is restarted only with nobody online and after a backup.** That is the owner's to
-  do, or to ask for. Never restart a game to try your verb.
+- **The game is restarted only with nobody online** (check first: it is cheap). That is the
+  owner's to do, or to ask for. Never restart a game to try your verb.
 - Until then the service's side must be safe to merge and run against the old game (row 9), and
   the README's status says "the game's side is not in the game yet".
 - Then try it in game with a test character (skill `gm-in-game-test`): good input, bad input, a

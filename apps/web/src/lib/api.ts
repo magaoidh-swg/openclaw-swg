@@ -76,6 +76,10 @@ export interface Agent {
   /** What a defined agent is for, and where it runs. */
   about?: string;
   runs?: "here" | "outside";
+  /** Players reach it in game, by a tell to one of its names (#510); an agent without it is external. */
+  inGame?: boolean;
+  /** For an external agent: where it is reached, as a tell to its name is answered. */
+  reached?: string;
   /** It has a connection key made on the Agents page. */
   keyed: boolean;
   /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
@@ -212,7 +216,8 @@ export interface TurnDetail {
 
 /** The ruleset's switches about names. */
 export interface NameRules {
-  sandbox?: "nobody" | "team" | "everyone";
+  /** What a player may ask for themselves (#510): the widest a name of an agent that does nothing but requests may be. */
+  forSelf?: "nobody" | "team" | "everyone";
   adminLevel?: "yes" | "no";
 }
 
@@ -230,10 +235,12 @@ export interface NameList {
   eventKinds?: Array<{ kind: string; label: string; means: string }>;
   /** The modes whose names may be set to start words only, and the role such a name's turns run as (#326): `{ gamemaster: "narrator" }`. */
   words?: Record<string, string>;
-  /** The ruleset's switches about names (the Rules page): the widest a Sandbox name may be, and whether a name may be the team's alone. */
+  /** The ruleset's switches about names (the Rules page): the widest a name of an agent that does nothing but requests may be, and whether a name may be the team's alone. */
   rules?: NameRules;
-  /** Every name the game's chat server writes tells for (the service's setting chatNames). */
+  /** Every name the game's chat server writes tells for, as the service's setting chatNames says: it cannot read the game's configuration. */
   chatNames?: string[];
+  /** The names (lower case) a tell from the game has come for, with when the newest came (#510): the game hands those over. */
+  heard?: Record<string, string>;
   names: TellName[];
 }
 
@@ -619,6 +626,25 @@ export interface Participation {
   text: string;
 }
 
+/** Where a row of an arc's ledger stands with its payout (issue #489). */
+export type LedgerPaid = "none" | "owed" | "paid" | "cut" | "over" | "problem";
+
+/** One character in one phase of an arc's ledger, as the service pages it (`/api/ledger`, issue #489). */
+export interface LedgerLine {
+  n: number;
+  arc: string;
+  /** Counted from 0. */
+  phase: number;
+  player: string;
+  amount: number;
+  entries: number;
+  ts: string;
+  /** The newest notes, at most three. */
+  notes: string[];
+  paid: LedgerPaid;
+  payout?: { rewards: string; paid?: string; result?: string };
+}
+
 /** What a player is owed for a phase; paid when they are online. */
 export interface Payout {
   n: number;
@@ -959,8 +985,6 @@ export interface ArcView {
   armed?: ArcScheduleRow;
   place?: RoadmapPlace;
   log?: Array<{ ts: string; kind: string; text: string }>;
-  ledger?: Participation[];
-  payouts?: Payout[];
   world?: WorldChange[];
   /** The arc's budget for all it gives, and what it has given or promised. */
   budget?: BudgetLeft;
@@ -1172,6 +1196,8 @@ export interface ApprovalList {
 export interface Mode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): its tab is on In-game agents, any other's on External agents. */
+  inGame?: boolean;
   summary: string;
   purpose: string;
   tools: string[];

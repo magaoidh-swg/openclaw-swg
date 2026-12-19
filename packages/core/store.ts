@@ -167,6 +167,12 @@ export interface Turn {
   about?: string;
   /** Its answer is not sent to the player, and they get no notices: a turn the game started, not the player. */
   quiet: boolean;
+  /**
+   * A player asked for it (#510): their tell started it, or it is an answer in a window or a person's decision that
+   * continues a turn a tell started. Only such a turn may make a request for its player; a turn the game or the clock
+   * started never does.
+   */
+  asked: boolean;
   /** What its model use cost in US dollars, when the runner knew the price. */
   cost?: number;
 }
@@ -185,6 +191,8 @@ export interface QueuedTurn {
   about?: string;
   /** Its answer is not sent to the player, and they get no notices. */
   quiet?: boolean;
+  /** A player asked for it: a tell, or an answer or a decision that continues a turn a tell started (#510). */
+  asked?: boolean;
   /** Added to a queued turn of the same kind in the lane instead of a turn of its own (tells, and what a scene sensed). */
   merge?: boolean;
 }
@@ -657,7 +665,8 @@ export const AGENT_ID = /^a-[a-z0-9]{8}$/;
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
-export const STORY_ID = /^[a-z0-9-]{3,48}$/;
+/** A story record's id: 3 to 60 characters, the length `doWake` accepts (`script/gm/gm_bridge.java`). */
+export const STORY_ID = /^[a-z0-9-]{3,60}$/;
 /** Longest result and argument text kept per call. */
 export const CALL_TEXT_MAX = 4000;
 
@@ -734,6 +743,43 @@ export const TURN_SORTS = ["when"] as const;
 export const TELL_SORTS = ["when", "from", "to"] as const;
 export const GIFT_SORTS = ["when", "to", "worth"] as const;
 export const APPROVAL_SORTS = ["no", "when"] as const;
+export const LEDGER_SORTS = ["when", "character", "counted", "phase"] as const;
+
+/** Where a line of the ledger's payout stands (issue #489): no payout, owed at the next login, paid, paid cut to the reward table, not paid over the arc's budget, or a payout that had a problem. */
+export const LEDGER_PAID = ["none", "owed", "paid", "cut", "over", "problem"] as const;
+export type LedgerPaid = (typeof LEDGER_PAID)[number];
+
+/** What a page of an arc's ledger is asked within: the arc, a character. */
+export interface LedgerFilter {
+  arc?: string;
+  player?: string;
+}
+
+/** What narrows a page of the ledger beside the text: the phase (counted from 0), where its payout stands. */
+export interface LedgerNarrow {
+  phase?: number;
+  paid?: LedgerPaid;
+}
+
+/** One character in one phase of an arc's ledger, its lines added up, with the payout it is owed (issue #489). */
+export interface LedgerLine {
+  /** The number of its newest line: the row's own number in the order by time. */
+  n: number;
+  arc: string;
+  /** Counted from 0. */
+  phase: number;
+  player: string;
+  /** What was counted for them, added up. */
+  amount: number;
+  /** How many lines of the ledger. */
+  entries: number;
+  /** The time of the newest. */
+  ts: string;
+  /** The newest notes written with the lines, at most three. */
+  notes: string[];
+  paid: LedgerPaid;
+  payout?: { rewards: string; paid?: string; result?: string };
+}
 
 /** What narrows a page of calls beside the text: who made it (an agent's id, or the role of a call no agent's key came with), the tool, how it ended. */
 export interface CallNarrow {
@@ -917,6 +963,10 @@ export interface Store {
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
   participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
+  /** One page of an arc's ledger (issue #489): a row for each character in each phase, with its payout. */
+  ledgerPage(scope: LedgerFilter, narrow: LedgerNarrow, ask: PageAsk): Promise<Paged<LedgerLine>>;
+  /** The phases (counted from 1, as a person counts them) and the payouts' states, counted over the arc's ledger. */
+  ledgerChoices(scope: LedgerFilter): Promise<{ phase: Choice[]; paid: Choice[] }>;
   /** Queue a payout; one per player, arc and phase. False when it was already there. */
   addPayout(p: { player: string; arc: string; phase: number; rewards: string }, now: string): Promise<boolean>;
   /** Oldest first. */
@@ -1903,7 +1953,46 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: templatesRetired(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
     postgres: templatesRetired(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
   },
+  // 47: the Sandbox is merged into the Game master (issue #510). No backwards compatibility (AGENTS.md): only what the
+  // feature needs.
+  // - The ruleset's switch `ruleset.sandbox` (who may use the Sandbox) becomes what a player may ask for themselves
+  //   (`ruleset.forSelf`, the same value), with the two switches it did not have: another player never
+  //   (`forOthers: nobody`), the world as the Game master always could ask (`forWorld: everyone`). Each keeps who saved
+  //   the choice and when. A store with no such row (a profile, or nothing chosen) is not touched.
+  // - On a server that has the Game master (an agent row of `gamemaster`: the swg-source driver), every name of the
+  //   Sandbox becomes the Game master's with what it was; one whose Sandbox agent was switched off is switched off. The
+  //   Sandbox's agent rows (the product's, and any made by hand for it) and its settings (its tools switched off, its
+  //   policy) are deleted: the mode is gone there. Its calls in the log keep its id; a call parked under it is refused
+  //   when approved, as for any role that is gone.
+  // - On a server without the Game master (Core3, whose one agent in game is the staff mode), nothing moves: the staff
+  //   mode is the Game master, and its agent row is named so.
+  // - A turn says whether a player asked for it (`asked`): a tell, or an answer or a decision that continues one. Only
+  //   such a turn makes a request. A turn of before is taken for one nobody asked for.
+  // Literal values, never imported. Rows of the tables of 13, 15 and 16.
+  {
+    id: 47,
+    sqlite: sandboxMerged(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: sandboxMerged(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
 ];
+
+/** Migration 47's statements (#510). */
+function sandboxMerged(now: string): string[] {
+  const merged = `exists (select 1 from agent where defined = 'gamemaster')`;
+  const sandbox = `from setting s where s.k = 'ruleset.sandbox'`;
+  return [
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forSelf', s.v, s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forOthers', 'nobody', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forWorld', 'everyone', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `delete from setting where k = 'ruleset.sandbox'`,
+    `update name set is_on = 0, updated_by = 'upgrade', updated = ${now} where mode = 'staff' and is_on = 1 and ${merged} and exists (select 1 from agent where defined = 'staff' and off is not null)`,
+    `update name set mode = 'gamemaster' where mode = 'staff' and ${merged}`,
+    `delete from setting where k in ('agent.tools.off.staff', 'mode.policy.staff') and ${merged}`,
+    `delete from agent where (defined = 'staff' or role = 'staff') and ${merged}`,
+    `update agent set name = 'Game master' where defined = 'staff' and name = 'Sandbox'`,
+    `alter table turn add column asked integer not null default 0`,
+  ];
+}
 
 /** Migration 46's two statements: the history line first, while the state it moved from is still there to read. */
 function templatesRetired(now: string): string[] {
@@ -2538,9 +2627,9 @@ type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
   created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null; tokens_cached: number | string | null;
   model: string | null; agent: string | null; stopped_by: string | null; prompt: string | null; lessons: string | null;
-  source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null;
+  source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null; asked: number | string | null;
 };
-const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost";
+const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost, asked";
 
 function toTurn(r: TurnRow): Turn {
   let tells: number[] = [];
@@ -2579,6 +2668,7 @@ function toTurn(r: TurnRow): Turn {
     ...(r.source !== null ? { source: r.source } : {}),
     ...(r.about !== null ? { about: r.about } : {}),
     quiet: Number(r.quiet ?? 0) === 1,
+    asked: Number(r.asked ?? 0) === 1,
     ...(r.cost !== null ? { cost: Number(r.cost) } : {}),
   };
 }
@@ -2690,6 +2780,45 @@ function choicesOf(rows: ReadonlyArray<{ v: Array<string | null>; c: number }>, 
     else found.set(key, { value: key, count: r.c, ...(w ? { word: w } : {}) });
   }
   return [...found.values()].sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+}
+
+// An arc's ledger as a list (issue #489): its lines added up for each arc, phase and character, beside the payout of
+// that phase. The number of the newest line is the row's own number, so the pages of the list never repeat a row.
+const LEDGER_FROM =
+  "(select arc, phase, player, sum(amount) as amount, count(*) as entries, max(n) as n, max(ts) as ts from participation group by arc, phase, player) l left join payout y on y.arc = l.arc and y.phase = l.phase and y.player = l.player";
+// The result is matched case-sensitively on both dialects: SQLite's `like` folds ASCII case and PostgreSQL's does not,
+// and a cut payout's result says "credits not paid" where a payout with a problem says "NOT paid". `substr`, `replace`
+// and `=` compare exactly in both.
+const sqlText = (t: string): string => `'${t.replace(/'/g, "''")}'`;
+const startsWith = (col: string, t: string): string => `substr(${col}, 1, ${t.length}) = ${sqlText(t)}`;
+const contains = (col: string, t: string): string => `replace(${col}, ${sqlText(t)}, '') <> ${col}`;
+const LEDGER_PAID_SQL = `case when y.n is null then 'none' when y.paid is null then 'owed' when ${startsWith("y.result", "NOT paid: the arc's budget")} then 'over' when ${contains("y.result", "NOT paid")} then 'problem' when ${contains("y.result", "cut to the reward table")} then 'cut' else 'paid' end`;
+const LEDGER_COLUMNS = `l.n, l.arc, l.phase, l.player, l.amount, l.entries, l.ts, y.rewards, y.paid, y.result, ${LEDGER_PAID_SQL} as paid_state`;
+type LedgerRow = { n: number | string; arc: string; phase: number | string; player: string; amount: number | string; entries: number | string; ts: string; rewards: string | null; paid: string | null; result: string | null; paid_state: string };
+
+function ledgerCond(f: LedgerFilter): Cond {
+  const cond: Cond = { where: [], args: [] };
+  if (f.arc) {
+    cond.where.push("l.arc = ?");
+    cond.args.push(f.arc);
+  }
+  if (f.player) {
+    cond.where.push("lower(l.player) = ?");
+    cond.args.push(f.player.toLowerCase());
+  }
+  return cond;
+}
+
+/** The text filter over the ledger: each word in the character's name, or in a note of one of its lines. */
+function ledgerWords(q: string | undefined): Cond {
+  const cond: Cond = { where: [], args: [] };
+  const words = (q ?? "").slice(0, PAGE_TEXT_MAX).toLowerCase().split(/\s+/).filter(Boolean).slice(0, PAGE_WORDS_MAX);
+  for (const word of words) {
+    const like = `%${word.replace(/[!%_]/g, "!$&")}%`;
+    cond.where.push("(lower(l.player) like ? escape '!' or exists (select 1 from participation t where t.arc = l.arc and t.phase = l.phase and t.player = l.player and lower(t.text) like ? escape '!'))");
+    cond.args.push(like, like);
+  }
+  return cond;
 }
 
 const CALL_COLUMNS = "c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket, c.turn";
@@ -3434,6 +3563,54 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map((r) => ({ ...r, phase: Number(r.phase), amount: Number(r.amount) }));
     },
 
+    async ledgerPage(scope, narrow, ask) {
+      const more = ledgerWords(ask.q);
+      if (narrow.phase !== undefined) {
+        more.where.push("l.phase = ?");
+        more.args.push(narrow.phase);
+      }
+      if (narrow.paid) {
+        more.where.push(`${LEDGER_PAID_SQL} = ?`);
+        more.args.push(narrow.paid);
+      }
+      const page = await pageOf<LedgerRow>(db, { columns: LEDGER_COLUMNS, from: LEDGER_FROM, n: "l.n", scope: ledgerCond(scope), narrow: more, sorts: { when: "l.n", character: "lower(l.player)", counted: "l.amount", phase: "l.phase" }, ask });
+      // the newest notes of the page's rows, in one read
+      const players = [...new Set(page.rows.map((r) => r.player))];
+      const notes = new Map<string, string[]>();
+      if (players.length) {
+        const lines = await db.all<{ arc: string; phase: number | string; player: string; text: string }>(
+          `select arc, phase, player, text from participation where text <> '' and player in (${players.map(() => "?").join(", ")})${scope.arc ? " and arc = ?" : ""} order by n desc`,
+          [...players, ...(scope.arc ? [scope.arc] : [])],
+        );
+        for (const line of lines) {
+          const key = `${line.arc} ${Number(line.phase)} ${line.player}`;
+          const had = notes.get(key) ?? [];
+          if (had.length < 3) had.push(line.text);
+          notes.set(key, had);
+        }
+      }
+      return {
+        ...page,
+        rows: page.rows.map((r) => ({
+          n: Number(r.n),
+          arc: r.arc,
+          phase: Number(r.phase),
+          player: r.player,
+          amount: Number(r.amount),
+          entries: Number(r.entries),
+          ts: r.ts,
+          notes: notes.get(`${r.arc} ${Number(r.phase)} ${r.player}`) ?? [],
+          paid: r.paid_state as LedgerPaid,
+          ...(r.rewards !== null ? { payout: { rewards: r.rewards, ...(r.paid ? { paid: r.paid } : {}), ...(r.result ? { result: r.result } : {}) } } : {}),
+        })),
+      };
+    },
+
+    async ledgerChoices(scope) {
+      const rows = await tally(db, LEDGER_FROM, ["l.phase", LEDGER_PAID_SQL], ledgerCond(scope));
+      return { phase: choicesOf(rows, (v) => (v[0] === null ? null : String(Number(v[0]) + 1))), paid: choicesOf(rows, (v) => v[1]) };
+    },
+
     async addPayout(p, now) {
       if ((await db.all("select n from payout where player = ? and arc = ? and phase = ?", [p.player, p.arc, p.phase])).length) return false;
       await db.run("insert into payout (player, arc, phase, rewards, created) values (?, ?, ?, ?, ?)", [p.player, p.arc, p.phase, p.rewards, now]);
@@ -3884,9 +4061,9 @@ function build(db: Db, kind: string, where: string): Store {
         if (rows[0]) return { turn: toTurn(rows[0]), added: false };
       }
       const rows = await db.all<TurnRow>(
-        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated, source, about, quiet) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?)
+        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated, source, about, quiet, asked) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?, ?)
          on conflict (source) do nothing returning ${TURN_COLUMNS}`,
-        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify(t.tell === undefined ? [] : [t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now, t.source ?? null, t.about ?? null, t.quiet ? 1 : 0],
+        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify(t.tell === undefined ? [] : [t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now, t.source ?? null, t.about ?? null, t.quiet ? 1 : 0, t.asked ? 1 : 0],
       );
       if (rows[0]) return { turn: toTurn(rows[0]), added: true };
       // two readers of one event at once: the other one's turn

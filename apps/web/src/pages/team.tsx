@@ -1,11 +1,12 @@
-// The Agents page (#328, #425): a tab for each agent this server has (Support, the Game Master, the
-// Sandbox, the Writer) and one agent shown at a time. Its header has the switch that turns it on or
+// The Agents pages (#328, #425, #510): In-game agents, a tab for each agent players reach in game by a tell
+// (Support, the Game Master), and External agents, a tab for each that works outside the game (the Writer),
+// one agent shown at a time. Its header has the switch that turns it on or
 // off; under it, short sections: its names in game, what it may do, its limits, its model, and its
-// prompts and lessons. The address's hash opens a tab (/agents#support) or a name's row
-// (/agents#name-holocron); /team, the Modes page and the Names page open it at the same place. The
-// Tester and Developer keys are on Connect a coding agent; the reviewer's switch beside Review feedback.
+// prompts and lessons. The address's hash opens a tab (/agents#support, /agents/external#author) or a
+// name's row (/agents#name-holocron). The Tester and Developer keys are on Connect a coding agent; the
+// reviewer's switch beside Review feedback.
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Autonomy, Marks, Part, Policy } from "@/components/agent-parts";
 import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
@@ -26,9 +27,9 @@ import { LESSON_LIMITS, isNames, nameScope, SCOPES, scopeLine, toolOf } from "@/
 import { useLoad } from "@/lib/live";
 import { toolLabel } from "@/lib/modes";
 import { agentToolsLink, toolsCount } from "@/lib/agent-tools";
-import { waitingNamesText } from "@/lib/names";
+import { forwardedLine, FORWARDING_UNKNOWN, waitingNamesText } from "@/lib/names";
 import type { RulesView } from "@/lib/rules";
-import { agentElsewhere, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentModel } from "@/lib/team";
+import { AGENTS_PAGE, EXTERNAL_PAGE, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentGroup, type AgentModel } from "@/lib/team";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
 import { LessonList } from "@/pages/memory";
@@ -462,7 +463,9 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
   const only = new Map((mode?.only ?? []).map((o) => [o.tool, o]));
   // the tools a person switched off for this agent on the Rules page, as the service holds them now (#427)
   const off = new Set(mode?.toolsOff ?? []);
-  const sandboxOff = role === "staff" && shared.rules?.switches.find((s) => s.id === "sandbox")?.value === "nobody";
+  // Core3's Game Master does nothing but requests: under "nobody may ask for themselves" no player gets an answer (#510)
+  const nobodyAsks = role === "staff" && shared.rules?.switches.find((s) => s.id === "forSelf")?.value === "nobody";
+  const told = names.filter((n) => n.on && n.answers).map((n) => `/tell ${n.name.toLowerCase()}`);
   const chatNames = shared.names?.chatNames?.length ? shared.names.chatNames : shared.names?.chatName ? [shared.names.chatName] : [];
   const answered = names.filter((n) => n.answers);
   const jobs = role === "author" ? (shared.built ?? []).filter((b) => ["chat", "story", "arc"].includes(b.job)) : [];
@@ -475,13 +478,18 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
             {title}
-            {sandboxOff ? (
+            {nobodyAsks ? (
               <Badge variant="destructive" asChild>
-                <Link to="/rules">Nobody may use it under this server&apos;s ruleset</Link>
+                <Link to="/rules">Nobody may ask it for anything under this server&apos;s ruleset</Link>
               </Badge>
             ) : null}
           </h2>
           <p className="max-w-3xl text-sm">{agent.about ?? mode?.summary}</p>
+          {inside ? (
+            <p className="text-sm">{told.length ? <>Players reach it in game by {told.join(" or ")}.</> : <span className="text-muted-foreground">No name in game answers for it: players cannot reach it.</span>}</p>
+          ) : agent.reached ? (
+            <p className="text-sm">Not in the game: it {agent.reached}. A tell to its name is answered with that.</p>
+          ) : null}
           <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
             {inside && shared.turnsPage ? <span title={last}>{last ? `Last answered a player ${ago(last)}` : "No answer among the latest turns"}</span> : null}
             {agent.lastUsed ? <span title={agent.lastUsed}>Last call with a key of its own {ago(agent.lastUsed)}</span> : null}
@@ -498,7 +506,12 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
         <OnOff agent={agent} title={title} shared={shared} />
       </header>
       {inside ? (
-        <Group title="Names in game" aside={chatNames.length ? <span>The game&apos;s chat server delivers tells for: {chatNames.join(", ")}</span> : undefined}>
+        <Group title="Names in game" aside={chatNames.length ? <span>chatNames says the game hands over: {chatNames.join(", ")}</span> : undefined}>
+          {names.length ? (
+            <p className="text-sm" data-forwarded>
+              Which of its names the game hands over: {forwardedLine(names.map((n) => n.name), chatNames, shared.names?.heard)} <span className="text-muted-foreground">{FORWARDING_UNKNOWN}</span>
+            </p>
+          ) : null}
           <Names role={role} title={title} mode={mode} {...(model ? { model } : {})} shared={shared} />
         </Group>
       ) : names.length && shared.names ? (
@@ -672,7 +685,13 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
   );
 }
 
-export function AgentsPage() {
+/** The words of each Agents page (#510). */
+const PAGES: Readonly<Record<AgentGroup, { title: string; label: string; none: string }>> = {
+  "in-game": { title: "In-game agents", label: "In-game agents", none: "This server's agents are made when this application starts. If none is listed, it could not write to its database: see its log." },
+  external: { title: "External agents", label: "External agents", none: "No external agent works in this application on this server. Coding agents and test runners connect with a key: Connect a coding agent." },
+};
+
+export function AgentsPage({ group = "in-game" }: { group?: AgentGroup }) {
   const there = useHas();
   const { hash } = useLocation();
   const navigate = useNavigate();
@@ -695,9 +714,7 @@ export function AgentsPage() {
   useEffect(() => setSavedModes(undefined), [modes.data]);
   // a name's row is drawn once its agent's tab is the open one, which needs the names
   useScrollToHash(Boolean(agents.data && names.data !== undefined));
-  // /agents#qa, #developer and #reviewer were cards of the page with every agent on it: their settings are elsewhere
-  const elsewhere = agentElsewhere(hash);
-  if (elsewhere) return <Navigate to={elsewhere} replace />;
+  const words = PAGES[group];
   const reload = () => {
     agents.reload();
     names.reload();
@@ -707,9 +724,12 @@ export function AgentsPage() {
   };
   return (
     <Page
-      title="Agents"
+      title={words.title}
       actions={
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" asChild>
+            <Link to={group === "external" ? AGENTS_PAGE : EXTERNAL_PAGE}>{group === "external" ? PAGES["in-game"].label : PAGES.external.label}</Link>
+          </Button>
           <Button size="sm" variant="outline" asChild>
             <Link to="/rules">Rules</Link>
           </Button>
@@ -721,7 +741,7 @@ export function AgentsPage() {
     >
       <Loading of={agents}>
         {(list: AgentList) => {
-          const team = teamAgents(list.agents);
+          const team = teamAgents(list.agents, group);
           const shared: Shared = {
             agents: list,
             ...(savedModes ?? modes.data ? { modes: savedModes ?? modes.data } : {}),
@@ -744,10 +764,19 @@ export function AgentsPage() {
           const waiting = names.data ? waitingNamesText(names.data.names) : undefined;
           const roles = team.map((a) => a.defined as string);
           const tab = tabOf(hash, roles, names.data?.names ?? []);
-          if (!tab) return <Empty>This server&apos;s agents are made when this application starts. If none is listed, it could not write to its database: see its log.</Empty>;
+          if (!tab) return <Empty>{words.none}</Empty>;
           return (
             <>
               {list.actions ? null : <ActionsOff />}
+              {group === "external" ? (
+                <p className="max-w-3xl text-sm text-muted-foreground">
+                  External agents are never told in game: a player&apos;s tell to one of their names is answered with where each is reached. Coding agents and test runners are external too, and connect with a key:{" "}
+                  <Link className={LINK} to="/connect">
+                    Connect a coding agent
+                  </Link>
+                  .
+                </p>
+              ) : null}
               {waiting ? (
                 <p className="rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-sm" role="alert">
                   {waiting}
@@ -755,7 +784,7 @@ export function AgentsPage() {
               ) : null}
               {/* the open tab is the address's: a link to /agents#support opens it, and choosing a tab changes the address */}
               <Tabs value={tab} onValueChange={(role) => void navigate({ hash: role }, { replace: true })} className="gap-5">
-                <TabsList variant="line" aria-label="Agents" className="h-auto w-full flex-wrap justify-start gap-x-2 gap-y-1 border-b pb-1 group-data-horizontal/tabs:h-auto">
+                <TabsList variant="line" aria-label={words.title} className="h-auto w-full flex-wrap justify-start gap-x-2 gap-y-1 border-b pb-1 group-data-horizontal/tabs:h-auto">
                   {team.map((a) => {
                     const on = agentState(a) === "on";
                     return (
