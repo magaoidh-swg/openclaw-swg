@@ -38,7 +38,7 @@ import {
   type JournalEntry,
   forGameChat,
 } from "./bridge.js";
-import { asksOk, BRIDGE_ANSWERS_SINCE, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingAnswer, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
@@ -200,6 +200,15 @@ export function createVerbs(d: VerbDeps) {
   async function need(verb: BridgeMethod, signal?: AbortSignal): Promise<void> {
     const info = await bridgeInfo(signal);
     if (info && !hasVerb(info, verb)) throw new Refusal(missingVerb(verb, info), 4);
+  }
+
+  /**
+   * Refuse, with the sentence that names both versions, when the game's bridge does not give this later answer of a verb
+   * (`narrate how=timer`, `world action=gcw_status`): never sent to find out. A game that is not up is not judged.
+   */
+  async function needAnswer(call: string, what: keyof typeof BRIDGE_ANSWERS_SINCE, signal?: AbortSignal): Promise<void> {
+    const info = await bridgeInfo(signal);
+    if (info && !answers(info, what)) throw new Refusal(missingAnswer(call, what, info), 4);
   }
 
   /** Whether the game has this verb; undefined when the game cannot be asked now. */
@@ -680,6 +689,7 @@ export function createVerbs(d: VerbDeps) {
         : undefined;
     },
     need,
+    needAnswer,
     has,
     ask,
     sendAsk,

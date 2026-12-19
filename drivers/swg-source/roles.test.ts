@@ -393,7 +393,9 @@ describe("a role's limits, decided from the call alone", () => {
     expect(await refusal(qa, "eval", { player: "testa", code: "x", undo: "y" }, test)).toBeUndefined();
     expect(await refusal(qa, "eval", { player: "testa", code: "x", mode: "dangerous" }, test)).toContain("mode=dangerous is not this role's");
     expect(await refusal(qa, "world", {}, test)).toBeUndefined();
-    expect(await refusal(qa, "world", { action: "place" }, test)).toContain("action=list only");
+    expect(await refusal(qa, "world", { action: "place" }, test)).toContain("action=list, gcw_status only");
+    // reading who holds a war region changes nothing (#499)
+    expect(await refusal(qa, "world", { action: "gcw_status", region: "gcw_region_tatooine_9" }, test)).toBeUndefined();
     expect(await refusal(qa, "arc", { action: "start", arc: "x" }, test)).toContain("action=list, read only");
     for (const name of ["author", "narrator"]) {
       expect(await refusal(role(name), "story", { action: "start", story: "x", player: "kira" }, test)).toContain("action=start is not this role's");
@@ -563,6 +565,10 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     for (const [tool, arg] of [["actor", "do"], ["narrate", "how"], ["grant", "kind"], ["player", "action"], ["story", "action"]] as const) {
       expect((CLASSES[tool] as { arg: string }).arg, tool).toBe(arg);
     }
+    // the countdown bar is storytelling for the character it names, as a box is; reading a war region's score is a read (#396, #499)
+    expect(classOf(BOOK, "narrate", { player: "kira", how: "timer", text: "The shuttle lifts off in", seconds: 900 })).toBe("story");
+    expect(classOf(BOOK, "narrate", { player: "kira", how: "timer_close" })).toBe("story");
+    expect(classOf(BOOK, "world", { action: "gcw_status", planet: "tatooine" })).toBe("read");
     // a tool the table does not know is the narrowest: a request
     expect(classOf(BOOK, "a_new_tool", {})).toBeUndefined();
     // a new variant of what a tool does, with no class, fails: a new kind of grant, a new thing an actor does, a new enum

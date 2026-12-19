@@ -58,6 +58,8 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   weather: 3,
   // the game's own hunting ground, a lair, placed, checked and removed (issue #226; swgsource-dsrc pull request 23)
   lair: 5,
+  // the countdown bar closed before its end (issue #396; swgsource-dsrc pull request 27)
+  timer_close: 9,
 };
 
 /**
@@ -80,6 +82,11 @@ export const BRIDGE_ANSWERS_SINCE = {
   // quest takes action=signal (wake a step that waits for a signal, as the game's own sender does), and its status lists
   // the steps waiting for a signal (issue #391; swgsource-dsrc pull request 27)
   questSignal: 9,
+  // narrate takes how=timer: the game's countdown bar with a prompt of ours, closed by the game at zero (issue #396;
+  // swgsource-dsrc pull request 27)
+  narrateTimer: 9,
+  // world takes action=gcw_status: a war region's score read, or a planet's regions (issue #499; swgsource-dsrc pull request 27)
+  gcwStatus: 9,
   // news set takes ttl (required) and the edition ends by itself on the game's own clock; news action=get says what a
   // planet holds (issue #394; swgsource-dsrc pull request 27). The service sends the news only to such a game
   newsEnds: 9,
@@ -103,6 +110,7 @@ export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
   holiday: "a shipped holiday started and stopped on an event's dates",
   weather: "a planet's weather held as a world change",
   lair: "a lair, the game's own hunting ground, held as a world change",
+  timer_close: "the countdown bar (narrate how=timer and how=timer_close)",
 };
 
 export interface BridgeInfo {
@@ -202,10 +210,11 @@ export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
 
 /**
  * Why a call that needs a later answer of a verb is not made on this game, in one sentence that names both versions:
- * "this needs bridge 9; the game runs bridge 8: update the game's scripts".
+ * "narrate how=timer needs bridge 9; the game runs bridge 8: update the game's scripts". The call is never sent to
+ * find out: an older bridge refuses it with words of its own, or does something else.
  */
-export function missingAnswer(what: keyof typeof BRIDGE_ANSWERS_SINCE, info: BridgeInfo): string {
-  return `this needs bridge ${BRIDGE_ANSWERS_SINCE[what]}; the game runs ${bridgeName(info)}: update the game's scripts`;
+export function missingAnswer(call: string, what: keyof typeof BRIDGE_ANSWERS_SINCE, info: BridgeInfo): string {
+  return `${call} needs bridge ${BRIDGE_ANSWERS_SINCE[what]}; the game runs ${bridgeName(info)}: update the game's scripts`;
 }
 
 /**

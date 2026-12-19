@@ -36,7 +36,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`story`](#story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`arc`](#arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself. |
 | [`stop`](#stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use undo; for one arc, arc action=suspend. |
-| [`world`](#world) | When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop. |
+| [`world`](#world) | When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, why a change is not in the game, and who holds a war region now (gcw_status). For one player's encounter use scene; for something one player should find, prop. |
 | [`news`](#news) | Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you. |
 | [`history`](#history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`situation`](#situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use inspect and inventory. |
@@ -45,7 +45,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`actor`](#actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after scene for anything that must happen at once, such as what an actor shouts at half health. |
 | [`scene_events`](#scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
 | [`ask`](#ask) | When the next step depends on what the player decides, and it should be their own click: take the job or refuse it, which of a few paths, a name or a password they type. Not for telling them something (narrate), not for a playable story's branch (that is a choice step of the story, which asks by itself), and not for a ticket's "is it fixed?" (ticket action=ask opens the window). |
-| [`narrate`](#narrate) | To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use tell. |
+| [`narrate`](#narrate) | To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, a mail they keep, or the countdown bar of a step with a time limit. For a plain message from you as game master, use tell. |
 | [`chronicle`](#chronicle) | To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task. |
 | [`prop`](#prop) | When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use scene or spawn; for an item straight into the inventory use grant. |
 | [`qatool`](#qatool) | Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers. |
@@ -825,6 +825,7 @@ What this game master has put into the world for every player, not for one playe
 - place: add a change by hand. It stays until removed. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 - remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.
 - sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.
+- gcw_status: who holds a war region now, read from the game's own score: region=<category> for one, or planet=<name> for every war region of it. It changes nothing. Each says the Imperial and the Rebel share and the points in all; a region with under one point in all is held by no side (the game's own reads would call that 50). Needs the game's bridge 9.
 An arc's phase can list world changes (draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.
 onMap {name, category} lists a character's or an object's place on the planetary map of every player on that planet while the change is in the game: a camp players should be able to find. The game does not save it: it is added after the change is placed, put back after a restart, and taken off when the change is removed.
 A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.
@@ -833,12 +834,14 @@ weather sets a planet's weather (clear, mild, heavy, severe) for every player th
 lair places the game's own hunting ground: a lair of a type from the game's datatables/npc_lair/ (lair) whose creatures spawn at level, come back when killed, and count for a quest's kill task of their creature or social group. Players can destroy its den, and it ends by itself after many respawns or when nobody visits it for hours: then it is not placed again until the planet starts again. It is placed where a player can stand, away from players' structures and outside towns (one in a mission city or on a battlefield destroys itself at once, and is said to); a phase that ends takes it out with its creatures. Needs the game's bridge 5.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
 Names are checked against the game before anything is sent (place: the creature (a cast entry's too) or the object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
-Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop.
+Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, why a change is not in the game, and who holds a war region now (gcw_status). For one player's encounter use scene; for something one player should find, prop.
 Examples:
 - "What have we changed in the world?" → {"action":"list"}
 - "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her." → {"action":"place","kind":"npc","cast":"vess-tarkin-k3f9","planet":"naboo","x":-4895,"z":4106,"yaw":180,"listens":true}
 - "Raiders on the road north of Anchorhead, six of them, until I say otherwise." → {"action":"place","kind":"npc","mobile":"tusken_raider","name":"a sand raider","count":6,"radius":25,"wander":true,"attackable":true,"respawn":600,"planet":"tatooine","x":60,"z":-5100}
 - "A tent beside them, and put the camp on everyone's map." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104,"onMap":{"name":"The raiders' camp","category":"camp"}}
+- "Who holds Bestine's war region now?" → {"action":"gcw_status","region":"gcw_region_tatooine_9"}
+- "How does the war stand on Tatooine?" → {"action":"gcw_status","planet":"tatooine"}
 - "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000}
 - "A sandstorm over Tatooine for the raid." → {"action":"place","kind":"weather","planet":"tatooine","weather":"severe"}
 - "A bantha herd to hunt north of the raiders' camp." → {"action":"place","kind":"lair","lair":"bantha_herd","level":12,"planet":"tatooine","x":80,"z":-4700}
@@ -847,7 +850,7 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `list` / `place` / `remove` / `sync` |  | Default list. |
+| `action` | `list` / `place` / `remove` / `sync` / `gcw_status` |  | Default list. |
 | `change` | string |  | remove: the change's id. |
 | `arc` | string |  | list: only this arc's changes. |
 | `all` | boolean |  | list: include what was taken out again. |
@@ -871,7 +874,7 @@ Examples:
 | `about` | string |  | npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It also knows what any ordinary person of the galaxy knows (the approved setting and themes for its planet), its planet's news and how the arcs there ended; of anything else on this server it says it does not know. Example: "The harbour master. Gruff, fair. The pads close at dusk. A freighter from Corellia is two days late." |
 | `mood` | string |  | npc: an animation mood, such as npc_sitting_chair (catalog kind=mood). |
 | `template` | string |  | object: a server object template under object/static/ or object/tangible/ (catalog kind=prop) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read). |
-| `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
+| `region` | string |  | A war score category, such as gcw_region_tatooine_9. For gcw: the region pushed; or give planet, x and z for the war region at that point. For gcw_status: the one region read; or give planet alone for all of its regions. |
 | `side` | `imperial` / `rebel` |  | gcw: who gains. |
 | `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
 | `weather` | `clear` / `mild` / `heavy` / `severe` |  | weather: the planet's weather while the change stands. Players see it within about 30 seconds; how each looks depends on the planet. |
@@ -1124,23 +1127,30 @@ Show one online character text you wrote. how:
 - box: a pop-up window with an OK button, with an optional title (up to 1000).
 - comm: a comm call that shows a speaker's portrait for some seconds (up to 500); portrait = a server object template of the speaker.
 - mail: an in-game mail they keep, from a sender name you give (up to 1000).
-Text goes through the game's text filter. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+- timer: the game's countdown bar, for a step with a time limit: a prompt (up to 200 characters, one line) and the seconds left, counting down by itself. The bar has no title, and its number is plain seconds (an hour reads 3600): say in the prompt what it counts, e.g. "The shuttle lifts off in". seconds is the bar's whole time (1 to 3600), elapsed the seconds already gone. A player has one bar: a new one replaces the open one. The game closes it at zero. It is NOT shown again after a logout or a restart: at their next login show it again with elapsed worked out from your deadline, and send nothing once the deadline has passed. The answer gives the bar's page id.
+- timer_close: take the bar away before its end (the step is done, or abandoned): page closes only that bar, without page whatever bar they have open.
+Text goes through the game's text filter. Journalled. timer and timer_close need the game's bridge 9. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Names are checked against the game before anything is sent (comm: the portrait's object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
-Use when: To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use tell.
+Use when: To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, a mail they keep, or the countdown bar of a step with a time limit. For a plain message from you as game master, use tell.
 Examples:
 - "Narrate the end of the fight to kira." → {"player":"kira","how":"message","text":"The last thug drops his blade and bolts into the dunes. The alley is quiet again."}
 - "Send kira a mail from the informant." → {"player":"kira","how":"mail","from":"Vess Tarkin","title":"What I could not say","text":"They were listening. Meet me at the old well outside Anchorhead after dark."}
 - "A comm call from an Imperial officer." → {"player":"kira","how":"comm","text":"Citizen. You were seen in the alley. Report to the garrison.","portrait":"object/mobile/dressed_imperial_officer_m.iff"}
+- "Kira has fifteen minutes to reach the shuttle: show her the clock." → {"player":"kira","how":"timer","text":"The shuttle lifts off in","seconds":900}
+- "Kira logged in again five minutes into the fifteen: show the rest of it." → {"player":"kira","how":"timer","text":"The shuttle lifts off in","seconds":900,"elapsed":300}
+- "She made the shuttle: take the clock away." → {"player":"kira","how":"timer_close","page":412}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `how` | `message` / `box` / `comm` / `mail` | yes |  |
-| `text` | string | yes | What the player reads. |
+| `how` | `message` / `box` / `comm` / `mail` / `timer` / `timer_close` | yes |  |
+| `text` | string |  | message, box, comm, mail: what the player reads. timer: the bar's prompt, one line, what the seconds count. |
 | `title` | string |  | box: the window title. mail: the subject. Up to 60 characters. |
 | `portrait` | string |  | comm: server object template of the speaker, e.g. object/mobile/dressed_commoner_tatooine_rodian_male_01.iff (catalog kind=template, query dressed_). |
-| `seconds` | integer |  | comm: how long the call stays up. Default 12. |
+| `seconds` | integer |  | comm: how long the call stays up, 3 to 60. Default 12. timer: the bar's whole time, 1 to 3600, e.g. 900. |
+| `elapsed` | integer |  | timer: the seconds of it already gone, below seconds, e.g. 300 when showing a 900 s bar again five minutes in. Default 0. |
+| `page` | integer |  | timer_close: the bar's page id, as timer answered it. Leave it out to close whatever bar is open. |
 | `from` | string |  | mail: the sender name shown. Default Holocron. |
 
 ## chronicle

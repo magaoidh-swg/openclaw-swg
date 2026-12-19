@@ -336,11 +336,14 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   narrate: {
-    when: "To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use tell.",
+    when: "To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, a mail they keep, or the countdown bar of a step with a time limit. For a plain message from you as game master, use tell.",
     examples: [
       { ask: "Narrate the end of the fight to kira.", args: { player: "kira", how: "message", text: "The last thug drops his blade and bolts into the dunes. The alley is quiet again." } },
       { ask: "Send kira a mail from the informant.", args: { player: "kira", how: "mail", from: "Vess Tarkin", title: "What I could not say", text: "They were listening. Meet me at the old well outside Anchorhead after dark." } },
       { ask: "A comm call from an Imperial officer.", args: { player: "kira", how: "comm", text: "Citizen. You were seen in the alley. Report to the garrison.", portrait: "object/mobile/dressed_imperial_officer_m.iff" } },
+      { ask: "Kira has fifteen minutes to reach the shuttle: show her the clock.", args: { player: "kira", how: "timer", text: "The shuttle lifts off in", seconds: 900 } },
+      { ask: "Kira logged in again five minutes into the fifteen: show the rest of it.", args: { player: "kira", how: "timer", text: "The shuttle lifts off in", seconds: 900, elapsed: 300 } },
+      { ask: "She made the shuttle: take the clock away.", args: { player: "kira", how: "timer_close", page: 412 } },
     ],
   },
   arc: {
@@ -374,7 +377,7 @@ export const TOOL_DOCS: ToolDocs = {
     examples: [{ ask: "Stop everything, now. (From an agent it is parked for a person; a person stops at once on the Now page.)", args: { text: "a scene went wrong in Mos Eisley" } }],
   },
   world: {
-    when: "When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop.",
+    when: "When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, why a change is not in the game, and who holds a war region now (gcw_status). For one player's encounter use scene; for something one player should find, prop.",
     examples: [
       { ask: "What have we changed in the world?", args: { action: "list" } },
       {
@@ -386,6 +389,8 @@ export const TOOL_DOCS: ToolDocs = {
         args: { action: "place", kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, respawn: 600, planet: "tatooine", x: 60, z: -5100 },
       },
       { ask: "A tent beside them, and put the camp on everyone's map.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104, onMap: { name: "The raiders' camp", category: "camp" } } },
+      { ask: "Who holds Bestine's war region now?", args: { action: "gcw_status", region: "gcw_region_tatooine_9" } },
+      { ask: "How does the war stand on Tatooine?", args: { action: "gcw_status", planet: "tatooine" } },
       { ask: "Make Bestine lean Rebel.", args: { action: "place", kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 } },
       { ask: "A sandstorm over Tatooine for the raid.", args: { action: "place", kind: "weather", planet: "tatooine", weather: "severe" } },
       { ask: "A bantha herd to hunt north of the raiders' camp.", args: { action: "place", kind: "lair", lair: "bantha_herd", level: 12, planet: "tatooine", x: 80, z: -4700 } },

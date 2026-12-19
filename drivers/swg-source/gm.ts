@@ -81,6 +81,9 @@ import {
   REACT_THEN,
   NARRATE_HOW,
   NARRATE_MAX,
+  TIMER_PAGE,
+  TIMER_SECONDS_MAX,
+  GCW_CATEGORY,
   OBJECT_ID,
   SKILL_PREFIX,
   SPAWN_MAX,
@@ -120,6 +123,8 @@ import type { GameEvent, Gift } from "../../packages/core/store.js";
 import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, missingAnswer, missingVerb } from "./hello.js";
+import { closeSentence, readClose, readTimer, timerSentence } from "./countdown.js";
+import { readWarScore, warScoreText } from "./warscore.js";
 import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
@@ -422,7 +427,7 @@ export const NEWS_RESEND_MS = 5 * 60 * 1000;
 export const NEWS_TTL_S = 900;
 
 /** Why this game's NewsNet terminals are not sent the news (bridge 9: an edition that ends by itself), or undefined when they are. */
-export const noNewsTerminals = (bridge: BridgeInfo): string | undefined => (!hasVerb(bridge, "news") ? missingVerb("news", bridge) : !answers(bridge, "newsEnds") ? missingAnswer("newsEnds", bridge) : undefined);
+export const noNewsTerminals = (bridge: BridgeInfo): string | undefined => (!hasVerb(bridge, "news") ? missingVerb("news", bridge) : !answers(bridge, "newsEnds") ? missingAnswer("this", "newsEnds", bridge) : undefined);
 
 /** A wait that ended at its deadline. */
 const LATE = Symbol("late");
@@ -615,6 +620,25 @@ export function createGm(d: GmDeps) {
     if (!d.bridgeAt) throw new Refusal("this server cannot send a call to one planet's game server");
     return d.bridgeAt(planet, "world", params, signal);
   };
+
+  /**
+   * world action=gcw_status: who holds a war region, or every region of a planet, read from the game's own score (issue
+   * #499; bridge 9). It changes nothing and goes to any game server.
+   */
+  async function warStatus(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const hasRegion = p.region !== undefined && p.region !== null && p.region !== "";
+    const hasPlanet = p.planet !== undefined && p.planet !== null && p.planet !== "";
+    if (hasRegion === hasPlanet) throw new Refusal("gcw_status takes region (one war region, such as gcw_region_tatooine_9) or planet (every war region of it), one of the two");
+    const params: Record<string, string> = { action: "gcw_status" };
+    if (hasRegion) params.region = nameArg(p.region, GCW_CATEGORY, "region: a war score category, such as gcw_region_tatooine_9");
+    else params.scene = nameArg(p.planet, /^[a-z0-9_]{1,40}$/, "planet: a planet's name, such as tatooine");
+    await verbs.needAnswer("world action=gcw_status", "gcwStatus", signal);
+    const reply = await d.bridge("world", params, signal);
+    if (!reply.ok) throw new Refusal(`the game refused the war score read: ${reply.text || "no reason given"}`, 4);
+    const score = readWarScore(reply.text);
+    if (!score) throw new Refusal(`the game answered the war score read in words this server does not know, so nothing is said of who holds it: ${reply.text || "(nothing)"}`, 4);
+    return warScoreText(score);
+  }
 
   /** Put one change into the game, and remember what the game made for it. */
   async function putIn(store: Store, c: WorldChange, spec: WorldSpec, boot: string, signal?: AbortSignal): Promise<string> {
@@ -1301,6 +1325,8 @@ export function createGm(d: GmDeps) {
     params: Record<string, string | number | undefined>,
     entry: Omit<JournalEntry, "t" | "id">,
     signal?: AbortSignal,
+    /** What the result means, in a sentence, for a verb whose answers are read (the countdown bar). */
+    meaning?: (ev: AgentEvent) => string,
   ): Promise<string> {
     const reply = await d.bridge(method, params, signal);
     accepted(method, reply);
@@ -1309,6 +1335,7 @@ export function createGm(d: GmDeps) {
     applyResult(e, ev);
     const lines = [`${method} ${reply.id} accepted: ${entry.detail}`];
     if (ev) lines.push(`result: ${formatEvent(ev)}`);
+    if (ev && meaning) lines.push(meaning(ev));
     else {
       lines.push(
         `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (events types=result, journal).` +
@@ -1331,6 +1358,26 @@ export function createGm(d: GmDeps) {
     }
     if (ev.ok === false) throw new Refusal(ev.detail || `${method} failed`, 4);
     return ev.detail ?? "";
+  }
+
+  /**
+   * narrate how=timer and how=timer_close: the game's countdown bar (issue #396; bridge 9). One bar a player: the game
+   * closes the open one before it opens another, and closes a bar at zero itself. Nothing is kept here: the bar is not
+   * shown again after a logout, and the caller shows it again with elapsed.
+   */
+  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    if (how === "timer_close") {
+      const page = p.page === undefined || p.page === null || p.page === "" ? undefined : nameArg(typeof p.page === "number" ? String(p.page) : p.page, TIMER_PAGE, "page: the page id narrate how=timer answered (a whole number), or leave it out to close whatever bar is open");
+      await verbs.need("timer_close", signal);
+      return asyncVerb("timer_close", { player, page }, { tool: "narrate", player, detail: `countdown bar closed for ${player}${page ? ` (page ${page})` : ""}`, undoable: false }, signal, (ev) => closeSentence(readClose(ev.ok !== false, ev.detail ?? ""), player));
+    }
+    if (p.title !== undefined && p.title !== null && p.title !== "") throw new Refusal("title: the countdown bar has no title; say in text what the seconds count");
+    const text = oneLine(p.text, "text (the bar's prompt)", NARRATE_MAX.timer);
+    const seconds = wholeIn(p.seconds, "seconds (the bar's whole time)", 1, TIMER_SECONDS_MAX);
+    const elapsed = wholeIn(p.elapsed, "elapsed (the seconds already gone)", 0, seconds - 1, 0);
+    await verbs.needAnswer("narrate how=timer", "narrateTimer", signal);
+    const detail = `countdown bar for ${player}, ${seconds} s${elapsed ? ` (${elapsed} s already gone)` : ""}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`;
+    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => timerSentence(readTimer(ev.ok !== false, ev.detail ?? ""), player));
   }
 
   interface EvalRun {
@@ -3432,6 +3479,7 @@ export function createGm(d: GmDeps) {
     async world(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const store = await stories();
       const action = oneOf(p.action ?? "list", WORLD_ACTIONS, "action");
+      if (action === "gcw_status") return warStatus(p, signal);
       if (action === "sync") {
         const did = await api.syncWorld(signal);
         return did.length ? did.join("\n") : "nothing to do: the game holds what the store says it should";
@@ -3736,6 +3784,7 @@ export function createGm(d: GmDeps) {
     async narrate(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const how = oneOf(p.how, NARRATE_HOW, "how");
+      if (how === "timer" || how === "timer_close") return countdown(player, how, p, signal);
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > NARRATE_MAX[how]) {
         throw new Refusal(`text: 1 to ${NARRATE_MAX[how]} characters for how=${how}`);
       }
