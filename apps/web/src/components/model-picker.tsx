@@ -73,12 +73,13 @@ export function useModelFields(start: ModelChoice): ModelFieldsState {
 /** The three fields. `id`: unique on the page; `label`: what they choose a model for, for a screen reader. */
 export function ModelFields({ id, label, f, providers }: { id: string; label: string; f: ModelFieldsState; providers: ProviderSetting[] }) {
   const efforts = providers.find((p) => p.id === f.provider)?.efforts ?? ["default"];
+  // The page area, not the window: with the Writer's panel open the three fields stack (#586).
   return (
-    <div className="grid gap-3 md:grid-cols-3">
-      <div className="flex flex-col gap-1.5">
+    <div className="grid min-w-0 gap-3 @min-[49rem]/main:grid-cols-3">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Label>Provider</Label>
         <Select value={f.provider} onValueChange={(v) => f.setProvider(v as ProviderId)}>
-          <SelectTrigger aria-label={`${label} provider`}>
+          <SelectTrigger className="w-full min-w-0" aria-label={`${label} provider`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -90,11 +91,11 @@ export function ModelFields({ id, label, f, providers }: { id: string; label: st
           </SelectContent>
         </Select>
       </div>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Label htmlFor={`model-${id}`}>Model</Label>
         {f.models.length ? (
           <Select value={f.models.includes(f.model) ? f.model : ""} onValueChange={f.setModel}>
-            <SelectTrigger id={`model-${id}`} aria-label={`${label} model`}>
+            <SelectTrigger id={`model-${id}`} className="w-full min-w-0" aria-label={`${label} model`}>
               <SelectValue placeholder={f.model || "Choose a model"} />
             </SelectTrigger>
             <SelectContent>
@@ -106,14 +107,14 @@ export function ModelFields({ id, label, f, providers }: { id: string; label: st
             </SelectContent>
           </Select>
         ) : (
-          <Input id={`model-${id}`} aria-label={`${label} model`} placeholder="The model's id" value={f.model} onChange={(e) => f.setModel(e.target.value)} />
+          <Input id={`model-${id}`} className="min-w-0" aria-label={`${label} model`} placeholder="The model's id" value={f.model} onChange={(e) => f.setModel(e.target.value)} />
         )}
         {f.problem ? <span className="text-xs text-muted-foreground">Its models could not be listed: {f.problem}</span> : null}
       </div>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Label>Effort</Label>
         <Select value={efforts.includes(f.effort) ? f.effort : "default"} onValueChange={(v) => f.setEffort(v as Effort)}>
-          <SelectTrigger aria-label={`${label} effort`}>
+          <SelectTrigger className="w-full min-w-0" aria-label={`${label} effort`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

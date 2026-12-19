@@ -471,7 +471,10 @@ There is one assistant-ui runtime in the application, in `WriterProvider`
   window by the menu **and by the window's scrollbar** (15 to 17 pixels on Windows, none on a phone or a Mac),
   and a container is measured without it, so a class at exactly 51rem would stack the Rules page's four cards
   on a 1280 pixel window that showed them in a row. Nothing moves while the panel is closed. `sm:` and `md:` stay: under
-  1280 pixels the panel lies over the page. A dialog, a sheet and a popover are drawn outside `<main>`: inside
+  1280 pixels the panel lies over the page. A row of three fields that used `md:grid-cols-3` (a job's or an
+  agent's provider, model and effort; an arc's three dates) is the exception: at 1280 pixels with the panel
+  open, `md:` still holds and the provider select ran into the model field, so those rows follow the page
+  area too (`@min-[49rem]/main:grid-cols-3`, #586). A dialog, a sheet and a popover are drawn outside `<main>`: inside
   them a container class of `main` never applies, so keep the window's classes there.
 - **The composer takes the keyboard when a turn starts** (assistant-ui's `unstable_focusOnRunStart`, on by
   default). In the panel a turn also starts outside the thread, from a form's box or **Suggest**, and the

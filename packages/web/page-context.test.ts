@@ -88,8 +88,9 @@ describe("the registry of pages", () => {
     expect(PAGES["/roadmap"]?.tools).toBeUndefined();
     for (const route of ["/tickets/:id", "/roadmap/:id", "/agents", "/tells", "/rules", "/settings"]) {
       expect(PAGES[route]?.tools, route).toEqual([FILL]);
-      expect(Object.keys(PAGES[route]?.forms ?? {}).length, route).toBe(1);
+      expect(Object.keys(PAGES[route]?.forms ?? {}).length, route).toBe(route === "/agents" ? 2 : 1);
     }
+    expect(PAGES["/agents"]?.forms?.agents).toMatch(/never a model on the person's own machine/);
   });
 
   it("offers the moves on every page except the Writers' room, the filter where a list is told, and only what the registry says (#481)", () => {

@@ -13,7 +13,7 @@ types into the list's filter, "open a new <kind>" opens that form and then fills
 Rules page proposes it, "note: <words>" on a ticket's page writes the note, "greeting: <words>" on a name's form
 writes its greeting, "open it to everyone" there proposes a wider name with no daily cap, and on Settings "a
 better model for answering" proposes one for the job (with "a local model for answering" it tries Ollama first and is
-refused). Words in the request
+refused), and on Agents "a better model for support" proposes one for that agent's own model. Words in the request
 choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
@@ -278,6 +278,16 @@ def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], t
         if tries[-1].get("status") == "error" and len(tries) == 1:
             return ("fill_form", hosted)
         return "I proposed Claude Sonnet 5.5 at low effort for answering players: press Use, then Save."
+    if "model for support" in lower and "fill_form" in tools:
+        # Agents (#586): the same one proposal as a job, for Support's own model
+        tries = [result for result, name in zip(results, done, strict=True) if name == "fill_form"]
+        hosted = {"support_provider": "anthropic", "support_model": "claude-haiku-5-5", "support_effort": "low"}
+        if not tries:
+            local = "local model" in lower
+            return ("fill_form", {"support_provider": "ollama", "support_model": "qwen3:14b"} if local else hosted)
+        if tries[-1].get("status") == "error" and len(tries) == 1:
+            return ("fill_form", hosted)
+        return "I proposed Claude Haiku 5.5 at low effort for Support: press Use, then Save."
     wants = next((kind for kind in KINDS if f"open a new {kind}" in lower), None)
     if wants and "open_page" in tools and "open_page" not in done:
         return ("open_page", {"page": "/lore/new", "kind": wants})

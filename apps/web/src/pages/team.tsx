@@ -10,7 +10,8 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Autonomy, Marks, Part, Policy } from "@/components/agent-parts";
 import { DataList, type ListSort } from "@/components/data-table";
-import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
+import { EFFORT_LABEL, ModelFields, useModelFieldsOf, type ModelChoice } from "@/components/model-picker";
+import { PageFormLines, usePageForm, type PageFormWriter } from "@/components/page-form";
 import { Empty, Expand, Loading, Page } from "@/components/rows";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,7 @@ import { agentToolsLink, toolsCount } from "@/lib/agent-tools";
 import { accessWords, forwardedLine, FORWARDING_UNKNOWN, nameAnswersWords, nameFindText, nameOnWords, waitingNamesText } from "@/lib/names";
 import type { RulesView } from "@/lib/rules";
 import type { TableFilter } from "@/lib/table";
+import { JOB_PARTS, jobField, agentsOf } from "@/lib/plain-forms";
 import { AGENTS_PAGE, EXTERNAL_PAGE, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentGroup, type AgentModel } from "@/lib/team";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
@@ -62,6 +64,14 @@ interface Shared {
   reload: () => void;
   setModes: (m: ModeList) => void;
   setSettings: (s: StudioSettings) => void;
+  /** Unsaved model of each agent, as Settings holds each job's (#586). */
+  drafts: Record<string, ModelChoice>;
+  setDrafts: (next: (d: Record<string, ModelChoice>) => Record<string, ModelChoice>) => void;
+  /** The page's form of every agent's model, and what the Writer did in it. */
+  form?: ReturnType<typeof agentsOf>["form"];
+  writer?: PageFormWriter;
+  /** A name's form is open: the page lends that, and not the agents' models. */
+  nameForm: (open: boolean) => void;
 }
 
 const LINK = "underline underline-offset-4 hover:text-foreground";
@@ -83,15 +93,22 @@ const modelLine = (m: { provider: string; model: string; effort: string }, share
 /** The agent's own model and effort, or the job's it follows, with the recommended one and a try. */
 function ModelPart({ role, title, model, shared }: { role: string; title: string; model: AgentModel; shared: Shared }) {
   const providers = shared.settings?.providers ?? [];
-  const f = useModelFields({ provider: model.provider as never, model: model.model, effort: model.effort as never });
+  const saved: ModelChoice = { provider: model.provider as never, model: model.model, effort: model.effort as never };
+  const draft = shared.drafts[role] ?? saved;
+  const f = useModelFieldsOf(draft, (next) => shared.setDrafts((d) => ({ ...d, [role]: next })));
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [tried, setTried] = useState<{ ok: boolean; seconds: number; text: string }>();
   const changed = !model.own || f.provider !== model.provider || f.model !== model.model || f.effort !== model.effort;
+  // a proposal the person used fills the fields: the editor opens so they can read them and save
+  useEffect(() => {
+    if (shared.drafts[role]) setOpen(true);
+  }, [role, shared.drafts]);
   const act = async (work: () => Promise<StudioSettings>, done: string) => {
     setBusy(true);
     try {
       shared.setSettings(await work());
+      shared.setDrafts(({ [role]: _, ...rest }) => rest);
       setTried(undefined);
       setOpen(false);
       toast.success(done);
@@ -126,6 +143,7 @@ function ModelPart({ role, title, model, shared }: { role: string; title: string
           </Button>
         </div>
       ) : null}
+      {shared.form && shared.writer ? <PageFormLines form={shared.form} writer={shared.writer} only={[role]} /> : null}
       {open ? (
         <div className="flex flex-col gap-3 rounded-md border p-3">
           <ModelFields id={`agent-${role}`} label={`${title}'s`} f={f} providers={providers} />
@@ -133,7 +151,15 @@ function ModelPart({ role, title, model, shared }: { role: string; title: string
             <Button size="sm" disabled={busy || !f.model.trim() || !changed} onClick={() => void act(() => studio.saveAgentModel(role, { provider: f.provider, model: f.model.trim(), effort: f.effort }), `${title} runs on ${f.model.trim()} from its next turn.`)}>
               Save
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                shared.setDrafts(({ [role]: _, ...rest }) => rest);
+                setOpen(false);
+              }}
+            >
               Cancel
             </Button>
           </div>
@@ -415,7 +441,7 @@ const NAME_SORTS: ListSort<TellName>[] = [
 ];
 
 /** The names of one agent as the shared list inside its tab (#489): cards, a text filter, selects, a sort, pages. */
-function NameCards({ names, list, agent, answer, empty, onChanged }: { names: TellName[]; list: NameList; agent?: string; answer?: AgentModel; empty: ReactNode; onChanged: () => void }) {
+function NameCards({ names, list, agent, answer, empty, onChanged, onOpenChange }: { names: TellName[]; list: NameList; agent?: string; answer?: AgentModel; empty: ReactNode; onChanged: () => void; onOpenChange?: (open: boolean) => void }) {
   const { hash } = useLocation();
   const linked = /^#name-(.+)$/i.exec(hash.startsWith("#") ? hash : `#${hash}`)?.[1];
   const show = linked ? names.find((n) => n.name.toLowerCase() === linked.toLowerCase()) : undefined;
@@ -435,7 +461,7 @@ function NameCards({ names, list, agent, answer, empty, onChanged }: { names: Te
       {(page) => (
         <ul className="flex flex-col divide-y rounded-lg border">
           {page.map((n) => (
-            <NameRow key={n.name} name={n} list={list} {...(agent ? { agent } : {})} {...(answer ? { answer } : {})} onChanged={onChanged} />
+            <NameRow key={n.name} name={n} list={list} {...(agent ? { agent } : {})} {...(answer ? { answer } : {})} onChanged={onChanged} {...(onOpenChange ? { onOpenChange } : {})} />
           ))}
         </ul>
       )}
@@ -463,6 +489,7 @@ function Names({ role, title, mode, model, shared }: { role: string; title: stri
           </>
         }
         onChanged={shared.reload}
+        onOpenChange={shared.nameForm}
       />
       {list.actions ? (
         adding ? (
@@ -472,6 +499,7 @@ function Names({ role, title, mode, model, shared }: { role: string; title: stri
               list={list}
               agent={role}
               {...(model ? { answer: model } : {})}
+              onOpenChange={shared.nameForm}
               onSaved={() => {
                 setAdding(false);
                 shared.reload();
@@ -560,7 +588,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
         </Group>
       ) : names.length && shared.names ? (
         <Group title="Names kept from before">
-          <NameCards names={names} list={shared.names as NameList} empty="No name kept from before." onChanged={shared.reload} />
+          <NameCards names={names} list={shared.names as NameList} empty="No name kept from before." onChanged={shared.reload} onOpenChange={shared.nameForm} />
         </Group>
       ) : null}
       <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-2">
@@ -790,6 +818,32 @@ export function AgentsPage({ group = "in-game" }: { group?: AgentGroup }) {
   useEffect(() => {
     studio.settings().then(setSettings, (e: unknown) => setStudioProblem(e instanceof Error ? e.message : String(e)));
   }, []);
+  // What is chosen for each agent's model and not saved yet: what a person picked, or a proposal of the Writer's they used.
+  const [drafts, setDrafts] = useState<Record<string, ModelChoice>>({});
+  const [nameForms, setNameForms] = useState(0);
+  const nameForm = (open: boolean) => setNameForms((n) => Math.max(0, n + (open ? 1 : -1)));
+  const models = settings?.agents ?? [];
+  const savedOf = (a: AgentModel): ModelChoice => ({ provider: a.provider as ModelChoice["provider"], model: a.model, effort: a.effort as ModelChoice["effort"] });
+  const draftOf = (a: AgentModel): ModelChoice => drafts[a.role] ?? savedOf(a);
+  // The page's form of every in-game agent's model (#586): one proposal per agent. While a name's form is open the
+  // page lends that instead (a page lends the Writer one form at a time). External agents have no model of their own.
+  const { form, saved } = agentsOf(settings);
+  const values = Object.fromEntries(models.flatMap((a) => JOB_PARTS.map((part) => [jobField(a.role, part), draftOf(a)[part]])));
+  const writer = usePageForm(form, values, () => undefined, {
+    saved,
+    fresh: async () => {
+      const read = await studio.settings();
+      setSettings(read);
+      return agentsOf(read);
+    },
+    use: (taken) => {
+      for (const a of models) {
+        const mine = JOB_PARTS.filter((part) => taken[jobField(a.role, part)] !== undefined);
+        if (mine.length) setDrafts((d) => ({ ...d, [a.role]: { ...draftOf(a), ...Object.fromEntries(mine.map((part) => [part, taken[jobField(a.role, part)]])) } as ModelChoice }));
+      }
+    },
+    on: group === "in-game" && models.length > 0 && nameForms === 0,
+  });
   // what a save answered is shown at once, until the next load replaces it
   const [savedModes, setSavedModes] = useState<ModeList>();
   useEffect(() => setSavedModes(undefined), [modes.data]);
@@ -841,6 +895,10 @@ export function AgentsPage({ group = "in-game" }: { group?: AgentGroup }) {
             reload,
             setModes: setSavedModes,
             setSettings,
+            drafts,
+            setDrafts,
+            ...(group === "in-game" && models.length ? { form, writer } : {}),
+            nameForm,
           };
           const waiting = names.data ? waitingNamesText(names.data.names) : undefined;
           const roles = team.map((a) => a.defined as string);
