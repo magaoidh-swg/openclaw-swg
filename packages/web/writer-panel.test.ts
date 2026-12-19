@@ -3,7 +3,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ChatChoice, JobLike, ProviderLike } from "../../apps/web/src/lib/chat-choice.ts";
-import { DOCKED_FROM, askLine, atForm, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf } from "../../apps/web/src/lib/writer-panel.ts";
+import { DOCKED_FROM, askLine, atForm, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, writerOwner } from "../../apps/web/src/lib/writer-panel.ts";
+
+it("reuses a Writer owner after reload and gives a fresh tab its own owner", () => {
+  const tab = () => {
+    const saved = new Map<string, string>();
+    return { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value); } };
+  };
+  const first = tab();
+  const owner = writerOwner(() => first);
+  expect(owner).toMatch(/^[0-9a-f]{32}$/);
+  expect(writerOwner(() => first)).toBe(owner);
+  expect(writerOwner(tab)).not.toBe(owner);
+  expect(writerOwner(() => { throw new Error("Storage blocked"); })).toMatch(/^[0-9a-f]{32}$/);
+});
 
 const provider = (id: string): ProviderLike => ({ id, label: id, needs_key: true, needs_url: false, has_key: true, base_url: null, default_url: null, efforts: ["default", "low", "high"], thinking: id === "anthropic" });
 const PROVIDERS = [provider("anthropic"), provider("openai")];
@@ -34,7 +47,7 @@ describe("what a browser keeps of the panel", () => {
 });
 
 describe("where the panel is shown", () => {
-  it("is every page but the Studio's, which holds the same conversation at full width", () => {
+  it("is on every page except the Writers' room, which holds the same conversation at full width", () => {
     for (const path of ["/", "/lore", "/lore/new", "/lore/abc", "/news", "/settings", "/authors", "/activity"]) expect(panelOn(path), path).toBe(true);
     for (const path of ["/author", "/author/", `/author/${ID}`]) expect(panelOn(path), path).toBe(false);
   });

@@ -31,12 +31,14 @@ source for how Strands is used, and this skill does not repeat it.
   `offered` in `forms.py`), and on such a turn the Writer does not hold `draft`. The agent still never saves and
   never approves. A page that changes in the middle of a turn brings its own tools: `FormTurn.moved` swaps them into
   the agent's registry (`PageTools.swap`) and tells the Writer what the page is from `pages.json`.
-- **Only the Writers' room's turn saves** (#481). `tools_for(..., saves=...)` in `forms.py` gives the role's tools as
-  they are only to a turn whose request names a route of `DRAFTS_ON` in `page.py` (`/author`,
-  `/author/:conversation`). Every other turn (the panel on any page, a form's turn, a request with no page) holds
+- **The explicit write action saves** (#576). An authenticated request to `/studio/write` is the
+  action sent by the composer in the Writers' room and grants the author role's tools. A reported route gives the model
+  context. Every read turn at `/studio/chat` holds
   only `LOOKING`: tools whose handler is a pure read, and of `story`, `news`, `arc` and `resources` only the actions that are (each handler read: `story brief`, `approval`, `arc list`/`read` and `resources refresh`/`richest` write, so they are not there) (`Looking`
   refuses another action before it reaches the service). A tool the role gains is withheld from those turns until it
   is listed there as one that looks; a tool that writes is never listed.
+- **A conversation has one active turn.** The browser runtime supplies its owner ID. A different
+  owner gets a conflict while a turn is active. Only that turn's owner can send its page tool answer.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
   and file tools). The authoring chat gives it its stored conversation as messages. The runner's
   turns keep theirs with Strands' own `SnapshotSessionManager` over `ServiceStorage` and summarise
@@ -157,14 +159,19 @@ eight of `apps/web/src/lib/arc-tools.ts`, on a story's form `set_story` of `apps
 are not the game master's: assistant-ui runs
 them in the page, on the form's state. The names are each page's in `pages.json` (`toolsOf` in
 `apps/web/src/lib/page-context.ts`), and `test_the_page_tools_of_a_request` holds that no page offers one that
-saves, approves, starts or publishes. A plain form of another page (a ticket's answer, a name, the Rules) has one
-tool, `fill_form` (`apps/web/src/lib/page-form.ts`), and proposes what loosens the server.
+saves, approves, starts or publishes. A plain form of another page (a ticket's answer, a name, the Rules, Settings) has one
+tool, `fill_form` (`apps/web/src/lib/page-form.ts`), and proposes what loosens the server or changes what it pays
+(a job's model). A page of several parts lends them as one form (Settings: `settingsForm` in `plain-forms.ts`).
+Fields that mean nothing apart (a job's provider, model and effort) are one proposal (`groups`), checked again at
+Use and dropped when an edit or a save makes it stale. A route declares the forms it holds (`forms`, `holds`), and
+the Studio refuses a form of another kind from it.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
 Studio's side, a headless browser on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
-  `type: "frontend"` with an `execute`), and the Writer's provider
+  `type: "frontend"` with an `execute`). The Studio service uses the names from that payload and resolves
+  their descriptions and schemas from its generated registry. The Writer's provider
   (`apps/web/src/components/writer-provider.tsx`; the body is `turnOf` in
   `apps/web/src/lib/writer-panel.ts`) adds `form: {kind, entry, fields}` and the `job`
   the form is for (`story`, `arc`, else `chat`) while a form is open. `kind` is a kind of lore entry, or `news` for a

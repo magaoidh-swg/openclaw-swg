@@ -316,6 +316,81 @@ function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Ru
   });
 }
 
+/** The story fields of draft, also used to define the Writer's set_story tool. */
+export const storyFormFields = () => ({
+  for: { type: "string", description: "A story: the first name of the character it is written for, when it is for one." },
+  by: { type: "string", description: "A story: whose name its quests carry in the journal (letters, 2 to 31 characters)." },
+  level: { type: "integer", minimum: 1, maximum: 90, description: "A story: the level it is written for, here beside quests. Its rewards are held to the reward table for it; with no level, to the table for level 1." },
+  quests: {
+    type: "array",
+    minItems: 1,
+    maxItems: 5,
+    description: "A story's quests, played one after the other.",
+    items: {
+      type: "object",
+      required: ["title", "text", "steps"],
+      additionalProperties: false,
+      properties: {
+        title: { type: "string", description: "The quest's name in the journal, up to 60 characters." },
+        text: { type: "string", description: "What the journal says the quest is, up to 500 characters." },
+        rewards: {
+          type: "array",
+          maxItems: 5,
+          description: "What completing the quest pays.",
+          items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string", description: REWARD_NAME }, count: { type: "integer", minimum: 1 } } },
+        },
+        choose: STORY_CHOOSE("the quest"),
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 10,
+          description: "The quest's steps, in order. Each is one objective in the journal.",
+          items: {
+            type: "object",
+            required: ["kind", "title", "text"],
+            additionalProperties: false,
+            properties: {
+              kind: { type: "string", enum: [...PLAN_STEP_KINDS] },
+              ...STEP_FIELDS,
+              question: { type: "string", description: "choice: what the window asks, up to 500 characters. The step's title is the window's title, and its text is what the journal says while the question is open." },
+              options: {
+                type: "array",
+                minItems: 2,
+                maxItems: 8,
+                description: "choice: the answers, 2 to 8. Each leads to its own steps (a branch), written into the journal as a quest of its own when the player picks it.",
+                items: {
+                  type: "object",
+                  required: ["label"],
+                  additionalProperties: false,
+                  properties: {
+                    label: { type: "string", description: "The line the player picks in the window, up to 80 characters." },
+                    title: { type: "string", description: "The branch's name in the journal, up to 60 characters. Default: the label." },
+                    text: { type: "string", description: "What the journal says the branch is, up to 500 characters. Default: a line that says what was chosen." },
+                    ends: { type: "boolean", description: "true: the story ends after this branch. Default false: it goes on with the next quest of the story." },
+                    steps: {
+                      type: "array",
+                      maxItems: 10,
+                      description: "The steps that follow this answer, in order: any kind but another choice. None: the story goes straight on (or ends, with ends=true).",
+                      items: { type: "object", required: ["kind", "title", "text"], additionalProperties: false, properties: { kind: { type: "string", enum: PLAN_STEP_KINDS.filter((k) => k !== "choice") }, ...STEP_FIELDS } },
+                    },
+                    rewards: {
+                      type: "array",
+                      maxItems: 5,
+                      description: "What finishing the branch pays. Only for a branch with steps.",
+                      items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } } },
+                    },
+                    choose: STORY_CHOOSE("the branch (only one with steps)"),
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const);
+
 export function createTools(settings: NgeSettings, docker: DockerClient, clock?: Clock, hooks?: { onServer?: (server: NgeServer) => void }): ToolDefinition[] {
   const server = createServer(settings, docker, clock);
   hooks?.onServer?.(server);
@@ -1174,77 +1249,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
               additionalProperties: true,
               properties: {
                 ...dataFields(),
-                for: { type: "string", description: "A story: the first name of the character it is written for, when it is for one." },
-                by: { type: "string", description: "A story: whose name its quests carry in the journal (letters, 2 to 31 characters)." },
-                level: { type: "integer", minimum: 1, maximum: 90, description: "A story: the level it is written for, here beside quests. Its rewards are held to the reward table for it; with no level, to the table for level 1." },
-                quests: {
-                  type: "array",
-                  minItems: 1,
-                  maxItems: 5,
-                  description: "A story's quests, played one after the other.",
-                  items: {
-                    type: "object",
-                    required: ["title", "text", "steps"],
-                    additionalProperties: false,
-                    properties: {
-                      title: { type: "string", description: "The quest's name in the journal, up to 60 characters." },
-                      text: { type: "string", description: "What the journal says the quest is, up to 500 characters." },
-                      rewards: {
-                        type: "array",
-                        maxItems: 5,
-                        description: "What completing the quest pays.",
-                        items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string", description: REWARD_NAME }, count: { type: "integer", minimum: 1 } } },
-                      },
-                      choose: STORY_CHOOSE("the quest"),
-                      steps: {
-                        type: "array",
-                        minItems: 1,
-                        maxItems: 10,
-                        description: "The quest's steps, in order. Each is one objective in the journal.",
-                        items: {
-                          type: "object",
-                          required: ["kind", "title", "text"],
-                          additionalProperties: false,
-                          properties: {
-                            kind: { type: "string", enum: [...PLAN_STEP_KINDS] },
-                            ...STEP_FIELDS,
-                            question: { type: "string", description: "choice: what the window asks, up to 500 characters. The step's title is the window's title, and its text is what the journal says while the question is open." },
-                            options: {
-                              type: "array",
-                              minItems: 2,
-                              maxItems: 8,
-                              description: "choice: the answers, 2 to 8. Each leads to its own steps (a branch), written into the journal as a quest of its own when the player picks it.",
-                              items: {
-                                type: "object",
-                                required: ["label"],
-                                additionalProperties: false,
-                                properties: {
-                                  label: { type: "string", description: "The line the player picks in the window, up to 80 characters." },
-                                  title: { type: "string", description: "The branch's name in the journal, up to 60 characters. Default: the label." },
-                                  text: { type: "string", description: "What the journal says the branch is, up to 500 characters. Default: a line that says what was chosen." },
-                                  ends: { type: "boolean", description: "true: the story ends after this branch. Default false: it goes on with the next quest of the story." },
-                                  steps: {
-                                    type: "array",
-                                    maxItems: 10,
-                                    description: "The steps that follow this answer, in order: any kind but another choice. None: the story goes straight on (or ends, with ends=true).",
-                                    items: { type: "object", required: ["kind", "title", "text"], additionalProperties: false, properties: { kind: { type: "string", enum: PLAN_STEP_KINDS.filter((k) => k !== "choice") }, ...STEP_FIELDS } },
-                                  },
-                                  rewards: {
-                                    type: "array",
-                                    maxItems: 5,
-                                    description: "What finishing the branch pays. Only for a branch with steps.",
-                                    items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } } },
-                                  },
-                                  choose: STORY_CHOOSE("the branch (only one with steps)"),
-                                },
-                              },
-                            },
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
+                ...storyFormFields(),
                 phases: {
                   type: "array",
                   description: "An arc's phases, in order.",

@@ -42,7 +42,7 @@ function drawnRoutes(): string[] {
 }
 
 describe("the registry of pages", () => {
-  it("has a line for every route App.tsx draws a page at, the panel's and the Studio's, and none for another", () => {
+  it("has a line for every route App.tsx draws a page at, including the panel and the Writers' room, and none for another", () => {
     const drawn = drawnRoutes();
     for (const route of drawn) expect(PAGES[route], `${route} declares itself in lib/page-context.ts`).toBeDefined();
     expect(Object.keys(PAGES).sort()).toEqual([...new Set(drawn)].sort());
@@ -64,7 +64,7 @@ describe("the registry of pages", () => {
     expect(pages["/lore/new"]).toMatchObject({ name: "Server lore", entry: "lore entry", fresh: true });
     expect(pages["/tools/:name"]).toMatchObject({ name: "Tools", entry: "tool" });
     const studio = readFileSync(new URL("../../apps/studio/src/studio/pages.json", import.meta.url), "utf8");
-    expect(JSON.parse(studio)).toEqual(pages);
+    expect(JSON.parse(studio).pages).toEqual(pages);
   });
 
   it("declares what an entry is called where the route names one, and offers tools only where a form is", () => {
@@ -92,7 +92,7 @@ describe("the registry of pages", () => {
     }
   });
 
-  it("offers the moves on every page but the Studio's, the filter where a list is told, and only what the registry says (#481)", () => {
+  it("offers the moves on every page except the Writers' room, the filter where a list is told, and only what the registry says (#481)", () => {
     for (const route of Object.keys(PAGES)) {
       const tools = toolsOf(route);
       if (route.startsWith("/author")) expect(tools, route).toEqual([]);

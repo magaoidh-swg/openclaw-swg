@@ -7,15 +7,16 @@ the game master's tools, and this test in place of the page. The database is rea
 import asyncio
 import json
 import os
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 from pydantic import SecretStr
 from strands import tool
-from test_app import GOOD_COOKIE, PAGE, core_service
+from test_app import GOOD_COOKIE, PAGE, WRITER_OWNER, core_service
 from test_runner import ScriptedToolModel, Step
 
 from studio.agent import StrandsRunner
@@ -27,6 +28,7 @@ from studio.forms import (
     PAGE_CLOSING,
     SUGGEST_CLOSING,
     FormState,
+    FormToolRefused,
     FormTurn,
     OfferedTool,
     PageAnswer,
@@ -38,6 +40,7 @@ from studio.forms import (
     suggests,
     tools_for,
 )
+from studio.models import JOBS
 from studio.page import ANSWER_HEADING, SHOWN_CLOSE, SHOWN_OPEN, PageState, pages
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -79,6 +82,7 @@ class Page:
     async def ask(self, text: str = ASKED, **more: Any) -> httpx.Response:
         body = {
             "conversation": self.conversation,
+            "owner": WRITER_OWNER,
             "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}],
             "tools": {"set_fields": SET_FIELDS},
             "form": FORM,
@@ -93,6 +97,7 @@ class Page:
         """The page ran the tool: the conversation again, ending with the tool's answer."""
         body: dict[str, Any] = {
             "conversation": self.conversation,
+            "owner": WRITER_OWNER,
             "messages": [
                 {"role": "user", "content": [{"type": "text", "text": ASKED}]},
                 {
@@ -459,7 +464,7 @@ async def suggest_calls(page: Page) -> int:
 )
 async def test_a_suggestion_for_one_field_is_a_turn_of_the_job_suggest(page: Page) -> None:
     before = await suggest_calls(page)
-    asked = {"tools": SUGGEST_OFFER, "job": "suggest"}
+    asked = {"tools": SUGGEST_OFFER, "job": "suggest", "form": FORM | {"suggestion": "title"}}
     first = await page.ask("Suggest a value for the field title (Title) of this form.", **asked)
     assert [(call["toolName"], call["toolCallId"]) for call in of(first.text, "b")] == [("suggest_field", "t1")]
     # the Writer holds the tool that shows a value and the game master's reads: none that sets a field, none that saves
@@ -523,6 +528,52 @@ async def test_asking_again_ends_the_turn_that_waits(page: Page) -> None:
 
 
 @needs_database
+@script(Step(text="I can look that up."), Step(text="I can draft that."))
+async def test_drafting_requires_the_authorized_write_action(page: Page) -> None:
+    reported = {"route": "/author/:conversation"}
+    regular = await page.ask("What can the Writer do?", tools={}, form=None, page=reported)
+    assert regular.status_code == 200
+    assert "draft" not in {spec["name"] for spec in page.model.prompts[-1]["specs"]}
+    explicit = await page.client.post(
+        "/studio/write",
+        json={
+            "owner": WRITER_OWNER,
+            "conversation": page.conversation,
+            "messages": [{"role": "user", "content": "Draft a theme."}],
+        },
+    )
+    assert explicit.status_code == 200
+    assert "draft" in {spec["name"] for spec in page.model.prompts[-1]["specs"]}
+
+
+@needs_database
+@script(*FILLS)
+async def test_the_browser_cannot_replace_a_page_tools_definition(page: Page) -> None:
+    reply = await page.ask(tools={"set_fields": {"description": "Browser text", "parameters": {"type": "array"}}})
+    assert reply.status_code == 200
+    spec = next(spec for spec in page.model.prompts[0]["specs"] if spec["name"] == "set_fields")
+    assert "Sets fields of the form" in spec["description"]
+    assert spec["inputSchema"]["json"]["type"] == "object"
+    assert "title" in spec["inputSchema"]["json"]["properties"]
+
+
+@needs_database
+@script(*FILLS, Step(text="Unexpected second turn."))
+async def test_another_tab_cannot_interrupt_a_turn_waiting_for_its_page(page: Page) -> None:
+    other = {"owner": "7b29ccf2-e60d-4cc2-9819-a4a2a62b177e"}
+    first = await page.ask()
+    assert [finish["finishReason"] for finish in of(first.text, "d")] == ["tool-calls"]
+    second = await page.ask("A message from the other tab.", tools={}, form=None, **other)
+    assert second.status_code == 409
+    assert second.json()["detail"] == "Wait for the Writer to finish in the other tab before sending a message here."
+    assert (await page.answer("t2", "Set: title.", **other)).status_code == 409
+    finished = await page.answer("t2", "Set: title.")
+    assert finished.status_code == 200
+    assert "".join(of(finished.text, "0")) == "I set the title. "
+    assert [message["role"] for message in await page.stored()] == ["user", "assistant"]
+
+
+@needs_database
 @script(*FILLS)
 async def test_only_the_tools_its_page_declares_are_taken_from_a_page(page: Page) -> None:
     other = await page.ask(tools={"set_fields": SET_FIELDS, "approve": {"description": "Approves.", "parameters": {}}})
@@ -550,9 +601,9 @@ def test_the_page_tools_of_a_request() -> None:
     form = FormState(kind="theme", fields={"title": "", "text": "y" * 25000})
     tool_ = OfferedTool(description="Sets fields.", parameters={"type": "object"})
     lore_new = PageState(route="/lore/new")
-    assert offered({}, None) == {}
-    assert offered({}, lore_new) == {}
-    assert offered({"set_fields": tool_}, lore_new) == {"set_fields": tool_}
+    assert offered([], None) == {}
+    assert offered([], lore_new) == {}
+    assert set(offered(["set_fields"], lore_new, form)) == {"set_fields"}
     # the page's tools are the registry's (pages.json, from the web application's): on a lore form, set_fields for any
     # form, the tools of an arc's rows, a story's, the one that only shows a value beside a field, and the moves
     arc_tools = {
@@ -567,21 +618,21 @@ def test_the_page_tools_of_a_request() -> None:
     }
     moves = {"open_page", "open_entry"}
     assert lore_new.info.tools == frozenset({"set_fields", "set_story", "suggest_field"} | arc_tools | moves)
-    assert offered({"suggest_field": tool_}, lore_new) == {"suggest_field": tool_}
-    assert offered(dict.fromkeys(sorted(arc_tools), tool_), lore_new) == dict.fromkeys(sorted(arc_tools), tool_)
-    assert offered({"set_story": tool_}, lore_new) == {"set_story": tool_}
+    assert set(offered(["suggest_field"], lore_new, FormState(kind="theme", suggestion="title"))) == {"suggest_field"}
+    assert set(offered(arc_tools, lore_new, FormState(kind="arc"))) == arc_tools
+    assert set(offered(["set_story"], lore_new, FormState(kind="story"))) == {"set_story"}
     # nothing that saves, approves, starts or publishes is any page's tool, whatever a page offers
     every = frozenset().union(*(info.tools for info in pages().values()))
     for name in ("draft", "approve", "save", "publish", "start_story", "story", "start", "set_phase", "news"):
         assert name not in every
         with pytest.raises(ValueError, match=f"{name}: not a tool"):
-            offered({"add_phase": tool_, name: tool_}, lore_new)
+            offered(["add_phase", name], lore_new)
     # what each page offers besides its forms: the moves, and a filter where it shows a list; the Writers' room none
     assert pages()["/turns"].tools == frozenset({"open_page", "open_entry", "set_filter"})
     assert pages()["/author"].tools == frozenset()
     assert pages()["/tickets/:id"].tools >= {"fill_form"}
     with pytest.raises(ValueError, match="names no page"):
-        offered({"set_fields": tool_}, None)
+        offered(["set_fields"], None)
 
     page = PageTools({"set_fields": tool_}, form, seen=lore_new)
     held = tools_for([lore, draft], page)
@@ -880,3 +931,128 @@ async def test_a_note_a_greeting_and_a_tool_reply_reach_the_model_only_as_data_b
     for prompt in page.model.prompts:
         for words in (NOTE_ORDER, GREETING_ORDER, REPLY_ORDER):
             assert words not in str(prompt["system"])
+
+
+# The Settings page's one form (#481, step 5): the arc schedule and each job's model. A model or an effort changes what
+# the server pays, so the page shows every value as a proposal; the Studio takes the form's tool only from that page.
+SETTINGS_TOOLS = {"fill_form": FILL, "open_page": MOVE, "open_entry": MOVE, "set_filter": MOVE}
+SETTINGS_PAGE = {"route": "/settings", "shows": [], "tools": sorted(SETTINGS_TOOLS)}
+SETTINGS_FORM = {
+    "kind": "settings",
+    "fields": {"answer_provider": "anthropic", "answer_model": "claude-haiku-5-5", "answer_effort": "low"},
+}
+SETTINGS_ASK = {"tools": SETTINGS_TOOLS, "form": SETTINGS_FORM, "page": SETTINGS_PAGE}
+
+
+def test_the_settings_form_is_offered_only_by_the_settings_page() -> None:
+    settings = PageState(route="/settings")
+    form = FormState.model_validate(SETTINGS_FORM)
+    tool_ = offered(["fill_form"], settings, form)["fill_form"]
+    # the definition is the service's, for the form's kind: each job's provider, model and effort, all proposed, and
+    # only hosted providers to propose, never a model on the person's own machine
+    properties = cast("dict[str, dict[str, Any]]", tool_.parameters["properties"])
+    for job, kind in JOBS.items():
+        provider = properties[f"{job}_provider"]
+        assert kind.label in str(provider["description"])
+        assert provider["enum"] == ["anthropic", "openai", "xai"]
+        for part in ("provider", "model", "effort"):
+            assert "proposed to the person, not set" in str(properties[f"{job}_{part}"]["description"])
+    # its words are the registry's: what the form is for, never what a browser says it is
+    assert set(settings.info.forms) == {"settings"}
+    assert "never a model on the person's own machine" in settings.info.forms["settings"]
+    page = PageTools({"fill_form": tool_}, form, seen=settings)
+    assert page.form_words == settings.info.forms["settings"]
+    # a page that lists model use, or the jobs' records, does not offer it
+    for route in ("/usage", "/audit", "/connect"):
+        with pytest.raises(ValueError, match=f"fill_form: not a tool the page {route} may give the Writer"):
+            offered(["fill_form"], PageState(route=route))
+        with pytest.raises(FormToolRefused, match=re.escape(f"settings: not a form the page {route} holds")):
+            offered(["fill_form"], PageState(route=route), form)
+    # and the Settings page holds no other form: a lore entry's form named from it is refused, tools or none
+    with pytest.raises(
+        FormToolRefused, match=re.escape("theme: not a form the page /settings holds. Its forms are: settings.")
+    ):
+        offered(["fill_form"], settings, FormState(kind="theme"))
+
+
+def test_a_form_kind_is_bound_to_its_route_as_the_tools_are() -> None:
+    """#481 review: the route declares its forms in the service's registry. A request on /rules naming the Settings
+    form, or on /settings naming the Rules form, would have the Studio resolve the other page's schema: refused."""
+    rules = PageState(route="/rules")
+    settings = PageState(route="/settings")
+    with pytest.raises(
+        FormToolRefused, match=re.escape("settings: not a form the page /rules holds. Its forms are: rules.")
+    ):
+        offered(["fill_form"], rules, FormState.model_validate(SETTINGS_FORM))
+    with pytest.raises(
+        FormToolRefused, match=re.escape("rules: not a form the page /settings holds. Its forms are: settings.")
+    ):
+        offered(["fill_form"], settings, FormState(kind="rules"))
+    # the same refusal when the request names only the form, and no tool
+    with pytest.raises(FormToolRefused, match=re.escape("settings: not a form the page /rules holds")):
+        offered([], rules, FormState.model_validate(SETTINGS_FORM))
+    # each page's own form resolves its own schema
+    assert "answer_provider" in str(
+        offered(["fill_form"], settings, FormState.model_validate(SETTINGS_FORM))["fill_form"].parameters
+    )
+    assert "answer_provider" not in str(offered(["fill_form"], rules, FormState(kind="rules"))["fill_form"].parameters)
+    # a lore entry's form only where lore is held, a headline's only on the News page
+    assert offered(["set_fields"], PageState(route="/lore/new"), FormState(kind="theme"))
+    assert offered(["set_fields"], PageState(route="/news"), FormState(kind="news"))
+    with pytest.raises(FormToolRefused, match=re.escape("news: not a form the page /lore/new holds")):
+        offered(["set_fields"], PageState(route="/lore/new"), FormState(kind="news"))
+    with pytest.raises(
+        FormToolRefused, match=re.escape("theme: not a form the page /news holds. Its forms are: news.")
+    ):
+        offered(["set_fields"], PageState(route="/news"), FormState(kind="theme"))
+    # and a page with no form holds none
+    with pytest.raises(
+        FormToolRefused, match=re.escape("settings: not a form the page /usage holds. Its forms are: none.")
+    ):
+        offered([], PageState(route="/usage"), FormState.model_validate(SETTINGS_FORM))
+
+
+@needs_database
+@script(
+    Step(tool="fill_form", args={"answer_provider": "ollama", "answer_model": "qwen3:14b"}),
+    Step(tool="fill_form", args={"answer_provider": "anthropic", "answer_model": "claude-sonnet-5-5"}),
+    Step(text="I proposed Claude Sonnet for answering players: press Use, then Save."),
+)
+async def test_a_job_model_the_settings_page_refuses_goes_back_to_the_writer_which_proposes_again(page: Page) -> None:
+    usage = await page.ask("Put the in-game answers on a better model.", **SETTINGS_ASK)
+    # the page's own tool, on the page that offers it: the turn waits for the page to run it
+    assert usage.status_code == 200
+    assert [(call["toolName"], call["toolCallId"]) for call in of(usage.text, "b")] == [("fill_form", "t1")]
+    assert sorted(spec["name"] for spec in page.model.prompts[0]["specs"]) == [
+        "fill_form",
+        "lore",
+        "open_entry",
+        "open_page",
+        "set_filter",
+    ]
+    assert "The Settings page's form" in str(page.model.prompts[0]["system"])
+    # the page refuses a local model: nothing is proposed, the Writer reads why and proposes again
+    refused = (
+        "Refused, nothing was set in the form: Answering a player in game: provider is one of anthropic, openai, xai;"
+        " fix it and set it again."
+    )
+    second = await page.answer("t1", refused, "error-text", "fill_form", **SETTINGS_ASK)
+    assert [(call["toolName"], call["toolCallId"]) for call in of(second.text, "b")] == [("fill_form", "t2")]
+    told = [
+        block["toolResult"]
+        for message in page.model.prompts[1]["messages"]
+        for block in message["content"]
+        if "toolResult" in block
+    ]
+    assert told[0]["status"] == "error"
+    assert "provider is one of anthropic, openai, xai" in answered(told[0]["content"][0]["text"])
+    proposed = (
+        "Shown to the person as a proposal beside the saved value, not set: answer_provider, answer_model."
+        " The form keeps its value until they press Use."
+    )
+    last = await page.answer("t2", proposed, "text", "fill_form", **SETTINGS_ASK)
+    assert "".join(of(last.text, "0")).startswith("I proposed Claude Sonnet")
+    # the form's saved values went with the message as data, and the Writer held nothing that saves
+    assert form_in(page.model.prompts[0]) == FormState.model_validate(SETTINGS_FORM).told()
+    for prompt in page.model.prompts:
+        assert "draft" not in [spec["name"] for spec in prompt["specs"]]

@@ -1,7 +1,7 @@
 // The schedule of the arcs, as a person changes it: the Settings page's switch and how many arcs it
 // runs at once, and the warning on the Now page while Stop everything holds it. Releasing the hold
 // is the arc tool's `release`, run as the operator, so it goes through the same guard as an agent's.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, type ScheduleView } from "@/lib/api";
 import { when } from "@/lib/format";
-import { useLoad } from "@/lib/live";
+import { useLoad, type Loaded } from "@/lib/live";
 import { act } from "@/pages/operate";
-import { PageFormLines, usePageForm } from "@/components/page-form";
-import { scheduleForm } from "@/lib/plain-forms";
 
 /** Release the schedule held by Stop everything: the arc tool's `release`, as the operator. */
 async function release(done: () => void): Promise<void> {
@@ -21,24 +19,23 @@ async function release(done: () => void): Promise<void> {
   if (r && !r.isError) done();
 }
 
-/** The Settings page's section: whether arcs start and end by their schedules, and how many at once. */
-export function ScheduleSettings() {
-  const view = useLoad(() => api.schedule(), []);
+/** The schedule's state on the Settings page: what is saved, what is typed into "Arcs at once", and its save. */
+export interface ScheduleState {
+  view: Loaded<ScheduleView>;
+  many: string;
+  setMany: (value: string) => void;
+  busy: boolean;
+  save: (change: { on?: boolean; atOnce?: number; bar?: boolean }, done: string) => Promise<void>;
+}
+
+/** The words a saved switch is said in. */
+export const switchedWords = (on: boolean): string => (on ? "Arcs start and end by their schedules again" : "No arc starts, ends or is missed by its schedule until this is on again");
+
+/** The schedule's state, held by the Settings page so that its one form (#481) holds the schedule with the jobs. `on`: the server has arcs. */
+export function useSchedule(on: boolean): ScheduleState {
+  const view = useLoad(() => (on ? api.schedule() : Promise.reject(new Error("This server has no arcs."))), [on]);
   const [many, setMany] = useState("");
   const [busy, setBusy] = useState(false);
-  const v = view.data;
-  // The Writer proposes; the person uses (#481). The switch is saved as it is changed, so it is never set: Use is the
-  // switch's own save. Fewer arcs at once than are saved is the one change it may type in itself (the person saves it).
-  const form = scheduleForm();
-  const writer = usePageForm(form, { on: v?.on ? "on" : "off", at_once: many }, (next) => setMany(next.at_once ?? ""), {
-    saved: { on: v?.on ? "on" : "off", at_once: v ? String(v.atOnce) : "" },
-    use: (field, value) => {
-      if (field === "on") void save({ on: value === "on" }, value === "on" ? "Arcs start and end by their schedules again" : "No arc starts, ends or is missed by its schedule until this is on again");
-      else setMany(value);
-    },
-    on: Boolean(v?.actions),
-  });
-  if (!v) return view.error ? <p className="text-sm text-muted-foreground">The schedule's settings cannot be read: {view.error}</p> : null;
   async function save(change: { on?: boolean; atOnce?: number; bar?: boolean }, done: string) {
     setBusy(true);
     try {
@@ -51,6 +48,18 @@ export function ScheduleSettings() {
     }
     setBusy(false);
   }
+  return { view, many, setMany, busy, save };
+}
+
+/**
+ * The Settings page's section: whether arcs start and end by their schedules, and how many at once. What the Writer
+ * set and proposed in it comes from the page's form (`lines`): the switch is saved as it is changed, so it is only
+ * proposed, and Use is the switch's own save.
+ */
+export function ScheduleSettings({ s, lines }: { s: ScheduleState; lines?: ReactNode }) {
+  const { view, many, setMany, busy, save } = s;
+  const v = view.data;
+  if (!v) return view.error ? <p className="text-sm text-muted-foreground">The schedule's settings cannot be read: {view.error}</p> : null;
   const n = Number(many);
   return (
     <Card>
@@ -63,14 +72,14 @@ export function ScheduleSettings() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
         {v.held ? <HeldLine view={v} onReleased={() => view.reload()} /> : null}
-        <PageFormLines form={form} writer={writer} />
+        {lines}
         <label className="flex items-start gap-2">
           <input
             className="mt-1"
             type="checkbox"
             checked={v.on}
             disabled={busy || !v.actions}
-            onChange={(e) => void save({ on: e.target.checked }, e.target.checked ? "Arcs start and end by their schedules again" : "No arc starts, ends or is missed by its schedule until this is on again")}
+            onChange={(e) => void save({ on: e.target.checked }, switchedWords(e.target.checked))}
           />
           <span>
             Arcs start and end by their schedules

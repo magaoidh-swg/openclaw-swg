@@ -38,9 +38,27 @@ export interface PlainField {
   problem?: (value: string, form: Readonly<Record<string, string>>) => string | undefined;
 }
 
+/**
+ * Fields that are proposed together, as one proposal with one Use and one Dismiss (a job's provider, model and effort):
+ * a value of one of them means nothing without the others. A field in no group is a proposal of its own.
+ */
+export interface PlainGroup {
+  name: string;
+  /** What the proposal is said to be for: "Answering a player in game". */
+  label: string;
+  fields: readonly string[];
+  /**
+   * The page's check of a proposal of this group with the form as it would be once it is used (`used`), against what
+   * the form holds now (`now`): it runs whenever a field of the group is proposed, at the call and again at Use.
+   */
+  problem?: (used: Readonly<Record<string, string>>, now: Readonly<Record<string, string>>, proposed: Readonly<Record<string, string>>) => string | undefined;
+}
+
 export interface PlainForm {
   /** The kind the page declares the form under (`forms` of lib/page-context.ts). */
   kind: string;
+  /** Fields proposed together (a job's model). */
+  groups?: readonly PlainGroup[];
   /** The entry it changes, when it is one entry's: an arc's id, a ticket's number, a name. */
   entry?: string;
   fields: readonly PlainField[];
@@ -160,6 +178,14 @@ export function fill(form: PlainForm, now: Readonly<Record<string, string>>, sav
     const wrong = byName.get(name)?.problem?.(value, used);
     if (wrong) problems.push(wrong);
   }
+  // and each proposal of fields proposed together, whole: what the group holds once it is used, whichever of its
+  // fields were given (a job's provider is checked when only its model is proposed)
+  for (const group of form.groups ?? []) {
+    const mine = Object.fromEntries(Object.entries(proposed).filter(([name]) => group.fields.includes(name)));
+    if (!Object.keys(mine).length) continue;
+    const wrong = group.problem?.(used, next, mine);
+    if (wrong) problems.push(wrong);
+  }
   if (!Object.keys(given).length) problems.push("Nothing was given: name the fields to change");
   return problems.length ? { ok: false, problems: [...new Set(problems)] } : { ok: true, values: next, set, proposed };
 }
@@ -176,9 +202,15 @@ export function readBack(form: PlainForm, values: Readonly<Record<string, string
   return form.fields.map((f) => `- ${f.name}: ${valueWords(f, values[f.name] ?? "")}`);
 }
 
-/** What the Writer reads of a call: what was set and proposed, and the form read back; or why nothing was set. */
+/** A problem as a clause of the one sentence a refusal is: no full stop of its own, and none between its parts. */
+const clause = (problem: string): string => problem.trim().replace(/[.!?]+$/, "").replace(/[.!?]+\s+/g, "; ");
+
+/** A refusal the Writer reads: one sentence, with every problem in it. */
+export const refusal = (problems: readonly string[]): string => `Refused, nothing was set in the form: ${problems.map(clause).join("; ")}; fix it and set it again.`;
+
+/** What the Writer reads of a call: what was set and proposed, and the form read back; or, in one sentence, why nothing was set. */
 export function fillAnswer(form: PlainForm, filled: Filled): string {
-  if (!filled.ok) return `Refused, nothing was set in the form. ${filled.problems.map((p) => `${p}.`).join(" ")} Fix it and set it again.`;
+  if (!filled.ok) return refusal(filled.problems);
   const proposed = Object.keys(filled.proposed);
   const parts = [
     filled.set.length ? `Set in the form: ${filled.set.join(", ")}.` : "",
@@ -191,3 +223,112 @@ export function fillAnswer(form: PlainForm, filled: Filled): string {
 
 /** The fields of the form as the Studio is told them (`form.fields`): each value as text. */
 export const shownFields = (form: PlainForm, values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(form.fields.map((f) => [f.name, values[f.name] ?? ""]));
+
+// What the Writer did in a form, as the page holds it (components/page-form.tsx keeps it in React state; the rules are
+// here, so that they are tested as they are). A proposal is one group's (a job's provider, model and effort together),
+// shown with one Use and one Dismiss. It remembers what its fields held and what was saved when it was made: a person's
+// edit or a save of those fields since makes it stale, and it is dropped with a line saying so. Use checks it again,
+// whole, against the form and what is saved at that moment, and takes every field of it or none.
+
+/** One proposal: the values of one group's fields, and what those fields held and what was saved when it was made. */
+export interface Proposal {
+  values: Record<string, string>;
+  held: Record<string, string>;
+  saved: Record<string, string>;
+}
+
+export interface FormMarks {
+  /** What the Writer set and nobody changed since, by field: the value it set and the one it replaced. */
+  set: Record<string, { value: string; was: string }>;
+  /** What the Writer proposed and nobody used or dismissed, by group. */
+  proposals: Record<string, Proposal>;
+  /** A proposal dropped, by group: why, in a line the person reads. */
+  dropped: Record<string, string>;
+}
+
+export const NO_MARKS: FormMarks = { set: {}, proposals: {}, dropped: {} };
+
+/** The group a field is proposed in: its form's group, or the field alone. */
+export function groupOf(form: PlainForm, field: string): PlainGroup {
+  return form.groups?.find((g) => g.fields.includes(field)) ?? { name: field, label: form.fields.find((f) => f.name === field)?.label ?? field, fields: [field] };
+}
+
+const pick = (values: Readonly<Record<string, string>>, fields: readonly string[]): Record<string, string> => Object.fromEntries(fields.map((f) => [f, values[f] ?? ""]));
+const same = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean => Object.keys(a).every((k) => a[k] === b[k]);
+
+/**
+ * A call of `fill_form` that went through: what it set is marked (with what it replaced), and what it proposed becomes
+ * one proposal per group, in place of that group's earlier one. `before`: the form's values before the call.
+ */
+export function marked(marks: FormMarks, form: PlainForm, before: Readonly<Record<string, string>>, saved: Readonly<Record<string, string>>, filled: Filled): FormMarks {
+  if (!filled.ok) return marks;
+  const set = { ...marks.set, ...Object.fromEntries(filled.set.map((name) => [name, { value: filled.values[name] ?? "", was: marks.set[name]?.was ?? before[name] ?? "" }])) };
+  const proposals = { ...marks.proposals };
+  const dropped = { ...marks.dropped };
+  const groups = new Map<string, PlainGroup>();
+  for (const name of Object.keys(filled.proposed)) {
+    const g = groupOf(form, name);
+    groups.set(g.name, g);
+  }
+  for (const g of groups.values()) {
+    proposals[g.name] = { values: Object.fromEntries(Object.entries(filled.proposed).filter(([n]) => g.fields.includes(n))), held: pick(filled.values, g.fields), saved: pick(saved, g.fields) };
+    delete dropped[g.name];
+  }
+  return { set, proposals, dropped };
+}
+
+/** The line a person reads when a proposal is dropped because its fields were changed or saved since. */
+export const staleWords = (label: string): string => `The Writer's proposal for ${label} was dropped: it was changed or saved since it was proposed.`;
+
+/**
+ * The marks as the form is now: a set value the person changed since loses its mark, and a proposal whose fields were
+ * edited or saved since it was made is dropped with a line saying so. The same marks when nothing changed.
+ */
+export function freshMarks(marks: FormMarks, form: PlainForm, now: Readonly<Record<string, string>>, saved: Readonly<Record<string, string>>): FormMarks {
+  const stale = Object.entries(marks.proposals).filter(([, p]) => {
+    const fields = Object.keys(p.held);
+    return !same(p.held, pick(now, fields)) || !same(p.saved, pick(saved, fields));
+  });
+  const unmarked = Object.keys(marks.set).filter((name) => now[name] !== marks.set[name]?.value);
+  if (!stale.length && !unmarked.length) return marks;
+  const proposals = { ...marks.proposals };
+  const dropped = { ...marks.dropped };
+  for (const [name, p] of stale) {
+    delete proposals[name];
+    dropped[name] = staleWords(groupOf(form, Object.keys(p.values)[0] ?? name).label);
+  }
+  const set = Object.fromEntries(Object.entries(marks.set).filter(([name]) => !unmarked.includes(name)));
+  return { set, proposals, dropped };
+}
+
+/**
+ * The person pressed Use on a group's proposal. It is checked again, whole, against the form and what is saved now,
+ * with the form as the page draws it now (its providers, its keys): taken whole (`use`, every field of it), or dropped
+ * with a line saying why. Nothing else changes.
+ */
+export function takeProposal(marks: FormMarks, form: PlainForm, now: Readonly<Record<string, string>>, saved: Readonly<Record<string, string>>, group: string): { marks: FormMarks; use?: Record<string, string> } {
+  const p = marks.proposals[group];
+  if (!p) return { marks };
+  const { [group]: _, ...proposals } = marks.proposals;
+  const label = groupOf(form, Object.keys(p.values)[0] ?? group).label;
+  const fields = Object.keys(p.held);
+  if (!same(p.held, pick(now, fields)) || !same(p.saved, pick(saved, fields))) return { marks: { ...marks, proposals, dropped: { ...marks.dropped, [group]: staleWords(label) } } };
+  const again = fill(form, now, saved, p.values);
+  if (!again.ok) return { marks: { ...marks, proposals, dropped: { ...marks.dropped, [group]: `The Writer's proposal for ${label} was dropped: ${again.problems.map(clause).join("; ")}.` } } };
+  return { marks: { ...marks, proposals }, use: { ...p.values } };
+}
+
+/** The person pressed Dismiss on a group's proposal, or on the line of one dropped. */
+export function dismissProposal(marks: FormMarks, group: string): FormMarks {
+  const { [group]: _p, ...proposals } = marks.proposals;
+  const { [group]: _d, ...dropped } = marks.dropped;
+  return { ...marks, proposals, dropped };
+}
+
+/** The person pressed Undo on a value the Writer set: the value it replaced, to put back, and the mark gone. */
+export function undoSet(marks: FormMarks, field: string): { marks: FormMarks; was?: string } {
+  const s = marks.set[field];
+  if (!s) return { marks };
+  const { [field]: _, ...set } = marks.set;
+  return { marks: { ...marks, set }, was: s.was };
+}

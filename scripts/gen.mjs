@@ -63,7 +63,7 @@ export const PAGES_FILE = "apps/studio/src/studio/pages.json";
 /** What each page of the web application is (#481): its name, group, purpose and what one entry is called, by route. */
 export async function pagesFile() {
   const { build } = await import("esbuild");
-  const out = await build({ entryPoints: ["apps/web/src/lib/page-context.ts"], bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
+  const out = await build({ entryPoints: ["scripts/page-registry.ts"], bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
   const made = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
   return `${JSON.stringify(made.registry(), null, 2)}\n`;
 }

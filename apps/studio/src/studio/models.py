@@ -576,6 +576,14 @@ def reach(
     )
 
 
+def hosted_at_standard_endpoint(provider: ProviderId, base_url: str | None) -> bool:
+    """Whether a provider is reached at its own, standard endpoint with a key (#481): a hosted provider whose address
+    is its default. A local one (Ollama, another OpenAI-compatible server) is not, and neither is a hosted one sent to
+    another address, which may be a model on the person's own machine."""
+    kind = PROVIDERS[provider]
+    return kind.needs_key and not kind.needs_url and base_url == kind.default_url
+
+
 def build_model(choice: ModelChoice) -> Model:
     """The model a choice names. Raises ``ValueError`` saying what is missing."""
     key = choice.api_key.get_secret_value() if choice.api_key else None

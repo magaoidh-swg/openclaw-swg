@@ -1558,6 +1558,11 @@ export interface ProviderSetting {
   key_hint: string | null;
   /** A key saved on the page, or one the server was started with (the page cannot remove that one). */
   key_source: "settings" | "environment" | null;
+  /**
+   * Reached with a key at its provider's own, standard endpoint (#481): false for a local provider, and for an OpenAI or
+   * xAI key whose endpoint was changed to another address, which may be a model on the person's own machine.
+   */
+  hosted: boolean;
   efforts: Effort[];
   /** It has a switch for thinking apart from the effort: the chat offers on, off and the model's default. */
   thinking: boolean;

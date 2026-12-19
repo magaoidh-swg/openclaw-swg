@@ -27,6 +27,27 @@ a release gives that heading its version and starts an empty one.
     web application's actions on (`POST /api/handback`); a clean's single result is waited for and
     never resent by time. The `handback` events of mode jobs are read and kept; the overview shows
     the mode and the payout.
+- **The Writer proposes a job's model on Settings** (#481, step 5). The panel can now act on the Settings
+  page's model for each job: `fill_form` proposes a job's provider, model and effort beside the saved ones, the
+  person takes each with **Use** and saves the job with its own **Save**. A model or an effort changes what the
+  server pays, so nothing is set by the Writer. Only a hosted provider whose key is set may be proposed: a model on
+  the person's own machine (Ollama) or another OpenAI-compatible server is refused back to the Writer. The page's
+  form kind is now `settings` (the arc schedule and the jobs together), in place of `arc_schedule`.
+  - A job's provider, model and effort are ONE proposal with one **Use** and one **Dismiss**, checked again at Use
+    against the job's values and the settings the service holds then; an edit or a save of the job while it waits
+    drops it, with a line saying so. The job's effective provider must have its key set and be hosted at its
+    standard endpoint: the Studio's settings say `hosted` per provider (a yes or no, nothing of the address), and an
+    OpenAI or xAI key sent to another address is refused like a local model.
+  - The Studio binds a form's kind to its route (`holds` and `forms` in the generated registry): `/rules` naming the
+    Settings form, or `/settings` the Rules form, is refused.
+  - `fill_form`'s refusal is one sentence. Fewer arcs at once is judged against what the service holds when the call
+    is judged, not the tab's copy.
+- **Native conversation and theater studies** (#397, #398). The [conversation study](../proposals/actor-conversation.md) traces custom lines and answer labels through stock prose. The [theater study](../proposals/theater-set-pieces.md) specifies the placement and cleanup checks needed to offer a stock set piece.
+
+- **Writer draft intent and shared conversations** (#576). The composer in the Writers' room sends an
+  explicit write action. The panel uses read tools and the page tools defined by the service. A second tab
+  gets a conflict while the Writer is working on the conversation in the first tab. The tab
+  keeps its owner ID through a reload, and both Writer endpoints require that ID.
 - **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
   and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
   reservation on first start. Capped starts check character, agent and arc budgets atomically
