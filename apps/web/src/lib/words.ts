@@ -44,6 +44,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Phase: "arcs",
   Count: "arcs",
   Step: "stories",
+  "Folded part": "lore",
   "Choice, option, branch": "stories",
   "Question in a window": "stories",
   Ticket: "tickets",
@@ -569,6 +570,10 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
       { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },
+      {
+        word: "Folded part",
+        means: "A quest, a step, an answer, one of a scene's cast or beats, or an arc's phase shown as one line: its number, its kind, its title, and what plays out (who, where, what the player must do, what it pays). Its button opens it, and Collapse all and Expand all fold or open a whole list. A list of four or more opens folded but its first part (on an arc's page, the phase that runs). What is wrong inside it is counted on its line, and a refused save or a change of the Writer's opens the part it names. For example: Step 4 hunt Clear the road, defeat 4 x tusken_raider at The east road (Tatooine).",
+      },
       {
         word: "Choice, option, branch",
         means: "A choice is the last step of a quest: a window asks the player a question with two to eight options. The option they pick decides what comes next, with no AI deciding anything: its steps are the branch, written into their journal as a quest of its own. After the branch the story goes on with the next quest, or ends, as the author wrote it. A window closed without an answer is opened again when the player next arrives or speaks. For example: Dravis offers a job. Take the job: bring his crate to Bestine, and the story goes on. Walk away: one last message, and the story ends.",

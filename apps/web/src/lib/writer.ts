@@ -18,6 +18,15 @@ export interface FormShown {
   fields: Record<string, string>;
 }
 
+/** An action the person took on a proposal. Use applies the values or starts the form's own save. */
+export interface ProposalDecision {
+  form: string;
+  entry?: string;
+  group: string;
+  values: Record<string, string>;
+  decision: "used" | "dismissed";
+}
+
 /** A request with a job and tools of its own, in place of the form's: a suggestion for one field. */
 export interface OwnTurn extends OwnJob {
   field: string;
@@ -33,7 +42,7 @@ export interface WriterForm {
   /** The form as it is now. */
   form: () => FormShown;
   /** Runs a form tool on the form: answers what the Writer reads. Rejects with what the Writer reads when it is refused. */
-  run: (tool: string, args: unknown) => Promise<string>;
+  run: (tool: string, args: unknown, conversation?: string) => Promise<string>;
   /** A new ask begins: what the Writer does from here on is this ask's. */
   onAsk: () => void;
 }
@@ -79,6 +88,8 @@ export interface Writing {
   attach: (form: () => WriterForm, at: FormAt) => { at: (at: FormAt) => void; detach: () => void };
   /** Asks in the conversation, as a person typing it would. `own`: with these tools and this job, for this ask only. */
   ask: (text: string, own?: OwnTurn) => void;
+  /** Keep what the person did with a proposal for the conversation that made it. */
+  recordProposalDecision: (conversation: string, decision: ProposalDecision) => void;
   /** Stops the Writer. */
   stop: () => void;
   /** The Writer is at work. */
@@ -109,6 +120,7 @@ const NONE: Writing = {
   form: undefined,
   attach: () => ({ at: () => undefined, detach: () => undefined }),
   ask: () => undefined,
+  recordProposalDecision: () => undefined,
   stop: () => undefined,
   running: false,
   problem: "",

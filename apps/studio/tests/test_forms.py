@@ -1087,3 +1087,55 @@ async def test_a_job_model_the_settings_page_refuses_goes_back_to_the_writer_whi
     assert form_in(page.model.prompts[0]) == FormState.model_validate(SETTINGS_FORM).told()
     for prompt in page.model.prompts:
         assert "draft" not in [spec["name"] for spec in prompt["specs"]]
+
+
+@needs_database
+@script(
+    Step(tool="fill_form", args={"answer_model": "hosted-answer-model", "story_model": "hosted-story-model"}),
+    Step(text="Review these proposals on Settings."),
+    Step(text="Here is what I proposed on Settings."),
+    Step(text="The answer model was used and the story model was dismissed."),
+    Step(text="I still have that record."),
+)
+async def test_settings_proposals_and_their_decisions_reach_the_writer_on_other_pages(page: Page) -> None:
+    values = {"answer_model": "hosted-answer-model", "story_model": "hosted-story-model"}
+    opened = await page.ask("Propose models for two jobs.", **SETTINGS_ASK)
+    assert opened.status_code == 200
+    proposal = {"form": "settings", "values": values}
+    made = await page.answer("t1", "Page proposal: " + json.dumps(proposal), "text", "fill_form", **SETTINGS_ASK)
+    assert made.status_code == 200
+
+    agents = {"page": {"route": "/agents"}, "form": AGENTS_FORM, "tools": {"fill_form": {}}}
+    asked = await page.ask("Which models did you propose on Settings?", **agents)
+    assert asked.status_code == 200
+    first_followup = page.model.prompts[-1]
+    for value in values.values():
+        only_as_data(first_followup, value)
+    assert form_in(first_followup)["kind"] == "agents"
+    assert "Page proposal recorded in that turn" in "\n".join(texts(first_followup))
+
+    decisions = [
+        {
+            "id": "1" * 32,
+            "form": "settings",
+            "group": "answer",
+            "values": {"answer_model": values["answer_model"]},
+            "decision": "used",
+        },
+        {
+            "id": "2" * 32,
+            "form": "settings",
+            "group": "story",
+            "values": {"story_model": values["story_model"]},
+            "decision": "dismissed",
+        },
+    ]
+    assert (await page.ask("What did I do with them?", proposal_decisions=decisions, **agents)).status_code == 200
+    assert (await page.ask("Recall those decisions.", proposal_decisions=decisions, **agents)).status_code == 200
+    sent = "\n".join(texts(page.model.prompts[-1]))
+    assert '"decision": "used"' in sent
+    assert '"decision": "dismissed"' in sent
+    assert sent.count("Page record of the person") == 1
+    user_turns = [message for message in await page.stored() if message["role"] == "user"]
+    assert [len(message["parts"]) for message in user_turns] == [0, 0, 2, 0]
+    assert user_turns[2]["text"] == "What did I do with them?"

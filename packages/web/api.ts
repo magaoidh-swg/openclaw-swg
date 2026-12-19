@@ -40,6 +40,7 @@ import { standingState, standingWords, THEMES_AT_ONCE_KEY, THEMES_AT_ONCE_MAX, t
 import type { GameFacts } from "../core/arc.js";
 import { KIND_WORDS } from "../core/kind-fields.js";
 import { arcPhases, checkDraft, storyRefusal, type CheckDeps, type NameAsker } from "../core/content-check.js";
+import { asLocated, textsOf, type Located } from "../core/located.js";
 import { checkScope, entryPlanets, matchesScope, matchesSide, namesWho, ScopeProblem, SIDES, whoWords, type SideFilter } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
 import { namedStories, storyProblemsIn } from "../core/arc-stories.js";
@@ -427,9 +428,9 @@ export interface WebOptions {
    */
   confirmNames?: NameAsker;
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
-  verifyStory?: (plan: Plan) => Promise<string[]>;
+  verifyStory?: (plan: Plan) => Promise<Array<string | Located>>;
   /** What is wrong with the places of an arc's world changes, as the game is now; none when the game cannot be asked. */
-  verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
+  verifyArc?: (phases: ArcPhase[]) => Promise<Array<string | Located>>;
   /** What is wrong with an event's fields as the game is now: a holiday it cannot start. None when the game cannot be asked. */
   verifyEvent?: (data: string) => Promise<string[]>;
   /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). None when the game cannot be asked. */
@@ -891,7 +892,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" ? body.title : "content", Math.random());
       // The same check a form asks for while a person types (content-check.ts): what it refuses is never saved.
       const verdict = await checkDraft(checkDeps(store), body, id);
-      if (!verdict.ok) return json(res, 400, { error: verdict.refusal });
+      // with each problem's part of a story or an arc, for the form to open it (#590)
+      if (!verdict.ok) return json(res, 400, { error: verdict.refusal, located: verdict.located });
       const { input, old } = verdict;
       return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
     }
@@ -903,7 +905,7 @@ export function createWeb(o: WebOptions): WebHandler {
       // an entry that is not saved yet is checked under an id of its own, which nothing in the lore has
       const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" && body.title.trim() ? body.title : "content", Math.random());
       const verdict = await checkDraft(checkDeps(store), body, id);
-      if (!verdict.ok) return json(res, 200, { ok: false, saved: false, problems: verdict.problems, unconfirmed: [] });
+      if (!verdict.ok) return json(res, 200, { ok: false, saved: false, problems: verdict.problems, located: verdict.located, unconfirmed: [] });
       return json(res, 200, { ok: true, saved: false, problems: [], unconfirmed: verdict.unconfirmed });
     }
     // A good spot: a world change a person saw working in game, kept as an approved lore place (issue #138).
@@ -990,7 +992,7 @@ export function createWeb(o: WebOptions): WebHandler {
         }
         // with a game, verifyStory reads the cast entries; without one, the store still can
         const castProblems = !plan || o.verifyStory ? [] : (await storyCastProblems(plan, (id) => store.getContent(id))).problems;
-        const gameProblems = plan && o.verifyStory ? await o.verifyStory(plan) : [];
+        const gameProblems = plan && o.verifyStory ? textsOf((await o.verifyStory(plan)).map(asLocated)) : [];
         const problems = [...castProblems, ...gameProblems];
         if (problems.length) return json(res, 400, { error: `The story cannot be played on this server as it is now, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
@@ -1000,7 +1002,7 @@ export function createWeb(o: WebOptions): WebHandler {
         if (problems.length) return json(res, 400, { error: `The event names a holiday this game cannot start, so it was not approved. ${problems.join(" ")}` });
       }
       if (held.kind === "arc" && body.state === "approved" && o.verifyArc) {
-        const problems = await o.verifyArc(arcPhases(held.data));
+        const problems = textsOf((await o.verifyArc(arcPhases(held.data))).map(asLocated));
         if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // Its schedule names arcs and an event that exist, and no chain that comes back to it.

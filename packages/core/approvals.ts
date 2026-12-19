@@ -355,20 +355,20 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       const same = (await ofCall(tx, call, ["waiting"]))[0];
       // The same call asked again, for the same reason, is the same approval: an agent that retries does not fill the page.
       if (same && (same.reason === reason || same.ticket !== undefined)) {
-        if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, `the same call was made again at ${t} and still needs a person. Approval ${same.id} asks for it; this one is not run`, t);
+        if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, `the retry still needed a person when checked at ${t}. Approval ${same.id} asks for it. This approval was not run`, t);
         return same;
       }
       if (same) {
         // The same call, asked for another reason: the rules that asked for the waiting one no longer apply (the ruleset, a
         // policy, a budget changed). It is closed first, and only if it still waits: a person who decided it meanwhile
         // decided this call, and no new approval is made beside their decision.
-        const said = `the rules in force changed: the same call was decided again at ${t} and still needs a person, for another reason (${why}). This one is not run`;
+        const said = `under the current rules, the retry still needed a person when checked at ${t}, for another reason (${why}). This one is not run`;
         const closed = await tx.close(same.id, APPROVAL_CLOSER, said, t);
         const was = closed ? undefined : await tx.get(same.id);
         // decided by a person (not run out of time): that decision is this call's
         if (was && was.state !== "expired") return was;
         const fresh = await addFor(tx, call, reason, await tx.waiting(call.role));
-        const pointed = `the rules in force changed: the same call was decided again at ${t} and still needs a person, for another reason (${why}). Approval ${fresh.id} asks for it with that reason; this one is not run`;
+        const pointed = `under the current rules, the retry still needed a person when checked at ${t}, for another reason (${why}). Approval ${fresh.id} asks for it with that reason; this one is not run`;
         if (closed) await tx.reword(same.id, APPROVAL_CLOSER, said, pointed, t);
         if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, pointed, t);
         return fresh;
@@ -376,7 +376,7 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       // Claimed for this call a moment ago and still needed for the same reason: the same approval waits again.
       if (claimed && claimed.reason === reason && (await tx.reopen(claimed.id, APPROVAL_CLOSER, claimed.said, t))) return (await tx.get(claimed.id)) as Approval;
       const fresh = await addFor(tx, call, reason, await tx.waiting(call.role));
-      if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, `the rules in force changed: the same call was decided again at ${t} and still needs a person, for another reason (${why}). Approval ${fresh.id} asks for it with that reason; this one is not run`, t);
+      if (claimed) await tx.reword(claimed.id, APPROVAL_CLOSER, claimed.said, `under the current rules, the retry still needed a person when checked at ${t}, for another reason (${why}). Approval ${fresh.id} asks for it with that reason; this one is not run`, t);
       return fresh;
     });
   };
@@ -435,7 +435,7 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
         const t = iso();
         const claimed: Array<{ id: number; reason: string; said: string }> = [];
         for (const a of live) {
-          const said = `the same call was made again at ${t}: it is decided again under the rules in force now, and this approval is not run`;
+          const said = `the retry is being checked under the current rules. This approval was closed before the retry could run`;
           if (await tx.close(a.id, APPROVAL_CLOSER, said, t)) {
             claimed.push({ id: a.id, reason: a.reason, said });
             continue;
@@ -454,7 +454,7 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       if (!("claimed" in claim) || !claim.claimed.length) return;
       const store = await o.store();
       const t = iso();
-      const ran = `the rules in force changed: the same call was made again at ${t}, needed no person under the rules of that moment, and ran${result.isError ? ", and failed" : ""} (it answered: ${firstLine(result.text)}). This approval is not run`;
+      const ran = `the retry finished at ${t}${result.isError ? " with an error" : " without waiting for approval"}. It answered: ${firstLine(result.text)}. This approval was not run`;
       await store.approvalsOfCall(callKey(call), async (tx) => {
         for (const c of claim.claimed) await tx.reword(c.id, APPROVAL_CLOSER, c.said, ran, t);
       });

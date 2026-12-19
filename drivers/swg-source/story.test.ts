@@ -71,6 +71,7 @@ import { formProblems, stillNeeded, strayDetails } from "../../apps/web/src/lib/
 import { notSuggestedAnswer, suggestedAnswer, suggestField, suggestFieldTool, suggestionGone, suggestionShown, suggestionUsed, type Suggestion, type Suggestions } from "../../apps/web/src/lib/suggest.ts";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
+import { planStepsAt } from "../../packages/core/located.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 let tick = NOW;
@@ -639,7 +640,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
             const waiting = world.gcwPending.filter((e) => Object.keys(rows).some((c) => e.startsWith(`${c}:`)));
             return { code: 0, stdout: `OK ${params.id} scene=${params.scene} regions=${Object.entries(rows).map(([c, v]) => `${c}:${v}`).join(",")}${waiting.length ? ` pending=${waiting.join(",")}` : ""}\n` };
           }
-          if (params.action === "gcw") return { code: 0, stdout: `OK ${params.id} region=${params.region ?? "gcw_region_naboo_1"} imperial=${params.side === "imperial" ? 62 : 41}\n` };
+          if (params.action === "gcw") return { code: 0, stdout: `OK ${params.id} region=${params.region ?? "gcw_region_naboo_1"} side=${params.side} points=${params.points}\n` };
           if (params.mobile === "no_such_creature") return { code: 0, stdout: `ERROR ${params.id} the character could not be created (unknown mobile?)\n` };
           const made = ++world.next;
           world.made.add(String(made));
@@ -1310,18 +1311,22 @@ describe("arc", () => {
     for (const id of [winter, reprisal, port]) expect(await store.getArcSchedule(id)).toBeUndefined();
   });
 
-  it("an arc's creatures that drop their own loot obey the ruleset in force: refused on the roadmap and at its start naming the row, and not put back once the ruleset refuses them (#566)", async () => {
+  it.each([
+    ["world", { kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100 }, "thug on naboo at -4800 4100"],
+    ["lair", { kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000 }, "lair bantha_herd at level 20 on naboo at -3000 3000"],
+  ])("an arc's %s creatures with stock loot are refused on the roadmap, at its start, and on replay under Official (#566)", async (method, spec, where) => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-arc-loot-")), "stories.db");
-    const { server, calls, world } = await boot(file, ["kira"], true, { ruleset: "personal" });
+    const { server, calls, world } = await boot(file, ["kira"], true, { ruleset: "personal", lairVerb: true });
     const store = await sharedStore({ file }, {});
     const at = "2026-12-19T12:00:00.000Z";
-    const row = { kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: " Stock " };
+    const row = { ...spec, loot: " Stock " };
+    const places = () => calls.filter((c) => c.method === method && c.params.action === "place");
     const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raiders' Hoard", summary: "S", text: "x", data: { phases: [{ title: "The hoard", text: "x", world: [row] }] } }))?.[1] ?? "";
     expect(id).not.toBe("");
     await store.setContentState(id, "approved", "operator", at);
     // under Official the arc is refused on the roadmap and at its start, with the row named
     await store.setSetting("ruleset", "official", "operator", at);
-    const named = 'places creatures that drop their own loot, and Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: phase 1 "The hoard", world change 1: thug on naboo at -4800 4100';
+    const named = `places creatures that drop their own loot, and Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: phase 1 "The hoard", world change 1: ${where}`;
     await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).rejects.toThrow(named);
     await expect(asPerson("operator", () => server.gm.arc({ action: "schedule", arc: id }))).rejects.toThrow(named);
     expect(await store.getArcSchedule(id)).toBeUndefined();
@@ -1331,17 +1336,17 @@ describe("arc", () => {
     await server.gm.syncWorld();
     const [change] = (await store.worldChanges()).filter((c) => c.arc === id);
     expect(change?.state).toBe("applied");
-    expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ loot: "stock" });
-    const placedBefore = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
+    expect(places().at(-1)?.params).toMatchObject({ loot: "stock" });
+    const placedBefore = places().length;
     // the ruleset turns to Official and naboo is started again: the change is not put back, and it says why
     await store.setSetting("ruleset", "official", "operator", at);
     world.zones.naboo = "21";
     const lines = (await server.gm.syncWorld()).join("\n");
     expect(lines).toContain("not placed: Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift. Take the loot off (loot=none), or a person changes the ruleset on the Rules page");
-    expect(calls.filter((c) => c.method === "world" && c.params.action === "place")).toHaveLength(placedBefore);
+    expect(places()).toHaveLength(placedBefore);
     const after = await store.getWorldChange(change?.id ?? "");
     expect(after).toMatchObject({ state: "failed" });
-    expect((await store.arcLog(id, 20)).map((l) => l.text).join("\n")).toContain("NOT placed: thug on naboo at -4800 4100");
+    expect((await store.arcLog(id, 20)).map((l) => l.text).join("\n")).toContain(`NOT placed: ${where}`);
   });
 
   it("a world change by hand whose creatures drop their own loot is put back only with a person behind it, under the ruleset in force (#566)", async () => {
@@ -2926,7 +2931,7 @@ describe("world", () => {
     const listed = await server.gm.world({ action: "list", arc: id });
     expect(listed.split("\n")).toHaveLength(3);
     expect(listed).toContain(`in the game  arc ${id}, phase 1  6 x tusken_raider "a sand raider" on tatooine at 60 -5100`);
-    expect(listed).toContain("3000 war points for the Empire in gcw_region_tatooine_10  [region=gcw_region_tatooine_10 imperial=62]");
+    expect(listed).toContain("3000 war points for the Empire in gcw_region_tatooine_10  [region=gcw_region_tatooine_10 side=imperial points=3000]");
     const read = await server.gm.arc({ action: "read", arc: id });
     expect(read).toContain("while it runs, the world holds: 6 x tusken_raider");
     expect(read).toContain('[world] in the game: 6 x tusken_raider "a sand raider" on tatooine at 60 -5100');
@@ -3977,8 +3982,12 @@ describe("places checked against the game", () => {
 
     const saved = await server.gm.draft(backRoom({ x: -5219, z: 4169 }, { x: -4903, z: 4100 }));
     expect(saved).toContain("So was the place of every scene and thing to find, on a planet that runs.");
-    // the same check stands behind the web application's save
-    expect(await server.gm.checkStory(backRoom({ x: -5200, z: 4150 }, { x: -4903, z: 4100 }).data as never)).toHaveLength(1);
+    // the same check stands behind the web application's save, with the step whose place it is (#590)
+    const bad = backRoom({ x: -5200, z: 4150 }, { x: -4903, z: 4100 }).data;
+    expect(await server.gm.checkStory(bad as never)).toHaveLength(1);
+    const at = await server.gm.checkStoryAt(bad as never);
+    const scene = planStepsAt(bad as never).find(({ step }) => step.title === "Vess");
+    expect(at.map((p) => p.at)).toEqual([[scene?.at]]);
   });
 
   it("an arc that puts something inside a building is refused as a draft", async () => {
@@ -4258,7 +4267,7 @@ describe("approvals: a risky action waits for a person", () => {
         // Official lets nobody ask a scene for themselves at all, and an agent's gift is refused there in any turn
         expect((await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false })).text).toContain("lets nobody ask for it");
         // and the stock loot is refused as a gift first: not kept for approval
-        expect((await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false, loot: "stock" })).text).toContain("gives nothing because it was asked");
+        expect((await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false, loot: "stock" })).text).toContain("Official gives only what was earned");
         expect(await s.store.approvals({})).toEqual([]);
         expect(s.sent("scene")).toEqual([]);
         expect(gives("scene", { loot: "stock" })).toBe(true);
@@ -4306,21 +4315,69 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await s.store.approvals({})).find((a) => a.tool === "world")?.reason).toContain("thug on tatooine at 3470 -4850 (can be fought, back 300 s after a defeat, standing, drops its own loot)");
     });
 
-    it.each(["stock", " stock ", "STOCK", "\tStock\n"])("loot %j is read once, before the ruleset: refused as a gift on spawn, scene, world npc and lair under a ruleset that gives only what was earned (#566)", async (loot) => {
-      const s = await service(undefined, { ruleset: "official", lairVerb: true });
-      // a player's turn: spawn and scene with their own loot are a gift, refused, not kept for approval
-      expect((await asTurn(s, "gamemaster", "kira", "spawn", { player: "kira", mobile: "thug", loot })).text).toContain("gives nothing because it was asked");
-      expect((await asTurn(s, "gamemaster", "kira", "scene", { player: "kira", scene: "duel", mobile: "thug", hold: false, loot })).text).toContain("gives nothing because it was asked");
-      // a person's world change: refused under the ruleset, before anything is kept, whatever the spelling
-      const refusal = "Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: nothing was placed";
-      const npc = await s.operator("world", { action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot });
-      expect(npc.text).toContain(refusal);
-      const lair = await s.operator("world", { action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000, loot });
-      expect(lair.text).toContain(refusal);
+    const placements: Array<[string, string, Record<string, unknown>]> = [
+      ["spawn", "spawn", { player: "testa", mobile: "thug" }],
+      ["scene", "scene", { player: "testa", scene: "duel", mobile: "thug", hold: false }],
+      ["world npc", "world", { action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100 }],
+      ["lair", "world", { action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000 }],
+    ];
+    const stockRefusal = "Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: nothing was placed";
+
+    it.each(placements)("refuses %s with stock loot for every role under Official before holding or sending anything", async (_path, tool, args) => {
+      const s = await service(undefined, { ruleset: "official", lairVerb: true, testCharacters: ["Testa"], approvalPolicy: { developer: "all", qa: "all" } });
+      for (const loot of ["stock", " Stock "]) {
+        const p = { ...args, loot, xp: "none" };
+        const operator = await s.operator(tool, p);
+        expect(operator.text).toContain(stockRefusal);
+        for (const role of MODES) {
+          const result = await s.agent(tool, p, role.name, "testa");
+          expect(result.isError, `${role.name}: ${result.text}`).toBe(true);
+          if (role.tools !== "all" && !role.tools.includes(tool)) expect(result.text).toContain(`unknown tool ${tool}`);
+          else expect(result.text).toContain(stockRefusal);
+        }
+      }
       expect([...s.sent("spawn"), ...s.sent("scene"), ...s.sent("world"), ...s.sent("lair")]).toEqual([]);
       expect(await s.store.worldChanges()).toEqual([]);
-      // refused, never kept for a person: nothing waits
-      expect((await s.store.approvals({})).filter((a) => a.state === "waiting")).toEqual([]);
+      expect(await s.store.approvals({})).toEqual([]);
+    });
+
+    it.each(placements)("refuses a retry and approval replay of %s after switching to Official", async (_path, tool, args) => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE }, lairVerb: true });
+      const p = { ...args, loot: "stock", xp: "none" };
+      const held = await s.agent(tool, p);
+      expect(held.text).toMatch(/^waiting for approval \d+/);
+      const id = s.id(held.text);
+      await s.store.setSetting("ruleset", "official", "operator", new Date(tick).toISOString());
+      expect((await s.agent(tool, p)).text).toContain(stockRefusal);
+      const settled = await s.approvals.approve(id, "operator");
+      expect(settled).toMatchObject({ state: "failed", result: expect.stringContaining(stockRefusal) });
+      expect(await s.store.approvals({ states: ["waiting"] })).toEqual([]);
+      expect([...s.sent("spawn"), ...s.sent("scene"), ...s.sent("world"), ...s.sent("lair")]).toEqual([]);
+    });
+
+    it.each(["start", "schedule"])("refuses arc %s with stock loot under a policy that otherwise parks every change", async (action) => {
+      const s = await service(undefined, { ruleset: "official", approvalPolicy: { developer: "all", gamemaster: "all" } });
+      const row = { kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: "stock" };
+      const draft = await s.server.gm.draft({ kind: "arc", title: "A guarded cache", summary: "S", text: "x", data: { phases: [{ title: "The cache", text: "x", world: [row] }] } });
+      const arc = /draft (\S+) saved/.exec(draft)?.[1] ?? "";
+      expect(arc).not.toBe("");
+      await s.store.setContentState(arc, "approved", "operator", new Date(tick).toISOString());
+      const p = { action, arc };
+      const refused = /error: the arc "A guarded cache" places creatures that drop their own loot, and Official/;
+      expect((await s.operator("arc", p)).text).toMatch(refused);
+      for (const role of MODES) {
+        const result = await s.agent("arc", p, role.name);
+        if (role.tools !== "all" && !role.tools.includes("arc")) expect(result.text).toContain("unknown tool arc");
+        else expect(result.text).toMatch(refused);
+      }
+      expect(await s.store.approvals({})).toEqual([]);
+      expect(s.sent("world")).toEqual([]);
+    });
+
+    it("checks the current rule on a scene executed by the story service itself", async () => {
+      const s = await service(undefined, { ruleset: "official" });
+      await expect(asService(() => s.server.gm.scene({ player: "kira", scene: "duel", mobile: "thug", loot: "stock" }))).rejects.toThrow(stockRefusal);
+      expect(s.sent("scene")).toEqual([]);
     });
 
     it("while caps are held, creatures that drop their own loot wait for a person for every role, the developer's and QA's policy none included (#566)", async () => {
@@ -9231,7 +9288,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(taken).toContain(`a save now would be refused, for what the form lacked before this call. Set it if the person asked for it; otherwise it is theirs to fill in.\n- ${said}`);
     // the save says the same sentence, and nothing was written
     const refused = await save("the-fence-0001");
-    expect([refused.status, await refused.json()]).toEqual([400, { error: said }]);
+    expect([refused.status, await refused.json()]).toMatchObject([400, { error: said }]);
     expect(await store.getContent("the-fence-0001")).toMatchObject({ version: 1, data: JSON.stringify(held) });
     // the person presses "Take out owes", having written what it said into what the character knows
     types({ ...form().draft, data: dataOf({ mobile: "criminal", knows: ["Owes a smuggler."] }) });
@@ -9664,7 +9721,7 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     expect(await server.gm.world({ action: "gcw_status", planet: "tatooine" })).toBe(
       [
         "tatooine: 3 war regions",
-        "- gcw_region_tatooine_1: no side holds it (under one point in all)",
+        "- gcw_region_tatooine_1: points are not yet reported. The game also gives this answer when the total is under one point.",
         "- gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all)",
         "- gcw_region_tatooine_10: Imperial 41%, Rebel 59% (the Rebels hold it; 240 points in all)",
       ].join("\n"),
@@ -9674,7 +9731,7 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     world.gcwPending = ["gcw_region_tatooine_9:rebel:50", "gcw_region_tatooine_1:imperial:200", "gcw_region_tatooine_1:rebel:10"];
     expect(await server.gm.world({ action: "gcw_status", region: "gcw_region_tatooine_9" })).toBe("gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all); 50 Rebel points granted and not yet counted by the game (about a minute; not in the figures above)");
     expect((await server.gm.world({ action: "gcw_status", planet: "tatooine" })).split("\n").slice(1, 3)).toEqual([
-      "- gcw_region_tatooine_1: no side holds it (under one point in all); 200 Imperial points and 10 Rebel points granted and not yet counted by the game (about a minute; not in the figures above)",
+      "- gcw_region_tatooine_1: points are not yet reported. The game also gives this answer when the total is under one point; 200 Imperial points and 10 Rebel points granted and not yet counted by the game (about a minute; not in the figures above).",
       "- gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all); 50 Rebel points granted and not yet counted by the game (about a minute; not in the figures above)",
     ]);
     world.gcwPending = [];
@@ -9690,6 +9747,18 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     await expect(server.gm.world({ action: "gcw_status", region: "Bestine!" })).rejects.toThrow("region: a war score category");
     expect(sentOf(calls)).toHaveLength(before);
     expect(await server.gm.world({ action: "list" })).not.toContain("gcw");
+  });
+
+  it("a war score write and the following read use the same category, and a queued change does not report a score", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { bridge9: true });
+    const region = "gcw_region_tatooine_1";
+    const write = await asPerson("operator", () => server.gm.world({ action: "place", kind: "gcw", side: "rebel", points: 500, region }));
+    expect(write).toContain(`Points submitted to the game (region=${region} side=rebel points=500).`);
+    expect(await server.gm.world({ action: "gcw_status", region })).toContain("points are not yet reported");
+    expect(calls.filter((c) => c.method === "world").map((c) => [c.target, c.params.action, c.params.region])).toEqual([
+      ["any", "gcw", region],
+      ["any", "gcw_status", region],
+    ]);
   });
 
   it("an older bridge is told so in one sentence, and nothing is sent", async () => {
@@ -11010,16 +11079,27 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
 
   it("reads what the bridge left, server-wide and on one character (#540)", async () => {
     const { server, calls, ten } = await boot(undefined, ["kira"], false, TEN);
-    expect(await server.gm.handback({})).toBe("No login message is set (read on tatooine): the bridge left nothing the game keeps for everyone.\ntatooine is not in handback mode.");
+    const whole = await server.gm.handbackView({});
+    expect(whole.processes).toEqual([
+      { pid: "10", scene: "naboo", read: { scene: "naboo", motd: false, mode: false } },
+      { pid: "13", scene: "tatooine", read: { scene: "tatooine", motd: false, mode: false } },
+    ]);
+    expect(whole.text).toContain("Game server 10 (naboo):\nNo login message is set");
+    expect(whole.text).toContain("Game server 13 (tatooine):\nNo login message is set");
+    expect(whole.text).toContain("checks them again, then detaches the observer");
     ten.left.set("kira", "gm.gm_bridge_observer");
     expect(await server.gm.handback({ player: "kira", from: 0 })).toBe(
       [
         "Kira: the bridge's scripts gm.gm_bridge_observer are attached; none of the bridge's objvars is set",
         "  objects 1 to 12 of the inventory and datapad: none carries the bridge's scripts or objvars",
-        "The bridge's scripts come off when the bridge is uninstalled and the game restarted (bridge/README.md, Uninstalling); objects the bridge put into the game are taken out with the tools that placed them, or by the game when it removes what has no script.",
+        "On the Setup page, clean this character while they are online. The game cleans their inventory and datapad in steps, checks them again, then detaches the observer if the check is clean.",
       ].join("\n"),
     );
-    expect(calls.filter((c) => c.method === "handback").map((c) => ({ ...c.params, id: undefined }))).toEqual([{ id: undefined }, { player: "kira", from: "0", id: undefined }]);
+    expect(calls.filter((c) => c.method === "handback").map((c) => [c.target, c.params.action, c.params.player, c.params.from])).toEqual([
+      ["10", "read", undefined, undefined],
+      ["13", "read", undefined, undefined],
+      ["any", undefined, "kira", "0"],
+    ]);
   });
 
   it("handback mode and a clean are the operator's (#566): on every game server, one result for one character, a handback event for each of the mode's jobs, and a read answered from the clean", async () => {
@@ -11078,7 +11158,7 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
     await server.waitForResult("nothing", 0);
     expect(server.gm.handbackCleans().map((c) => `${c.player} ${c.how} ${c.clean.how === "cleaned" && c.clean.ok}`).sort()).toEqual(["kira planet true", "testa planet false"]);
     expect(await server.gm.bridgeView()).toMatchObject({ handbackMode: true });
-    expect(await server.gm.handback({})).toContain("tatooine is in handback mode: it holds no lease, the game master's work stops there");
+    expect(await server.gm.handback({})).toContain("tatooine is in handback mode and holds no lease.");
     // a login clears what was said of a character: the next read asks the game again
     await server.gm.gameEvents([{ ts: "t", type: "login", player: "Kira", raw: "{}" }]);
     expect(server.gm.handbackCleans().map((c) => c.player)).toEqual(["testa"]);

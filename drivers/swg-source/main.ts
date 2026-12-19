@@ -385,8 +385,8 @@ async function main(): Promise<void> {
           ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: setAgentOn, withdraw: agents.withdraw } : {}),
         },
         changes: () => game?.gm.journalEntries() ?? [],
-        verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
-        verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
+        verifyStory: async (plan) => (await game?.gm.checkStoryAt(plan)) ?? [],
+        verifyArc: async (phases) => (await game?.gm.checkArcAt(phases)) ?? [],
         verifyTheme: async (theme) => (await game?.gm.checkTheme(theme)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
         // the check that saves nothing (#433) says which names the game could not be asked about; with no game, all of them

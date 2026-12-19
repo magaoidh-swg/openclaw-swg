@@ -13,7 +13,8 @@
  * exactly when a save would refuse it. Nothing here writes: the store is only read.
  */
 import { checkPhases, type ArcPhase } from "./arc.js";
-import { storyProblemsIn } from "./arc-stories.js";
+import { storyProblemsAt } from "./arc-stories.js";
+import { arcPhaseAt, asLocated, located, textsOf, type Located } from "./located.js";
 import { checkContent, ContentProblem, StrayProblem, type ContentInput } from "./content.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameKind, type NameRef, type NameVerdict } from "./names.js";
 import { storyCastProblems } from "./cast.js";
@@ -42,8 +43,9 @@ export interface CheckDeps {
   /** This game's ground planets, which "where it applies" may name. */
   ground?: readonly string[];
   /** What is wrong with a story's plan, an arc's phases, an event's fields, as the game is now. Unset: no game to ask. */
-  verifyStory?: (plan: Plan) => Promise<string[]>;
-  verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
+  /** Each problem a sentence, or a sentence with the parts it is about (#590). */
+  verifyStory?: (plan: Plan) => Promise<Array<string | Located>>;
+  verifyArc?: (phases: ArcPhase[]) => Promise<Array<string | Located>>;
   verifyEvent?: (data: string) => Promise<string[]>;
   /** What is wrong with a theme's time: a war region the game's table does not have (#499). */
   verifyTheme?: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">) => Promise<string[]>;
@@ -54,14 +56,17 @@ export interface CheckDeps {
 export type DraftVerdict =
   /** Taken: what a save would store, the entry it would replace, and the names nobody could confirm. */
   | { ok: true; input: ContentInput; old: Content | undefined; unconfirmed: Unconfirmed[] }
-  /** Refused: each thing that is wrong, and the whole sentence a save answers with. */
-  | { ok: false; problems: string[]; refusal: string };
+  /**
+   * Refused: each thing that is wrong, and the whole sentence a save answers with. `located`: each thing that is wrong
+   * with the parts of a story or an arc it is about (#590), for a form to open them.
+   */
+  | { ok: false; problems: string[]; refusal: string; located: Located[] };
 
 /** The sentence a save or an approval answers with when a phase names a story it cannot (#497). */
 export const storyRefusal = (problems: readonly string[], verdict: string): string => `A phase names a story that is not an approved playable story of the lore inside where the arc applies, so ${verdict}. ${numbered(problems)}`;
 
 const numbered = (problems: readonly string[]) => problems.map((p, i) => `${i + 1}. ${p}`).join(" ");
-const refused = (problems: string[], refusal: string): DraftVerdict => ({ ok: false, problems, refusal });
+const refused = (problems: string[], refusal: string, at?: Located[]): DraftVerdict => ({ ok: false, problems, refusal, located: at ?? problems.map((p) => located(p)) });
 
 /** The phases of an arc's data; none when they cannot be read (checkContent says what is wrong with them). */
 export function arcPhases(data: string): ArcPhase[] {
@@ -123,12 +128,12 @@ export async function checkDraft(deps: CheckDeps, body: Record<string, unknown>,
       input = checkContent({ ...raw, data: e.without }, id, deps.ground);
     }
   } catch (e) {
-    if (e instanceof ContentProblem) return refused([e.message], e.message);
+    if (e instanceof ContentProblem) return refused([e.message], e.message, e.located.length ? e.located : undefined);
     throw e;
   }
   const rest = await checkAgainstGame(deps, input, old, id);
   if (stray === undefined) return rest;
-  return rest.ok ? refused([stray], stray) : refused([stray, ...rest.problems], `${stray}. ${rest.refusal}`);
+  return rest.ok ? refused([stray], stray) : refused([stray, ...rest.problems], `${stray}. ${rest.refusal}`, [located(stray), ...rest.located]);
 }
 
 /** The checks after an entry's shape: the game, the names it holds, where it applies and when it runs. */
@@ -137,18 +142,20 @@ async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Conte
   if (input.kind === "story") {
     const plan = JSON.parse(input.data) as Plan;
     // with a game, verifyStory (the driver's check) reads the cast entries; without one, the store still can
-    const castProblems = deps.verifyStory ? [] : (await storyCastProblems(plan, (cid) => store.getContent(cid))).problems;
-    const gameProblems = deps.verifyStory ? await deps.verifyStory(plan) : [];
-    const problems = [...castProblems, ...gameProblems];
-    if (problems.length) return refused(problems, `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${numbered(problems)}`);
+    const castProblems = deps.verifyStory ? [] : (await storyCastProblems(plan, (cid) => store.getContent(cid))).located;
+    const gameProblems = deps.verifyStory ? (await deps.verifyStory(plan)).map(asLocated) : [];
+    const found = [...castProblems, ...gameProblems];
+    const problems = textsOf(found);
+    if (problems.length) return refused(problems, `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${numbered(problems)}`, found);
   }
   if (input.kind === "event" && deps.verifyEvent) {
     const problems = await deps.verifyEvent(input.data);
     if (problems.length) return refused(problems, `The event names a holiday this game cannot start. ${problems.join(" ")}`);
   }
   if (input.kind === "arc" && deps.verifyArc) {
-    const problems = await deps.verifyArc(arcPhases(input.data));
-    if (problems.length) return refused(problems, `The arc names something this game does not have, or puts something where no player can stand. ${numbered(problems)}`);
+    const found = (await deps.verifyArc(arcPhases(input.data))).map(asLocated);
+    const problems = textsOf(found);
+    if (problems.length) return refused(problems, `The arc names something this game does not have, or puts something where no player can stand. ${numbered(problems)}`, found);
   }
   if (input.kind === "theme" && deps.verifyTheme) {
     const problems = await deps.verifyTheme(input);
@@ -169,10 +176,12 @@ async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Conte
   if (input.kind === "cast" && unknown.length) return refused(unknown, `The character appears as something this game does not have. ${numbered(unknown)}`);
   // Where it applies: an arc's world changes inside its planets, a character placed only on theirs (#197)
   const outside = await scopeProblemsIn(store, input);
-  if (outside.length) return refused(outside, `It is placed outside where it applies, so nothing was saved. ${numbered(outside)}`);
+  // an arc's: each names the phase whose world change it is (scope.ts gives the sentence alone)
+  if (outside.length) return refused(outside, `It is placed outside where it applies, so nothing was saved. ${numbered(outside)}`, outside.map((p) => located(p, input.kind === "arc" ? arcPhaseAt(p) : [])));
   // The playable stories its phases name (#497): approved stories of the lore, inside where the arc applies
-  const stories = await storyProblemsIn(store, input);
-  if (stories.length) return refused(stories, storyRefusal(stories, "nothing was saved"));
+  const storiesAt = await storyProblemsAt(store, input);
+  const stories = textsOf(storiesAt);
+  if (stories.length) return refused(stories, storyRefusal(stories, "nothing was saved"), storiesAt);
   // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
   if (input.kind === "arc") {
     const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);

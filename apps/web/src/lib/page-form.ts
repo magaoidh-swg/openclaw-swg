@@ -224,6 +224,7 @@ export function fillAnswer(form: PlainForm, filled: Filled): string {
   if (!filled.ok) return refusal(filled.problems);
   const proposed = Object.keys(filled.proposed);
   const parts = [
+    proposed.length ? `Page proposal: ${JSON.stringify({ form: form.kind, entry: form.entry, values: filled.proposed })}` : "",
     filled.set.length ? `Set in the form: ${filled.set.join(", ")}.` : "",
     proposed.length ? `Shown to the person as a proposal beside the saved value, not set: ${proposed.join(", ")}. The form keeps its value until they press Use.` : "",
     "The form now:",
@@ -243,6 +244,8 @@ export const shownFields = (form: PlainForm, values: Readonly<Record<string, str
 
 /** One proposal: the values of one group's fields, and what those fields held and what was saved when it was made. */
 export interface Proposal {
+  /** The conversation that proposed these values, even if another one is now open. */
+  conversation?: string;
   values: Record<string, string>;
   held: Record<string, string>;
   saved: Record<string, string>;
@@ -271,7 +274,7 @@ const same = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, st
  * A call of `fill_form` that went through: what it set is marked (with what it replaced), and what it proposed becomes
  * one proposal per group, in place of that group's earlier one. `before`: the form's values before the call.
  */
-export function marked(marks: FormMarks, form: PlainForm, before: Readonly<Record<string, string>>, saved: Readonly<Record<string, string>>, filled: Filled): FormMarks {
+export function marked(marks: FormMarks, form: PlainForm, before: Readonly<Record<string, string>>, saved: Readonly<Record<string, string>>, filled: Filled, conversation?: string): FormMarks {
   if (!filled.ok) return marks;
   const set = { ...marks.set, ...Object.fromEntries(filled.set.map((name) => [name, { value: filled.values[name] ?? "", was: marks.set[name]?.was ?? before[name] ?? "" }])) };
   const proposals = { ...marks.proposals };
@@ -282,7 +285,7 @@ export function marked(marks: FormMarks, form: PlainForm, before: Readonly<Recor
     groups.set(g.name, g);
   }
   for (const g of groups.values()) {
-    proposals[g.name] = { values: Object.fromEntries(Object.entries(filled.proposed).filter(([n]) => g.fields.includes(n))), held: pick(filled.values, g.fields), saved: pick(saved, g.fields) };
+    proposals[g.name] = { ...(conversation ? { conversation } : {}), values: Object.fromEntries(Object.entries(filled.proposed).filter(([n]) => g.fields.includes(n))), held: pick(filled.values, g.fields), saved: pick(saved, g.fields) };
     delete dropped[g.name];
   }
   return { set, proposals, dropped };

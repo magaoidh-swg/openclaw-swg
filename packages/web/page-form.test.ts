@@ -120,7 +120,9 @@ describe("fill_form on Settings: each job's model", () => {
   it("proposes a job's provider, model and effort beside the saved ones, and changes nothing in the form until Use", () => {
     const filled = fill(SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, { answer_provider: "xai", answer_model: "grok-4.3", answer_effort: "default" });
     expect(filled).toEqual({ ok: true, values: SETTINGS_SAVED, set: [], proposed: { answer_provider: "xai", answer_model: "grok-4.3", answer_effort: "default" } });
-    expect(fillAnswer(SETTINGS, filled)).toContain("Shown to the person as a proposal beside the saved value, not set: answer_provider, answer_model, answer_effort.");
+    const answer = fillAnswer(SETTINGS, filled);
+    expect(answer).toContain("Shown to the person as a proposal beside the saved value, not set: answer_provider, answer_model, answer_effort.");
+    expect(JSON.parse(answer.split("\n")[0]!.replace("Page proposal: ", ""))).toEqual({ form: "settings", values: filled.ok ? filled.proposed : {} });
     // a cheaper model or a lower effort is a change of who is paid as well: proposed too, never set
     expect(fill(SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, { chat_model: "claude-haiku-5-5", chat_effort: "default" })).toMatchObject({ ok: true, set: [], proposed: { chat_model: "claude-haiku-5-5", chat_effort: "default" } });
     for (const field of SETTINGS.fields) expect(setsDirectly(SETTINGS, field, "x", "")).toBe(false);

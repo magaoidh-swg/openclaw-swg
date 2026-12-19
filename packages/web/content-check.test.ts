@@ -107,8 +107,8 @@ describe("POST /api/content/check: would this entry be saved?", () => {
     const { store, check, save } = await serve();
     const said = "data.creature is not a field of a cast entry. The data of a cast entry has mobile, mood and knows: take it out, and put what it says in one of those or in the entry's text";
     const cast = { kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: { creature: "commoner" } };
-    expect(await check(cast)).toEqual({ ok: false, saved: false, problems: [said], unconfirmed: [] });
-    expect(await save(cast)).toEqual({ status: 400, body: { error: said } });
+    expect(await check(cast)).toMatchObject({ ok: false, saved: false, problems: [said], unconfirmed: [] });
+    expect(await save(cast)).toMatchObject({ status: 400, body: { error: said } });
     await nothingStored(store);
     // with the kind's own field it is taken
     expect((await check({ ...cast, data: { mobile: "commoner" } })).ok).toBe(true);
@@ -120,7 +120,7 @@ describe("POST /api/content/check: would this entry be saved?", () => {
     const { store, check, save } = await serve({ verifyArc: async (phases) => (phases.some((p) => p.world?.length) ? [place] : []) });
     const stray = "data.mood is not a field of an arc. The data of an arc has phases, outcomes, audience, schedule and pattern: take it out, and put what it says in one of those or in the entry's text";
     const body = arc({ data: { phases: [{ title: "The raids", text: "Raiders gather.", world: [npc] }], mood: "grim" } });
-    expect(await check(body)).toEqual({ ok: false, saved: false, problems: [stray, place], unconfirmed: [] });
+    expect(await check(body)).toMatchObject({ ok: false, saved: false, problems: [stray, place], unconfirmed: [] });
     expect((await save(body)).body.error).toBe(`${stray}. The arc names something this game does not have, or puts something where no player can stand. 1. ${place}`);
     // what is wrong with the entry's own shape is still said alone, and first
     expect((await check(arc({ data: { phases: [], mood: "grim" } }))).problems).toEqual([expect.stringMatching(/^an arc needs data\.phases/)]);
@@ -144,7 +144,7 @@ describe("POST /api/content/check: would this entry be saved?", () => {
     const body = { id: "vess-tarkin-0001", kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer east of Mos Eisley.", text: "Nervous. Talks fast." };
     const said = "data.owes and data.debt are not fields of a cast entry. The data of a cast entry has mobile, mood and knows: take them out, and put what they say in one of those or in the entry's text";
     expect((await check({ ...body, data: held })).problems).toEqual([said]);
-    expect(await save({ ...body, data: held })).toEqual({ status: 400, body: { error: said } });
+    expect(await save({ ...body, data: held })).toMatchObject({ status: 400, body: { error: said } });
     expect((await store.getContent("vess-tarkin-0001"))?.version).toBe(1);
     expect(JSON.parse((await store.getContent("vess-tarkin-0001"))?.data ?? "{}")).toEqual(held);
     // taken out, with what they said moved to what the character knows: saved as a new version
@@ -159,7 +159,7 @@ describe("POST /api/content/check: would this entry be saved?", () => {
     const said = 'world change 1 of phase 1 "The raids" is at tatooine 60, -5100, which is inside a building.';
     const { store, check, save } = await serve({ verifyArc: async (phases) => (phases.some((p) => p.world?.length) ? [said] : []) });
     const body = arc({}, { world: [npc] });
-    expect(await check(body)).toEqual({ ok: false, saved: false, problems: [said], unconfirmed: [] });
+    expect(await check(body)).toMatchObject({ ok: false, saved: false, problems: [said], unconfirmed: [] });
     expect((await save(body)).body.error).toBe(`The arc names something this game does not have, or puts something where no player can stand. 1. ${said}`);
     expect((await check(arc())).ok).toBe(true);
     await nothingStored(store);
@@ -198,7 +198,7 @@ describe("POST /api/content/check: would this entry be saved?", () => {
   it("refuses a character that appears as something the game does not have, as a save does", async () => {
     const { store, check, save } = await serve({ confirmNames: async (refs) => refs.map((ref) => (ref.name === "tusken_raidr" ? { state: "unknown" as const, word: "tusken", close: ["tusken_raider"] } : { state: "known" as const })) });
     const cast = (mobile: string) => ({ kind: "cast", title: "Vess Tarkin", summary: "A trader.", text: "She sells water.", data: { mobile } });
-    expect(await check(cast("tusken_raidr"))).toEqual({ ok: false, saved: false, problems: ['the game has no creature "tusken_raidr" (close: tusken_raider)'], unconfirmed: [] });
+    expect(await check(cast("tusken_raidr"))).toMatchObject({ ok: false, saved: false, problems: ['the game has no creature "tusken_raidr" (close: tusken_raider)'], unconfirmed: [] });
     expect((await save(cast("tusken_raidr"))).body.error).toBe('The character appears as something this game does not have. 1. the game has no creature "tusken_raidr" (close: tusken_raider)');
     await nothingStored(store);
     expect(await check(cast("tusken_raider"))).toEqual({ ok: true, saved: false, problems: [], unconfirmed: [] });

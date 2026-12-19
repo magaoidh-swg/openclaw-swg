@@ -100,7 +100,7 @@ export function pendingText(p: Pending | undefined): string {
 
 /** Who holds it, in words: "Imperial 62%, Rebel 38% (1834 points)". */
 export function scoreText(r: RegionScore): string {
-  if (r.imperial === undefined) return `${r.region}: no side holds it (under one point in all)${pendingText(r.pending)}`;
+  if (r.imperial === undefined) return `${r.region}: points are not yet reported. The game also gives this answer when the total is under one point${pendingText(r.pending)}.`;
   const side = r.imperial > 50 ? "the Empire holds it" : r.imperial < 50 ? "the Rebels hold it" : "a tie";
   return `${r.region}: Imperial ${r.imperial}%, Rebel ${100 - r.imperial}% (${side}; ${r.points} point${r.points === 1 ? "" : "s"} in all)${pendingText(r.pending)}`;
 }

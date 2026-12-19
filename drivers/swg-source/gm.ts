@@ -141,11 +141,12 @@ import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
 import { createLoot, LOOT_COUNT_MAX, LOOT_NAME, lootCountMax, lootDelivery } from "./loot.js";
 import { createNames, guardNames } from "./names.js";
-import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
+import { distinct, phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
+import { distinctLocated, located, phaseAt, planNameAt, planStepsAt, textsOf, type Located, type PartPath, type PlanNameKind } from "../../packages/core/located.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
-import { everyQuest, pickOptions, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
+import { everyQuest, pickOptions, planOutline, planRefs, planRewardLocated, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, stockLootRows, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type GameFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
@@ -215,7 +216,7 @@ import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
 import { createOffers } from "./offers.js";
-import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, placedCount, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockWords, xpForPlaced, type Payout } from "./payout.js";
+import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, placedCount, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockLootPlacementWords, stockWords, xpForPlaced, type Payout } from "./payout.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
@@ -650,7 +651,7 @@ export function createGm(given: GmDeps) {
    */
   async function stockLootPerson(what: string): Promise<string | undefined> {
     const { rule, label } = await stockLootNow();
-    if (rule === "refused") throw new Refusal(`${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`);
+    if (rule === "refused") throw new Refusal(stockLootPlacementWords(label));
     if (rule === "free") return undefined;
     needsAPerson(`creatures that drop their own loot come back after every kill, so what they pay has no bound: ${what}`);
     return isService() ? "service" : (callerNow()?.person ?? "service");
@@ -737,36 +738,46 @@ export function createGm(given: GmDeps) {
 
   /** What is wrong with a story's plan as the game is now: names that do not exist, planets that are not running. */
   async function verifyPlan(plan: Plan): Promise<string[]> {
+    return textsOf(await verifyPlanAt(plan));
+  }
+
+  /** `verifyPlan`, each problem with the parts of the story it is about (#590): the steps and rewards that hold the name, the place. */
+  async function verifyPlanAt(plan: Plan): Promise<Located[]> {
     // a story that says its level pays inside the reward table there (issue #112)
     // (not while the ruleset's reward caps and budgets are off, #426)
-    const problems: string[] = (await capsNow()) ? [...planRewardProblems(plan)] : [];
+    const problems: Located[] = (await capsNow()) ? [...planRewardLocated(plan)] : [];
     const refs = planRefs(plan);
+    const stepsAt = planStepsAt(plan);
+    const pathOf = new Map(stepsAt.map(({ step, at }) => [step, at] as const));
     const noticed = everyQuest(plan).flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "notice" ? [step] : [])));
     // a scene that names a cast entry: the entry, its creature and its planet (#498), the same reading a world change uses
     const cast = await storyCastProblems(plan, async (id) => (await (await stories()).getContent(id)) ?? undefined);
-    problems.push(...cast.problems);
+    problems.push(...cast.located);
     const creatures = [...new Set([...refs.creatures, ...cast.mobiles])];
     const view = await zones.look();
     for (const planet of refs.planets) {
-      if (!(CHRONICLE_PLANETS as readonly string[]).includes(planet)) problems.push(`"${planet}" is not a planet a quest can send a player to (${CHRONICLE_PLANETS.join(", ")})`);
+      const at = planNameAt(plan, "planet", planet);
+      if (!(CHRONICLE_PLANETS as readonly string[]).includes(planet)) problems.push(located(`"${planet}" is not a planet a quest can send a player to (${CHRONICLE_PLANETS.join(", ")})`, at));
       // Switched off by a person: refused. Not up right now: allowed, because a zone starts when a player first travels there.
-      else if (!view.usable(planet)) problems.push(`${switchedOff(planet)}: a step there can never be played (planets this server uses: ${CHRONICLE_PLANETS.filter((p) => view.usable(p)).join(", ")})`);
+      else if (!view.usable(planet)) problems.push(located(`${switchedOff(planet)}: a step there can never be played (planets this server uses: ${CHRONICLE_PLANETS.filter((p) => view.usable(p)).join(", ")})`, at));
     }
-    problems.push(
-      ...(await names.problems([
-        ...creatures.map((name) => ({ kind: "creature" as const, name })),
-        ...rewardRefs(everyQuest(plan).flatMap((quest) => [...quest.rewards, ...(quest.choose ?? [])])),
-        ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
-        ...refs.templates.map((name) => ({ kind: "template" as const, name })),
-        // a notice step waits on a step of one of the game's own quests (#556): the quest must be one of the game's
-        ...noticed.flatMap((step) => (step.notice === "task" ? [{ kind: "quest" as const, name: step.quest }] : [])),
-      ])),
-    );
+    const asked = distinct([
+      ...creatures.map((name) => ({ kind: "creature" as const, name })),
+      ...rewardRefs(everyQuest(plan).flatMap((quest) => [...quest.rewards, ...(quest.choose ?? [])])),
+      ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
+      ...refs.templates.map((name) => ({ kind: "template" as const, name })),
+      // a notice step waits on a step of one of the game's own quests (#556): the quest must be one of the game's
+      ...noticed.flatMap((step) => (step.notice === "task" ? [{ kind: "quest" as const, name: step.quest }] : [])),
+    ]);
+    // each name asked alone, so its sentence carries the parts that hold it (the answers are kept a few minutes)
+    for (const { ref, said } of await Promise.all(asked.map(async (ref) => ({ ref, said: await names.problems([ref]) })))) {
+      for (const text of said) problems.push(located(text, planNameAt(plan, ref.kind as PlanNameKind, ref.name, (id) => cast.mobileOf.get(id))));
+    }
     // the game notices only on bridge 10 (interest); the step would wait for ever on an older bridge
     // (a game that is not up is not judged: the step is refused with a sentence when it opens)
     if (noticed.length) {
       const info = await verbs.bridgeInfo().catch(() => undefined);
-      if (info && !hasVerb(info, "interest")) problems.push(`the plan has ${noticed.length} notice step(s), and the game's bridge cannot be asked to notice anything (interest): ${requiredSentence(info)}`);
+      if (info && !hasVerb(info, "interest")) problems.push(located(`the plan has ${noticed.length} notice step(s), and the game's bridge cannot be asked to notice anything (interest): ${requiredSentence(info)}`, noticed.flatMap((step) => (pathOf.has(step) ? [pathOf.get(step) as PartPath] : []))));
     }
     // A scene is played, and a thing to find is put, at the step's own point: a player must be able to stand there.
     const steps = everyQuest(plan).flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "scene" || step.kind === "find" ? [step] : [])));
@@ -777,15 +788,27 @@ export function createGm(given: GmDeps) {
       here.forEach((step, i) => {
         const verdict = verdicts[i];
         const problem = verdict ? draftProblem(`the place of the ${step.kind === "scene" ? "scene" : "thing to find"} "${step.title}" (${step.place})`, planet, verdict) : undefined;
-        if (problem && !problems.includes(problem)) problems.push(problem);
+        const at = pathOf.get(step);
+        if (problem) problems.push(located(problem, at ? [at] : []));
       });
     }
-    return problems;
+    // a sentence said twice (two steps at one bad place) is said once, with both steps
+    return distinctLocated(problems);
   }
 
   /** What is wrong with an arc's phases as the game is now: names the game does not have, and the places of its world changes. */
   async function verifyWorld(phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[] }>): Promise<string[]> {
-    const problems: string[] = await names.problems(phaseRefs(phases));
+    return textsOf(await verifyWorldAt(phases));
+  }
+
+  /** `verifyWorld`, each problem with the phases it is about (#590). */
+  async function verifyWorldAt(phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[] }>): Promise<Located[]> {
+    const problems: Located[] = [];
+    // each name asked alone, so its sentence carries the phases that hold it
+    const holds = (ref: NameRef) => phases.flatMap((phase, n) => (phaseRefs([phase]).some((r) => r.kind === ref.kind && r.name === ref.name) ? [phaseAt(n)] : []));
+    for (const { ref, said } of await Promise.all(phaseRefs(phases).map(async (ref) => ({ ref, said: await names.problems([ref]) })))) {
+      for (const text of said) problems.push(located(text, holds(ref)));
+    }
     // an arc that puts nothing into the world asks the game nothing
     if (!phases.some((phase) => phase.world?.length)) return problems;
     // a lair needs the game's verb (bridge 5); one that cannot be asked now is checked when it is placed
@@ -795,25 +818,25 @@ export function createGm(given: GmDeps) {
         await verbs.need("lair");
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
-        problems.push(`a lair needs the game's bridge verb lair: ${e.message}`);
+        problems.push(located(`a lair needs the game's bridge verb lair: ${e.message}`, [...new Set(lairs.map((w) => w.n))].map(phaseAt)));
       }
     }
     for (const w of lairs) {
       const town = await lairTownProblem(w.spec.planet ?? "", w.spec.x ?? 0, w.spec.z ?? 0);
-      if (town) problems.push(`world change ${w.i + 1} of phase ${w.n + 1} "${w.title}" (${worldText(w.spec)}): ${town}`);
+      if (town) problems.push(located(`world change ${w.i + 1} of phase ${w.n + 1} "${w.title}" (${worldText(w.spec)}): ${town}`, [phaseAt(w.n)]));
     }
     const view = await zones.look();
     for (const [n, phase] of phases.entries()) {
       for (const [i, spec] of (phase.world ?? []).entries()) {
         const zone = zoneOf(spec);
         if (zone && !view.usable(zone)) {
-          problems.push(`world change ${i + 1} of phase ${n + 1} "${phase.title}" (${worldText(spec)}): ${switchedOff(zone)}`);
+          problems.push(located(`world change ${i + 1} of phase ${n + 1} "${phase.title}" (${worldText(spec)}): ${switchedOff(zone)}`, [phaseAt(n)]));
           continue;
         }
         if (spec.kind === "gcw" || !spec.planet || spec.x === undefined || spec.z === undefined || !canAsk(view, spec.planet)) continue;
         const [verdict] = await checkPlaces(spec.planet, [{ x: spec.x, z: spec.z }]);
         const problem = verdict ? draftProblem(`world change ${i + 1} of phase ${n + 1} "${phase.title}" (${worldText(spec)})`, spec.planet, verdict) : undefined;
-        if (problem) problems.push(problem);
+        if (problem) problems.push(located(problem, [phaseAt(n)]));
       }
     }
     return problems;
@@ -1371,18 +1394,23 @@ export function createGm(given: GmDeps) {
    * taken as written.
    */
   async function untilProblems(phases: ReadonlyArray<Pick<ArcPhase, "title" | "until">>): Promise<string[]> {
-    const out: string[] = [];
+    return textsOf(await untilProblemsAt(phases));
+  }
+
+  /** `untilProblems`, each with its phase (#590). */
+  async function untilProblemsAt(phases: ReadonlyArray<Pick<ArcPhase, "title" | "until">>): Promise<Located[]> {
+    const out: Located[] = [];
     const regions = phases.some((ph) => ph.until?.kind === "war") && d.warRegionNames ? await d.warRegionNames().catch(() => undefined) : undefined;
     for (const [i, ph] of phases.entries()) {
       const until = ph.until;
       if (until?.kind === "war") {
-        out.push(...warUntilProblems(until.region, `phase ${i + 1} "${ph.title}"`, regions));
+        out.push(...warUntilProblems(until.region, `phase ${i + 1} "${ph.title}"`, regions).map((text) => located(text, [phaseAt(i)])));
         continue;
       }
       for (const type of until && until.type !== "{type}" ? [until.type] : []) {
         const live = d.liveType ? await d.liveType(type).catch(() => undefined) : undefined;
-        if (live === null) out.push(`phase ${i + 1} "${ph.title}" ends when ${conditionText(until as NonNullable<typeof until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`);
-        else if (live && until?.planet && !live.planets.includes(until.planet)) out.push(`phase ${i + 1} "${ph.title}" names ${live.name} on ${until.planet}, and the report has it on ${live.planets.join(", ")} only`);
+        if (live === null) out.push(located(`phase ${i + 1} "${ph.title}" ends when ${conditionText(until as NonNullable<typeof until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`, [phaseAt(i)]));
+        else if (live && until?.planet && !live.planets.includes(until.planet)) out.push(located(`phase ${i + 1} "${ph.title}" names ${live.name} on ${until.planet}, and the report has it on ${live.planets.join(", ")} only`, [phaseAt(i)]));
       }
     }
     return out;
@@ -1846,12 +1874,14 @@ export function createGm(given: GmDeps) {
    * the creatures stand (none when nothing was held: the stock loot the game attached is recorded all the same).
    */
   async function holdCreaturePay(player: string, count: number, mobile: string, level: number | "player" | undefined, pay: Payout, signal?: AbortSignal): Promise<GiftItem[]> {
+    if (pay.loot === "stock") {
+      const { rule, label } = await stockLootNow();
+      if (rule === "refused") throw new Refusal(stockLootPlacementWords(label));
+      if (rule === "person" && !isService()) needsAPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
+    }
     if (pay.xp === "none" && pay.loot === "none") return [];
-    // with the ruleset's caps off (or a story's own scene) nothing is held, and nothing is asked of the game for it
+    // A story's own scene was approved with the story. The current ruleset can still refuse stock loot above.
     if (isService() || !(await capsNow())) return [];
-    // stock loot first: it is the reason a person is asked, whatever the budgets say, and for EVERY role (the developer's
-    // and QA's policy none included): what it pays has no bound (#566)
-    if (pay.loot === "stock") needsAPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
     const playerLevel = await levelOf(player, signal);
     // "player": placed at the character's own level; unknown (or a toughness above it): the table's top row
     const creature = level === "player" ? playerLevel : level;
@@ -2483,6 +2513,7 @@ export function createGm(given: GmDeps) {
     // the game servers that run a planet: the database process answers no bridge call (as the lease, lease.ts)
     processes: d.zoneRows ? async (signal) => ((await d.zoneRows?.(signal)) ?? []).filter((r) => r.scene && r.scene !== "database").map((r) => ({ pid: String(r.pid), scene: r.scene })) : undefined,
     bridgeOn: d.bridgeOn,
+    knownProcesses: async () => (await d.lease?.view())?.processes.map(({ pid, scene }) => ({ pid, scene })) ?? [],
     // handback mode is the game master switched off first, as the Setup page's switch does (#566)
     switchOff: (why, signal) => switchOffInGame(why, "the operator (handback mode)", signal),
     setHandback: (pid, on) => d.lease?.setHandback?.(pid, on),
@@ -3418,6 +3449,22 @@ export function createGm(given: GmDeps) {
       const range = scope === "area" ? wholeIn(p.range, "range (m)", 1, 256, 64) : undefined;
       const where = scope === "area" ? `within ${range} m of ${player}` : `on ${player}'s planet`;
       return asyncVerb("broadcast", { player, scope, text, range }, { tool: "broadcast", player, detail: `broadcast ${where}: ${text}`, undoable: false }, signal);
+    },
+
+    /** The ruleset refused a placement before any role's limits or policy can ask for approval. */
+    async placementLootPreflight(p: Record<string, unknown>): Promise<string | undefined> {
+      if (p.loot !== "stock") return undefined;
+      const { rule, label } = await stockLootNow();
+      return rule === "refused" ? stockLootPlacementWords(label) : undefined;
+    },
+
+    /** The same rule for starting or scheduling an arc with stored world changes. */
+    async arcLootPreflight(p: Record<string, unknown>): Promise<string | undefined> {
+      if (p.action !== "start" && p.action !== "schedule") return undefined;
+      if (typeof p.arc !== "string" || !CONTENT_ID.test(p.arc.trim())) return undefined;
+      const arc = await (await stories()).getContent(p.arc.trim());
+      if (arc?.kind === "arc") return arcStockLootRefusal(arc.title, phasesOf(arc));
+      return undefined;
     },
 
     async spawn(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -4757,7 +4804,7 @@ export function createGm(given: GmDeps) {
       // creatures that drop their own loot under a ruleset that refuses them: refused here, before anything is kept or asked (#566)
       if (spec.loot === "stock") {
         const { rule, label } = await stockLootNow();
-        if (rule === "refused") throw new Refusal(`${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`);
+        if (rule === "refused") throw new Refusal(stockLootPlacementWords(label));
       }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
       // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.
@@ -4776,6 +4823,9 @@ export function createGm(given: GmDeps) {
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify({ ...spec, ...(developer ? { developer: true } : {}), ...(lootBy ? { lootBy } : {}) }) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
+      if (c?.state === "applied" && spec.kind === "gcw") {
+        return `world change ${id}: ${worldText(spec)}\nPoints submitted to the game (${c.result}). The game applies them on its own clock. Read the score with world action=gcw_status.`;
+      }
       if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}${keep ? ", with its template's scripts kept (the developer's mode): it works as its template says" : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
       if (zone && isWaiting(c?.result)) return `world change ${id}: ${worldText(spec)}\n${notPlacedYet(zone)}. world action=remove change=${id} gives it up`;
       return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; world action=remove change=${id} gives it up`;
@@ -5483,10 +5533,14 @@ export function createGm(given: GmDeps) {
     checkNames: (refs: readonly NameRef[], signal?: AbortSignal) => Promise.all(refs.map((ref) => names.check(ref.kind, ref.name, signal))),
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
+    /** The same, each problem with the parts of the story it is about (#590). */
+    checkStoryAt: (plan: Plan) => verifyPlanAt(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
     /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). */
     checkTheme: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> => themeUntilProblems(theme),
     checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
+    /** The same, each problem with its phases (#590). */
+    checkArcAt: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorldAt(phases)), ...(await untilProblemsAt(phases))],
     /** The game's names by kind, for the forms' selects and for a check of one name that saves nothing (#432). */
     lookup,
     /** Whether a player can stand at a point, as the planet's game server says now. Never throws. */

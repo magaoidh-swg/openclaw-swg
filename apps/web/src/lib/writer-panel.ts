@@ -13,6 +13,10 @@ export const KEPT_KEY = "gm.writer-panel";
 
 const OWNER_KEY = "gm.writer-owner";
 
+/** IDs for tab activity, including when the web application is served over HTTP. */
+export const writerId = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
 /** Keep the active turn's owner through a reload of this tab. */
 export function writerOwner(storage: () => Pick<Storage, "getItem" | "setItem">): string {
   try {
@@ -22,7 +26,7 @@ export function writerOwner(storage: () => Pick<Storage, "getItem" | "setItem">)
   } catch {
     // Storage can be blocked. The mounted provider can still own its turns.
   }
-  const owner = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const owner = writerId();
   try {
     storage().setItem(OWNER_KEY, owner);
   } catch {

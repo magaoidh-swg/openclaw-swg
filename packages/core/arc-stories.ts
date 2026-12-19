@@ -13,6 +13,7 @@
  * Nothing here touches the game: the runner reads the Chronicle's `complete` event, as it always has.
  */
 import { phasesOf, type ArcPhase } from "./arc.js";
+import { located, phaseAt, textsOf, type Located } from "./located.js";
 import { entryPlanets, namesWho, scopeWords, whoWords, type Scope, type WhoVerdict } from "./scope.js";
 import { CANON_STATES, type Content, type ContentKind, type Store } from "./store.js";
 
@@ -30,20 +31,24 @@ const phaseName = (phase: Pick<ArcPhase, "title">, i: number): string => `phase 
  * What is wrong with the stories an arc's phases name, as the lore is now: a story that is not in the lore, is not a
  * playable story, is not approved, or lies outside where the arc applies. None for another kind, or an arc that names none.
  */
-export async function storyProblemsIn(store: Store, c: ArcEntry): Promise<string[]> {
+export const storyProblemsIn = async (store: Store, c: ArcEntry): Promise<string[]> => textsOf(await storyProblemsAt(store, c));
+
+/** `storyProblemsIn`, each with the phase that names the story (#590). */
+export async function storyProblemsAt(store: Store, c: ArcEntry): Promise<Located[]> {
   if (c.kind !== "arc") return [];
   const phases = phasesOf(c as Content);
-  const problems: string[] = [];
+  const problems: Located[] = [];
   for (const [i, phase] of phases.entries()) {
     for (const id of phase.stories ?? []) {
       const story = await store.getContent(id);
       const at = `${phaseName(phase, i)} names the story ${id}`;
-      if (!story) problems.push(`${at}, which is not in the lore (lore kind=story lists the playable stories)`);
-      else if (story.kind !== "story") problems.push(`${at}, which is not a playable story but ${story.kind === "arc" || story.kind === "event" ? "an" : "a"} ${story.kind}`);
-      else if (!CANON_STATES.includes(story.state)) problems.push(`${at} ("${story.title}"), which is ${story.state}: a person approves it on the Server lore page first`);
+      const push = (text: string) => problems.push(located(text, [phaseAt(i)]));
+      if (!story) push(`${at}, which is not in the lore (lore kind=story lists the playable stories)`);
+      else if (story.kind !== "story") push(`${at}, which is not a playable story but ${story.kind === "arc" || story.kind === "event" ? "an" : "a"} ${story.kind}`);
+      else if (!CANON_STATES.includes(story.state)) push(`${at} ("${story.title}"), which is ${story.state}: a person approves it on the Server lore page first`);
       else if (c.scope?.planets.length) {
         const outside = entryPlanets(story).filter((p) => !c.scope?.planets.includes(p));
-        if (outside.length) problems.push(`${at} ("${story.title}"), which is played on ${outside.join(", ")}, outside where the arc applies (${scopeWords(c.scope)})`);
+        if (outside.length) push(`${at} ("${story.title}"), which is played on ${outside.join(", ")}, outside where the arc applies (${scopeWords(c.scope)})`);
       }
     }
   }

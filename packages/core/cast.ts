@@ -3,6 +3,7 @@
 // approved cast entry, for the planet it is placed on, appearing as its creature, under its
 // title, with its bearing, and who it is (its summary, its text, its other details, what it knows).
 import { choiceOf, type Plan, type PlanStep } from "./plan.js";
+import { answerAt, type Located, type PartPath } from "./located.js";
 import { WORLD_MOBILE, WORLD_MOOD, WORLD_NAME_MAX } from "./world.js";
 
 /** Enough of a lore entry to read a character from it. */
@@ -92,20 +93,22 @@ export function castAppearance(entry: Pick<CastEntry, "title" | "summary" | "tex
 
 interface SceneUse {
   where: string;
+  /** The step's path in the story's data (#590). */
+  at: PartPath;
   step: Extract<PlanStep, { kind: "scene" }>;
 }
 
 /** Every scene of a plan, with where it sits, so a refusal can name the step. */
 function scenesOf(plan: Plan): SceneUse[] {
   const out: SceneUse[] = [];
-  const visit = (steps: readonly PlanStep[], where: string): void => {
+  const visit = (steps: readonly PlanStep[], where: string, at: PartPath | undefined): void => {
     steps.forEach((step, si) => {
-      if (step.kind === "scene") out.push({ where: `${where} step ${si + 1} ("${step.title}")`, step });
+      if (step.kind === "scene") out.push({ where: `${where} step ${si + 1} ("${step.title}")`, at: at ? [...at, "steps", si] : [], step });
     });
   };
   (plan.quests ?? []).forEach((quest, qi) => {
-    visit(quest.steps ?? [], `quest ${qi + 1}`);
-    choiceOf(quest)?.options.forEach((option, oi) => visit(option.steps, `quest ${qi + 1}'s answer ${oi + 1}`));
+    visit(quest.steps ?? [], `quest ${qi + 1}`, ["quests", qi]);
+    choiceOf(quest)?.options.forEach((option, oi) => visit(option.steps, `quest ${qi + 1}'s answer ${oi + 1}`, answerAt(plan, qi, oi)));
   });
   return out;
 }
@@ -145,25 +148,31 @@ export async function castTitles(plan: Plan, get: (id: string) => Promise<Pick<C
  * is wrong: the entry exists, is a cast entry, is approved, names a creature, and is for the
  * step's planet. A planet that is wrong names both planets.
  */
-export async function storyCastProblems(plan: Plan, get: (id: string) => Promise<CastEntry | undefined>): Promise<{ problems: string[]; mobiles: string[] }> {
+export async function storyCastProblems(plan: Plan, get: (id: string) => Promise<CastEntry | undefined>): Promise<{ problems: string[]; located: Located[]; mobiles: string[]; mobileOf: Map<string, string> }> {
   const problems: string[] = [];
+  const found: Located[] = [];
   const mobiles: string[] = [];
+  const mobileOf = new Map<string, string>();
   const loaded = new Map<string, CastEntry | undefined>();
   const entryOf = async (id: string): Promise<CastEntry | undefined> => {
     if (!loaded.has(id)) loaded.set(id, await get(id));
     return loaded.get(id);
   };
-  for (const { where, step } of scenesOf(plan)) {
+  for (const { where, at, step } of scenesOf(plan)) {
     for (const [ci, group] of step.cast.entries()) {
       if (!group.cast) continue;
       const entry = await entryOf(group.cast);
       const problem = castEntryProblem(entry, group.cast, step.planet);
-      if (problem) problems.push(`${where}, cast ${ci + 1}: ${problem}`);
-      else if (entry) {
+      if (problem) {
+        const text = `${where}, cast ${ci + 1}: ${problem}`;
+        problems.push(text);
+        found.push({ text, at: at.length ? [[...at, "cast", ci]] : [] });
+      } else if (entry) {
         const mobile = castAppearance(entry).mobile;
+        if (mobile) mobileOf.set(group.cast, mobile);
         if (mobile && !mobiles.includes(mobile)) mobiles.push(mobile);
       }
     }
   }
-  return { problems, mobiles };
+  return { problems, located: found, mobiles, mobileOf };
 }

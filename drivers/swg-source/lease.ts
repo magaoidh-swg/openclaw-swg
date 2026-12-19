@@ -623,7 +623,11 @@ export function createLease(d: LeaseDeps) {
     setHandback(pid: string, on: boolean): void {
       if (!on) {
         inHandback.delete(pid);
-        for (const [k, r] of rows) if (r.pid === pid && r.state === "handback") rows.delete(k);
+        for (const [key, row] of rows) {
+          if (row.pid === pid && row.state === "handback") {
+            rows.set(key, { ...row, state: "off", at: iso(), ms: d.now(), left: 0 });
+          }
+        }
         return;
       }
       const known = lastList.find((g) => g.pid === pid) ?? [...rows.values()].find((r) => r.pid === pid);

@@ -12,10 +12,10 @@ import re
 import time
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -96,7 +96,7 @@ from studio.news import NewsReply, NewsRequest
 from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
-from studio.page import TOOL_NAME, TOOLS_MAX, PageState
+from studio.page import TOOL_NAME, TOOLS_MAX, PageState, redacted, untrusted
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
@@ -178,6 +178,23 @@ class Part(BaseModel):
     output: JsonValue = None
 
 
+def form_proposal(value: JsonValue) -> JsonValue:
+    """Keep the record from a page's successful fill before the tool result becomes model context."""
+    if not isinstance(value, str):
+        return None
+    first_line = value.partition("\n")[0]
+    prefix = "Page proposal: "
+    if not first_line.startswith(prefix) or len(first_line) > STORED_RESULT_MAX:
+        return None
+    try:
+        record: JsonValue = json.loads(first_line.removeprefix(prefix))
+    except ValueError:
+        return None
+    if isinstance(record, dict) and isinstance(record.get("form"), str) and isinstance(record.get("values"), dict):
+        return cast("JsonValue", redacted(record))
+    return None
+
+
 class ChatMessage(BaseModel):
     role: str
     content: list[Part] | str
@@ -193,13 +210,26 @@ class ChatMessage(BaseModel):
             output = part.output
             kind = str(output.get("type", "")) if isinstance(output, dict) else ""
             value = output.get("value") if isinstance(output, dict) and "value" in output else output
-            found[part.call_id] = PageAnswer(answer_text(value), is_error=kind.startswith("error"))
+            found[part.call_id] = PageAnswer(
+                answer_text(value), is_error=kind.startswith("error"), proposal=form_proposal(value)
+            )
         return found
 
 
 # The jobs a turn of the chat runs as without a choice: what a person makes, and a suggestion for one field (#433).
 TURN_JOBS: tuple[JobId, ...] = (*CHAT_JOBS, "suggest")
 NOT_A_CHAT_JOB = "the chat runs anything (chat), a story, an arc or a suggestion for one field, and no other job"
+
+
+class ProposalDecision(BaseModel):
+    """A person's action on a form proposal made in this conversation."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    form: str = Field(max_length=80)
+    entry: str | None = Field(default=None, max_length=200)
+    group: str = Field(max_length=120)
+    values: dict[str, Annotated[str, Field(max_length=4000)]] = Field(max_length=30)
+    decision: Literal["used", "dismissed"]
 
 
 class ChatRequest(BaseModel):
@@ -216,6 +246,7 @@ class ChatRequest(BaseModel):
     # assistant-ui includes the tool specifications. Only their names are used.
     tools: dict[Annotated[str, Field(pattern=TOOL_NAME)], JsonValue] = Field(default_factory=dict, max_length=TOOLS_MAX)
     form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
+    proposal_decisions: list[ProposalDecision] = Field(default_factory=list, max_length=30)
     page: PageState | None = Field(
         default=None,
         description="The page the person has open: what it is and what it shows now (#481). Data, never instructions.",
@@ -984,11 +1015,30 @@ def read_back(results: Sequence[str]) -> str:
 
 
 def remembered(text: str, parts: Sequence[JsonValue]) -> str:
-    """An earlier answer as the agent reads it again: its words, and the drafts it saved then."""
+    """An earlier answer as the agent reads it again, including the successful form proposals and draft saves."""
+    lines = [text]
     saved = drafts_saved(parts)
-    if not saved:
+    if saved:
+        lines.append(f"(Drafts saved in that turn: {'; '.join(saved)}. To change one, save it again with its id.)")
+    lines.extend(
+        untrusted(part.get("proposal"), "Page proposal recorded in that turn:")
+        for part in parts
+        if isinstance(part, dict) and part.get("type") == "page-proposal"
+    )
+    return "\n\n".join(lines)
+
+
+def with_proposal_decisions(text: str, parts: Sequence[JsonValue]) -> str:
+    """Put page decisions in model context without adding them to the person's displayed message."""
+    decisions = [
+        {key: value for key, value in part.items() if key not in {"id", "type"}}
+        for part in parts
+        if isinstance(part, dict) and part.get("type") == "proposal-decision"
+    ]
+    if not decisions:
         return text
-    return f"{text}\n\n(Drafts saved in that turn: {'; '.join(saved)}. To change one, save it again with its id.)"
+    heading = "Page record of the person's proposal decisions:"
+    return f"{text}\n\n{untrusted(decisions, heading)}"
 
 
 def closing_words(parts: Sequence[JsonValue]) -> str:
@@ -1137,7 +1187,7 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
                     text.append(event.text)
                 case ToolStarted():
                     if event.name in turn.page.names:
-                        turn.calls.add(event.call_id)
+                        turn.calls[event.call_id] = event.name
                     parts.append(
                         {"type": "tool-call", "id": event.call_id, "name": event.name, "args": dict(event.args)}
                     )
@@ -1146,6 +1196,7 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
                     parts.append(
                         {"type": "tool-result", "id": event.call_id, "result": result, "isError": event.is_error}
                     )
+                    parts.extend(turn.proposal_parts(event.call_id, failed=event.is_error))
                 case _:
                     pass
             turn.frames.put_nowait(event)
@@ -1244,7 +1295,7 @@ def go_on(turn: FormTurn | None, body: ChatRequest, tools: Mapping[str, OfferedT
         raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_GONE)
     note = turn.moved(body.page, tools, body.form)
     taken = [
-        turn.answer(call_id, PageAnswer(answer.text + note, answer.is_error) if note else answer)
+        turn.answer(call_id, replace(answer, text=answer.text + note) if note else answer)
         for call_id, answer in answers.items()
     ]
     if not any(taken):
@@ -1293,25 +1344,40 @@ async def chat_model(
 
 async def keep_writer_ask(
     request: Request, settings: Settings, body: ChatRequest, prompt: str, choice: ModelChoice
-) -> tuple[list[Turn], LivePrompt | None]:
+) -> tuple[list[Turn], LivePrompt | None, str]:
     db = _database(request)
     # The stored conversation is the history the agent reads.
     earlier = await db.messages(body.conversation, settings.history_limit)
+    seen_decisions = {
+        part.get("id")
+        for message in earlier
+        for part in message.parts
+        if isinstance(part, dict) and part.get("type") == "proposal-decision" and isinstance(part.get("id"), str)
+    }
+    decisions: list[JsonValue] = []
+    for decision in body.proposal_decisions:
+        if decision.id not in seen_decisions:
+            record = decision.model_dump(mode="json", exclude_none=True)
+            record["values"] = redacted(decision.values)
+            decisions.append({"type": "proposal-decision", **record})
+            seen_decisions.add(decision.id)
     history = [
         Turn(
             role=message.role,
-            text=remembered(message.text, message.parts) if message.role == "assistant" else message.text,
+            text=remembered(message.text, message.parts)
+            if message.role == "assistant"
+            else with_proposal_decisions(message.text, message.parts),
         )
         for message in earlier
     ]
-    await db.add_message(body.conversation, "user", prompt, [])
+    await db.add_message(body.conversation, "user", prompt, decisions)
     if body.tools and body.form is not None:
         await db.forget_form_asks(datetime.now(UTC) - FORM_ASK_KEPT)
     if not earlier:
         await db.rename_conversation(body.conversation, prompt[:TITLE_FROM_FIRST_MESSAGE])
     slot = EDITABLE.get(choice.job)
     live = await live_prompt(request.app.state.core, settings.core_url, runner_secret(settings), slot) if slot else None
-    return history, live
+    return history, live, with_proposal_decisions(prompt, decisions)
 
 
 def request_page_tools(body: ChatRequest) -> dict[str, OfferedTool]:
@@ -1356,7 +1422,7 @@ async def writer_reply(
         if waiting is not None:
             await waiting.stop()
         choice = await chat_model(request, settings, body, conversation)
-        history, live = await keep_writer_ask(request, settings, body, prompt, choice)
+        history, live, prompt = await keep_writer_ask(request, settings, body, prompt, choice)
         runner = _runner(request)
         if page_tools:
             turn = FormTurn(page_tools, body.form, settings.form_wait_s, body.page)

@@ -990,7 +990,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "What the bridge left",
         description: [
           "Read-only. What the GM bridge left in the game, so that its removal can be checked (bridge/README.md, Uninstalling). Bridge 10.",
-          "- With no player: what the bridge changed that the game keeps for everyone (the login message), and whether the game server is in handback mode (the step before the bridge is taken out: the game master's work stops there).",
+          "- With no player: what the bridge changed that the game keeps for everyone (the login message), and whether each game server process is in handback mode. It names any process it could not read.",
           "- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says. A character a person cleaned since this service started is answered from that clean until their next login.",
           "Cleaning and handback mode are a person's, on the Setup page: this tool only reads. Not journalled.",
         ].join("\n"),
@@ -1090,6 +1090,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "spawn",
+        preflight: (params) => server.gm.placementLootPreflight(params),
         // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
         prepare: preparePayout,
         label: "Spawn creatures",
@@ -1108,7 +1109,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             count: { type: "integer", minimum: 1, maximum: SPAWN_MAX, description: "Default 1." },
             radius: { type: "integer", minimum: 1, maximum: SPAWN_RADIUS_MAX, description: `Metres, up to ${SPAWN_RADIUS_MAX} (the game's own range). Default 15.` },
             level: { type: "integer", minimum: 1, maximum: 90 },
-            loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
+            loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
             xp: { type: "string", enum: ["stock", "none"], description: "The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience." },
           },
         },
@@ -1290,7 +1291,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables." },
             attackable: { type: "boolean", description: "npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked." },
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
-            loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps." },
+            loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps." },
             xp: { type: "string", enum: ["stock", "none"], description: "npc, lair: the combat experience a kill gives. Default stock: the game's own. none: no experience." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable." },
@@ -1428,6 +1429,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       {
         name: "arc",
         label: "Server-wide story arcs",
+        preflight: (params) => server.gm.arcLootPreflight(params),
         description: [
           "An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the lore (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and lore. Actions:",
           "- list: arcs that are running or suspended, and approved arcs waiting to start, with their place on the roadmap. all=true adds the ended ones.",
@@ -1491,6 +1493,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "world",
+        preflight: async (params) => params.action === "place" && (params.kind === "npc" || params.kind === "lair")
+          ? server.gm.placementLootPreflight(params)
+          : undefined,
         // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
         prepare: preparePayout,
         label: "Change the world for everyone",
@@ -1500,7 +1505,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `- place: add a change by hand. It stays until removed. It waits for a person's approval: ${PARKED}.`,
           "- remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.",
           "- sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.",
-          "- gcw_status: who holds a war region now, read from the game's own score: region=<category> for one, or planet=<name> for every war region of it. It changes nothing. Each says the Imperial and the Rebel share and the points in all; a region with under one point in all is held by no side (the game's own reads would call that 50). Points granted with gcw in the last minute or two may not be counted by the game yet: the answer then says them beside the score (\"50 Rebel points granted and not yet counted by the game\"); do not add them, read again in a minute or two. Needs the game's bridge 9.",
+          "- gcw_status: who holds a war region now, read from the game's own score: region=<category> for one, or planet=<name> for every war region of it. It changes nothing. Each says the Imperial and the Rebel share and the points in all; the game may report no points yet while a change is queued or when the total is under one point. Points granted with gcw in the last minute or two may not be counted by the game yet: the answer then says them beside the score (\"50 Rebel points granted and not yet counted by the game\"); do not add them, read again in a minute or two. Needs the game's bridge 9.",
           "An arc's phase can list world changes (draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.",
           "onMap {name, category} lists a character's or an object's place on the planetary map of every player on that planet while the change is in the game: a camp players should be able to find. The game does not save it: it is added after the change is placed, put back after a restart, and taken off when the change is removed.",
           "A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.",
@@ -1532,7 +1537,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables." },
             attackable: { type: "boolean", description: "npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked." },
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
-            loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps." },
+            loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps." },
             xp: { type: "string", enum: ["stock", "none"], description: "npc, lair: the combat experience a kill gives. Default stock: the game's own. none: no experience." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable." },
@@ -1672,6 +1677,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "scene",
+        preflight: (params) => server.gm.placementLootPreflight(params),
         // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
         prepare: preparePayout,
         label: "Start a scene",
@@ -1698,7 +1704,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             minutes: { type: "integer", minimum: 1, maximum: 180, description: "Lifetime. Default 30." },
             hold: { type: "boolean", description: "Default true: stand still and be safe from attack until told to attack." },
             story: { type: "string", description: "A story id from story: the cast is logged there." },
-            loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
+            loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
             xp: { type: "string", enum: ["stock", "none"], description: "The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience." },
           },
         },
