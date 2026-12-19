@@ -3,7 +3,7 @@
 // A provider is reached with an API key, or for a local one with its address. A key is stored on
 // the server, encrypted, and is never sent back here: the page shows only whether one is set and
 // how it ends. Each job then names a provider, one of the models it lists, and an effort.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/data-table";
 import { Empty, Page, Section } from "@/components/rows";
@@ -13,11 +13,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
-import { ScheduleSettings } from "@/components/arc-schedule";
+import { ScheduleSettings, switchedWords, useSchedule } from "@/components/arc-schedule";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import { JOB_PARTS, jobField, settingsOf } from "@/lib/plain-forms";
 import { useHas } from "@/lib/server";
 import { holidayRows, type HolidayRow, type HolidaysView } from "@/lib/holidays";
 import { useLoad } from "@/lib/live";
-import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
+import { EFFORT_LABEL, ModelFields, useModelFieldsOf, type ModelChoice } from "@/components/model-picker";
 import { Link } from "react-router";
 import { useAgain } from "@/components/password-again";
 import { ReachNotes } from "@/components/reach-notes";
@@ -203,8 +205,8 @@ function isRecommended(job: JobSetting): boolean {
 }
 
 /** One job: which provider, which of its models, how much effort; and a button that tries it. */
-function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: ProviderSetting[]; onSaved: (s: StudioSettings) => void }) {
-  const f = useModelFields(job);
+function JobCard({ job, providers, draft, onDraft, onSaved, lines }: { job: JobSetting; providers: ProviderSetting[]; draft: ModelChoice; onDraft: (next: ModelChoice) => void; onSaved: (s: StudioSettings) => void; lines?: ReactNode }) {
+  const f = useModelFieldsOf(draft, onDraft);
   const { provider, model, effort } = f;
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState<{ ok: boolean; seconds: number; text: string }>();
@@ -245,6 +247,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
             </Button>
           </div>
         ) : null}
+        {lines}
         <ModelFields id={job.job} label={job.label} f={f} providers={providers} />
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || !model.trim() || !changed} onClick={() => act(() => studio.saveJob(job.job, { provider, model: model.trim(), effort }), "Saved")}>
@@ -372,6 +375,38 @@ export function SettingsPage() {
   useEffect(() => {
     studio.settings().then(setSettings, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
   }, []);
+  // What is chosen for each job and not saved yet: what a person picked, or a proposal of the Writer's they used.
+  const [drafts, setDrafts] = useState<Record<string, ModelChoice>>({});
+  const arcs = there("arcs");
+  const schedule = useSchedule(arcs);
+  const sv = schedule.view.data;
+  const jobs = settings?.jobs ?? [];
+  const savedOf = (job: JobSetting): ModelChoice => ({ provider: job.provider, model: job.model, effort: job.effort });
+  const draftOf = (job: JobSetting): ModelChoice => drafts[job.job] ?? savedOf(job);
+  // The page's one form for the Writer (#481, step 5): the schedule, where this server has arcs and lets the page
+  // change it, and each job's model, one proposal per job. The person uses a job's proposal whole, then saves the job.
+  const { form, saved } = settingsOf(settings, sv);
+  const values = { ...(sv ? { on: sv.on ? "on" : "off", at_once: schedule.many } : {}), ...Object.fromEntries(jobs.flatMap((j) => JOB_PARTS.map((part) => [jobField(j.job, part), draftOf(j)[part]]))) };
+  const writer = usePageForm(form, values, (next) => schedule.setMany(next.at_once ?? ""), {
+    saved,
+    // a call and a Use are judged against what the services hold now (a key removed, a limit saved in another tab)
+    fresh: async () => {
+      const [read, held] = await Promise.all([studio.settings(), arcs ? api.schedule() : Promise.resolve(undefined)]);
+      setSettings(read);
+      if (arcs) schedule.view.reload();
+      return settingsOf(read, held);
+    },
+    use: (taken) => {
+      if (taken.on !== undefined) return void schedule.save({ on: taken.on === "on" }, switchedWords(taken.on === "on"));
+      if (taken.at_once !== undefined) return schedule.setMany(taken.at_once);
+      // a job's proposal, whole: its provider, model and effort together
+      for (const j of jobs) {
+        const mine = JOB_PARTS.filter((part) => taken[jobField(j.job, part)] !== undefined);
+        if (mine.length) setDrafts((d) => ({ ...d, [j.job]: { ...draftOf(j), ...Object.fromEntries(mine.map((part) => [part, taken[jobField(j.job, part)]])) } as ModelChoice }));
+      }
+    },
+    on: Boolean(sv?.actions) || jobs.length > 0,
+  });
   return (
     <Page
       title="Settings"
@@ -379,7 +414,7 @@ export function SettingsPage() {
     >
       {there("arcs") ? (
         <Section title="Arcs">
-          <ScheduleSettings />
+          <ScheduleSettings s={schedule} lines={<PageFormLines form={form} writer={writer} only={["on", "at_once"]} />} />
         </Section>
       ) : null}
       {problem ? <Empty>The studio service is not answering: {problem}</Empty> : null}
@@ -403,7 +438,18 @@ export function SettingsPage() {
             <div className="flex flex-col gap-3">
               {settings.jobs.map((job) => (
                 // remount when what is stored changes, so the fields show it
-                <JobCard key={`${job.job}-${job.provider}-${job.model}-${job.effort}-${job.source}`} job={job} providers={settings.providers} onSaved={setSettings} />
+                <JobCard
+                  key={`${job.job}-${job.provider}-${job.model}-${job.effort}-${job.source}`}
+                  job={job}
+                  providers={settings.providers}
+                  draft={draftOf(job)}
+                  onDraft={(next) => setDrafts((d) => ({ ...d, [job.job]: next }))}
+                  onSaved={(saved) => {
+                    setSettings(saved);
+                    setDrafts(({ [job.job]: _, ...rest }) => rest);
+                  }}
+                  lines={<PageFormLines form={form} writer={writer} only={[job.job]} />}
+                />
               ))}
             </div>
           </Section>

@@ -84,6 +84,9 @@ class PageInfo(BaseModel):
     tools: frozenset[str] = frozenset()
     # Its plain forms by kind (step 5): what each is for, in the service's words.
     forms: dict[str, str] = Field(default_factory=dict[str, str])
+    # It holds a lore entry's form (any kind of lore) or a headline's. With ``forms``, every kind of form the route
+    # declares: a request naming this route with a form of another kind is refused (forms.offered).
+    holds: Literal["lore", "news"] | None = None
 
 
 @cache

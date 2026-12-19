@@ -246,7 +246,10 @@ function RulesWriter({ v, save }: { v: RulesView; save: (change: Change) => Prom
   const values = { profile: v.ruleset, ...Object.fromEntries(v.switches.map((s) => [s.id, s.value])) };
   const writer = usePageForm(form, values, () => undefined, {
     saved: values,
-    use: (field, value) => void save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } }),
+    // each of the Rules' proposals is one field's: the profile, or one switch
+    use: (taken) => {
+      for (const [field, value] of Object.entries(taken)) void save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } });
+    },
     on: v.actions,
   });
   return <PageFormLines form={form} writer={writer} />;

@@ -115,7 +115,8 @@
         "open_page",
         "set_fields",
         "set_filter"
-      ]
+      ],
+      "holds": "news"
     },
     "/resources": {
       "name": "Resources",
@@ -190,7 +191,8 @@
         "set_rewards",
         "set_story",
         "suggest_field"
-      ]
+      ],
+      "holds": "lore"
     },
     "/lore/:id": {
       "name": "Server lore",
@@ -212,7 +214,8 @@
         "set_rewards",
         "set_story",
         "suggest_field"
-      ]
+      ],
+      "holds": "lore"
     },
     "/roadmap": {
       "name": "Roadmap",
@@ -382,7 +385,7 @@
         "set_filter"
       ],
       "forms": {
-        "arc_schedule": "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save"
+        "settings": "The Settings page's form. How the arcs on the roadmap are run on this server (on a server with arcs): whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). And the model of each job (<job>_provider, <job>_model, <job>_effort): a model or an effort changes what the server pays, so what you give for one job is ONE proposal shown to the person beside the saved values, used whole or not at all, and checked again when they use it. The job's provider, proposed or the one it has, must be a hosted provider whose key is set and that is reached at its standard endpoint, never a model on the person's own machine; a new provider comes with its model. Nothing is saved by you: the person presses Use, then the job's Save"
       }
     },
     "/connect": {
@@ -3259,7 +3262,7 @@
         }
       }
     },
-    "arc_schedule": {
+    "settings": {
       "fill_form": {
         "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
         "parameters": {
@@ -3277,6 +3280,214 @@
               "type": "string",
               "pattern": "^-?\\d+$|^$",
               "description": "Arcs at once (proposed, unless it goes the safe way): a whole number from 1 to 20; empty for the default"
+            },
+            "chat_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Writers' room chat: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "chat_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Writers' room chat: model (proposed to the person, not set)"
+            },
+            "chat_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Writers' room chat: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "story_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Writing a story: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "story_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Writing a story: model (proposed to the person, not set)"
+            },
+            "story_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Writing a story: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "arc_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Writing an arc: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "arc_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Writing an arc: model (proposed to the person, not set)"
+            },
+            "arc_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Writing an arc: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "suggest_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Suggesting a value for one field: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "suggest_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Suggesting a value for one field: model (proposed to the person, not set)"
+            },
+            "suggest_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Suggesting a value for one field: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "voice_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "A character answering a player: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "voice_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "A character answering a player: model (proposed to the person, not set)"
+            },
+            "voice_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "A character answering a player: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "answer_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Answering a player in game: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "answer_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Answering a player in game: model (proposed to the person, not set)"
+            },
+            "answer_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Answering a player in game: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "news_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Writing the news: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "news_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Writing the news: model (proposed to the person, not set)"
+            },
+            "news_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Writing the news: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "review_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Reviewing feedback: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "review_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Reviewing feedback: model (proposed to the person, not set)"
+            },
+            "review_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Reviewing feedback: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
             }
           },
           "additionalProperties": false

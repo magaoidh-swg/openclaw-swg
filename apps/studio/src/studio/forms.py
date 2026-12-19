@@ -165,8 +165,24 @@ class FormToolRefused(ValueError):
     """The request offers a tool the Studio does not take from a page."""
 
 
+def form_kinds(seen: PageState) -> frozenset[str]:
+    """The kinds of form a route declares in the service's registry: its plain forms, and a lore entry's (any kind)
+    or a headline's where it holds one. A form of no other kind is taken from a request that names the route."""
+    info = seen.info
+    held = set(info.forms)
+    if info.holds == "lore":
+        held |= LORE_KINDS
+    elif info.holds == NEWS_FORM:
+        held.add(NEWS_FORM)
+    return frozenset(held)
+
+
 def offered(names: Collection[str], seen: PageState | None, form: FormState | None = None) -> dict[str, OfferedTool]:
-    """Resolve advertised names to service-owned definitions for the page and the form."""
+    """Resolve advertised names to service-owned definitions for the page and the form. The form's kind is bound to
+    the route as the tools are: a route offers only the forms it declares (#481 review)."""
+    if seen is not None and form is not None and form.kind not in (kinds := form_kinds(seen)):
+        listed = ", ".join(sorted(kinds)) or "none"
+        raise FormToolRefused(f"{form.kind}: not a form the page {seen.route} holds. Its forms are: {listed}.")
     if not names:
         return {}
     if seen is None:

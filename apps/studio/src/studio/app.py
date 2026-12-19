@@ -84,6 +84,7 @@ from studio.models import (
     choose_for_agent,
     from_environment,
     hint,
+    hosted_at_standard_endpoint,
     list_models,
     picked,
     reach,
@@ -234,6 +235,10 @@ class ProviderView(BaseModel):
     has_key: bool
     key_hint: str | None
     key_source: Literal["settings", "environment"] | None
+    # Reached with a key at the provider's own, standard endpoint (#481): never a local provider, and never an OpenAI
+    # or xAI key sent to another address, which may be a model on the person's own machine. A yes or no only: the
+    # Writer's proposals of a job's model are checked with it, and nothing of the address or the key goes with it.
+    hosted: bool
     efforts: list[Effort]
     # Whether it has a switch for thinking apart from the effort (the chat offers on, off and the model's default).
     thinking: bool
@@ -512,6 +517,7 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR091
                         if pid in providers and vault.open(providers[pid].key) is not None
                         else "environment"
                     ),
+                    hosted=hosted_at_standard_endpoint(pid, base_url),
                     efforts=list(kind.efforts),
                     thinking=kind.thinking,
                 )
