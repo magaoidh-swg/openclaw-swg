@@ -15,7 +15,7 @@ a release gives that heading its version and starts an empty one.
   clock started. One read of who is online a minute while a window is open; nothing is stored.
 - **Who holds a war region, as a fact of the game** (#499). A phase's `until` and a theme's take
   `{kind: "war", region, side, share?}`: a phase ends (or the last phase branches with its `onFact`
-  outcome) when a side holds a region, by more than half or by a least share; a theme is out of force
+  outcome) when a side holds a region, by more than half or by at least `share` percent; a theme is out of force
   while it is true. The service reads the score with `world action=gcw_status`, one read a region in
   five minutes, cached and never per player; what cannot be read is not known and moves nothing. The
   arc form and a theme's time pick the region from the game's table; the Arcs page, `arc action=list`
