@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A character of an arc's phase offers the phase's story to whoever says its word** (#500). A phase's `npc` world
+  change takes `offers: {story, word}` for a story the phase names (refused for a character placed by hand). A player
+  who says the word near it is checked by the service (who the arc is for, the reward table and the budgets with the
+  arc's, a story already running or finished in the phase, open story records, four quests in the journal, a rest
+  after a window) and asked in the game's own yes/no window with the story's approved words; only their own Yes
+  starts it, claimed once and checked again. A protected character's own Yes starts it. Behind the new switch
+  "Characters that offer stories" on the World page, off by default; while it is off, a character that only offers
+  does not listen (turning it on or off places such characters again). A story that stages a fight is held by what a
+  player may ask for themselves (`forSelf`). The Yes counts only from the speaker's object id, to the yes/no window,
+  within its time; it is recorded in one store step only one answer wins, the start is claimed by one caller, the
+  offer's binding is kept before its window is sent, and a restart between the Yes and the start resumes it by the
+  question's id. The arc's budget check and the promise of the whole story are one step for each arc; the run carries
+  the arc into its quests' promises and payouts; the start is online only, never queued. The character that heard
+  must be the keeper's now (`world check`), and a walk away read from the event file is kept against the offer. A
+  refused word is not looked at again for a minute. No bridge change, no store migration. For every question: an
+  answer that names nobody, or another character, is no longer recorded; an answer is recorded in one store step only
+  one answer wins; and the open windows are kept apart from the 60 questions of the history, so none falls out while
+  it is open.
+
 ### Rule profiles by the kind of server (#511)
 
 No store migration. No backwards compatibility: a store or a configuration that names Relaxed or Developer reads

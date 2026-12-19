@@ -347,7 +347,7 @@ export const WORLD_ACTIONS = ["list", "place", "remove", "sync", "gcw_status"] a
 export const GCW_CATEGORY = /^[a-z0-9_]{3,64}$/;
 export const NEWS_ACTIONS = ["read", "add", "remove", "login_read", "login_set", "login_clear"] as const;
 /** A world change's id: w- and eight characters. */
-export const WORLD_ID = /^wv?-[a-z0-9]{8}$/;
+export const WORLD_ID = /^w[vo]?-[a-z0-9]{8}$/;
 export const ARC_ACTIONS = ["list", "read", "start", "count", "credit", "note", "advance", "suspend", "resume", "cancel", "schedule", "unschedule", "release", "roadmap"] as const;
 export const ARC_NOTE_MAX = 600;
 /** Most tasks the game allows in one chronicle, and most chronicles a player can have active. */

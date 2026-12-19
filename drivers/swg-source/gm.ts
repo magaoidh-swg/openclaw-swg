@@ -117,7 +117,7 @@ import {
 } from "./eval.js";
 import { Refusal } from "./parse.js";
 import { asService, callerNow, isService, needsApproval, needsPerson, ownRequest } from "../../packages/core/approvals.js";
-import { DEVELOPER_NAME, type CallFacts } from "../../packages/core/roles.js";
+import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift } from "../../packages/core/store.js";
 import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
@@ -179,7 +179,7 @@ import {
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
 import { canonPlaceLines } from "../../packages/core/spots.js";
-import { ANSWERS_ID, checkWorldSpec, keepsScripts, townNear, WorldProblem, worldId, worldText, type WorldSpec, MAP_LOOK_KEY, mapSeen, type MapLook } from "../../packages/core/world.js";
+import { ANSWERS_ID, checkWorldSpec, keepsScripts, townNear, WorldProblem, worldId, worldIdFor, worldText, type WorldSpec, MAP_LOOK_KEY, mapSeen, type MapLook } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
@@ -202,6 +202,8 @@ import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
+import { createOffers } from "./offers.js";
+import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
 
@@ -398,6 +400,11 @@ interface ChronicleRecord {
   choice?: RewardChoice;
   /** The arc it was written for: completing it puts the player in that arc's ledger. */
   arc?: string;
+  /**
+   * The arc whose budget it counts against when it does not count for it (#500: a quest of a story an arc's character
+   * offered): what it promises and pays carries the arc, and finishing it puts nobody in the ledger by itself.
+   */
+  paysFor?: string;
   /** Who wrote it: what it pays, and what the quests after it pay, is counted against that agent. */
   asker?: Giver;
   ended?: "complete" | "abandoned";
@@ -664,6 +671,8 @@ export function createGm(d: GmDeps) {
     const now = d.iso();
     /** What the check of the place said, when it moved the change or could not be made. */
     let placeNote = "";
+    /** A character that only offers a story: whether it was placed listening (#500). */
+    let heeds: boolean | undefined;
     try {
       if (spec.kind === "weather") return await weatherIn(store, c, spec, boot, signal);
       if (spec.kind === "lair") return await lairIn(store, c, spec, boot, signal);
@@ -702,6 +711,9 @@ export function createGm(d: GmDeps) {
         notes.push(free.text, free.same ? "" : at.text);
         placeNote = notes.filter(Boolean).join("; ");
         const { x, z } = at;
+        // a character that only offers a story listens only while the switch is on (#500): with it off, nothing said
+        // near it reaches the service. Which way it was placed is kept, so the switch places it again (syncWorld).
+        heeds = offerOnly(spec) ? await offersOnNow() : undefined;
         reply = await worldCall(
           spec.planet,
           {
@@ -724,7 +736,8 @@ export function createGm(d: GmDeps) {
             mood,
             attackable: spec.attackable ? 1 : undefined,
             wander: spec.wander ? 1 : undefined,
-            listens: spec.listens || spec.answers ? 1 : undefined,
+            // a character that answers, or offers a story while characters do (#500), reports what is said near it
+            listens: spec.listens || spec.answers || heeds ? 1 : undefined,
           },
           signal,
         );
@@ -737,6 +750,7 @@ export function createGm(d: GmDeps) {
       if (mapNote) placeNote = placeNote ? `${placeNote}; ${mapNote}` : mapNote;
       const result = (spec.kind === "gcw" ? reply.text : actors ? `actors ${actors}` : "placed") + (placeNote ? `; ${placeNote}` : "");
       await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify(objects), boot, result }, now);
+      if (heeds !== undefined) await store.kvSet(HEEDS_KEY(c.id), heeds ? "1" : "0");
       const again = c.state !== "applied" ? "" : placedIn(c.boot, boot) ? "put back (it was gone from the game)" : sameGame(c.boot, boot) ? `put back after ${spec.planet ?? "its zone"} was started again` : "put back after the game restarted";
       if (c.arc) await store.addArcLog(c.arc, "world", `${again || "in the game"}: ${worldText(spec)}`, now);
       return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)}${placeNote ? ` (${placeNote})` : ""}`;
@@ -962,6 +976,14 @@ export function createGm(d: GmDeps) {
     }
   }
 
+  /** A character that offers a story and does not answer by itself (#500): it listens only while characters offer stories. */
+  const offerOnly = (spec: WorldSpec): boolean => spec.kind === "npc" && spec.offers !== undefined && !spec.answers && !spec.listens;
+  /** Whether such a character was placed listening: "1" or "0". */
+  const HEEDS_KEY = (change: string) => `offer:listens:${change}`;
+
+  /** Whether characters offer stories now (#500); read through the store, so it can be asked before the offers' rule is made. */
+  const offersOnNow = async (): Promise<boolean> => (await (await stories()).kvGet(OFFERS_SWITCH_KEY).catch(() => undefined)) === "on";
+
   /** One line per arc that is running or suspended: where it stands and what its current phase says. */
   /**
    * The running and suspended arcs, one line each, with where each applies (#197). `keep`: only those for which it
@@ -980,7 +1002,10 @@ export function createGm(d: GmDeps) {
       const offers = told.length
         ? ` Its stories: ${told.map((t) => `"${t.title}" (${t.id})`).join(", ")}; story action=start plan=<id> player=<name> starts one, and finishing it puts the character in the ledger${phases[run.phase]?.countBy === "story" ? " and counts" : ""}.`
         : "";
-      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}  (${arc.id})`, whereLabel(arc)));
+      // a character of the phase that offers one of them by itself (#500): the server opens the window, an agent does not start it for them
+      const by = run.state === "running" && (await offersOnNow()) ? (phases[run.phase]?.world ?? []).filter((w) => w.offers && told.some((t) => t.id === w.offers?.story)) : [];
+      const offering = by.map((w) => ` ${w.name ?? w.mobile ?? w.cast ?? "A character"} offers "${told.find((t) => t.id === w.offers?.story)?.title}" to whoever says "${w.offers?.word}" near it, and the server starts it on their Yes: do not start it for them as well.`).join("");
+      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}${offering}  (${arc.id})`, whereLabel(arc)));
     }
     return out;
   }
@@ -2013,9 +2038,9 @@ export function createGm(d: GmDeps) {
     note: (story, kind, text) => logToStory(story, kind, text),
     // A started story was approved by a person, steps and rewards and all: what it places is not asked about again.
     // what the game's result said, typed (#543): an id is never read out of the text
-    chronicle: async (p) => {
+    chronicle: async (p, arc) => {
       const out: Partial<Placed> = {};
-      const text = await asService(() => api.chronicle(p, undefined, undefined, out));
+      const text = await asService(() => api.chronicle(p, undefined, undefined, out, arc));
       return { objects: [], ...out, text };
     },
     prop: async (p) => {
@@ -2076,6 +2101,78 @@ export function createGm(d: GmDeps) {
       return true;
     },
   });
+
+  /**
+   * A character of an arc's phase that offers its story to whoever says its word (#500, offers.ts): the service's own
+   * start on the player's Yes, held to who the arc is for, the reward table and the budgets (the arc's too) and the
+   * journal, and nothing at all while the switch "Characters that offer stories" is off.
+   */
+  const offers = createOffers({
+    store: () => stories(),
+    iso: d.iso,
+    runner,
+    online: async (player) => {
+      const reply = await d.bridge("whois", { player }).catch(() => undefined);
+      return reply?.ok === true && /online=1/.test(reply.text);
+    },
+    whoOf,
+    over: async (player, plan, title, arc, signal) => {
+      // each quest's rewards, its reward to choose, and the experience the game pays for completing each, as story action=start holds them
+      const quests = everyQuest(plan);
+      if (!(await capsNow())) return [];
+      const gameXp = await chronicleXp(player, signal);
+      return gifts.overFor(player, quests.flatMap((q) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, { what: `the game's own experience for completing "${q.title}"`, gifts: [gameXp] }]), arc, signal);
+    },
+    chronicles: async (player, signal) => {
+      try {
+        const n = Number(/\bactive=(\d+)/.exec(await readVerb("chronicle", { player, action: "status" }, signal))?.[1]);
+        return Number.isInteger(n) && n >= 0 ? n : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    // a story that stages a fight is a start a player asks for themselves, whoever approved it (#500, #548)
+    held: async (player, plan, signal) => {
+      if (!Array.isArray(plan.quests) || !fightsIn(plan)) return undefined;
+      const rules = await rulesetNow(s);
+      const value = rules.switches.forSelf;
+      if (value === "everyone") return undefined;
+      const why = `it stages a fight that others nearby can join, and ${ruleNamed(rules, "forSelf")}`;
+      if (value === "nobody") return `${why} lets nobody ask for it`;
+      const team = await readVerb("inspect", { player }, signal).then(
+        (t) => parseStaffFlags(t).admin,
+        () => undefined,
+      );
+      return team ? undefined : `${why} lets the team alone ask for it, and ${team === false ? `${player} is not on the team` : `the game could not confirm that ${player} is on the team`}`;
+    },
+    // what each quest of the offered story may pay, promised with the arc at the Yes: the acceptance's hold on the
+    // budgets until each quest is written and promises its own (storyrun.ts lets each go then, and the rest at the end)
+    reserve: async (player, plan, title, arc, ref, signal) => {
+      const gameXp = await chronicleXp(player, signal);
+      for (const [k, q] of everyQuest(plan).entries()) {
+        const choice = mostValuable(pickOptions(q.choose))?.gifts[0];
+        for (const item of [...rewardGifts(q.rewards), ...(choice ? [choice] : []), gameXp]) {
+          await recordGift(player, item, "promised", { source: "quest", arc, ref: `${ref}:${k}`, text: `held for "${q.title}" of "${title}", accepted from a character's offer`, giver: { role: "service", client: "" } });
+        }
+      }
+    },
+    windowOpen: verbs.askOpenFor,
+    openFor: verbs.openFor,
+    // the change's keeper and the actor, both there: a character the keeper put back has a new id, and an old one is gone
+    actorLive: async (change, actor, signal) => {
+      const keeper = objectsOf(change)[0];
+      const planet = specOf(change)?.planet;
+      if (!keeper || !planet || !OBJECT_ID.test(actor)) return false;
+      const reply = await worldCall(planet, { action: "check", oids: `${keeper},${actor}` }, signal).catch(() => undefined);
+      if (!reply?.ok) return undefined;
+      const alive = (/alive=([0-9,]*)/.exec(reply.text)?.[1] ?? "").split(",");
+      return alive.includes(keeper) && alive.includes(actor);
+    },
+    openOffer: verbs.openOffer,
+    moveOffer: verbs.moveOffer,
+    notice: verbs.notice,
+  });
+  verbs.onOfferEnded(offers.ended);
 
   /** The pattern drafting under way (draftFromPatterns). */
   let drafting: Promise<string[]> | undefined;
@@ -3339,7 +3436,7 @@ export function createGm(d: GmDeps) {
           for (const [i, spec] of specs.entries()) {
             const key = `${run.arc}:${run.phase}:${i}`;
             wanted.add(key);
-            await store.addWorldChange({ id: worldId(Math.random, spec.answers === true), key, arc: run.arc, phase: run.phase, kind: spec.kind, spec: JSON.stringify(spec) }, now);
+            await store.addWorldChange({ id: worldIdFor(spec), key, arc: run.arc, phase: run.phase, kind: spec.kind, spec: JSON.stringify(spec) }, now);
           }
         }
         const every = await store.worldChanges();
@@ -3390,7 +3487,9 @@ export function createGm(d: GmDeps) {
             if (line) did.push(line);
             continue;
           }
-          if (c.state === "applied" && placedIn(c.boot, markOf(spec)) && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) {
+          // a character that only offers a story is placed again when the switch changed how it should listen (#500)
+          const heedsNow = offerOnly(spec) && c.state === "applied" ? (await store.kvGet(HEEDS_KEY(c.id))) === ((await offersOnNow()) ? "1" : "0") : true;
+          if (c.state === "applied" && heedsNow && placedIn(c.boot, markOf(spec)) && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) {
             // still there: its place on the map is looked at with it, and put back when the game no longer has it
             if (spec.onMap && !unknown.has(spec.planet ?? "")) {
               const { on, back } = await verbs.mapKeep(spec.planet, objectsOf(c)[0], spec.onMap, signal);
@@ -3774,6 +3873,8 @@ export function createGm(d: GmDeps) {
         if (e instanceof WorldProblem) throw new Refusal(e.message);
         throw e;
       }
+      // a character that offers a story is a phase's (#500): its story is one the phase names, approved with the arc
+      if (spec.offers) throw new Refusal("offers is for a character of an arc's phase: write it into the phase's world on the Lore page, with a story the phase names. A character placed by hand offers nothing");
       const zone = zoneOf(spec);
       // asked of the store, not of the game: nothing is sent to the game before a person said yes
       if (zone && parseOff(await store.kvGet(ZONES_OFF_KEY)).includes(zone)) throw new Refusal(switchedOff(zone));
@@ -4076,7 +4177,7 @@ export function createGm(d: GmDeps) {
      * the start as separate bridge calls (one console line cannot hold a whole quest); the game checks
      * every relic before anything is created.
      */
-    async chronicle(p: Record<string, unknown>, signal?: AbortSignal, as?: Giver, out?: Partial<Placed>): Promise<string> {
+    async chronicle(p: Record<string, unknown>, signal?: AbortSignal, as?: Giver, out?: Partial<Placed>, charged?: string): Promise<string> {
       const player = playerArg(p.player);
       const action = oneOf(p.action, CHRONICLE_ACTIONS, "action");
       if (action === "status") return readVerb("chronicle", { player, action }, signal);
@@ -4109,7 +4210,9 @@ export function createGm(d: GmDeps) {
       const chain: ChronicleSpec[] = [];
       for (let q: ChronicleSpec | undefined = spec; q; q = q.then) chain.push(q);
       const gameXp = await chronicleXp(player, signal);
-      await holdToBudget(player, chain.flatMap((q) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, { what: `the game's own experience for completing "${q.title}"`, gifts: [gameXp] }]), forArc, signal);
+      // `charged`: the arc a story the runner started for an arc's offer counts against (#500), never a call's argument
+      const budgetArc = forArc ?? charged;
+      await holdToBudget(player, chain.flatMap((q) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, { what: `the game's own experience for completing "${q.title}"`, gifts: [gameXp] }]), budgetArc, signal);
       const asker = as ?? giver();
       // Something is put, or a scene is played, at the waypoint of a find task and of a scene's task:
       // a bad one is moved to the good point nearby (with every task that shares it), or the quest is refused.
@@ -4148,7 +4251,7 @@ export function createGm(d: GmDeps) {
           : "";
       if (!oid) return `${started}${movedText}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
       try {
-        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), asker, spec: { title: spec.title, rewards: spec.rewards, ...(spec.choose ? { choose: spec.choose } : {}), ...(spec.then ? { then: spec.then } : {}) } };
+        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : budgetArc ? { paysFor: budgetArc } : {}), asker, spec: { title: spec.title, rewards: spec.rewards, ...(spec.choose ? { choose: spec.choose } : {}), ...(spec.then ? { then: spec.then } : {}) } };
         const store = await stories();
         // A quest with this object id before (an id is reused in a test, never in the game) has nothing more to pay.
         await store.dropPromises(`chronicle:${oid}`, d.iso());
@@ -4158,7 +4261,7 @@ export function createGm(d: GmDeps) {
         // the quests after it pay, kept apart until the next is written (#543: the whole chain is reserved, not its first
         // quest alone).
         await store.dropPromises(THEN_REF(oid), d.iso());
-        const from = { source: "quest" as const, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), giver: asker };
+        const from = { source: "quest" as const, ...(story ? { story } : {}), ...(budgetArc ? { arc: budgetArc } : {}), giver: asker };
         for (const item of rewardGifts(spec.rewards)) await recordGift(player, item, "promised", { ...from, ref: `chronicle:${oid}`, text: spec.title });
         // A reward with a choice is promised at the worth of its most valuable option, after the rewards (#402), and
         // that promise is kept by number: the pick is recorded as given when it is paid, and this promise let go.
@@ -4262,10 +4365,13 @@ export function createGm(d: GmDeps) {
         }
         // an actor defeated or gone: whom it was placed for goes with it (#543), so an id the game gives again is nobody's
         if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) await forgetActors([ev.actor]);
+        // a phase's character that offers a story (#500): its word opens the offer's window, and walking away from it is kept
+        if (ev.type === "scene" && ev.kind === "left") await offers.heard(ev, signal);
         if (ev.type === "scene" && ev.kind === "heard") {
+          const word = await offers.heard(ev, signal);
           // not waited for: a model takes seconds, and the events behind this one are not held up by it.
-          // A placed character's is answered here; a story's scene is the runner's, below.
-          if (voice && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
+          // A placed character's is answered here, but not its offer's word (the window answers that); a story's scene is the runner's, below.
+          if (voice && !word && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
           // a reward's window they closed is opened again when they speak near one of this server's characters
           if (ev.who) await choices.reopen(ev.who, "spoke", signal);
           continue;
@@ -4325,7 +4431,8 @@ export function createGm(d: GmDeps) {
           for (const [i, r] of record.spec.rewards.entries()) {
             try {
               // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
-              const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(record.arc ? { arc: record.arc } : {}), ref: key, text: title, ...(promised[i] ? { promise: promised[i].n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
+              const charged = record.arc ?? record.paysFor;
+              const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(charged ? { arc: charged } : {}), ref: key, text: title, ...(promised[i] ? { promise: promised[i].n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
               const out = await asService(() => api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count }, signal, from));
               paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
             } catch (e) {
@@ -4372,6 +4479,13 @@ export function createGm(d: GmDeps) {
     /** The login message for the News page, and its switch. */
     loginView: verbs.loginView,
     setLoginArc: verbs.setLoginArc,
+    /** The switch "Characters that offer stories" (#500): off until a person turns it on, on the World page. */
+    offersOn: offers.on,
+    /** Set it, and place again the characters that only offer, so that they listen while it is on and only then. */
+    async setOffers(value: boolean): Promise<void> {
+      await offers.set(value);
+      await api.syncWorld();
+    },
     loginMessage: verbs.loginMessage,
 
     /** Which zones are up now, and which a person switched off. `fresh` asks the game again. */

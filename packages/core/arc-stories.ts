@@ -94,6 +94,12 @@ export async function phaseStories(store: Store, phase: ArcPhase | undefined): P
 export const finishedText = (title: string, content: string): string => `finished the story "${title}" (${content})`;
 const FINISHED = /^finished the story ".*" \(([a-z0-9-]{3,60})\)$/;
 
+/** The stories a character finished in a phase of an arc, by the ledger's lines: a story counts once there. */
+export async function finishedIn(store: Store, arc: string, phase: number, player: string): Promise<string[]> {
+  const rows = (await store.participation({ arc, phase, player, limit: 500 })).filter((r) => r.what === "quest");
+  return rows.map((r) => FINISHED.exec(r.text)?.[1]).filter((id): id is string => id !== undefined);
+}
+
 /** A run of a playable story that the runner finished: its character, and the story of the lore it was started from. */
 export interface Finished {
   player: string;
@@ -142,8 +148,7 @@ export async function storyFinished(store: Store, f: Finished, now: string, who:
         continue;
       }
     }
-    const rows = (await store.participation({ arc: arc.id, phase: run.phase, player: f.player, limit: 500 })).filter((r) => r.what === "quest");
-    const finished = rows.map((r) => FINISHED.exec(r.text)?.[1]).filter((id): id is string => id !== undefined);
+    const finished = await finishedIn(store, arc.id, run.phase, f.player);
     if (finished.includes(f.content)) {
       out.push({ ...base, ledger: false, why: `${f.player} finished "${f.title}" in this phase before: it counts once` });
       continue;
