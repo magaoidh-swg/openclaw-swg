@@ -30,9 +30,10 @@ class Scripted:
         lessons: Sequence[str] = (),
         page: object = None,
         seen: PageState | None = None,
+        saves: bool = False,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, instructions, lessons
-        assert seen is not None and seen.route == "/author" and seen.drafts
+        assert seen is not None and seen.route == "/author" and saves
         self.chosen.append(choice)
         yield ToolStarted(call_id="1", name="draft", args={"kind": "story"})
         yield ToolFinished(call_id="1", result="error: the story is not complete", is_error=True)

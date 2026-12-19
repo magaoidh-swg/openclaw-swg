@@ -6,7 +6,7 @@ page answers. It is the one exception to "the Writer holds the author role's too
 - the Studio takes from a request only the tools its page declares (``tools`` of the route in ``pages.json``, which
   ``bun run gen`` writes from the web application's registry): a page added later offers its tools without a change
   here, and a name a page does not declare is refused;
-- on such a turn, as on every turn that is not the Studio page's (``page.DRAFTS_ON``), the Writer holds only the
+- on such a turn, as on every read turn (``/studio/chat``), the Writer holds only the
   tools that look (``LOOKING``, ``tools_for``): it fills the form, the person saves;
 - a page tool changes neither the store nor the game. What a form tool sets is checked by the page with the rules a
   typed value goes through, and the save is the person's, checked in full by the service. A move (``open_page``,
@@ -30,7 +30,7 @@ import contextlib
 import json
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, cast
@@ -41,16 +41,14 @@ from strands.tools.tools import PythonAgentTool
 from strands.types.events import ToolResultEvent
 from strands.types.tools import AgentTool, ToolGenerator, ToolResult, ToolSpec, ToolUse
 
-from studio.page import ANSWER_HEADING, PageState, untrusted
+from studio.page import ANSWER_HEADING, PageState, registry, untrusted
 
 # The page tools that take the person to another page, and the one that filters a list (apps/web/src/lib/page-tools.ts).
 MOVES = frozenset({"open_page", "open_entry"})
 FILTER_TOOL = "set_filter"
-# The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.
-# What a turn holds when it may not save (#481): every turn but the Studio page's, a form's turn included. Of the
-# author role's tools (drivers/swg-source/roles.ts), those whose handler is a pure read; of those that also write, only
-# the actions that are (an action left out is the tool's default, which is a read where "" is listed). A tool not named
-# here is withheld, draft first: a tool added to the role later is withheld until it is listed here as one that looks.
+# A read turn holds only the author role's read tools (drivers/swg-source/roles.ts). For tools that also write,
+# only the read actions are allowed. An omitted action takes the tool's default, which is a read where "" is listed.
+# New tools stay unavailable to read turns until their read actions are listed here.
 # Audited against the handlers (#481 review), and left out because they write, however little:
 # - story brief (replaces a story's brief), open, note, close, archive;
 # - approval (expires the approvals whose time ran out before it reads);
@@ -96,7 +94,7 @@ ANSWER_MAX = 14000
 
 
 class OfferedTool(BaseModel):
-    """One tool of the ``tools`` record assistant-ui posts: its description and the JSON Schema of its arguments."""
+    """One service-defined tool: its description and the JSON Schema of its arguments."""
 
     description: str = Field(default="", max_length=4000)
     parameters: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
@@ -114,6 +112,7 @@ class FormState(BaseModel):
         max_length=80,
         description="The entry the form changes, when it is a saved one, by the rules of its kind. Else a new one.",
     )
+    suggestion: str | None = Field(default=None, max_length=40)
     fields: dict[str, str] = Field(default_factory=dict[str, str], description="The fields the form tools can set.")
 
     @model_validator(mode="after")
@@ -166,20 +165,31 @@ class FormToolRefused(ValueError):
     """The request offers a tool the Studio does not take from a page."""
 
 
-def offered(tools: Mapping[str, OfferedTool], seen: PageState | None) -> dict[str, OfferedTool]:
-    """The page tools of a request: only those its page declares. Raises FormToolRefused for any other name."""
-    if not tools:
+def offered(names: Collection[str], seen: PageState | None, form: FormState | None = None) -> dict[str, OfferedTool]:
+    """Resolve advertised names to service-owned definitions for the page and the form."""
+    if not names:
         return {}
     if seen is None:
         raise FormToolRefused("page tools come from a page: the request names no page.")
     may = seen.info.tools
-    unknown = sorted(set(tools) - may)
+    unknown = sorted(set(names) - may)
     if unknown:
         listed = ", ".join(sorted(may)) or "none"
         raise FormToolRefused(
             f"{', '.join(unknown)}: not a tool the page {seen.route} may give the Writer. Its tools are: {listed}."
         )
-    return dict(tools)
+    definitions = registry()
+    available = dict(definitions["navigation"])
+    if form is not None:
+        available.update(definitions["forms"].get(form.kind, {}))
+        if form.suggestion:
+            suggestion = definitions["suggestions"].get(form.kind, {}).get(form.suggestion)
+            if suggestion is not None:
+                available[SUGGEST_TOOL] = suggestion
+    missing = sorted(set(names) - available.keys())
+    if missing:
+        raise FormToolRefused(f"{', '.join(missing)}: not a tool of the form open now.")
+    return {name: OfferedTool.model_validate(available[name]) for name in names}
 
 
 def answer_text(value: object) -> str:
@@ -455,7 +465,7 @@ def looking(tool: Any) -> Any | None:  # noqa: ANN401 - a Strands tool of any ki
 
 
 def tools_for(service_tools: Sequence[Any], page: PageTools | None, *, saves: bool = False) -> list[Any]:
-    """The tools of one turn. ``saves``: the turn is the Studio page's, and holds the game master's tools as they are.
+    """The tools of one turn. An authorized write turn without page tools holds the author role's tools.
 
     Any other turn (from the panel on any page, a form's turn) holds only what looks (``LOOKING``), and a form's turn
     also the form tools: the agent saves nothing and approves nothing from the panel (#481).

@@ -8,6 +8,10 @@ a release gives that heading its version and starts an empty one.
 
 - **Native conversation and theater studies** (#397, #398). The [conversation study](../proposals/actor-conversation.md) traces custom lines and answer labels through stock prose. The [theater study](../proposals/theater-set-pieces.md) specifies the placement and cleanup checks needed to offer a stock set piece.
 
+- **Writer draft intent and shared conversations** (#576). The composer in the Writers' room sends an
+  explicit write action. The panel uses read tools and the page tools defined by the service. A second tab
+  gets a conflict while the Writer is working on the conversation in the first tab. The tab
+  keeps its owner ID through a reload, and both Writer endpoints require that ID.
 - **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
   and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
   reservation on first start. Capped starts check character, agent and arc budgets atomically

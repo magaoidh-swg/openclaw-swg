@@ -44,7 +44,7 @@ async def run_once(
     state = "done"
     why: str | None = None
     try:
-        async for event in agent.run([], text, choice, seen=PageState(route="/author")):
+        async for event in agent.run([], text, choice, seen=PageState(route="/author"), saves=True):
             match event:
                 case TextDelta():
                     said.append(event.text)

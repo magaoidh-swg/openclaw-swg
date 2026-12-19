@@ -1,428 +1,4086 @@
 {
-  "/": {
-    "name": "Home",
-    "group": "Home",
-    "about": "What happens now on this server, what waits for you, and any warning.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/setup": {
-    "name": "Setup",
-    "group": "Setup",
-    "about": "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now.",
-    "tools": [
-      "open_entry",
-      "open_page"
-    ]
-  },
-  "/approvals": {
-    "name": "Approvals",
-    "group": "Home",
-    "about": "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/tickets": {
-    "name": "Tickets",
-    "group": "Home",
-    "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/tickets/:id": {
-    "name": "Tickets",
-    "group": "Home",
-    "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
-    "entry": "ticket",
-    "tools": [
-      "fill_form",
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ],
-    "forms": {
-      "ticket": "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). You write the note and the summary into the form; how it ended is shown to the person as a proposal. Nothing is added or closed by you: the person presses Add note or Close"
+  "pages": {
+    "/": {
+      "name": "Home",
+      "group": "Home",
+      "about": "What happens now on this server, what waits for you, and any warning.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/setup": {
+      "name": "Setup",
+      "group": "Setup",
+      "about": "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now.",
+      "tools": [
+        "open_entry",
+        "open_page"
+      ]
+    },
+    "/approvals": {
+      "name": "Approvals",
+      "group": "Home",
+      "about": "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/tickets": {
+      "name": "Tickets",
+      "group": "Home",
+      "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/tickets/:id": {
+      "name": "Tickets",
+      "group": "Home",
+      "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
+      "entry": "ticket",
+      "tools": [
+        "fill_form",
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ],
+      "forms": {
+        "ticket": "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). You write the note and the summary into the form; how it ended is shown to the person as a proposal. Nothing is added or closed by you: the person presses Add note or Close"
+      }
+    },
+    "/arcs": {
+      "name": "Arcs",
+      "group": "In the game",
+      "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/arcs/:id": {
+      "name": "Arcs",
+      "group": "In the game",
+      "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
+      "entry": "arc",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/stories": {
+      "name": "Stories",
+      "group": "In the game",
+      "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/stories/:id": {
+      "name": "Stories",
+      "group": "In the game",
+      "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
+      "entry": "story",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/world": {
+      "name": "World",
+      "group": "In the game",
+      "about": "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/news": {
+      "name": "News",
+      "group": "In the game",
+      "about": "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_fields",
+        "set_filter"
+      ]
+    },
+    "/resources": {
+      "name": "Resources",
+      "group": "In the game",
+      "about": "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/characters": {
+      "name": "Characters",
+      "group": "In the game",
+      "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/characters/:name": {
+      "name": "Characters",
+      "group": "In the game",
+      "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
+      "entry": "character",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/author": {
+      "name": "Writers' room",
+      "group": "Story content",
+      "about": "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve.",
+      "tools": []
+    },
+    "/author/:conversation": {
+      "name": "Writers' room",
+      "group": "Story content",
+      "about": "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve.",
+      "tools": []
+    },
+    "/lore": {
+      "name": "Server lore",
+      "group": "Story content",
+      "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/lore/new": {
+      "name": "Server lore",
+      "group": "Story content",
+      "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+      "entry": "lore entry",
+      "fresh": true,
+      "tools": [
+        "add_phase",
+        "add_world_change",
+        "change_phase",
+        "change_world_change",
+        "open_entry",
+        "open_page",
+        "remove_phase",
+        "remove_world_change",
+        "set_arc_plan",
+        "set_fields",
+        "set_rewards",
+        "set_story",
+        "suggest_field"
+      ]
+    },
+    "/lore/:id": {
+      "name": "Server lore",
+      "group": "Story content",
+      "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+      "entry": "lore entry",
+      "tools": [
+        "add_phase",
+        "add_world_change",
+        "change_phase",
+        "change_world_change",
+        "open_entry",
+        "open_page",
+        "remove_phase",
+        "remove_world_change",
+        "set_arc_plan",
+        "set_fields",
+        "set_filter",
+        "set_rewards",
+        "set_story",
+        "suggest_field"
+      ]
+    },
+    "/roadmap": {
+      "name": "Roadmap",
+      "group": "Story content",
+      "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/roadmap/:id": {
+      "name": "Roadmap",
+      "group": "Story content",
+      "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
+      "entry": "arc",
+      "tools": [
+        "fill_form",
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ],
+      "forms": {
+        "arc_dates": "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save"
+      }
+    },
+    "/agents": {
+      "name": "In-game agents",
+      "group": "Team",
+      "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons.",
+      "tools": [
+        "fill_form",
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ],
+      "forms": {
+        "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
+      }
+    },
+    "/agents/external": {
+      "name": "External agents",
+      "group": "Team",
+      "about": "The agents that work outside the game, a tab each: the Writer in the Writers' room. Coding agents and test runners connect with a key on Connect a coding agent.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/rules": {
+      "name": "Rules",
+      "group": "Team",
+      "about": "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list.",
+      "tools": [
+        "fill_form",
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ],
+      "forms": {
+        "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it"
+      }
+    },
+    "/activity": {
+      "name": "Activity",
+      "group": "Records",
+      "about": "Every tool call, by an agent, a program with a key or a person here, with what was asked and what came back.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/tells": {
+      "name": "Tells",
+      "group": "Records",
+      "about": "Every tell a player sent to one of this server's names: who sent it, which name it went to, or why it was refused.",
+      "tools": [
+        "fill_form",
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ],
+      "forms": {
+        "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
+      }
+    },
+    "/turns": {
+      "name": "Turns",
+      "group": "Records",
+      "about": "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/changes": {
+      "name": "Changes",
+      "group": "Records",
+      "about": "What the game master changed in the game, with undo where there is one.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/given": {
+      "name": "Given",
+      "group": "Records",
+      "about": "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/feedback": {
+      "name": "Feedback",
+      "group": "Records",
+      "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Writer's replies, each with a copy of what it was about. Where this server has the Studio service, Review feedback turns it into lessons and prompt versions for you to approve.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/usage": {
+      "name": "Model use",
+      "group": "Records",
+      "about": "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/events": {
+      "name": "Game log",
+      "group": "Records",
+      "about": "What the game server reported: logins, finished quests, what a scene's characters heard.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/audit": {
+      "name": "Audit",
+      "group": "Records",
+      "about": "For the owner alone: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/settings": {
+      "name": "Settings",
+      "group": "Setup",
+      "about": "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup.",
+      "tools": [
+        "fill_form",
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ],
+      "forms": {
+        "arc_schedule": "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save"
+      }
+    },
+    "/connect": {
+      "name": "Connect a coding agent",
+      "group": "Setup",
+      "about": "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/words": {
+      "name": "Glossary",
+      "group": "Setup",
+      "about": "This application's words, each explained with an example.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/tools": {
+      "name": "Tools",
+      "group": "Setup",
+      "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
+    },
+    "/tools/:name": {
+      "name": "Tools",
+      "group": "Setup",
+      "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
+      "entry": "tool",
+      "tools": [
+        "open_entry",
+        "open_page",
+        "set_filter"
+      ]
     }
   },
-  "/arcs": {
-    "name": "Arcs",
-    "group": "In the game",
-    "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/arcs/:id": {
-    "name": "Arcs",
-    "group": "In the game",
-    "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
-    "entry": "arc",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/stories": {
-    "name": "Stories",
-    "group": "In the game",
-    "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/stories/:id": {
-    "name": "Stories",
-    "group": "In the game",
-    "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
-    "entry": "story",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/world": {
-    "name": "World",
-    "group": "In the game",
-    "about": "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/news": {
-    "name": "News",
-    "group": "In the game",
-    "about": "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_fields",
-      "set_filter"
-    ]
-  },
-  "/resources": {
-    "name": "Resources",
-    "group": "In the game",
-    "about": "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/characters": {
-    "name": "Characters",
-    "group": "In the game",
-    "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/characters/:name": {
-    "name": "Characters",
-    "group": "In the game",
-    "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
-    "entry": "character",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/author": {
-    "name": "Writers' room",
-    "group": "Story content",
-    "about": "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve.",
-    "tools": []
-  },
-  "/author/:conversation": {
-    "name": "Writers' room",
-    "group": "Story content",
-    "about": "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve.",
-    "tools": []
-  },
-  "/lore": {
-    "name": "Server lore",
-    "group": "Story content",
-    "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/lore/new": {
-    "name": "Server lore",
-    "group": "Story content",
-    "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
-    "entry": "lore entry",
-    "fresh": true,
-    "tools": [
-      "add_phase",
-      "add_world_change",
-      "change_phase",
-      "change_world_change",
-      "open_entry",
-      "open_page",
-      "remove_phase",
-      "remove_world_change",
-      "set_arc_plan",
-      "set_fields",
-      "set_rewards",
-      "set_story",
-      "suggest_field"
-    ]
-  },
-  "/lore/:id": {
-    "name": "Server lore",
-    "group": "Story content",
-    "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
-    "entry": "lore entry",
-    "tools": [
-      "add_phase",
-      "add_world_change",
-      "change_phase",
-      "change_world_change",
-      "open_entry",
-      "open_page",
-      "remove_phase",
-      "remove_world_change",
-      "set_arc_plan",
-      "set_fields",
-      "set_filter",
-      "set_rewards",
-      "set_story",
-      "suggest_field"
-    ]
-  },
-  "/roadmap": {
-    "name": "Roadmap",
-    "group": "Story content",
-    "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/roadmap/:id": {
-    "name": "Roadmap",
-    "group": "Story content",
-    "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
-    "entry": "arc",
-    "tools": [
-      "fill_form",
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ],
-    "forms": {
-      "arc_dates": "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save"
+  "navigation": {
+    "open_page": {
+      "description": "Opens a page of the web application for the person, as a link would: use it when what they want is done or shown on another page. It changes nothing. The answer says what the page shows; its tools (a form's) are yours from then on. On /lore/new give `kind` to open the form of a new entry of that kind.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "enum": [
+              "/",
+              "/activity",
+              "/agents",
+              "/agents/external",
+              "/approvals",
+              "/arcs",
+              "/audit",
+              "/author",
+              "/changes",
+              "/characters",
+              "/connect",
+              "/events",
+              "/feedback",
+              "/given",
+              "/lore",
+              "/lore/new",
+              "/news",
+              "/resources",
+              "/roadmap",
+              "/rules",
+              "/settings",
+              "/setup",
+              "/stories",
+              "/tells",
+              "/tickets",
+              "/tools",
+              "/turns",
+              "/usage",
+              "/words",
+              "/world"
+            ],
+            "description": "The page's address."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "setting",
+              "theme",
+              "event",
+              "cast",
+              "place",
+              "story",
+              "arc"
+            ],
+            "description": "Only with /lore/new: the kind of the new entry."
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "open_entry": {
+      "description": "Opens one entry's page for the person, by its id or name as the service gave it to you (a story's id, a character's name): /arcs/:id (arc), /characters/:name (character), /lore/:id (lore entry), /roadmap/:id (arc), /stories/:id (story), /tickets/:id (ticket), /tools/:name (tool). It changes nothing. Look the entry up first: never guess an id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "enum": [
+              "/arcs/:id",
+              "/characters/:name",
+              "/lore/:id",
+              "/roadmap/:id",
+              "/stories/:id",
+              "/tickets/:id",
+              "/tools/:name"
+            ],
+            "description": "The kind of entry's page, as its address pattern."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "The entry's id or name."
+          }
+        },
+        "required": [
+          "page",
+          "entry"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "set_filter": {
+      "description": "Types into the text filter of a list on the open page, as the person would, to show them the rows that match; an empty text clears it. It changes nothing. The answer says how many rows match.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "What to type. Empty: clear the filter."
+          },
+          "list": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Which list, by its name in what the page shows; leave it out where the page has one."
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
     }
   },
-  "/agents": {
-    "name": "In-game agents",
-    "group": "Team",
-    "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons.",
-    "tools": [
-      "fill_form",
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ],
-    "forms": {
-      "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
+  "forms": {
+    "setting": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind setting: title, summary, text, planets. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            },
+            "planets": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{2,32}$",
+                "description": "A planet, as the game names it: tatooine."
+              },
+              "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+            }
+          }
+        }
+      }
+    },
+    "theme": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind theme: title, summary, text, planets, sides, levels, starts, ends, schedule, headlines. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. A theme's schedule and its headlines are each replaced whole: give every word of its time you want kept; {} is no time (always in force). Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            },
+            "planets": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{2,32}$",
+                "description": "A planet, as the game names it: tatooine."
+              },
+              "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+            },
+            "sides": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "rebel",
+                  "imperial",
+                  "neutral"
+                ]
+              },
+              "description": "A theme, a server event or an arc: the sides it is for, such as [\"rebel\"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+            },
+            "levels": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90,
+                  "description": "The lowest level it is for. Left out: 1."
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90,
+                  "description": "The highest level it is for. Left out: 90."
+                }
+              },
+              "description": "A theme, a server event or an arc: the levels it is for, such as {\"min\": 20, \"max\": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+            },
+            "starts": {
+              "type": "string",
+              "description": "Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
+            },
+            "ends": {
+              "type": "string",
+              "description": "Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then."
+            },
+            "schedule": {
+              "type": "object",
+              "description": "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
+              "additionalProperties": false,
+              "properties": {
+                "maxDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 365,
+                  "description": "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."
+                },
+                "follows": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "description": "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "arc"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "arc": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 6,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9-]{3,60}$",
+                          "description": "The id of an entry of the lore."
+                        }
+                      },
+                      "outcomes": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9-]{1,40}$",
+                          "description": "An outcome's id."
+                        }
+                      },
+                      "afterDays": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 365,
+                        "description": "Days more."
+                      }
+                    }
+                  }
+                },
+                "during": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{3,60}$",
+                  "description": "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."
+                },
+                "with": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{3,60}$",
+                  "description": "A theme: the id of an arc of the lore; the theme is in force while that arc runs."
+                },
+                "until": {
+                  "type": "object",
+                  "description": "A theme: out of force when this fact of the game is true: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share).",
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "resource",
+                        "war"
+                      ]
+                    },
+                    "type": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_]{1,60}$",
+                      "description": "resource: the resource type's name as the resource report gives it, such as Oxaxis."
+                    },
+                    "planet": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+                      "description": "resource: gone from this planet; left out, from every planet."
+                    },
+                    "days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 21,
+                      "description": "resource: days left or fewer; left out, gone."
+                    },
+                    "region": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]{3,64}$",
+                      "description": "war: the war region as the game's score names it, such as gcw_region_tatooine_9."
+                    },
+                    "side": {
+                      "type": "string",
+                      "enum": [
+                        "imperial",
+                        "rebel"
+                      ],
+                      "description": "war: the side that holds it."
+                    },
+                    "share": {
+                      "type": "integer",
+                      "minimum": 51,
+                      "maximum": 100,
+                      "description": "war: the least share of the region's score, in percent; left out, more than half."
+                    }
+                  }
+                },
+                "repeat": {
+                  "type": "string",
+                  "enum": [
+                    "yearly"
+                  ],
+                  "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
+                }
+              }
+            },
+            "headlines": {
+              "type": "object",
+              "description": "A theme: what the news says when it comes into force and when it goes out of it. Both optional; without one, nothing is said.",
+              "additionalProperties": false,
+              "properties": {
+                "begins": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The headline when the theme comes into force: one line of up to 200 characters."
+                },
+                "ends": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The headline when it goes out of force: one line of up to 200 characters."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "event": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind event: title, summary, text, planets, sides, levels, starts, ends, repeat, holiday, attendance. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            },
+            "planets": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{2,32}$",
+                "description": "A planet, as the game names it: tatooine."
+              },
+              "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+            },
+            "sides": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "rebel",
+                  "imperial",
+                  "neutral"
+                ]
+              },
+              "description": "A theme, a server event or an arc: the sides it is for, such as [\"rebel\"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+            },
+            "levels": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90,
+                  "description": "The lowest level it is for. Left out: 1."
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90,
+                  "description": "The highest level it is for. Left out: 90."
+                }
+              },
+              "description": "A theme, a server event or an arc: the levels it is for, such as {\"min\": 20, \"max\": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+            },
+            "starts": {
+              "type": "string",
+              "description": "Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
+            },
+            "ends": {
+              "type": "string",
+              "description": "Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then."
+            },
+            "repeat": {
+              "type": "string",
+              "enum": [
+                "yearly",
+                ""
+              ],
+              "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
+            },
+            "holiday": {
+              "type": "string",
+              "enum": [
+                "halloween",
+                "lifeday",
+                "loveday",
+                "empireday_ceremony"
+              ],
+              "description": "An event: one of the game's own holidays, started on starts and stopped on ends."
+            },
+            "attendance": {
+              "type": "object",
+              "description": "An event that counts who came and pays each the same token when it ends. Needs ends.",
+              "required": [
+                "herald",
+                "reward"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "herald": {
+                  "type": "object",
+                  "description": "The character who counts who came. It always listens and cannot be fought.",
+                  "required": [
+                    "planet",
+                    "x",
+                    "z"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "planet": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]{2,32}$",
+                      "description": "Its planet."
+                    },
+                    "x": {
+                      "type": "number",
+                      "minimum": -8000,
+                      "maximum": 8000,
+                      "description": "x, from -8000 to 8000: a point a player can stand on."
+                    },
+                    "z": {
+                      "type": "number",
+                      "minimum": -8000,
+                      "maximum": 8000,
+                      "description": "z, from -8000 to 8000: a point a player can stand on."
+                    },
+                    "mobile": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]{1,64}$",
+                      "description": "The creature, or cast."
+                    },
+                    "cast": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{3,60}$",
+                      "description": "The id of a cast entry of the lore, in place of mobile."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "yaw": {
+                      "type": "integer",
+                      "minimum": -180,
+                      "maximum": 360,
+                      "description": "The way it faces, in degrees."
+                    },
+                    "mood": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]{1,40}$",
+                      "description": "Its bearing."
+                    },
+                    "onMap": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 240,
+                  "description": "How long near the herald counts as present (10 when left out)."
+                },
+                "word": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z'-]{1,29}$",
+                  "description": "One word a player says to the herald to be counted."
+                },
+                "reward": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "name"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "badge",
+                        "static_item"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "One of the game's tokens an event pays."
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50,
+                      "description": "How many each attendee gets; 1 for a badge."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cast": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind cast: title, summary, text, planets, mobile, mood, knows. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            },
+            "planets": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{2,32}$",
+                "description": "A planet, as the game names it: tatooine."
+              },
+              "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+            },
+            "mobile": {
+              "type": "string",
+              "description": "A cast member: the creature it appears as (catalog kind=creature)."
+            },
+            "mood": {
+              "type": "string",
+              "description": "A cast member: its bearing, as the game names it."
+            },
+            "knows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A cast member: short facts it knows. When it answers players by itself, it knows nothing beyond them."
+            }
+          }
+        }
+      }
+    },
+    "place": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind place: title, summary, text, planet, x, z. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            },
+            "planet": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{2,32}$",
+              "description": "A place: its planet, as the game names it."
+            },
+            "x": {
+              "type": "number",
+              "minimum": -8000,
+              "maximum": 8000,
+              "description": "A place: x, from -8000 to 8000: a point a player can stand on."
+            },
+            "z": {
+              "type": "number",
+              "minimum": -8000,
+              "maximum": 8000,
+              "description": "A place: z, from -8000 to 8000: a point a player can stand on."
+            }
+          }
+        }
+      }
+    },
+    "story": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind story: title, summary, text. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      },
+      "set_story": {
+        "description": "Writes a playable story into the form the person has open: quests (the whole list, with every step of each: what was there is replaced), level (the level it is written for: its rewards are held to the reward table for it), for (the first name of the character it is written for, when it is for one) and by (whose name its quests carry in the journal). Give only what is to change; what is not given is left as it is, and an empty text takes for or by out. A step holds the fields of its kind only. Look every name and every place up first: a creature, an item, a point a player can stand on. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when anything is refused, nothing is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "description": "A story: the level it is written for, here beside quests. Its rewards are held to the reward table for it; with no level, to the table for level 1."
+            },
+            "for": {
+              "type": "string",
+              "description": "A story: the first name of the character it is written for, when it is for one."
+            },
+            "by": {
+              "type": "string",
+              "description": "A story: whose name its quests carry in the journal (letters, 2 to 31 characters)."
+            },
+            "quests": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "description": "A story's quests, played one after the other.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "text",
+                  "steps"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": "The quest's name in the journal, up to 60 characters."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "What the journal says the quest is, up to 500 characters."
+                  },
+                  "rewards": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "description": "What completing the quest pays.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "static_item",
+                            "credits",
+                            "xp",
+                            "buff"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits."
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  },
+                  "choose": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 8,
+                    "description": "A reward with a choice: when the quest is done, the player picks one of these in a list window, and it is paid besides its rewards.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "label",
+                        "kind"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "description": "The line the player picks, up to 80 characters: what it pays in words a player reads."
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "static_item",
+                            "credits",
+                            "xp",
+                            "buff"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits."
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "description": "The quest's steps, in order. Each is one objective in the journal.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "title",
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "message",
+                            "go",
+                            "hunt",
+                            "find",
+                            "scene",
+                            "choice",
+                            "notice"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "description": "The objective's title, up to 60 characters."
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "What the journal says to do, up to 300 characters."
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "message: what is said to the player, up to 500 characters."
+                        },
+                        "speaker": {
+                          "type": "string",
+                          "description": "message: a comm relic for the speaker's face, relic_comm_… (catalog kind=relic). Optional."
+                        },
+                        "planet": {
+                          "type": "string",
+                          "description": "go, hunt, find, scene: the planet, such as corellia. One that is not running now is allowed: it starts when the player travels there, and what the step places waits until it is up. One that is switched off on this server is refused."
+                        },
+                        "x": {
+                          "type": "integer",
+                          "minimum": -8000,
+                          "maximum": 8000,
+                          "description": "go, hunt, find, scene: east-west, from catalog kind=place or situation. Never made up."
+                        },
+                        "z": {
+                          "type": "integer",
+                          "minimum": -8000,
+                          "maximum": 8000,
+                          "description": "go, hunt, find, scene: north-south, looked up the same way."
+                        },
+                        "place": {
+                          "type": "string",
+                          "description": "go, hunt, find, scene: the waypoint's name in the journal, up to 40 characters."
+                        },
+                        "creature": {
+                          "type": "string",
+                          "description": "hunt: the creature to defeat (catalog kind=creature)."
+                        },
+                        "notice": {
+                          "type": "string",
+                          "enum": [
+                            "task",
+                            "group",
+                            "collection"
+                          ],
+                          "description": "notice: what the game is to notice. task: a step of one of the game's own ground quests completed (quest, task). group: the player in a group with another player present (with, or anyone). collection: a collection slot of the player's reaching a value (slot, value)."
+                        },
+                        "quest": {
+                          "type": "string",
+                          "description": "notice: with notice=task, one of the game's own ground quests (catalog kind=quest), such as quest/naboo_theed_herald."
+                        },
+                        "task": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ],
+                          "description": "notice: with notice=task, the quest's step, its number from 0 to 15 or its TASK_NAME."
+                        },
+                        "with": {
+                          "type": "string",
+                          "description": "notice: with notice=group, another character's first name who must be in the group, within 100 m. Leave it out for anyone."
+                        },
+                        "slot": {
+                          "type": "string",
+                          "description": "notice: with notice=collection, a collection slot the game shows players (collection action=status lists a collection's slots)."
+                        },
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000,
+                          "description": "notice: with notice=collection, the value to reach. Default: the slot's top (complete)."
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 30,
+                          "description": "hunt: how many."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "hunt: the name shown over them. Optional."
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 90,
+                          "description": "hunt: their level. Default: the character's own."
+                        },
+                        "spawn": {
+                          "type": "boolean",
+                          "description": "hunt: false when the creatures live at that place already. Default true: the server puts them there."
+                        },
+                        "thing": {
+                          "type": "object",
+                          "required": [
+                            "name",
+                            "text"
+                          ],
+                          "additionalProperties": false,
+                          "description": "find: what is found.",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "What it is called, up to 40 characters."
+                            },
+                            "text": {
+                              "type": "string",
+                              "description": "What the player reads when they open it, up to 300 characters."
+                            },
+                            "letter": {
+                              "type": "string",
+                              "description": "A longer text shown in a window afterwards, up to 1000 characters."
+                            },
+                            "template": {
+                              "type": "string",
+                              "description": "A server object template (catalog kind=template). Default: a crate."
+                            }
+                          }
+                        },
+                        "cast": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 6,
+                          "description": "scene: its characters, in groups.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "A short name the beats use: lower-case letters, digits and _."
+                              },
+                              "creature": {
+                                "type": "string",
+                                "description": "A creature name (catalog kind=creature), or cast, never both."
+                              },
+                              "cast": {
+                                "type": "string",
+                                "description": "The id of a cast entry of the lore, in place of creature. Never both. The character appears as that entry's creature, under its title unless this group gives a name, with its bearing."
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "The name shown over them."
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 12,
+                                "description": "How many. Default 1."
+                              },
+                              "level": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 90,
+                                "description": "Default: the character's own level."
+                              },
+                              "toughness": {
+                                "type": "string",
+                                "enum": [
+                                  "normal",
+                                  "elite",
+                                  "boss"
+                                ]
+                              },
+                              "fights": {
+                                "type": "boolean",
+                                "description": "true: attacks the player when the talking is over."
+                              },
+                              "enters": {
+                                "type": "string",
+                                "enum": [
+                                  "start",
+                                  "ambush"
+                                ],
+                                "description": "start: there on arrival. ambush: appears at its {ambush} beat, or when the talking is over."
+                              }
+                            }
+                          }
+                        },
+                        "beats": {
+                          "type": "array",
+                          "maxItems": 40,
+                          "description": "scene: what happens, in order. Each beat has exactly one of say, emote, narrate, wait, ambush.",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "actor": {
+                                "type": "string",
+                                "description": "say, emote: the cast id that does it."
+                              },
+                              "say": {
+                                "type": "string",
+                                "description": "A spoken line, up to 400 characters."
+                              },
+                              "emote": {
+                                "type": "string",
+                                "enum": [
+                                  "laugh",
+                                  "nod",
+                                  "shake_head",
+                                  "shrug",
+                                  "bow",
+                                  "wave",
+                                  "point"
+                                ]
+                              },
+                              "narrate": {
+                                "type": "string",
+                                "description": "A line of narration the player reads, up to 400 characters."
+                              },
+                              "wait": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 30,
+                                "description": "A pause, in seconds."
+                              },
+                              "ambush": {
+                                "type": "string",
+                                "description": "The cast id of an ambush group that appears and attacks now."
+                              }
+                            }
+                          }
+                        },
+                        "question": {
+                          "type": "string",
+                          "description": "choice: what the window asks, up to 500 characters. The step's title is the window's title, and its text is what the journal says while the question is open."
+                        },
+                        "options": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 8,
+                          "description": "choice: the answers, 2 to 8. Each leads to its own steps (a branch), written into the journal as a quest of its own when the player picks it.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "label"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "description": "The line the player picks in the window, up to 80 characters."
+                              },
+                              "title": {
+                                "type": "string",
+                                "description": "The branch's name in the journal, up to 60 characters. Default: the label."
+                              },
+                              "text": {
+                                "type": "string",
+                                "description": "What the journal says the branch is, up to 500 characters. Default: a line that says what was chosen."
+                              },
+                              "ends": {
+                                "type": "boolean",
+                                "description": "true: the story ends after this branch. Default false: it goes on with the next quest of the story."
+                              },
+                              "steps": {
+                                "type": "array",
+                                "maxItems": 10,
+                                "description": "The steps that follow this answer, in order: any kind but another choice. None: the story goes straight on (or ends, with ends=true).",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "title",
+                                    "text"
+                                  ],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "message",
+                                        "go",
+                                        "hunt",
+                                        "find",
+                                        "scene",
+                                        "notice"
+                                      ]
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "description": "The objective's title, up to 60 characters."
+                                    },
+                                    "text": {
+                                      "type": "string",
+                                      "description": "What the journal says to do, up to 300 characters."
+                                    },
+                                    "message": {
+                                      "type": "string",
+                                      "description": "message: what is said to the player, up to 500 characters."
+                                    },
+                                    "speaker": {
+                                      "type": "string",
+                                      "description": "message: a comm relic for the speaker's face, relic_comm_… (catalog kind=relic). Optional."
+                                    },
+                                    "planet": {
+                                      "type": "string",
+                                      "description": "go, hunt, find, scene: the planet, such as corellia. One that is not running now is allowed: it starts when the player travels there, and what the step places waits until it is up. One that is switched off on this server is refused."
+                                    },
+                                    "x": {
+                                      "type": "integer",
+                                      "minimum": -8000,
+                                      "maximum": 8000,
+                                      "description": "go, hunt, find, scene: east-west, from catalog kind=place or situation. Never made up."
+                                    },
+                                    "z": {
+                                      "type": "integer",
+                                      "minimum": -8000,
+                                      "maximum": 8000,
+                                      "description": "go, hunt, find, scene: north-south, looked up the same way."
+                                    },
+                                    "place": {
+                                      "type": "string",
+                                      "description": "go, hunt, find, scene: the waypoint's name in the journal, up to 40 characters."
+                                    },
+                                    "creature": {
+                                      "type": "string",
+                                      "description": "hunt: the creature to defeat (catalog kind=creature)."
+                                    },
+                                    "notice": {
+                                      "type": "string",
+                                      "enum": [
+                                        "task",
+                                        "group",
+                                        "collection"
+                                      ],
+                                      "description": "notice: what the game is to notice. task: a step of one of the game's own ground quests completed (quest, task). group: the player in a group with another player present (with, or anyone). collection: a collection slot of the player's reaching a value (slot, value)."
+                                    },
+                                    "quest": {
+                                      "type": "string",
+                                      "description": "notice: with notice=task, one of the game's own ground quests (catalog kind=quest), such as quest/naboo_theed_herald."
+                                    },
+                                    "task": {
+                                      "type": [
+                                        "string",
+                                        "integer"
+                                      ],
+                                      "description": "notice: with notice=task, the quest's step, its number from 0 to 15 or its TASK_NAME."
+                                    },
+                                    "with": {
+                                      "type": "string",
+                                      "description": "notice: with notice=group, another character's first name who must be in the group, within 100 m. Leave it out for anyone."
+                                    },
+                                    "slot": {
+                                      "type": "string",
+                                      "description": "notice: with notice=collection, a collection slot the game shows players (collection action=status lists a collection's slots)."
+                                    },
+                                    "value": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 1000000,
+                                      "description": "notice: with notice=collection, the value to reach. Default: the slot's top (complete)."
+                                    },
+                                    "count": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 30,
+                                      "description": "hunt: how many."
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "description": "hunt: the name shown over them. Optional."
+                                    },
+                                    "level": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 90,
+                                      "description": "hunt: their level. Default: the character's own."
+                                    },
+                                    "spawn": {
+                                      "type": "boolean",
+                                      "description": "hunt: false when the creatures live at that place already. Default true: the server puts them there."
+                                    },
+                                    "thing": {
+                                      "type": "object",
+                                      "required": [
+                                        "name",
+                                        "text"
+                                      ],
+                                      "additionalProperties": false,
+                                      "description": "find: what is found.",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string",
+                                          "description": "What it is called, up to 40 characters."
+                                        },
+                                        "text": {
+                                          "type": "string",
+                                          "description": "What the player reads when they open it, up to 300 characters."
+                                        },
+                                        "letter": {
+                                          "type": "string",
+                                          "description": "A longer text shown in a window afterwards, up to 1000 characters."
+                                        },
+                                        "template": {
+                                          "type": "string",
+                                          "description": "A server object template (catalog kind=template). Default: a crate."
+                                        }
+                                      }
+                                    },
+                                    "cast": {
+                                      "type": "array",
+                                      "minItems": 1,
+                                      "maxItems": 6,
+                                      "description": "scene: its characters, in groups.",
+                                      "items": {
+                                        "type": "object",
+                                        "required": [
+                                          "id"
+                                        ],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "description": "A short name the beats use: lower-case letters, digits and _."
+                                          },
+                                          "creature": {
+                                            "type": "string",
+                                            "description": "A creature name (catalog kind=creature), or cast, never both."
+                                          },
+                                          "cast": {
+                                            "type": "string",
+                                            "description": "The id of a cast entry of the lore, in place of creature. Never both. The character appears as that entry's creature, under its title unless this group gives a name, with its bearing."
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "description": "The name shown over them."
+                                          },
+                                          "count": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 12,
+                                            "description": "How many. Default 1."
+                                          },
+                                          "level": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 90,
+                                            "description": "Default: the character's own level."
+                                          },
+                                          "toughness": {
+                                            "type": "string",
+                                            "enum": [
+                                              "normal",
+                                              "elite",
+                                              "boss"
+                                            ]
+                                          },
+                                          "fights": {
+                                            "type": "boolean",
+                                            "description": "true: attacks the player when the talking is over."
+                                          },
+                                          "enters": {
+                                            "type": "string",
+                                            "enum": [
+                                              "start",
+                                              "ambush"
+                                            ],
+                                            "description": "start: there on arrival. ambush: appears at its {ambush} beat, or when the talking is over."
+                                          }
+                                        }
+                                      }
+                                    },
+                                    "beats": {
+                                      "type": "array",
+                                      "maxItems": 40,
+                                      "description": "scene: what happens, in order. Each beat has exactly one of say, emote, narrate, wait, ambush.",
+                                      "items": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "actor": {
+                                            "type": "string",
+                                            "description": "say, emote: the cast id that does it."
+                                          },
+                                          "say": {
+                                            "type": "string",
+                                            "description": "A spoken line, up to 400 characters."
+                                          },
+                                          "emote": {
+                                            "type": "string",
+                                            "enum": [
+                                              "laugh",
+                                              "nod",
+                                              "shake_head",
+                                              "shrug",
+                                              "bow",
+                                              "wave",
+                                              "point"
+                                            ]
+                                          },
+                                          "narrate": {
+                                            "type": "string",
+                                            "description": "A line of narration the player reads, up to 400 characters."
+                                          },
+                                          "wait": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 30,
+                                            "description": "A pause, in seconds."
+                                          },
+                                          "ambush": {
+                                            "type": "string",
+                                            "description": "The cast id of an ambush group that appears and attacks now."
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "rewards": {
+                                "type": "array",
+                                "maxItems": 5,
+                                "description": "What finishing the branch pays. Only for a branch with steps.",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "static_item",
+                                        "credits",
+                                        "xp",
+                                        "buff"
+                                      ]
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "count": {
+                                      "type": "integer",
+                                      "minimum": 1
+                                    }
+                                  }
+                                }
+                              },
+                              "choose": {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": 8,
+                                "description": "A reward with a choice: when the branch (only one with steps) is done, the player picks one of these in a list window, and it is paid besides its rewards.",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "label",
+                                    "kind"
+                                  ],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string",
+                                      "description": "The line the player picks, up to 80 characters: what it pays in words a player reads."
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "static_item",
+                                        "credits",
+                                        "xp",
+                                        "buff"
+                                      ]
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "description": "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits."
+                                    },
+                                    "count": {
+                                      "type": "integer",
+                                      "minimum": 1
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "arc": {
+      "set_fields": {
+        "description": "Sets fields of the form the person has open, for a lore entry of kind arc: title, summary, text, planets, sides, levels, starts, ends. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            },
+            "planets": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{2,32}$",
+                "description": "A planet, as the game names it: tatooine."
+              },
+              "description": "Where it applies: the planets it is for, such as [\"tatooine\", \"rori\"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday."
+            },
+            "sides": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "rebel",
+                  "imperial",
+                  "neutral"
+                ]
+              },
+              "description": "A theme, a server event or an arc: the sides it is for, such as [\"rebel\"]: rebel, imperial, neutral (a character on leave counts as neutral). Leave out for every side (on a rewrite: as it was); [] for every side. The service tells it only to characters of those sides and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+            },
+            "levels": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90,
+                  "description": "The lowest level it is for. Left out: 1."
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90,
+                  "description": "The highest level it is for. Left out: 90."
+                }
+              },
+              "description": "A theme, a server event or an arc: the levels it is for, such as {\"min\": 20, \"max\": 40}, each from 1 to 90. Leave out for every level (on a rewrite: as it was); {} for every level. The service tells it only to characters of those levels and puts no other in an arc's ledger. Not for an event that names a holiday or counts attendance."
+            },
+            "starts": {
+              "type": "string",
+              "description": "Themes, events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. An event needs it."
+            },
+            "ends": {
+              "type": "string",
+              "description": "Themes, events and arcs: when it ends. A theme or an event that does not repeat is ended by the clock then."
+            }
+          }
+        }
+      },
+      "add_phase": {
+        "description": "Adds a phase to the arc in the form: its title, its text and when it ends, and, when you have them, what it pays (rewards) and puts into the world (world). Give `at` to put it before the phase now at that number; left out, it is the last phase. What the last phase gives is set with set_arc_plan. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "text"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "description": "What is true while the phase runs and what a game master should stage, up to 1500 characters."
+            },
+            "days": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "Ends the phase by the clock."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "Ends the phase when that many are counted. Needs counts."
+            },
+            "counts": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "What is counted, in a few words: up to 60 characters."
+            },
+            "atLeastDays": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "With count: the phase does not end on its count before that many days. Never more than days."
+            },
+            "until": {
+              "type": "object",
+              "description": "Ends the phase on a fact of the game: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share).",
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "resource",
+                    "war"
+                  ]
+                },
+                "type": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_]{1,60}$",
+                  "description": "resource: the resource type's name as the resource report gives it, such as Oxaxis."
+                },
+                "planet": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{1,31}$",
+                  "description": "resource: gone from this planet; left out, from every planet."
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 21,
+                  "description": "resource: days left or fewer; left out, gone."
+                },
+                "region": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{3,64}$",
+                  "description": "war: the war region as the game's score names it, such as gcw_region_tatooine_9."
+                },
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "imperial",
+                    "rebel"
+                  ],
+                  "description": "war: the side that holds it."
+                },
+                "share": {
+                  "type": "integer",
+                  "minimum": 51,
+                  "maximum": 100,
+                  "description": "war: the least share of the region's score, in percent; left out, more than half."
+                }
+              }
+            },
+            "stories": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "description": "The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story.",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{3,60}$",
+                "description": "The id of an approved playable story (lore kind=story)."
+              }
+            },
+            "countBy": {
+              "type": "string",
+              "enum": [
+                "story"
+              ],
+              "description": "story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories."
+            },
+            "rewards": {
+              "type": "array",
+              "maxItems": 5,
+              "description": "Paid to everyone in the phase's ledger when it ends.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "static_item",
+                      "credits",
+                      "xp",
+                      "buff"
+                    ],
+                    "description": "What is paid: credits and xp need count; static_item, xp and buff need name."
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_./:-]{1,200}$",
+                    "description": "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000000000,
+                    "description": "The amount of credits or experience, or how many of the item."
+                  }
+                }
+              }
+            },
+            "world": {
+              "type": "array",
+              "maxItems": 8,
+              "description": "What the phase puts into the world while it runs.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "npc",
+                      "object",
+                      "gcw",
+                      "weather",
+                      "lair"
+                    ],
+                    "description": "npc: characters kept at a place. object: a thing placed there. lair: one of the game's lairs. weather: a planet's weather. gcw: a push on a region's war score."
+                  },
+                  "planet": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{2,32}$",
+                    "description": "The planet, as the game names it: tatooine. Not for a gcw push that names region."
+                  },
+                  "x": {
+                    "type": "number",
+                    "minimum": -8000,
+                    "maximum": 8000,
+                    "description": "x, from -8000 to 8000: a point a player can stand on."
+                  },
+                  "z": {
+                    "type": "number",
+                    "minimum": -8000,
+                    "maximum": 8000,
+                    "description": "z, from -8000 to 8000: a point a player can stand on."
+                  },
+                  "mobile": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{1,64}$",
+                    "description": "npc: the creature (catalog kind=creature), or cast, never both."
+                  },
+                  "cast": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{3,60}$",
+                    "description": "npc: the id of a cast entry of the lore, in place of mobile."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "npc, object: the name shown, one line of up to 40 characters."
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "npc: how many."
+                  },
+                  "radius": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 60,
+                    "description": "npc: how far around the point they stand, in metres."
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "npc: their level. lair: the level of what it spawns (needed)."
+                  },
+                  "attackable": {
+                    "type": "boolean",
+                    "description": "npc: can be fought."
+                  },
+                  "respawn": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 3600,
+                    "description": "npc: seconds until one that was defeated is back."
+                  },
+                  "wander": {
+                    "type": "boolean",
+                    "description": "npc: walks around the point."
+                  },
+                  "listens": {
+                    "type": "boolean",
+                    "description": "npc: one an agent speaks through. Never with answers, attackable or a count above 1."
+                  },
+                  "answers": {
+                    "type": "boolean",
+                    "description": "npc: one that answers players by itself. Needs cast or about."
+                  },
+                  "about": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "npc: who it is, for one that answers by itself, up to 1000 characters."
+                  },
+                  "offers": {
+                    "type": "object",
+                    "description": "npc: offers one of this phase's stories to whoever says the word near it, in the game's yes/no window, while the server lets characters offer stories. One character; never with listens or attackable.",
+                    "required": [
+                      "story",
+                      "word"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "story": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9-]{3,60}$",
+                        "description": "The id of a story this phase names (stories)."
+                      },
+                      "word": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z'-]{1,29}$",
+                        "description": "One word a player says near the character, such as Bounty."
+                      }
+                    }
+                  },
+                  "mood": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{1,40}$",
+                    "description": "npc: its bearing, as the game names it."
+                  },
+                  "yaw": {
+                    "type": "integer",
+                    "minimum": -180,
+                    "maximum": 360,
+                    "description": "npc, object: the way it faces, in degrees."
+                  },
+                  "template": {
+                    "type": "string",
+                    "pattern": "^object\\/(static|tangible)\\/[a-z0-9_/]{1,140}\\.iff$",
+                    "description": "object: the server object template, under object/static/ or object/tangible/."
+                  },
+                  "lair": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{1,64}$",
+                    "description": "lair: the lair type, a table of the game's datatables/npc_lair/, such as bantha_herd."
+                  },
+                  "weather": {
+                    "type": "string",
+                    "enum": [
+                      "clear",
+                      "mild",
+                      "heavy",
+                      "severe"
+                    ],
+                    "description": "weather: what the whole planet gets."
+                  },
+                  "side": {
+                    "type": "string",
+                    "enum": [
+                      "imperial",
+                      "rebel"
+                    ],
+                    "description": "gcw: the side that gains."
+                  },
+                  "points": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20000,
+                    "description": "gcw: the points it gains."
+                  },
+                  "region": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{3,64}$",
+                    "description": "gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the region at that point."
+                  }
+                }
+              }
+            },
+            "at": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "Its number: the phase now at that number and the ones after it move down. Left out: after the last."
+            }
+          }
+        }
+      },
+      "change_phase": {
+        "description": "Changes a phase's own fields: its title, its text and when it ends. Give only what changes; name in `remove` a rule it should no longer have. Its rewards and world changes have their own tools. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "phase"
+          ],
+          "minProperties": 2,
+          "properties": {
+            "phase": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "The phase's number in the form read back: 1 is the first."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "description": "What is true while the phase runs and what a game master should stage, up to 1500 characters."
+            },
+            "days": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "Ends the phase by the clock."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "Ends the phase when that many are counted. Needs counts."
+            },
+            "counts": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "What is counted, in a few words: up to 60 characters."
+            },
+            "atLeastDays": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "description": "With count: the phase does not end on its count before that many days. Never more than days."
+            },
+            "until": {
+              "type": "object",
+              "description": "Ends the phase on a fact of the game: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share).",
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "resource",
+                    "war"
+                  ]
+                },
+                "type": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_]{1,60}$",
+                  "description": "resource: the resource type's name as the resource report gives it, such as Oxaxis."
+                },
+                "planet": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{1,31}$",
+                  "description": "resource: gone from this planet; left out, from every planet."
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 21,
+                  "description": "resource: days left or fewer; left out, gone."
+                },
+                "region": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{3,64}$",
+                  "description": "war: the war region as the game's score names it, such as gcw_region_tatooine_9."
+                },
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "imperial",
+                    "rebel"
+                  ],
+                  "description": "war: the side that holds it."
+                },
+                "share": {
+                  "type": "integer",
+                  "minimum": 51,
+                  "maximum": 100,
+                  "description": "war: the least share of the region's score, in percent; left out, more than half."
+                }
+              }
+            },
+            "stories": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "description": "The playable stories of the lore that belong to the phase, by id: each approved, and played inside where the arc applies. A character who finishes one while the phase runs is in its ledger, once for each story.",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{3,60}$",
+                "description": "The id of an approved playable story (lore kind=story)."
+              }
+            },
+            "countBy": {
+              "type": "string",
+              "enum": [
+                "story"
+              ],
+              "description": "story: the count is moved by the service, one for each character's first finished story of the phase, and not by arc action=count. Needs count, counts and stories."
+            },
+            "remove": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "days",
+                  "count",
+                  "atLeastDays",
+                  "until",
+                  "stories",
+                  "countBy"
+                ]
+              },
+              "description": "Rules of the phase to take out. The count takes what is counted with it."
+            }
+          }
+        }
+      },
+      "remove_phase": {
+        "description": "Removes a phase with what it pays and puts into the world. The phases after it move up. An arc keeps at least one phase. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "phase"
+          ],
+          "properties": {
+            "phase": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "The phase's number in the form read back: 1 is the first."
+            }
+          }
+        }
+      },
+      "add_world_change": {
+        "description": "Adds one thing a phase puts into the world while it runs: characters, an object, a lair, a planet's weather or a push on the war score. Look a creature, an item and a place up in the game first. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "phase",
+            "kind"
+          ],
+          "properties": {
+            "phase": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "The phase's number in the form read back: 1 is the first."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "npc",
+                "object",
+                "gcw",
+                "weather",
+                "lair"
+              ],
+              "description": "npc: characters kept at a place. object: a thing placed there. lair: one of the game's lairs. weather: a planet's weather. gcw: a push on a region's war score."
+            },
+            "planet": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{2,32}$",
+              "description": "The planet, as the game names it: tatooine. Not for a gcw push that names region."
+            },
+            "x": {
+              "type": "number",
+              "minimum": -8000,
+              "maximum": 8000,
+              "description": "x, from -8000 to 8000: a point a player can stand on."
+            },
+            "z": {
+              "type": "number",
+              "minimum": -8000,
+              "maximum": 8000,
+              "description": "z, from -8000 to 8000: a point a player can stand on."
+            },
+            "mobile": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "description": "npc: the creature (catalog kind=creature), or cast, never both."
+            },
+            "cast": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{3,60}$",
+              "description": "npc: the id of a cast entry of the lore, in place of mobile."
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "npc, object: the name shown, one line of up to 40 characters."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "description": "npc: how many."
+            },
+            "radius": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60,
+              "description": "npc: how far around the point they stand, in metres."
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "description": "npc: their level. lair: the level of what it spawns (needed)."
+            },
+            "attackable": {
+              "type": "boolean",
+              "description": "npc: can be fought."
+            },
+            "respawn": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 3600,
+              "description": "npc: seconds until one that was defeated is back."
+            },
+            "wander": {
+              "type": "boolean",
+              "description": "npc: walks around the point."
+            },
+            "listens": {
+              "type": "boolean",
+              "description": "npc: one an agent speaks through. Never with answers, attackable or a count above 1."
+            },
+            "answers": {
+              "type": "boolean",
+              "description": "npc: one that answers players by itself. Needs cast or about."
+            },
+            "about": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "npc: who it is, for one that answers by itself, up to 1000 characters."
+            },
+            "offers": {
+              "type": "object",
+              "description": "npc: offers one of this phase's stories to whoever says the word near it, in the game's yes/no window, while the server lets characters offer stories. One character; never with listens or attackable.",
+              "required": [
+                "story",
+                "word"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "story": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{3,60}$",
+                  "description": "The id of a story this phase names (stories)."
+                },
+                "word": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z'-]{1,29}$",
+                  "description": "One word a player says near the character, such as Bounty."
+                }
+              }
+            },
+            "mood": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "description": "npc: its bearing, as the game names it."
+            },
+            "yaw": {
+              "type": "integer",
+              "minimum": -180,
+              "maximum": 360,
+              "description": "npc, object: the way it faces, in degrees."
+            },
+            "template": {
+              "type": "string",
+              "pattern": "^object\\/(static|tangible)\\/[a-z0-9_/]{1,140}\\.iff$",
+              "description": "object: the server object template, under object/static/ or object/tangible/."
+            },
+            "lair": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "description": "lair: the lair type, a table of the game's datatables/npc_lair/, such as bantha_herd."
+            },
+            "weather": {
+              "type": "string",
+              "enum": [
+                "clear",
+                "mild",
+                "heavy",
+                "severe"
+              ],
+              "description": "weather: what the whole planet gets."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "imperial",
+                "rebel"
+              ],
+              "description": "gcw: the side that gains."
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000,
+              "description": "gcw: the points it gains."
+            },
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{3,64}$",
+              "description": "gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the region at that point."
+            }
+          }
+        }
+      },
+      "change_world_change": {
+        "description": "Changes one world change of a phase. Give only what changes; name in `remove` a field it should no longer have. Another kind starts it again with its place. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "phase",
+            "change"
+          ],
+          "minProperties": 3,
+          "properties": {
+            "phase": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "The phase's number in the form read back: 1 is the first."
+            },
+            "change": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "description": "The world change's number within its phase, in the form read back: 1 is the first."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "npc",
+                "object",
+                "gcw",
+                "weather",
+                "lair"
+              ],
+              "description": "npc: characters kept at a place. object: a thing placed there. lair: one of the game's lairs. weather: a planet's weather. gcw: a push on a region's war score."
+            },
+            "planet": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{2,32}$",
+              "description": "The planet, as the game names it: tatooine. Not for a gcw push that names region."
+            },
+            "x": {
+              "type": "number",
+              "minimum": -8000,
+              "maximum": 8000,
+              "description": "x, from -8000 to 8000: a point a player can stand on."
+            },
+            "z": {
+              "type": "number",
+              "minimum": -8000,
+              "maximum": 8000,
+              "description": "z, from -8000 to 8000: a point a player can stand on."
+            },
+            "mobile": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "description": "npc: the creature (catalog kind=creature), or cast, never both."
+            },
+            "cast": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{3,60}$",
+              "description": "npc: the id of a cast entry of the lore, in place of mobile."
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "npc, object: the name shown, one line of up to 40 characters."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "description": "npc: how many."
+            },
+            "radius": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60,
+              "description": "npc: how far around the point they stand, in metres."
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "description": "npc: their level. lair: the level of what it spawns (needed)."
+            },
+            "attackable": {
+              "type": "boolean",
+              "description": "npc: can be fought."
+            },
+            "respawn": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 3600,
+              "description": "npc: seconds until one that was defeated is back."
+            },
+            "wander": {
+              "type": "boolean",
+              "description": "npc: walks around the point."
+            },
+            "listens": {
+              "type": "boolean",
+              "description": "npc: one an agent speaks through. Never with answers, attackable or a count above 1."
+            },
+            "answers": {
+              "type": "boolean",
+              "description": "npc: one that answers players by itself. Needs cast or about."
+            },
+            "about": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "npc: who it is, for one that answers by itself, up to 1000 characters."
+            },
+            "offers": {
+              "type": "object",
+              "description": "npc: offers one of this phase's stories to whoever says the word near it, in the game's yes/no window, while the server lets characters offer stories. One character; never with listens or attackable.",
+              "required": [
+                "story",
+                "word"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "story": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{3,60}$",
+                  "description": "The id of a story this phase names (stories)."
+                },
+                "word": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z'-]{1,29}$",
+                  "description": "One word a player says near the character, such as Bounty."
+                }
+              }
+            },
+            "mood": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "description": "npc: its bearing, as the game names it."
+            },
+            "yaw": {
+              "type": "integer",
+              "minimum": -180,
+              "maximum": 360,
+              "description": "npc, object: the way it faces, in degrees."
+            },
+            "template": {
+              "type": "string",
+              "pattern": "^object\\/(static|tangible)\\/[a-z0-9_/]{1,140}\\.iff$",
+              "description": "object: the server object template, under object/static/ or object/tangible/."
+            },
+            "lair": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "description": "lair: the lair type, a table of the game's datatables/npc_lair/, such as bantha_herd."
+            },
+            "weather": {
+              "type": "string",
+              "enum": [
+                "clear",
+                "mild",
+                "heavy",
+                "severe"
+              ],
+              "description": "weather: what the whole planet gets."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "imperial",
+                "rebel"
+              ],
+              "description": "gcw: the side that gains."
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000,
+              "description": "gcw: the points it gains."
+            },
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{3,64}$",
+              "description": "gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the region at that point."
+            },
+            "remove": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "planet",
+                  "x",
+                  "z",
+                  "mobile",
+                  "cast",
+                  "name",
+                  "count",
+                  "radius",
+                  "level",
+                  "attackable",
+                  "respawn",
+                  "wander",
+                  "listens",
+                  "answers",
+                  "about",
+                  "offers",
+                  "mood",
+                  "yaw",
+                  "template",
+                  "lair",
+                  "weather",
+                  "side",
+                  "points",
+                  "region"
+                ]
+              },
+              "description": "Fields of the world change to take out."
+            }
+          }
+        }
+      },
+      "remove_world_change": {
+        "description": "Removes one world change of a phase. The ones after it move up. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "phase",
+            "change"
+          ],
+          "properties": {
+            "phase": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "The phase's number in the form read back: 1 is the first."
+            },
+            "change": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8,
+              "description": "The world change's number within its phase, in the form read back: 1 is the first."
+            }
+          }
+        }
+      },
+      "set_rewards": {
+        "description": "Sets what a phase pays everyone who took part in it: the whole list, replacing what it paid. [] for nothing. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "phase",
+            "rewards"
+          ],
+          "properties": {
+            "phase": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "description": "The phase's number in the form read back: 1 is the first."
+            },
+            "rewards": {
+              "type": "array",
+              "maxItems": 5,
+              "description": "Paid to everyone in the phase's ledger when it ends.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "static_item",
+                      "credits",
+                      "xp",
+                      "buff"
+                    ],
+                    "description": "What is paid: credits and xp need count; static_item, xp and buff need name."
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_./:-]{1,200}$",
+                    "description": "The item (catalog kind=item), the experience type or the buff (catalog kind=buff), as the game names it. Not for credits."
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000000000,
+                    "description": "The amount of credits or experience, or how many of the item."
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "set_arc_plan": {
+        "description": "Sets how the arc can end (outcomes, and which of them its last phase gives when it ends on its days, its count or its fact of the game), when it runs (schedule) and the resource market it starts from (pattern). Each one given replaces the whole of what the form held for it; one not given is left as it is; name in `clear` what the arc should no longer have. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; a refused call changes nothing.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "minProperties": 1,
+          "properties": {
+            "outcomes": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "description": "An arc: the ways it can end, or left out.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{1,40}$",
+                    "description": "Such as \"held\"."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "What the news says: one line of up to 60 characters."
+                  }
+                }
+              }
+            },
+            "onTime": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,40}$",
+              "description": "The last phase only: the id of the outcome the arc ends with when the phase ends on its days."
+            },
+            "onCount": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,40}$",
+              "description": "The last phase only: the id of the outcome the arc ends with when the phase ends on its count."
+            },
+            "onFact": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,40}$",
+              "description": "The last phase only: the id of the outcome the arc ends with when the phase ends on its until."
+            },
+            "schedule": {
+              "type": "object",
+              "description": "When it runs or is in force, beside starts and ends. An arc: its words below; a person still puts it on the roadmap; not with pattern. A server event: repeat only. A theme: its words below, all of which must hold at once; none: always in force.",
+              "additionalProperties": false,
+              "properties": {
+                "startBy": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Not started by then, it is missed."
+                },
+                "maxDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 365,
+                  "description": "An arc: it ends after that many days at the latest. A theme: how many days it stays in force after the arc it follows ended (needs follows)."
+                },
+                "players": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Characters online: min, max or both.",
+                  "properties": {
+                    "min": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000,
+                      "description": "At least."
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000,
+                      "description": "At most."
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440,
+                      "description": "For that long."
+                    }
+                  }
+                },
+                "follows": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "description": "It follows other arcs. An arc: it may start when one ended. A theme: in force from the day one ended with one of the outcomes named.",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "arc"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "arc": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 6,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9-]{3,60}$",
+                          "description": "The id of an entry of the lore."
+                        }
+                      },
+                      "outcomes": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9-]{1,40}$",
+                          "description": "An outcome's id."
+                        }
+                      },
+                      "afterDays": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 365,
+                        "description": "Days more."
+                      }
+                    }
+                  }
+                },
+                "notWith": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "description": "Arcs it does not run with.",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]{3,60}$",
+                    "description": "The id of an entry of the lore."
+                  }
+                },
+                "during": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{3,60}$",
+                  "description": "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."
+                },
+                "endsWithEvent": {
+                  "type": "boolean",
+                  "description": "It ends when that event ends. Needs during."
+                },
+                "hold": {
+                  "type": "object",
+                  "required": [
+                    "playersBelow"
+                  ],
+                  "additionalProperties": false,
+                  "description": "It stands still while few are online.",
+                  "properties": {
+                    "playersBelow": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000,
+                      "description": "Fewer characters online than this."
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1440,
+                      "description": "For that long."
+                    }
+                  }
+                },
+                "repeat": {
+                  "type": "string",
+                  "enum": [
+                    "yearly"
+                  ],
+                  "description": "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve."
+                }
+              }
+            },
+            "pattern": {
+              "type": "object",
+              "description": "An arc written once for every new resource type that fits; its words hold the slots {type} {class} {planet} {x} {z} {density}. No schedule and no dates.",
+              "required": [
+                "classes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "classes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{2,64}$",
+                    "description": "A resource class as the game's tables name it: iron_kammris."
+                  }
+                },
+                "planet": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{1,31}$",
+                  "description": "Only types on this planet."
+                },
+                "rare": {
+                  "type": "boolean",
+                  "description": "Rare types only."
+                },
+                "minDays": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 21,
+                  "description": "The fewest days left a type may have (3 when left out)."
+                }
+              }
+            },
+            "clear": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "outcomes",
+                  "onTime",
+                  "onCount",
+                  "onFact",
+                  "schedule",
+                  "pattern"
+                ]
+              },
+              "description": "What to take out of the arc."
+            }
+          }
+        }
+      }
+    },
+    "name": {
+      "fill_form": {
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "Name in game (proposed to the person, not set)"
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "everyone",
+                "staff",
+                "list"
+              ],
+              "description": "Who may use it (proposed, unless it goes the safe way): everyone (Everyone), staff (The server's team), list (The characters you name)"
+            },
+            "characters": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "The characters it is for (when who may use it is the characters you name), by name, separated by commas (proposed to the person, not set)"
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ],
+              "description": "Switched on (proposed, unless it goes the safe way)"
+            },
+            "greeting": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Greeting"
+            },
+            "seconds": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Seconds for one answer (empty: the default) (proposed to the person, not set): a whole number from 30 to 900; empty for the default"
+            },
+            "calls": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Tool calls in one answer (empty: the default) (proposed to the person, not set): a whole number from 1 to 100; empty for the default"
+            },
+            "tokens": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Tokens in one answer (empty: the default) (proposed to the person, not set): a whole number from 10000 to 2000000; empty for the default"
+            },
+            "perDay": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Answers for one player in a day (empty: the default) (proposed to the person, not set): a whole number from 1 to 500; empty for the default"
+            },
+            "dayTokens": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Tokens of this name in a day (empty: the default) (proposed to the person, not set): a whole number from 0 to 100000000; empty for the default"
+            },
+            "eventsPerDay": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Turns the game's events start in a day (empty: the default) (proposed to the person, not set): a whole number from 0 to 1000; empty for the default"
+            },
+            "cost": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Cents one answer may cost (empty: the default) (proposed to the person, not set): a whole number from 0 to 10000; empty for the default"
+            },
+            "dayCost": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Cents this name may cost in a day (empty: the default) (proposed to the person, not set): a whole number from 0 to 1000000; empty for the default"
+            },
+            "keepTurns": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Turns of a conversation kept word for word (empty: the default) (proposed to the person, not set): a whole number from 1 to 30; empty for the default"
+            },
+            "summariseAfter": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Summarise a conversation after (empty: the default) (proposed to the person, not set): a whole number from 2 to 100; empty for the default"
+            },
+            "idleHours": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Hours away before a summary (empty: the default) (proposed to the person, not set): a whole number from 0 to 720; empty for the default"
+            },
+            "keepDays": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Days a conversation is kept (empty: the default) (proposed to the person, not set): a whole number from 1 to 30; empty for the default"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "arc_schedule": {
+      "fill_form": {
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "on": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ],
+              "description": "Arcs start and end by their schedules (proposed to the person, not set)"
+            },
+            "at_once": {
+              "type": "string",
+              "pattern": "^-?\\d+$|^$",
+              "description": "Arcs at once (proposed, unless it goes the safe way): a whole number from 1 to 20; empty for the default"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "arc_dates": {
+      "fill_form": {
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "not_before": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$|^$",
+              "description": "Not before (proposed to the person, not set): a date as YYYY-MM-DD, or empty"
+            },
+            "start_by": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$|^$",
+              "description": "Start by (proposed to the person, not set): a date as YYYY-MM-DD, or empty"
+            },
+            "end_by": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$|^$",
+              "description": "End by (proposed to the person, not set): a date as YYYY-MM-DD, or empty"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "ticket": {
+      "fill_form": {
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Note"
+            },
+            "closed_as": {
+              "type": "string",
+              "enum": [
+                "fixed",
+                "not_a_fault",
+                "cannot_fix",
+                "no_answer"
+              ],
+              "description": "How it ended (proposed to the person, not set): fixed (Fixed), not_a_fault (Not a fault), cannot_fix (Cannot fix), no_answer (No answer)"
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Summary"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "rules": {
+      "fill_form": {
+        "description": "Proposes values for the form the person has open: each is shown beside its field, and nothing changes until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string",
+              "enum": [
+                "official",
+                "personal",
+                "testing",
+                "custom"
+              ],
+              "description": "Profile (proposed to the person, not set): official (Official), personal (Personal), testing (Testing), custom (Custom)"
+            },
+            "forSelf": {
+              "type": "string",
+              "enum": [
+                "nobody",
+                "team",
+                "everyone"
+              ],
+              "description": "What a player may ask for themselves (proposed to the person, not set): nobody (Nobody), team (The team (looser)), everyone (Everyone (looser))"
+            },
+            "forOthers": {
+              "type": "string",
+              "enum": [
+                "nobody",
+                "team",
+                "everyone"
+              ],
+              "description": "What a player may ask that touches another player (proposed to the person, not set): nobody (Nobody), team (The team (looser)), everyone (Everyone (looser))"
+            },
+            "forWorld": {
+              "type": "string",
+              "enum": [
+                "nobody",
+                "team",
+                "everyone"
+              ],
+              "description": "What a player may ask that touches everyone (proposed to the person, not set): nobody (Nobody), team (The team), everyone (Everyone (looser))"
+            },
+            "askedGifts": {
+              "type": "string",
+              "enum": [
+                "never",
+                "yes"
+              ],
+              "description": "Gifts given because someone asked (proposed to the person, not set): never (Never), yes (Yes (looser))"
+            },
+            "byHand": {
+              "type": "string",
+              "enum": [
+                "held",
+                "free"
+              ],
+              "description": "A person's grant (proposed to the person, not set): held (Held like an agent's), free (Free (looser))"
+            },
+            "adminLevel": {
+              "type": "string",
+              "enum": [
+                "no",
+                "yes"
+              ],
+              "description": "Names for the team alone (proposed to the person, not set): no (Not allowed), yes (Allowed (looser))"
+            },
+            "agentGives": {
+              "type": "string",
+              "enum": [
+                "earned",
+                "anything"
+              ],
+              "description": "What an agent may give (proposed to the person, not set): earned (Only what was earned), anything (Anything its tools give (looser))"
+            },
+            "caps": {
+              "type": "string",
+              "enum": [
+                "held",
+                "off"
+              ],
+              "description": "Reward caps and budgets (proposed to the person, not set): held (Held), off (Off (looser))"
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "test",
+                "on"
+              ],
+              "description": "What the Developer key may change (proposed to the person, not set): test (Test characters only), on (Everything (looser))"
+            },
+            "rehearsals": {
+              "type": "string",
+              "enum": [
+                "off",
+                "on"
+              ],
+              "description": "Rehearsing a draft in game (proposed to the person, not set): off (Off), on (On (looser))"
+            },
+            "testList": {
+              "type": "string",
+              "enum": [
+                "held",
+                "free"
+              ],
+              "description": "Who may be put on the test list (proposed to the person, not set): held (Held), free (As any setting (looser))"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "news": {
+      "set_fields": {
+        "description": "Sets fields of the headline form the person has open on the News page: text, planet, days. Give only the fields to change; a field not given is left as it is. Publishes nothing: the person reads the headline and publishes it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The headline: one or two sentences as a news bulletin would put it, one line of up to 200 characters."
+            },
+            "planet": {
+              "type": "string",
+              "enum": [
+                "",
+                "tatooine",
+                "naboo",
+                "corellia",
+                "rori",
+                "talus",
+                "dantooine",
+                "lok",
+                "yavin4",
+                "endor",
+                "dathomir",
+                "kashyyyk_main",
+                "mustafar"
+              ],
+              "description": "The planet it is news on, as the game names it: naboo. Left out or empty: everywhere."
+            },
+            "days": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 60,
+              "description": "How many days it is news, from 1 to 60 (7 when left out)."
+            }
+          }
+        }
+      }
     }
   },
-  "/agents/external": {
-    "name": "External agents",
-    "group": "Team",
-    "about": "The agents that work outside the game, a tab each: the Writer in the Writers' room. Coding agents and test runners connect with a key on Connect a coding agent.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/rules": {
-    "name": "Rules",
-    "group": "Team",
-    "about": "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list.",
-    "tools": [
-      "fill_form",
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ],
-    "forms": {
-      "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it"
+  "suggestions": {
+    "setting": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind setting. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind setting. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind setting. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      }
+    },
+    "theme": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind theme. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind theme. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind theme. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      }
+    },
+    "event": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind event. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind event. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind event. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      }
+    },
+    "cast": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind cast. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind cast. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind cast. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      },
+      "mobile": {
+        "description": "Suggests one value for the field mobile (Appears as) of the form the person has open, for a lore entry of kind cast. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "mobile"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "description": "A cast member: the creature it appears as (catalog kind=creature)."
+            }
+          }
+        }
+      },
+      "mood": {
+        "description": "Suggests one value for the field mood (Bearing) of the form the person has open, for a lore entry of kind cast. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "mood"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "description": "A cast member: its bearing, as the game names it."
+            }
+          }
+        }
+      }
+    },
+    "place": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind place. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind place. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind place. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      }
+    },
+    "story": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind story. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind story. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind story. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      }
+    },
+    "arc": {
+      "title": {
+        "description": "Suggests one value for the field title (Title) of the form the person has open, for a lore entry of kind arc. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "description": "One line of up to 80 characters."
+            }
+          }
+        }
+      },
+      "summary": {
+        "description": "Suggests one value for the field summary (Summary) of the form the person has open, for a lore entry of kind arc. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "One or two sentences an agent can skim: one line of up to 300 characters."
+            }
+          }
+        }
+      },
+      "text": {
+        "description": "Suggests one value for the field text (Text) of the form the person has open, for a lore entry of kind arc. Sets nothing: the value is shown beside the field, and the person presses Use or Dismiss. Give the value as it would be set, not a sentence about it. Answers that it is shown, or with what was refused and why; a refused value is not shown.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "value"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "description": "The content itself, up to 8000 characters."
+            }
+          }
+        }
+      }
     }
-  },
-  "/activity": {
-    "name": "Activity",
-    "group": "Records",
-    "about": "Every tool call, by an agent, a program with a key or a person here, with what was asked and what came back.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/tells": {
-    "name": "Tells",
-    "group": "Records",
-    "about": "Every tell a player sent to one of this server's names: who sent it, which name it went to, or why it was refused.",
-    "tools": [
-      "fill_form",
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ],
-    "forms": {
-      "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
-    }
-  },
-  "/turns": {
-    "name": "Turns",
-    "group": "Records",
-    "about": "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/changes": {
-    "name": "Changes",
-    "group": "Records",
-    "about": "What the game master changed in the game, with undo where there is one.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/given": {
-    "name": "Given",
-    "group": "Records",
-    "about": "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/feedback": {
-    "name": "Feedback",
-    "group": "Records",
-    "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Writer's replies, each with a copy of what it was about. Where this server has the Studio service, Review feedback turns it into lessons and prompt versions for you to approve.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/usage": {
-    "name": "Model use",
-    "group": "Records",
-    "about": "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/events": {
-    "name": "Game log",
-    "group": "Records",
-    "about": "What the game server reported: logins, finished quests, what a scene's characters heard.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/audit": {
-    "name": "Audit",
-    "group": "Records",
-    "about": "For the owner alone: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/settings": {
-    "name": "Settings",
-    "group": "Setup",
-    "about": "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup.",
-    "tools": [
-      "fill_form",
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ],
-    "forms": {
-      "arc_schedule": "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save"
-    }
-  },
-  "/connect": {
-    "name": "Connect a coding agent",
-    "group": "Setup",
-    "about": "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/words": {
-    "name": "Glossary",
-    "group": "Setup",
-    "about": "This application's words, each explained with an example.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/tools": {
-    "name": "Tools",
-    "group": "Setup",
-    "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
-  },
-  "/tools/:name": {
-    "name": "Tools",
-    "group": "Setup",
-    "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
-    "entry": "tool",
-    "tools": [
-      "open_entry",
-      "open_page",
-      "set_filter"
-    ]
   }
 }

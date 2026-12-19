@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Sequence
 import httpx
 import pytest
 from pydantic import JsonValue, SecretStr
+from test_app import WRITER_OWNER
 
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, ToolFinished, ToolStarted, Turn
 from studio.app import create_app, read_back
@@ -62,6 +63,7 @@ class Misplaced:
         lessons: Sequence[str] = (),
         page: object = None,
         seen: object = None,
+        saves: bool = False,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, choice, instructions, lessons
         yield ToolStarted("1", "draft", MISPLACED)
@@ -114,6 +116,7 @@ async def test_a_turn_that_saved_a_story_ends_with_what_the_service_saved() -> N
             conversation = (await client.post("/studio/conversations", json={})).json()
             body = {
                 "conversation": conversation["id"],
+                "owner": WRITER_OWNER,
                 "messages": [{"role": "user", "content": [{"type": "text", "text": "A story for level 5."}]}],
                 "tools": {},
                 "runConfig": {},
