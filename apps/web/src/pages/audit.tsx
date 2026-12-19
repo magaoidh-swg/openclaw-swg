@@ -207,7 +207,8 @@ export function AuditPage() {
           <Section title="What was given, by whom">
             <Card>
               <CardHeader>
-                <CardDescription>Since {when(report.since)}. Counted in credits&apos; worth, as the budgets count it. A gift the game refused is left out.</CardDescription>
+                <CardDescription>Since {when(report.since)}. The budgets count {num(report.given.budget.spent)} credits&apos; worth.
+                {" "}{num(report.given.budget.given)} given · {num(report.given.budget.promised)} promised · {num(report.given.budget.reserved)} reserved for story starts</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm">
                 <DataTable rows={report.given.byGiver} rowKey={(g) => g.giver} columns={GIVER_COLUMNS} text={(g) => g.giver} find="Who gave, e.g. Support" sort={{ by: "worth", dir: "desc" }} empty="Nothing was given." prefix="givers." />

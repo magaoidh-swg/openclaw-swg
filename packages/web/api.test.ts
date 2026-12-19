@@ -1201,6 +1201,28 @@ describe("arcs in the web API", () => {
     expect((await post("content/missing-0000/copy", {})).status).toBe(404);
   });
 
+  it("shows unpaid reservations in the character, agent and arc budgets", async () => {
+    const { base, store } = await start();
+    const cookie = await signIn(base);
+    const arc = "the-lost-crate";
+    await store.startArcRun(arc, "2026-12-16T12:00:00.000Z");
+    const queued = { player: "kira", plan: "the-well", ts: "2026-12-15T12:00:00.000Z", role: "gm", client: "writer",
+      caller: "{}", version: 1, arc, value: 300 };
+    expect(await store.reserveStoryStart(queued)).toBe(true);
+    // An expired offer makes no contribution to any budget.
+    expect(await store.reserveStoryStart({ ...queued, player: "tobin", offer: "qo-old", expires: "2026-12-15T12:10:00.000Z" })).toBe(true);
+    const get = async (path: string) => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    expect(await get("given")).toMatchObject({
+      totals: { total: 0 },
+      today: {
+        characters: [{ player: "kira", spent: 300, reserved: 300, given: 0, left: 99_700 }],
+        agents: [{ role: "gm", client: "writer", spent: 300, reserved: 300, given: 0, left: 299_700 }],
+        arcs: [{ arc, spent: 300, reserved: 300, given: 0, left: 499_700 }],
+      },
+    });
+    expect(await get("characters/kira")).toMatchObject({ budget: { spent: 300, reserved: 300, left: 99_700 } });
+  });
+
   it("shows what was given by day, by agent and by character, each budget with what is left, and refuses an arc no budget could pay", async () => {
     const { base, store } = await start();
     const cookie = await signIn(base);
@@ -1228,16 +1250,16 @@ describe("arcs in the web API", () => {
     expect(week.gifts[1]).toMatchObject({ approval: 3, person: "operator" });
     expect(week.gifts[2]).toMatchObject({ story: "the-well-0000", state: "promised", unsettledRequest: "request-123" });
     expect((await get("gifts?days=7&state=promised")).rows).toMatchObject([{ unsettledRequest: "request-123" }]);
-    expect(week.today).toEqual({
-      characters: [{ player: "kira", spent: 9000, left: 91_000 }, { player: "tobin", spent: 500, left: 99_500 }],
-      agents: [{ role: "gm", client: "openclaw", spent: 9000, left: 291_000 }, { role: "service", client: "", spent: 500, left: 299_500 }],
+    expect(week.today).toMatchObject({
+      characters: [{ player: "kira", spent: 11_000, given: 9000, promised: 2000, reserved: 0, left: 89_000 }, { player: "tobin", spent: 500, left: 99_500 }],
+      agents: [{ role: "gm", client: "openclaw", spent: 11_000, promised: 2000, left: 289_000 }, { role: "service", client: "", spent: 500, left: 299_500 }],
       arcs: [{ arc: arc.id, title: "The Smuggler War", state: "running", spent: 500, left: 499_500 }],
     });
     expect((await get("given?days=30")).totals.total).toBe(88_500);
     expect((await get("given?days=nonsense")).days).toBe(7);
 
     // the character's page and the arc's page carry their own budget
-    expect(await get("characters/kira")).toMatchObject({ budget: { budget: 100_000, spent: 9000, left: 91_000 }, given: [{ amount: 9000 }, { kind: "static_item" }, { amount: 77_000 }] });
+    expect(await get("characters/kira")).toMatchObject({ budget: { budget: 100_000, spent: 11_000, left: 89_000 }, given: [{ amount: 9000 }, { kind: "static_item" }, { amount: 77_000 }] });
     expect(await get(`arcs/${arc.id}`)).toMatchObject({ budget: { budget: 500_000, spent: 500, left: 499_500, cost: 500 }, given: [{ player: "tobin", source: "arc" }] });
 
     // an arc that would pay one character more than an arc's whole budget cannot be approved
