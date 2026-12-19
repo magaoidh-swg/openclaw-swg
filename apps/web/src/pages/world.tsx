@@ -246,6 +246,48 @@ export function WorldTable({ rows, onRemove, onKeep, busy, prefix, empty, note }
   );
 }
 
+/**
+ * The switch "Characters that offer stories" (#500): a character an arc's phase places with a story and a word offers that
+ * story to whoever says the word near it, in the game's own yes/no window. Off until a person turns it on.
+ */
+export function OffersCard() {
+  const offers = useLoad(() => api.offers(), []);
+  const [busy, setBusy] = useState(false);
+  async function set(on: boolean) {
+    setBusy(true);
+    try {
+      await api.setOffers(on);
+      toast.success(on ? "Characters of a running phase offer its stories" : "No character offers a story");
+      offers.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  }
+  return (
+    <Loading of={offers}>
+      {(data) => (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Characters that offer stories</CardTitle>
+            <CardDescription>
+              A phase of an arc can place a character that offers one of the phase&apos;s playable stories to whoever says its word near it, such as &quot;Bounty&quot;. With this on, this application checks the player first: who the arc is for, the reward table and the budgets (the
+              arc&apos;s too), a story they already play or finished in this phase, and room in their journal. Then the game&apos;s own yes/no window asks them, with the story&apos;s approved words, and only their Yes starts it. When a check fails the character says
+              nothing, and the arc&apos;s log says why. No agent is woken and no model writes anything. A character placed by hand offers nothing.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={data.on} disabled={busy} onChange={(e) => void set(e.target.checked)} />
+              {data.on ? "On: characters of a running phase offer its stories" : "Off: no character offers a story"}
+            </label>
+          </CardContent>
+        </Card>
+      )}
+    </Loading>
+  );
+}
+
 /** The most changes taken out again that the service gives: the list says so when it is reached. */
 const REMOVED_READ = 500;
 
@@ -288,6 +330,9 @@ export function WorldPage() {
     >
       <Section title="Zones">
         <ZonesCard />
+      </Section>
+      <Section title="Stories offered">
+        <OffersCard />
       </Section>
       <Section title="In the world now">
         <span id="in-the-world" />

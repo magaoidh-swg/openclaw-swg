@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A character of an arc's phase offers the phase's story to whoever says its word** (#500). A phase's `npc` world
+  change takes `offers: {story, word}` for a story the phase names (refused for a character placed by hand). A player
+  who says the word near it is checked by the service (who the arc is for, the reward table and the budgets with the
+  arc's, a story already running or finished in the phase, open story records, four quests in the journal, a rest
+  after a window) and asked in the game's own yes/no window with the story's approved words; only their own Yes
+  starts it, claimed once and checked again. A protected character's own Yes starts it. Behind the new switch
+  "Characters that offer stories" on the World page, off by default. No bridge change, no store migration. An answer
+  to a window from a character it was not opened for is no longer recorded, for every question.
+
 ## Server 0.58.0
 
 **One Game master by `/tell gm`, and the service decides by what a call does and who it touches.** The Sandbox

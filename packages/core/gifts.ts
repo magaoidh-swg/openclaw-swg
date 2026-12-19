@@ -72,6 +72,13 @@ export interface GiftKeeper {
    * approved before it began and is not asked about here.
    */
   holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal): Promise<void>;
+  /**
+   * Why these quests would be over the reward table or a budget (the arc's, when one is named) for the character, as a
+   * person's or the service's own start of them is held, with no agent's day; empty when they are inside, or when the
+   * ruleset's caps and budgets are off. Nothing waits and nothing is parked: a rule that may not ask a person (a story a
+   * character offers, #500) asks this and does nothing when it is over.
+   */
+  overFor(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal): Promise<string[]>;
   /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
   recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<void>;
 }
@@ -145,6 +152,11 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
       }
       const reasons = capped ? await reasonsFor(player, quests, arc, true, signal) : [];
       if (reasons.length) needsPerson(reasons.join("; "));
+    },
+
+    async overFor(player, quests, arc, signal) {
+      if (!quests.flatMap(worstCase).length || !capsHeld(d.rules ? await d.rules() : undefined)) return [];
+      return reasonsFor(player, quests, arc, false, signal);
     },
 
     async recordGift(player, item, state, from) {

@@ -498,6 +498,27 @@ export const CONTENT_FORM = {
                     "maxLength": 1000,
                     "description": "npc: who it is, for one that answers by itself, up to 1000 characters."
                   },
+                  "offers": {
+                    "type": "object",
+                    "description": "npc: offers one of this phase's stories to whoever says the word near it, in the game's yes/no window, while the server lets characters offer stories. One character; never with listens or attackable.",
+                    "required": [
+                      "story",
+                      "word"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "story": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9-]{3,60}$",
+                        "description": "The id of a story this phase names (stories)."
+                      },
+                      "word": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z'-]{1,29}$",
+                        "description": "One word a player says near the character, such as Bounty."
+                      }
+                    }
+                  },
                   "mood": {
                     "type": "string",
                     "pattern": "^[a-z0-9_]{1,40}$",

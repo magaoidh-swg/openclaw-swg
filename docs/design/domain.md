@@ -676,6 +676,9 @@ Takes `planets` (where it applies), and `sides` and `levels` (who it is for). A 
 | `listens` | true or false | no | its type only | npc: one an agent speaks through. Never with answers, attackable or a count above 1. |
 | `answers` | true or false | no | its type only | npc: one that answers players by itself. Needs cast or about. |
 | `about` | text | no | up to 1000 characters | npc: who it is, for one that answers by itself, up to 1000 characters. |
+| `offers` | fields of its own | no | its own fields, in the rows below | npc: offers one of this phase's stories to whoever says the word near it, in the game's yes/no window, while the server lets characters offer stories. One character; never with listens or attackable. |
+| `offers.story` | text | yes | the shape `cast`: `^[a-z0-9-]{3,60}$` | The id of a story this phase names (stories). |
+| `offers.word` | text | yes | the shape `attendanceWord`: `^[A-Za-z][A-Za-z'-]{1,29}$` | One word a player says near the character, such as Bounty. |
 | `mood` | text | no | the shape `mood`: `^[a-z0-9_]{1,40}$` | npc: its bearing, as the game names it. |
 | `yaw` | whole number | no | -180 to 360 | npc, object: the way it faces, in degrees. |
 | `template` | text | no | the shape `template`: `^object\/(static\|tangible)\/[a-z0-9_/]{1,140}\.iff$` | object: the server object template, under object/static/ or object/tangible/. |
@@ -1037,7 +1040,7 @@ flowchart LR
 | 2 to 3 | An approved entry; for an arc, its roadmap entry | `POST /api/content/<id>/state`; `armArc`; `clockArcs`; `inForce`; `endOver` | A person approves and arms; then a rule | A theme is in force by its time and its switch, and ended by the clock when its time cannot come again (`clockThemes`). An event comes back each year and is ended by the clock. An arc waits for a person to arm it: by design |
 | 3 to 4 | A phase's world changes; an event's holiday and herald; headlines | `syncWorldNow`, `syncHolidays`, `syncEvents`, `syncNewsNow`, each minute (`tick`, `drivers/swg-source/main.ts`) | A rule | Works. A theme places nothing: by design |
 | 3 to 5 | The entries in force | `lore`, `situation`, `voice.ts` | A rule, on each read | **How much is told depends on the kind, not on a rule the form states (G11, G12)**. Who and where it is for is held by the service (`scope`, #496) |
-| 5 to 6 | What an agent read | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate` | A model, or a person | **A playable story is started only by a model or a person (G5).** The three templates are retired and archived (G9) |
+| 5 to 6 | What an agent read; a phase's character that offers a story | A turn of the runner: `chronicle`, `scene`, `story action=start`, `narrate`; `offers.ts` on a player's word and Yes | A model, or a person; a rule on a player's Yes | A playable story is started by a model or a person, or by rule when a player says the word of a phase's character that offers it and presses Yes (G5, #500, behind a switch that is off by default). The three templates are retired and archived (G9) |
 | 4 and 6 to 7 | Quests, characters, a herald, the weather, the news | The game | Players | Works |
 | 7 to 8 | `chronicle`, `scene`, `prop`, `answer`, `login` events | `gm.gm_chronicle`, `gm.gm_actor` (`dsrc/script/gm/gm_chronicle.java:80-90`, `gm_actor.java:50-150`), the tailer | A rule | Works |
 | 8 to 9 | A story run's step; an attendance row; a ledger line | `storyrun.ts`; `events.ts`; the `complete` event in `gm.ts`; `storyFinished` (`arc-stories.ts`) | A rule | Works: a finished story the running phase names is a ledger line, and counts when the phase counts by its stories (#497). `arc action=count` stays for what only a person or an agent can judge |
@@ -1056,7 +1059,7 @@ flowchart LR
 | G2 | **Closed (#495): an event repeats and ends.** `schedule.repeat` brings its window back each year, and the clock sets a past event to `ended` (4.3) | `inForce`, `packages/core/when.ts`; `endOver`, `packages/core/when-clock.ts` |
 | G3 | **Closed (#497): a phase may count by its stories.** With `countBy: "story"` each character's first finished story of the phase counts one, by rule, and `arc action=count` is refused for it; without, `count` is moved by an agent or a person as before | `storyFinished`, `packages/core/arc-stories.ts`; the `count` action in `gm.ts` |
 | G4 | **Closed (#497): a phase names its playable stories.** `phases[].stories`, checked on save and on approval; a finished run of one is the ledger line `quest`, once for a character and story | `storyProblemsIn`, `storyFinished`, `packages/core/arc-stories.ts`; `finished` in `storyrun.ts` |
-| G5 | **Nothing starts a playable story by rule.** A model or a person calls `story action=start` | `storyrun.ts` |
+| G5 | **Closed (#500): a phase's character offers its story by rule.** `offers: {story, word}` on a phase's `npc`; the player's word opens the game's yes/no window, and their Yes starts it, held to who the arc is for, the reward table and the budgets (the arc's too) and the journal, behind the switch "Characters that offer stories". Otherwise a model or a person calls `story action=start` | `drivers/swg-source/offers.ts`, `packages/core/offers.ts` |
 | G6 | **Closed (#496): who an entry is for is held by the service.** A theme, an event and an arc say their sides and levels in `scope`, and `situation` and an arc's ledger hold them (section 7). Left of it: an arc saved before with a line of `audience` keeps it, told as written, until a person takes it out | `fitsWho`, `notFor`, `packages/core/scope.ts`; `drivers/swg-source/who.ts`; `gm_bridge_player.java:1249-1254` |
 | G7 | **A story's scene cannot name a cast entry.** A character written once is typed again as a creature and a name | `PLAN_FIELDS.cast`, `plan.ts` |
 | G8 | **A fact of the game is a condition only as a phase's end, and only for resources.** The war score is pushed and never read back | `Condition`, `conditions.ts`; `gm_bridge.java:953` |
@@ -1211,9 +1214,9 @@ check and no second clock.
   A template a person fills is a copy with more typing. A template a model reads is advice to an
   agent about how to tell a story, which is not a statement about the world and is not what a
   person approves lore for.
-- **Not added: a story with slots.** Nothing starts a story by rule today (G5), so nothing would
-  fill its slots. When a phase offers stories (D5), a story with a slot for the phase's place is
-  the next candidate, and it would be a pattern, not a fourth thing.
+- **Not added: a story with slots.** A story is started by rule only when a phase's character
+  offers it (G5), and that story is written for the phase already. A story with a slot for the
+  phase's place is the next candidate, and it would be a pattern, not a fourth thing.
 - **Cost.** An in-game agent that improvises loses `lore kind=story_template`; the storytelling
   skill's line about it changes to the approved playable stories, which it can read and start.
 - **For a person writing lore.** To reuse something, copy it. To have the server write an arc for
@@ -1233,12 +1236,12 @@ check and no second clock.
 
 **The loop after these.** A phase that names stories and counts by them turns by itself once an
 agent or a person has started the stories: arrows 8 to 9 need no hand. What still needs a model or
-a person is the start of a story (G5). The checks on that path (who the arc is for, the budgets, the
-reward table, a protected character) do nothing when the service itself starts a story: it runs inside
-`asService`, so a rule that starts one makes those checks itself (`holdToBudget` in
-`packages/core/gifts.ts`, `needsPerson` in `packages/core/approvals.ts`). One way to close that with what exists is a placed character
-that offers a story to whoever says its word, as a herald counts whoever says its word: it is
-written as a study (section 11, the last change), not decided here.
+a person is the start of a story, unless a character of the phase offers it (G5, #500): a player
+says its word, and their Yes in the game's window starts it by rule. The checks of `story
+action=start` (who the arc is for, the budgets, the reward table, a protected character) do nothing
+when the service itself starts a story: it runs inside `asService`, so the offer makes its own
+(`decide` in `packages/core/offers.ts`, `overFor` in `packages/core/gifts.ts`), before the window
+and again on Yes ([game-master.md](game-master.md#a-character-that-offers-a-phases-story-500)).
 
 **Named and not changed.** Three rewards have three shapes (a phase's, a quest's, an event's
 token): each is paid by a different path under a different limit, and one check already values
@@ -1493,7 +1496,7 @@ client or the game's database.
 | 6 | #497 | A phase names its playable stories and counts by them. **Built** (4.10, 5.4, section 6) | D5 | G3, G4 | After 4: a story started for a phase is checked against who the arc is for |
 | 7 | #498 | A story's scene names a cast entry | D5 | G7 | Any time after 1 |
 | 8 | #499 | A fact of the game: who holds a war region, as a condition | D3 | G8 | After 2 |
-| 9 | #500 | Study: a placed character offers a playable story to whoever says its word | D5 | G5 | After 6. A study first: it decides who may be handed a quest unasked |
+| 9 | #500 | A phase's character offers a playable story to whoever says its word; the player's Yes starts it. **Built** (G5), behind a switch that is off by default | D5 | G5 | After 6. The study decided who may be handed a quest unasked: only on their own Yes |
 | 10 | #394 | The edition is cleared by the planet's state: when the service stops, when a planet is switched off, once when it starts | D6 | | Any time: the service only |
 | 11 | #400 | A reward of kind `treasure_map`, its tier chosen from the character's level when it is paid | D6 | | After 1. The hunt itself is seen when a player plays one |
 | 12 | #395 | The terminal calls out a new headline, by a stamp the service sends with the edition | D6 | | After 10, so that no edition is left to call out for when the game master is off. After its spike |

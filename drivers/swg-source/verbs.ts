@@ -82,8 +82,8 @@ export interface Question {
   expires: string;
   /** Who asked: a role and a client, and the agent when its token named one. */
   by: string;
-  /** What it is for: an agent's own question, or the "is it fixed?" of a ticket. */
-  purpose: "agent" | `ticket:${number}` | `report:${number}`;
+  /** What it is for: an agent's own question, the "is it fixed?" of a ticket, a report's "what happened?", or a story a character offered (#500). */
+  purpose: "agent" | `ticket:${number}` | `report:${number}` | `offer:${string}`;
   /** The turn of this application's runner it was asked in: its answer starts a turn in that lane (issue #211). */
   turn?: number;
   state: "open" | "answered" | "closed" | "no_answer";
@@ -298,8 +298,19 @@ export function createVerbs(d: VerbDeps) {
     return q;
   }
 
+  /** Who is told that a story's offer ended (offers.ts): its Yes starts the story, anything else rests the player. */
+  let offerEnded: ((q: Question) => Promise<void>) | undefined;
+
   /** A question has ended: tell whoever it was for. Never throws. */
   async function ended(q: Question): Promise<void> {
+    if (q.purpose.startsWith("offer:")) {
+      try {
+        await offerEnded?.(q);
+      } catch (e) {
+        console.error(`[swg-gamemaster] the end of offer ${q.id} was not handled: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return;
+    }
     // a reporter's "what happened?": their words go into the report's ticket
     const report = /^report:(\d+)$/.exec(q.purpose)?.[1];
     if (report) {
@@ -325,6 +336,8 @@ export function createVerbs(d: VerbDeps) {
       if (!ev.id || !ASK_ID.test(ev.id)) return;
       const q = await loadQuestion(ev.id);
       if (!q || q.state !== "open") return;
+      // an answer is the player's the window was opened for: another character's answer to the same id is not recorded
+      if (ev.player && ev.player.trim().toLowerCase() !== q.player.toLowerCase()) return;
       const answer = ev.answer ?? "closed";
       const done: Question =
         answer === "closed"
@@ -412,6 +425,26 @@ export function createVerbs(d: VerbDeps) {
       `Read the answer with ask action=answer id=${q.id} (it waits). When the player closes the window that is the answer "closed"; with no answer in ${minutes} minute(s), "no answer" is recorded: the game says nothing when a player logs out.`,
       "journalled (not undoable)",
     ].join("\n");
+  }
+
+  /** A story a character offers (#500): the yes/no window, opened as the service's own question with the purpose that names the offer. */
+  function openOffer(o: { player: string; title: string; text: string; minutes: number; purpose: `offer:${string}`; prefix: string }, signal?: AbortSignal): Promise<Question> {
+    return asService(() => openQuestion({ ...o, kind: "yesno" }, signal));
+  }
+
+  /**
+   * A message with an OK button and nothing to answer (bridge 8), such as why a story a player said Yes to could not
+   * start. Nothing is kept: its answer event names no question of this server. Not sent to a game that cannot show one.
+   */
+  async function notice(player: string, title: string, text: string, signal?: AbortSignal): Promise<boolean> {
+    const info = await bridgeInfo(signal).catch(() => undefined);
+    if (!info || !hasVerb(info, "ask") || !asksOk(info)) return false;
+    try {
+      await sendAsk(player, `qn-${d.newId()}`.slice(0, 40), "ok", title, text, undefined, signal);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // A ticket's "is it fixed?": a yes/no window when the game's bridge can ask, and undefined (the desk sends a tell) when it cannot.
@@ -694,6 +727,10 @@ export function createVerbs(d: VerbDeps) {
     ask,
     sendAsk,
     askOpenFor,
+    openOffer,
+    notice,
+    /** Set who is told that an offer's question ended (offers.ts). */
+    onOfferEnded: (fn: (q: Question) => Promise<void>) => void (offerEnded = fn),
     answered,
     sweepAsks,
     question: loadQuestion,

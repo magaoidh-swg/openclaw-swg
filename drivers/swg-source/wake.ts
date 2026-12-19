@@ -26,11 +26,14 @@ export const WAKES_MODE = "gamemaster";
 export const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
 /** A scene of a story the server runs plays by its own script: only a player speaking to one of its characters wakes the game master. */
 const SERVER_RUN_SCENE = /^st-/;
-/** Characters that answer by themselves (a world change's wv-, a story scene's sv-): the service answers them, and nobody is woken. */
-const ANSWERS_BY_ITSELF = /^(wv|sv)-/;
+/**
+ * Characters that answer by themselves (a world change's wv-, a story scene's sv-), and a phase's character that offers a
+ * story (wo-, #500): the service answers them, and nobody is woken.
+ */
+const ANSWERS_BY_ITSELF = /^(wv|wo|sv)-/;
 /** An event's herald (wh-, issue #325): it counts who came, and what is said to it wakes nobody. */
 const HERALD = /^wh-/;
-/** A question an agent asked with ask (qa-), or a ticket's "is it fixed?" (qt-). A story's choice (qs-) is the server's own. */
+/** A question an agent asked with ask (qa-), or a ticket's "is it fixed?" (qt-). A story's choice (qs-) and a story offered (qo-, #500) are the server's own. */
 const AGENT_QUESTION = /^q[at]-[A-Za-z0-9_-]{1,37}$/;
 export const SPOKEN_MAX = 300;
 export const MOMENTS_MAX = 6;

@@ -7,6 +7,7 @@
 // This file is the part that knows no game: what a change may say, and how it reads. A driver
 // places it (drivers/swg-source: the bridge's "world" verb).
 
+import { ATTENDANCE_WORD } from "./attendance.js";
 import { categoryLabel, MAP_CATEGORIES } from "./places.js";
 
 export const WORLD_KINDS = ["npc", "object", "gcw", "weather", "lair"] as const;
@@ -42,6 +43,8 @@ export const WORLD_PLANET = /^[a-z0-9_]{2,32}$/;
 export const WORLD_MOBILE = /^[a-z0-9_]{1,64}$/;
 export const WORLD_MOOD = /^[a-z0-9_]{1,40}$/;
 export const WORLD_CAST = /^[a-z0-9-]{3,60}$/;
+/** The id of the story a character offers: an entry of the lore (#500). */
+export const WORLD_OFFER_STORY = /^[a-z0-9-]{3,60}$/;
 /** A war score category, as a push on the war score names it. */
 export const WORLD_REGION = /^[a-z0-9_]{3,64}$/;
 /** A coordinate is on the map: from minus this to this. */
@@ -258,6 +261,12 @@ export interface WorldSpec {
   about?: string;
   /** npc: an animation mood, such as npc_sitting_chair. */
   mood?: string;
+  /**
+   * npc of an arc's phase (#500): offers that phase's playable story `story` to whoever says `word` near it, in the
+   * game's own yes/no window, while the server's switch "Characters that offer stories" is on. The service checks who
+   * the arc is for, the budgets and the journal first, and starts the story only on the player's Yes (offers.ts).
+   */
+  offers?: { story: string; word: string };
   /** object: the server object template. */
   template?: string;
   /**
@@ -306,7 +315,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
       out.x = coordinate(r.x, `${what} x`);
       out.z = coordinate(r.z, `${what} z`);
     }
-    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap"]) {
+    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap", "offers"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind gcw`);
     }
     return out;
@@ -317,7 +326,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (kind === "weather") {
     if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet whose weather it sets, such as tatooine`);
     if (typeof r.weather !== "string" || !(WORLD_WEATHERS as readonly string[]).includes(r.weather.trim().toLowerCase())) throw new WorldProblem(`${what} weather: one of ${WORLD_WEATHERS.join(", ")}`);
-    for (const key of ["x", "z", "template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap"]) {
+    for (const key of ["x", "z", "template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap", "offers"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind weather (it is the whole planet's)`);
     }
     return { kind, planet: r.planet.trim().toLowerCase(), weather: r.weather.trim().toLowerCase() as Weather };
@@ -327,7 +336,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
     if (typeof r.lair !== "string" || !LAIR_TYPE.test(r.lair.trim())) throw new WorldProblem(`${what} lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd (find lair)`);
     const lair: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`), lair: r.lair.trim(), level: whole(r.level, `${what} level`, 1, WORLD_LEVEL_MAX) };
-    for (const key of ["template", "mobile", "cast", "count", "radius", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw"]) {
+    for (const key of ["template", "mobile", "cast", "count", "radius", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "offers"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind lair (the lair's table says what spawns)`);
     }
     if (given("onMap")) {
@@ -358,7 +367,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (kind === "object") {
     if (typeof r.template !== "string" || !WORLD_TEMPLATE.test(r.template.trim())) throw new WorldProblem(`${what} template: a server object template under object/static/ or object/tangible/, ending in .iff`);
     spec.template = r.template.trim();
-    for (const key of ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood"]) {
+    for (const key of ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "offers"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind npc`);
     }
     return spec;
@@ -388,6 +397,18 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     if (typeof r.mood !== "string" || !MOOD.test(r.mood.trim())) throw new WorldProblem(`${what} mood: lower-case letters, digits and _`);
     spec.mood = r.mood.trim();
   }
+  if (given("offers")) {
+    const o = r.offers;
+    const { story, word } = (typeof o === "object" && o !== null && !Array.isArray(o) ? o : {}) as Record<string, unknown>;
+    if (typeof o !== "object" || o === null || Array.isArray(o)) throw new WorldProblem(`${what} offers: {story, word}: the id of a playable story the phase names, and the word a player says near the character to be offered it`);
+    for (const key of Object.keys(o)) if (key !== "story" && key !== "word") throw new WorldProblem(`${what} offers: ${key} is not a field of it (story and word)`);
+    if (typeof story !== "string" || !WORLD_OFFER_STORY.test(story.trim())) throw new WorldProblem(`${what} offers story: the id of a playable story of the lore that this phase names`);
+    if (typeof word !== "string" || !ATTENDANCE_WORD.test(word.trim())) throw new WorldProblem(`${what} offers word: one word of 2 to 30 letters (and ' or -), such as Bounty`);
+    spec.offers = { story: story.trim(), word: word.trim() };
+  }
+  if (spec.offers && spec.attackable) throw new WorldProblem(`${what}: a character that offers a story cannot also be attackable`);
+  if (spec.offers && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that offers a story is one character (count 1)`);
+  if (spec.offers && spec.listens) throw new WorldProblem(`${what}: offers (the service answers its word) or listens (an agent speaks through it), not both`);
   if (spec.listens && spec.attackable) throw new WorldProblem(`${what}: a character that listens cannot also be attackable (a defeated one comes back as another object, and the agent would lose it)`);
   if (spec.listens && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that listens is one character (count 1)`);
   if (spec.answers && spec.attackable) throw new WorldProblem(`${what}: a character that answers cannot also be attackable`);
@@ -442,6 +463,7 @@ export function worldText(spec: WorldSpec, regionName?: (region: string) => stri
     spec.wander ? `walking${spec.radius ? ` ${spec.radius} m around` : ""}` : "standing",
     spec.listens ? "listens" : "",
     spec.answers ? "answers by itself" : "",
+    spec.offers ? `offers the story ${spec.offers.story} to whoever says "${spec.offers.word}"` : "",
     spec.level ? `level ${spec.level}` : "",
   ].filter(Boolean);
   return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})${onMap}`;
@@ -461,10 +483,15 @@ export function townNear(places: ReadonlyArray<{ name: string; category: string;
 
 /** The id of a change whose character answers by itself. The prefix tells an agent's channel that those events are not for it. */
 export const ANSWERS_ID = /^wv-[a-z0-9]{8}$/;
+/** The id of a change whose character offers a story (#500): `wo-`, or `wv-` when it answers too. No agent is woken by it. */
+export const OFFERS_ID = /^w[ov]-[a-z0-9]{8}$/;
+
+/** The id prefix of a change of this spec: a character that answers is `wv-`, one that only offers a story `wo-`. */
+export const worldIdFor = (spec: Pick<WorldSpec, "answers" | "offers">, random: () => number = Math.random): string => worldId(random, spec.answers === true, spec.offers !== undefined);
 
 /** A short id for a change; it is also the name of the scene a listening or answering character reports under. */
-export function worldId(random: () => number = Math.random, answers = false): string {
-  let out = answers ? "wv-" : "w-";
+export function worldId(random: () => number = Math.random, answers = false, offers = false): string {
+  let out = answers ? "wv-" : offers ? "wo-" : "w-";
   for (let i = 0; i < 8; i++) out += "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(random() * 36)];
   return out;
 }

@@ -39,6 +39,8 @@ export interface WorldSpec {
   /** Answers players by itself, with the model chosen under Settings. */
   answers?: boolean;
   about?: string;
+  /** npc: offers one of the phase's stories to whoever says the word near it (#500). */
+  offers?: { story: string; word: string };
   mood?: string;
   template?: string;
   region?: string;
