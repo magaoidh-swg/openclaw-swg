@@ -32,7 +32,7 @@ import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
-import { createAgents, offText } from "../../packages/core/agents.js";
+import { createAgents, externalAgents, offText } from "../../packages/core/agents.js";
 import { clockArcs } from "../../packages/core/arc-clock.js";
 import { endOver } from "../../packages/core/when-clock.js";
 import { clockThemes } from "../../packages/core/themes.js";
@@ -51,6 +51,7 @@ import { onlyLooks } from "./changes.js";
 import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
+import { parseStaffFlags, teamCheck } from "../../packages/core/tells.js";
 import { accessOf, auditBlocked, webStartLines } from "../../packages/web/again.js";
 import { createReach } from "../../packages/core/reach.js";
 import { lookup } from "node:dns/promises";
@@ -170,6 +171,8 @@ async function main(): Promise<void> {
     mapPlaces: (signal) => game?.gm.mapPlaces(signal) ?? Promise.resolve(undefined),
     holds: (player, item, signal) => game?.gm.holds(player, item, signal) ?? Promise.resolve(undefined),
     templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
+    // who is on the team, for the Rules that decide by who a call touches (#510): the game's admin table, as inspect reads it
+    team: teamCheck(async (player, signal) => (game ? parseStaffFlags(await game.gm.inspect({ player }, signal)).admin : undefined)),
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
@@ -456,8 +459,9 @@ async function main(): Promise<void> {
     sendTell: (to, text, signal, from) => (game ? game.gm.sendTell(to, text, signal, from) : Promise.reject(new Error("no game"))),
     turns: desk,
     log: (message) => console.error(`[swg-gamemaster] ${message}`),
-    // the ruleset as it stands, for every tell: who may use the Sandbox, and whether a name may be the team's alone (#324)
-    rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name)),
+    // the ruleset as it stands, for every tell: what a player may ask for themselves, whether a name may be the team's
+    // alone (#324), and the agents that are not told in game, answered with where they are (#510)
+    rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name), externalAgents((mode) => MODES.some((r) => r.name === mode))),
   }).start(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
   let clockWarned = false;

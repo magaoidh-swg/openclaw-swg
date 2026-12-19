@@ -72,7 +72,7 @@ authority; there is no password in the settings.
 | `docsDir` | `/core3/docs` | The server's documentation in the server container, read by `read docs/...` |
 | `evalDir` | `/tmp/gm-eval` | Scratch directory in the server container for `eval` snippets and results |
 | `protectedCharacters` | none | Character first names `eval` may only read unless `allow_protected` is set (which waits for a person); a typed tool's change to one waits for a person |
-| `approvalPolicy` | each mode's own (`risky`) | One policy for every mode, or one per mode (`{"default": "risky", "developer": "none"}`). A person's choice wins: on the Agents page for the Sandbox, on Connect a coding agent for the Developer key. Only the developer may be set to `none` |
+| `approvalPolicy` | each mode's own (`risky`) | One policy for every mode, or one per mode (`{"default": "risky", "developer": "none"}`). A person's choice wins: on the Agents page for the Game master (id `staff`), on Connect a coding agent for the Developer key. Only the developer may be set to `none` |
 | `approvalHours` | `24` | How long a parked call waits for a person, for every mode or per mode |
 | `creditsCap` | `10000` | Credits one `grant` gives before it waits for a person |
 | `bulkCount` | `5` | Objects one `grant` gives before it is a bulk grant that waits for a person |
@@ -530,8 +530,9 @@ To switch it on, with nothing read twice (the inbox is one queue: nothing else m
    that job on the Settings page with a sentence for the others, and connects no authoring agent
    (this driver has no author mode). Its log says so in one line at start.
 3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
-4. Agents page, the Sandbox's tab: the agent's name, access staff (the admin level the
-   game's `MinAdminLevel` lets through, or higher). The Sandbox switched on.
+4. Agents page, the Game master's tab (the mode `staff`, called the Sandbox until #510): the agent's name, access staff (the admin level the
+   game's `MinAdminLevel` lets through, or higher). The Game master switched on, and Rules letting the
+   team ask for themselves ("What a player may ask for themselves": the team, under Relaxed).
 5. Turns page: a staff member's next tell shows a turn.
 
 **A warp to another planet** is `player action=warp planet=<planet>` (the fork's `GameMaster:_move`

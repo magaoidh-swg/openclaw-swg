@@ -21,7 +21,7 @@ import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { useWaitingApprovals } from "./approvals";
 import { waitingNamesText } from "@/lib/names";
-import { roleWord, teamAddress } from "@/lib/team";
+import { agentAddress, roleWord } from "@/lib/team";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
 import { FeedbackBox } from "@/components/feedback";
@@ -75,7 +75,7 @@ function AutonomyLines({ list, onSaved }: { list?: ModeList; onSaved: () => void
           </div>
         ) : (
           <p key={m.name} className="text-sm text-muted-foreground">
-            <Link className="font-medium text-foreground underline-offset-4 hover:underline" to={teamAddress("modes", m.name)}>
+            <Link className="font-medium text-foreground underline-offset-4 hover:underline" to={agentAddress(m.name, m.inGame)}>
               {m.title}
             </Link>{" "}
             acts alone inside its list: {(m.autonomy?.counts ?? []).map(countLine).join("; ")}. What it did is on the{" "}
