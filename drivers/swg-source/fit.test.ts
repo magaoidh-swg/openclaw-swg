@@ -53,7 +53,7 @@ const POINTS: Record<string, PlaceVerdict> = {
   // a lake: the place check says what is wrong, and that nothing good is near
   "tatooine 100 100": { state: "bad", x: 100, z: 100, reasons: ["under water (1.4 m deep)"], searched: true },
   // in a player's house: open ground by the check, within the bounds of a building under object/building/player/
-  "tatooine 2000 2000": { state: "ok", x: 2000, z: 2000, unknown: [], building: { name: "player/player_house_tatooine_small_style_01", distance: 6, radius: 18 } },
+  "tatooine 2000 2000": { state: "ok", x: 2000, z: 2000, unknown: [], building: { name: "player/player_house_tatooine_small_style_01".slice(-40), distance: 6, radius: 18 } },
 };
 
 function game(more: { files?: Record<string, string | undefined>; halls?: Array<{ name: string; x: number; z: number }>; noMap?: boolean } = {}) {
@@ -116,12 +116,12 @@ describe("what fits, and why (issue #557)", () => {
     expect(text.split("\n")[0]).toBe(
       `[fit] ${DEVICE}: refused (factory: a game system, in context: a datapad object (a control device, a schematic, a quest's internal object) is made by the system that owns it, which sets its owner, its state and its scripts (a vendor's control device: library/vendor_lib.java). The service cannot rebuild that, so it is neither placed nor given)`,
     );
-    expect(await game().fit.giveRefusal("template", DEVICE)).toMatch(/^object\/intangible\/vendor\/generic_vendor_control_device\.iff is not given: a game system, in context/);
+    expect(await game().fit.objectRefusal(DEVICE, "give")).toBe(text.split("\n")[0]?.slice("[fit] ".length));
   });
 
   it("a private cell: a point within a player's building is refused", async () => {
     expect((await lines(CRATE, "place", { planet: "tatooine", x: 2000, z: 2000 })).split("\n")[0]).toBe(
-      `[fit] ${CRATE}: refused (place: tatooine 2000, 2000 is within the bounds of player/player_house_tatooine_small_style_01, a player's building (6 m from its centre, its bounds reach 18 m): its cells and its lot are its owner's, and the service has no right there)`,
+      `[fit] ${CRATE}: refused (place: tatooine 2000, 2000 is within the bounds of yer/player_house_tatooine_small_style_01, a player's building (6 m from its centre, its bounds reach 18 m): its cells and bounds are private)`,
     );
   });
 

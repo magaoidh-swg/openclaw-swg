@@ -158,7 +158,6 @@ for (int i = 0; i < pts.length && count < ${PLACE_BATCH}; i++) {
                         if (share < inside) {
                             inside = share;
                             String name = tpl.replace("object/building/", "").replace(".iff", "").replace('|', ' ').replace(':', ' ');
-                            if (name.length() > 40) name = name.substring(name.length() - 40);
                             b = name + ":" + (Math.round(dist * 10f) / 10f) + ":" + (Math.round(radius * 10f) / 10f);
                         }
                     } catch (Throwable t) { }
@@ -405,7 +404,7 @@ export function judgePlace(answer: PlaceAnswer): PlaceVerdict {
     if (unknown.length === 4) return { state: "unchecked", x: f.x, z: f.z, why: "the game answered none of the questions about this point" };
     const cautions = placeCautions(f);
     const notChecked = placeNotChecked(f);
-    // the building whose bounds reach the point: a player's own is a private lot (packages/core/fit.ts)
+    // the building whose bounds reach the point: a player's building has private bounds (packages/core/fit.ts)
     return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown, ...(cautions.length ? { cautions } : {}), ...(notChecked.length ? { notChecked } : {}), ...(f.building ? { building: f.building } : {}) };
   }
   const n = answer.near;

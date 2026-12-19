@@ -1053,7 +1053,7 @@ export interface Store {
   /** Record a gift, or a quest's promised reward. Returns its number. */
   addGift(g: Omit<Gift, "n">): Promise<number>;
   /** A promise was kept (given, now) or was not (dropped). */
-  settleGift(n: number, state: "given" | "dropped", now: string): Promise<void>;
+  settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number }): Promise<void>;
   /** The promised rewards of this quest are not paid: the quest was abandoned. Returns how many. */
   dropPromises(ref: string, now: string): Promise<number>;
   /** Newest first. */
@@ -1148,9 +1148,9 @@ export interface Store {
   kvSet(key: string, value: string): Promise<void>;
   /**
    * Write `to` only if the value is still `from`, in one statement: true when it wrote. Two callers that read the same
-   * value and both swap it: one writes, the other is told it did not (a reward choice's claim, #402).
+   * value and both swap it: one writes, the other is told it did not. Undefined matches or removes an absent value.
    */
-  kvSwap(key: string, from: string, to: string): Promise<boolean>;
+  kvSwap(key: string, from: string | undefined, to: string | undefined): Promise<boolean>;
   kvDelete(key: string): Promise<void>;
   /** Every key that starts with `prefix`, with its value, in the order of the keys. */
   kvPrefix(prefix: string): Promise<Array<{ k: string; v: string }>>;
@@ -3901,7 +3901,11 @@ function build(db: Db, kind: string, where: string): Store {
       return Number(rows[0]?.n);
     },
 
-    async settleGift(n, state, now) {
+    async settleGift(n, state, now, made) {
+      if (state === "given" && made) {
+        await db.run("update gift set state = 'given', amount = ?, value = ?, ts = ?, updated = ? where n = ? and state = 'promised'", [made.amount, made.value, now, now, n]);
+        return;
+      }
       // A reward that is paid counts on the day it was paid; one that was dropped keeps the day it was promised.
       if (state === "given") await db.run("update gift set state = 'given', ts = ?, updated = ? where n = ? and state = 'promised'", [now, now, n]);
       else await db.run("update gift set state = 'dropped', updated = ? where n = ? and state = 'promised'", [now, n]);
@@ -4219,6 +4223,10 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async kvSwap(key, from, to) {
+      if (from === undefined) {
+        return to !== undefined && (await db.all("insert into kv (k, v) values (?, ?) on conflict (k) do nothing returning k", [key, to])).length === 1;
+      }
+      if (to === undefined) return (await db.all("delete from kv where k = ? and v = ? returning k", [key, from])).length === 1;
       return (await db.all("update kv set v = ? where k = ? and v = ? returning k", [to, key, from])).length === 1;
     },
 

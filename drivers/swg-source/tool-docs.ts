@@ -113,6 +113,7 @@ export const TOOL_DOCS: ToolDocs = {
   grant: {
     when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (history shows what is left of a character's day).",
     examples: [
+      { ask: "I checked an unsettled grant. Read the inventory and clear its claim.", args: { player: "kira", action: "clear_unsettled", request: "request-123" } },
       { ask: "Give kira a DLT-20 rifle.", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } },
       { ask: "Give kira 2,000 credits for the delivery.", args: { player: "kira", kind: "credits", count: 2000 } },
       { ask: "Give kira the blue frog.", args: { player: "kira", kind: "frog" } },

@@ -8,8 +8,7 @@
  *     → site(planet, x, z): the place check, the region table at the point, the player cities on the remembered map and
  *       how far a city reaches (city_rank.tab)
  *     → objectSteps + siteStep + arrivalStep → decideFit → fitLines
- *   grant kind=template (gm.ts) → giveRefusal(kind, name): the same steps for a gift, refused on a "no"
- *   world kind=object (gm.ts, putIn) → siteRefusal(planet, x, z): a player's building, a player city or a blocked region
+ *   grant, world objects and props use the same decisions before anything is sent to the game.
  *
  * Nothing here throws: what cannot be read is "not known", with why.
  */
@@ -18,6 +17,7 @@ import {
   cityReach,
   decideFit,
   factoryOf,
+  fitRefusal,
   objectSteps,
   parseRegions,
   regionsAt,
@@ -56,22 +56,22 @@ export interface FitDeps {
   checkPlace: (planet: string, x: number, z: number, signal?: AbortSignal) => Promise<PlaceVerdict>;
   /**
    * The player cities' halls on the planet's map as the service remembers it, and when it was read; undefined when no
-   * map was read. `read`: read the maps from the game when none is remembered (the catalog); a placement does not wait for that.
+   * map was read. Read the planet on demand when its map is missing.
    */
-  cityHalls: (planet: string, read: boolean, signal?: AbortSignal) => Promise<{ read: string; halls: Array<{ name: string; x: number; z: number }> } | undefined>;
+  cityHalls: (planet: string, signal?: AbortSignal) => Promise<{ read: string; halls: Array<{ name: string; x: number; z: number }> } | undefined>;
   now?: () => number;
 }
 
 export interface Fit {
   /** What one name is, as the game has it. */
   read(name: string, signal?: AbortSignal): Promise<NameRead>;
-  /** What is known of a place. `readMap` (default true): read the planets' maps when none is remembered. */
-  site(planet: string, x: number, z: number, signal?: AbortSignal, readMap?: boolean): Promise<SiteFacts>;
+  /** What is known of a place, reading its map on demand. */
+  site(planet: string, x: number, z: number, signal?: AbortSignal): Promise<SiteFacts>;
   /** The whole answer for one name and one use, and the place when one is given. */
   answer(name: string, use: FitUse, at?: { planet: string; x: number; z: number }, signal?: AbortSignal): Promise<FitVerdict>;
-  /** Why a gift of a bare template is refused by what the object is ("no" only); undefined when nothing says no. */
-  giveRefusal(kind: string, name: string, signal?: AbortSignal): Promise<string | undefined>;
-  /** The site step of a point something is about to be placed at, with the map as remembered (not read for it). */
+  /** The first step that refuses an object for this use, in the catalog's words. */
+  objectRefusal(name: string, use: FitUse, signal?: AbortSignal): Promise<string | undefined>;
+  /** The site step of a point something is about to be placed at. */
   siteCheck(planet: string, x: number, z: number, signal?: AbortSignal, verdict?: PlaceVerdict): Promise<FitStep>;
 }
 
@@ -198,8 +198,8 @@ export function createFit(d: FitDeps): Fit {
     }, (v) => v !== undefined);
   }
 
-  async function site(planet: string, x: number, z: number, signal?: AbortSignal, readMap = true, known?: PlaceVerdict): Promise<SiteFacts> {
-    const [verdict, rows, halls, widest] = await Promise.all([known ?? d.checkPlace(planet, x, z, signal), regions(planet, signal), d.cityHalls(planet, readMap, signal).catch(() => undefined), reach(signal)]);
+  async function site(planet: string, x: number, z: number, signal?: AbortSignal, known?: PlaceVerdict): Promise<SiteFacts> {
+    const [verdict, rows, halls, widest] = await Promise.all([known ?? d.checkPlace(planet, x, z, signal), regions(planet, signal), d.cityHalls(planet, signal).catch(() => undefined), reach(signal)]);
     return {
       planet,
       x,
@@ -227,17 +227,12 @@ export function createFit(d: FitDeps): Fit {
       if (steps.every((s) => s.answer === "yes")) steps.push(arrivalStep(use));
       return decideFit(name.trim(), use, steps);
     },
-    async giveRefusal(kind, name, signal) {
-      // a static item is made by the game's own factory, which the design prefers; only a bare template is judged here
-      if (kind !== "template") return undefined;
-      const r = await read(name, signal);
-      // a name the game lacks, or one that cannot be read, is the name check's and the grant's own (names.ts, workingObjects)
-      if (r.kind === "missing" || r.kind === "unknown") return undefined;
-      const no = objectSteps(name, "give", r).find((s) => s.answer === "no");
-      return no ? `${name} is not given: ${no.why}` : undefined;
+    async objectRefusal(name, use, signal) {
+      const first = (await fit.answer(name, use, undefined, signal)).steps.find((s) => s.answer !== "yes");
+      return first ? `${name}: ${fitRefusal(first)}` : undefined;
     },
     async siteCheck(planet, x, z, signal, verdict) {
-      return siteStep(await site(planet, x, z, signal, false, verdict));
+      return siteStep(await site(planet, x, z, signal, verdict));
     },
   };
   return fit;

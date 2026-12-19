@@ -164,8 +164,16 @@ export function objectSteps(name: string, use: FitUse, read: NameRead): FitStep[
       steps.push(no("use", `a static item is given, not placed: to place its object use its template ${item.template} (catalog kind=fit query=${item.template} use=place)`));
       return steps;
     }
-    if (read.facts?.read.class !== "unread" && read.facts?.read.terminal) {
-      steps.push(no("use", `its template ${item.template} is ${read.facts.read.what}, which works from an inventory too: only the developer's mode gives one`));
+    const template = read.facts?.read;
+    if (!template || template.class === "unread") {
+      steps.push(unknown("use", template?.class === "unread"
+        ? `what its template ${item.template} does could not be read from the game's files (${template.why})`
+        : "the row does not name an object template, so what it does is not known"));
+      return steps;
+    }
+    if (template.class === "working") {
+      const why = template.terminal ? "which works from an inventory too" : "a working object";
+      steps.push(no("use", `its template ${item.template} is ${template.what}, ${why}: only the developer's mode gives one`));
       return steps;
     }
     const notes = [
@@ -266,7 +274,10 @@ export interface SiteFacts {
 }
 
 /** A building of a player's own: the template the place check names it by is under object/building/player/ (a house, a guild hall, a city's buildings) or faction_perk/ (a faction base). */
-export const PLAYER_BUILDING = /^(player|faction_perk)\//;
+export const PLAYER_BUILDING = /^(?:object\/building\/)?(?:player|faction_perk)\//;
+
+/** Bridge 9 sends the final 40 characters. Some house names retain only the end of the directory. */
+const TRUNCATED_HOUSE = /^(?:ayer|yer|er|r)?\/player_house_/;
 
 /** The site step: may something be placed at this point. A step that cannot be answered refuses. */
 export function siteStep(f: SiteFacts): FitStep {
@@ -275,8 +286,11 @@ export function siteStep(f: SiteFacts): FitStep {
   if (v.state === "unchecked") return unknown("site", `whether a player can stand at ${at} is not known: ${v.why}`);
   if (v.state === "bad") return no("site", `${at} is ${placeSentence(v)}`);
   const b = v.building;
-  if (b && PLAYER_BUILDING.test(b.name) && b.radius > 0 && b.distance <= b.radius) {
-    return no("site", `${at} is within the bounds of ${b.name}, a player's building (${Math.round(b.distance)} m from its centre, its bounds reach ${Math.round(b.radius)} m): its cells and its lot are its owner's, and the service has no right there`);
+  if (b && b.radius > 0 && b.distance <= b.radius) {
+    if (PLAYER_BUILDING.test(b.name) || (b.name.length === 40 && TRUNCATED_HOUSE.test(b.name))) {
+      return no("site", `${at} is within the bounds of ${b.name}, a player's building (${Math.round(b.distance)} m from its centre, its bounds reach ${Math.round(b.radius)} m): its cells and bounds are private`);
+    }
+    if (b.name.length === 40) return unknown("site", `${at} is within the bounds of ${b.name}, and the game's shortened building name does not establish whether it belongs to a player`);
   }
   if (!f.regions) return unknown("site", `the region table of ${f.planet} could not be read, so whether the game blocks a story's props at ${at} is not known`);
   const blocked = f.regions.find((r) => r.name.includes("storytellerblocked"));
@@ -315,15 +329,13 @@ export function decideFit(name: string, use: FitUse, steps: readonly FitStep[]):
 
 const STEP_WORDS: Readonly<Record<FitStep["step"], string>> = { name: "name", factory: "factory", use: "use", site: "place", arrival: "read-back" };
 
+/** The same refusal for the catalog and the tool that would act on it. */
+export const fitRefusal = (step: FitStep): string => `${step.answer === "unknown" ? "not known: " : ""}refused (${STEP_WORDS[step.step]}: ${step.why})`;
+
 /** The verdict as the lines an agent reads. */
 export function fitLines(v: FitVerdict): string {
   const first = v.steps.find((s) => s.answer !== "yes");
-  const head =
-    v.decision === "allowed"
-      ? `[fit] ${v.name}: ${v.use === "place" ? "may be placed" : "may be given"}`
-      : first?.answer === "unknown"
-        ? `[fit] ${v.name}: not known: refused (${STEP_WORDS[first.step]}: ${first.why})`
-        : `[fit] ${v.name}: refused (${STEP_WORDS[first?.step ?? "use"]}: ${first?.why ?? "no reason"})`;
+  const head = `[fit] ${v.name}: ${first ? fitRefusal(first) : v.use === "place" ? "may be placed" : "may be given"}`;
   return [head, ...v.steps.map((s) => `  ${STEP_WORDS[s.step]}: ${s.answer === "unknown" ? "not known" : s.answer}: ${s.why}`)].join("\n");
 }
 
@@ -355,6 +367,3 @@ export function deliveryLine(d: Delivery, what: string, player: string): string 
   const rest = d.asked - d.made;
   return `partial: the game made ${d.made} of ${d.asked} ${what} for ${player} (an inventory that is full, or an object the game could not make); only ${d.made} are recorded as given. Do not send the whole grant again: if the rest is still wanted, grant count=${rest} once there is room`;
 }
-
-/** How long a grant whose result never came keeps the same grant from being sent again, in milliseconds. */
-export const GRANT_UNSETTLED_MS = 60 * 60 * 1000;

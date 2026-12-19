@@ -626,6 +626,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "The most one quest should pay a character of a level, from the game's own tables: in credits, what three missions from a terminal pay at that level; in experience, what one of the game's quests pays. Example: at level 34 that is 10,137 credits and 14,850 experience. A reward above it waits for an approval.",
       },
+      { word: "Unsettled", means: "A grant whose delivery is unknown. It counts against the budgets while its request stays open. The same grant waits for a result or for the developer to check the character’s inventory and clear it." },
       { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
       { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, or in the resource report, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise; one from the resource report for one to three days, and two of those at most in an edition. For example: Oxaxis, a Kammris Iron, is gone from Tatooine. Quadrene has taken its place." },
       {

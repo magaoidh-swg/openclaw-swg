@@ -8,25 +8,18 @@ a release gives that heading its version and starts an empty one.
 
 ### What fits, and why (#557)
 
-No store migration. No backwards compatibility: `grant kind=template` now refuses a datapad object, a creature's or
-a structure's template and an object only staff can move for every mode but the developer's; a grant whose result
-did not arrive is recorded as promised until it is read, not as given; and `world kind=object` refuses a point in a
-player's building, a player city or a region where the game blocks a story's props.
+No store migration. Reset the store if it contains unsettled grants from a development build that predates the
+new claim record.
 
-- **`catalog kind=fit`** answers for one name (an object template or a static item's key) and one use (`place` or
-  `give`, and `at` a point to place it) whether it is allowed, with the reason of each step: the name (the compiled
-  file the game loads and when it was built), the factory, the use (what it does, who may move it, whether it can be
-  traded), the place (the place check, a player's building, a player city as far as a city reaches, a blocked region)
-  and the read-back. What cannot be read is `not known: refused`, never a guess (`packages/core/fit.ts`,
-  `drivers/swg-source/fit.ts`).
-- **A partial batch** is recorded as what the game made, and the answer says how many are missing and not to send
-  the whole grant again. The new objects are looked for in the character's inventory.
-- **A retry after a lost reply never grants twice.** A grant whose result did not arrive in time is kept as unsettled
-  under its request; the same grant called again reads that result, refuses while it is missing, and settles it by
-  what was made once it is there, sending nothing.
-- **A world object is read back** on its planet after it is placed (`world action=check`).
-- What needs a bridge verb: a read of one object's cell, exact position and owner after it is placed, and the city
-  and blocked region at a point from the planet's game server (design document, "What fits a use and a place").
+- **`catalog kind=fit`** explains whether an object fits its use and site. World objects, props, and item or
+  template grants use the same refusal reasons, including grants paid by a quest or an arc. The service reads
+  maps, regions and templates on demand and refuses when the necessary facts stay unknown. The place check
+  detects player-house bounds even when bridge 9 truncates the name.
+- **Concurrent grants share one claim.** The store claims a request before sending to the game. A missing result
+  keeps the claim and budget reservation open until the service can settle it or a developer reads back the
+  inventory and clears it. Given and `history` show the unsettled request id.
+- **Read-back.** A partial batch records what the game made and reports what is missing. The service looks for
+  new item ids in the player's inventory and for placed world objects on their planet.
 
 ### Rule profiles by the kind of server (#511)
 

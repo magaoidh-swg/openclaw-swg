@@ -275,12 +275,11 @@ function fromTheAsker(run: Run): Run {
 
 /** The tools whose names are looked up in the game's tables before anything is sent (names.ts), and which names. */
 export const NAMES_CHECKED: Record<string, string> = {
-  grant: "the item, object template, skill, xp type or buff",
+  grant: "the skill, xp type or buff",
   spawn: "the creature",
   scene: "the creature",
   chronicle: "create: each task's relic and target, and the item, buff or xp type of each reward, in every quest of a chain",
-  prop: "the object template, when you give one",
-  world: "place: the creature (a cast entry's too) or the object template",
+  world: "place: the creature (a cast entry's too) or lair type",
   quest: "the quest",
   badge: "the badge",
   collection: "the collection, or the slot",
@@ -608,7 +607,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.",
           ...Object.entries(LISTED_KINDS).map(([k, use]) => `- ${k}: ${use}`),
           "These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.",
-          "kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. world and grant hold the same rules: a gift the use step says no to is refused, and a world object is refused in a player's building, a player city or a blocked region.",
+          "kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. World objects, props and gifts use the catalog's decision, reading missing game data on demand. Only the developer's mode can bypass the object use restrictions.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -685,7 +684,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- buff: name = buff name (catalog kind=buff).",
           "- badge: name = the badge's collection slot (bdg_community_live_event); a badge is held once, so count is 1.",
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
-          "A blue frog, or a template that is a terminal (its own files say so), is given by the developer's mode only, and no approval changes that: a terminal works from an inventory for whoever holds it.",
+          "An item or template must pass catalog kind=fit use=give, including quest and arc rewards. The service reads its files on demand and refuses what is still unknown. The developer's mode can give working objects and the blue frog.",
+          "An identical grant waits while its result is unknown. Read history for its request id, or repeat the call to settle a late result. The developer's mode can use action=clear_unsettled with player and request to read the inventory and clear the claim without sending a grant.",
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
           BUDGET_NOTE(settings),
           `A crate of a resource (a template under ${RESOURCE_CRATE_FOLDER}) is refused for every mode but the developer's, and no approval changes that: ${CRATE_REFUSAL}.`,
@@ -695,10 +695,12 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         parameters: {
           type: "object",
           additionalProperties: false,
-          required: ["player", "kind"],
+          required: ["player"],
           properties: {
             player: PLAYER,
-            kind: { type: "string", enum: [...GRANT_KINDS] },
+            action: { type: "string", enum: ["give", "clear_unsettled"], description: "Give (the default) or, in the developer's mode, clear an unsettled grant after reading the player's inventory." },
+            request: { type: "string", description: "clear_unsettled: the request id in history under Unsettled grants." },
+            kind: { type: "string", enum: [...GRANT_KINDS], description: "give: what to give (required)." },
             name: { type: "string", description: "static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog." },
             count: { type: "integer", minimum: 1, description: "How many objects, or the amount for credits and xp." },
           },
@@ -1429,6 +1431,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "weather sets a planet's weather (clear, mild, heavy, severe) for every player there, and always waits for a person. The game does not save the weather and cannot be asked what it is: this server sets it again after a restart, and remove sets back what the game said was there before. A weather set in game with an admin command is not seen by this server. One weather change a planet at a time. Needs the game's bridge 3.",
           "lair places the game's own hunting ground: a lair of a type from the game's datatables/npc_lair/ (lair) whose creatures spawn at level, come back when killed, and count for a quest's kill task of their creature or social group. Players can destroy its den, and it ends by itself after many respawns or when nobody visits it for hours: then it is not placed again until the planet starts again. It is placed where a player can stand, away from players' structures and outside towns (one in a mission city or on a battlefield destroys itself at once, and is said to); a phase that ends takes it out with its creatures. Needs the game's bridge 5.",
           "Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.",
+          "Objects need the same template and site checks as catalog kind=fit. The service reads maps and region tables on demand. Player-building bounds, player cities, blocked regions and unknown sites refuse placement.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -1503,7 +1506,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "What a player has done",
         description: [
           "Read-only. What this game master knows a character has done, from its own records: their stories and how each ended, the quests of yours they finished or abandoned, what they found, the planets the game reported them arriving on, the arc phases they took part in, and what they were paid. The character need not be online.",
-          "It ends with what they were GIVEN (each grant, quest reward and arc payout, with what it is worth in credits and where it came from; promised = the reward of a quest still in their journal) and BUDGET TODAY: how much of the character's budget for the day is used and how much is left. Read it before you plan a reward: one that goes over what is left waits for a person.",
+          "It ends with what they were GIVEN (each grant, quest reward and arc payout, with what it is worth in credits and where it came from; promised = a quest reward or a grant awaiting its result) and BUDGET TODAY: how much of the character's budget for the day is used and how much is left. Read it before you plan a reward: one that goes over what is left waits for a person.",
           "With arc=<id> instead: who took part in each phase of that arc, with what each counted, and how many payouts are paid or waiting.",
           "It knows only what passed through this game master. For the character as the game has them now (level, gear, quests of the game's own) use situation full=true and inspect.",
         ].join("\n"),
@@ -1850,7 +1853,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "Place something to find",
         description: [
           "Place an object in the world for one online character to find: a crate, a datapad, wreckage. When they open or use it they are shown your text, the game reports it (a prop event, logged in the story you give), and the quest task it belongs to completes.",
-          "- By default it appears a few metres from the character. Give x and z to put it at a place on their planet: the destination of a journey, placed before they set out.",
+          "- With x and z, the prop uses that exact point on the player's planet. Leave both out to check a point two metres from a character standing outdoors. The same site check as catalog kind=fit refuses player-building bounds, player cities, blocked regions and sites the game master cannot read.",
           `- template is a thing under object/static/ or object/tangible/ (find); the default is a small crate (${PROP_TEMPLATE}). Its own files are read first: only scenery, a container or a sign is placed. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode, and no approval changes that: it would work for anyone who reaches it.`,
           "- For a quest: write a task with find=true in chronicle, then place the prop with chronicle=<the quest's id> and task=<the find task's number>. Used before that task is the current one, it tells the player \"not yet\".",
           `- Only the character it was placed for can find it. It removes itself once found, or after minutes (default 60, up to ${PROP_MINUTES_MAX}).`,

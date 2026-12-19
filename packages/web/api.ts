@@ -9,6 +9,7 @@
  * API is open: for a server that is only reachable on a trusted network. Declared private
  * (`SWG_MCP_WEB=private`, #386), the controls an open one refuses go on, sent as JSON.
  */
+import { giftsWithRequests } from "../core/gifts.js";
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
@@ -1726,7 +1727,7 @@ export function createWeb(o: WebOptions): WebHandler {
         days,
         since,
         totals: givenTotals(gifts, now(), days),
-        gifts: gifts.slice(0, limit(q, 300, 2000)),
+        gifts: await giftsWithRequests(store, gifts.slice(0, limit(q, 300, 2000))),
         budgets: b,
         // false: the ruleset's reward caps and budgets are off, and the budgets above limit nothing
         capped: await capsOn(),
@@ -1747,7 +1748,8 @@ export function createWeb(o: WebOptions): WebHandler {
       // what a budget counts, as the totals: a promise and a gift, never one the game refused
       const page = paging(q, GIFT_SORTS, { source: GIFT_SOURCES, state: ["promised", "given"] }, { days: /^([1-9]|[1-8]\d|90)$/ }, true);
       if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
-      return json(res, 200, await store.giftsPage(scope, { ...(page.narrow.source ? { source: page.narrow.source as GiftSource } : {}), ...(page.narrow.state ? { state: page.narrow.state as GiftState } : {}) }, page.ask));
+      const gifts = await store.giftsPage(scope, { ...(page.narrow.source ? { source: page.narrow.source as GiftSource } : {}), ...(page.narrow.state ? { state: page.narrow.state as GiftState } : {}) }, page.ask);
+      return json(res, 200, { ...gifts, rows: await giftsWithRequests(store, gifts.rows) });
     }
 
     if (path === "/api/tools") {
@@ -2132,7 +2134,7 @@ export function createWeb(o: WebOptions): WebHandler {
           // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout
           return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
-        given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
+        given: await giftsWithRequests(store, await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 })),
         world: await (async () => {
           const changes = await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] });
           return changes.map(await namedRows(changes));
@@ -2207,7 +2209,7 @@ export function createWeb(o: WebOptions): WebHandler {
         events: await store.events({ player: name, limit: 300 }),
         ledger: await store.participation({ player: name, limit: 500 }),
         payouts: await store.payouts({ player: name }),
-        given: await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 }),
+        given: await giftsWithRequests(store, await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 })),
         budget: await (async () => {
           const spent = await store.giftSum({ player: name, since: dayStart(now()) });
           return { budget: budgets().characterDay, spent, left: left(budgets().characterDay, spent) };
