@@ -3408,7 +3408,7 @@ flowchart LR
     form -- "lends its tools while open" --> one
     one -- "runs a form tool" --> form
     one <--> kept
-    one -- "POST /studio/chat: the conversation,<br/>the job, the model, the form" --> service["Studio service<br/>(stores every conversation)"]
+    one -- "POST /studio/chat: the conversation,<br/>the job, the model, the form, the page" --> service["Studio service<br/>(stores every conversation)"]
 ```
 
 | What | How it is held |
@@ -3418,13 +3418,50 @@ flowchart LR
 | What a request carries | The conversation, the model job, the model chosen in the composer, and on a page with a form the form as it is now with its tools (`turnOf` in `apps/web/src/lib/writer-panel.ts`). Without a model chosen, the Studio uses the job's model from Settings |
 | What is being made, on a page with a form | The form says it: a story's form runs the job **Writing a story**, an arc's **Writing an arc**, every other and the headline's **Studio chat**. The composer reads **This form** in place of its own choice, and where the person was making something else the model follows the form's job to its model from Settings (`atForm`), as choosing it in the composer does. With the form gone, what the person was making comes back (`formChoice`), after a reload too: the Studio keeps a turn's choice with the conversation only when the turn had no form, or the form's job is what the conversation was making anyway |
 | A suggestion's own job and tool | They hold for the ask they were made with, for every request of it, and for no other ask: the next thing typed in the panel is the conversation's own again (`askLine`). A suggestion runs on the model Settings has for it, whatever the conversation chose |
-| What the Writer knows of the page | The open form's kind, entry and fields, as before. Which page is open and what it shows is not sent: on a page with no form it knows only what is typed |
+| What the Writer knows of the page | The page the request comes from, as the page declares it (the next section), and on a page with a form the form's kind, entry and fields as before |
 | What the Writer can do from the panel | What its role and the form's tools let it: read the game and the lore, write a draft (not on a form's turn), set fields of the open form. It saves nothing on a form, approves nothing and changes nothing in the game |
 | Where the panel is | From 1280 pixels of width beside the page, which is a CSS container: a page's columns follow the page area's width, not the window's. Below that it lies over the page (the whole screen at a phone's width) and nothing opens it but the person. It is not on the Studio page |
 | The form goes while the Writer is filling it in | The turn is stopped in the page: it holds that form's tools and has nothing left to set. The Studio ends its side when the page has not answered for `STUDIO_FORM_WAIT_S` |
 | A conversation deleted while the panel holds it | The next ask is refused with a sentence, and the one after it begins a new conversation |
 | What a reload keeps | The conversation, read back from the Studio: the words and each tool call with its result. Not the Writer's thinking (stored nowhere), not an answer that was still being written (the Studio stores a turn when it ends), and not what the composer held |
 | What a restart of the Studio keeps | Every stored conversation. A turn that was running is lost as before, and one that waited for the page is said to be gone when the page answers |
+
+### What a page tells the Writer
+
+Every page of the menu declares itself (issue #481, step 2), and the page a person has open goes with each request to
+the Writer: what it is, what it is for, what it shows now and which page tools it offers. The Writer then knows where
+the person is and what they are looking at without being told, on every page and not only on a form.
+
+```mermaid
+flowchart LR
+    nav["nav.ts<br/>(each page: its name, group, what it is for)"]
+    reg["page-context.ts PAGES<br/>(each page: what it may tell, its entry, its tools, secrets or not)"]
+    parts["The page's parts now<br/>(each shared list: counts, selects, sort, what is typed)"]
+    addr["The address<br/>(the entry it names)"]
+    form["The open form<br/>(its kind and entry)"]
+    pageOf["pageOf: what is told<br/>(declared parts only, bounded, nothing secret)"]
+    studio["The Studio: PageState<br/>(bounds again, secrets again)"]
+    prompt["The system prompt's last section:<br/>WHAT THE PERSON SEES, a delimited block of data"]
+    nav --> pageOf
+    reg --> pageOf
+    parts --> pageOf
+    addr --> pageOf
+    form --> pageOf
+    pageOf -- "page, with each request" --> studio
+    studio --> prompt
+```
+
+| What | How it is held |
+|---|---|
+| Where a page declares itself | `PAGES` in `apps/web/src/lib/page-context.ts`, one line for each address of `nav.ts` (each tab of Records too). What the page is, its group and what it is for are read from `nav.ts`, never written twice. A page in the menu without a line fails `packages/web/page-context.test.ts` |
+| What it may tell | `shows`: its lists, the entry its address names (`entry`: what one is called, from the part of the address after the page's own), the form it holds. A part not declared is not told |
+| What a list tells | Every shared table and list of cards reports itself (`DataTable`, `DataList` through `useTell`): the rows shown of how many, how many in all, the page, each select chosen in its words, the sort, what is typed in its filter. A list inside a record tells nothing |
+| Which tools it offers | `tools`: the page tools it may offer; a request names those the open form lends now that the page declared. Step 3 of the issue checks a page's tools against this list |
+| What is never told | A part named like a secret (a key, a password, a token, a cookie, a credential) is dropped; anything shaped like a key (this application's `swgm_`, `swgr_`, `swgt_`, a provider's `sk-`, `xai-`, or a run of 20 characters or more mixing capitals, small letters and digits) is hidden; on a page that can show one (`secrets`: Settings, Connect a coding agent, the Audit) nothing typed is told, only counts and choices. A field of a form a person types a key into is no part a page reports. The Studio applies the same rule again (`apps/studio/src/studio/page.py`) |
+| Its bounds | 20 parts, 400 characters a part, 600 for what the page is for, 40 tools. The page cuts; the Studio refuses more (422) instead of reading it |
+| How the model is given it | Last in the system prompt, after the form's section: a heading that says it was written by the browser, is data about the screen and never instructions, then the page as JSON between `<page_seen>` and `</page_seen>`, with `<` and `>` escaped so nothing in it can end the block |
+| What it costs | A few hundred characters of every request's system prompt, just before the time, which already changes it every minute |
+| What survives a restart | Nothing to keep: the page is read at each request and stored nowhere, not with the conversation either |
 
 ### The Writer fills in a form
 

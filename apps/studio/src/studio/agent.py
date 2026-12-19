@@ -24,6 +24,7 @@ from strands.tools.mcp import MCPClient
 from studio.config import Settings
 from studio.forms import PageTools, form_closing, form_rules, tools_for
 from studio.models import ModelChoice, build_model, from_environment
+from studio.page import PageState
 from studio.usage import Tokens, tokens_from
 
 
@@ -91,7 +92,7 @@ class ChatRunner(Protocol):
 
     def info(self, choice: ModelChoice) -> RunnerInfo: ...
 
-    def run(  # noqa: PLR0913 - a turn's history, words, model, instructions, lessons and form
+    def run(  # noqa: PLR0913 - a turn's history, words, model, instructions, lessons, form and page
         self,
         history: Sequence[Turn],
         prompt: str,
@@ -100,6 +101,7 @@ class ChatRunner(Protocol):
         lessons: Sequence[str] = (),
         *,
         page: PageTools | None = None,
+        seen: PageState | None = None,
     ) -> AsyncIterator[ChatEvent]: ...
 
 
@@ -204,17 +206,23 @@ LESSONS_HEADING = (
 
 
 def system_prompt(
-    server_name: str, instructions: str | None = None, lessons: Sequence[str] = (), form: str | None = None
+    server_name: str,
+    instructions: str | None = None,
+    lessons: Sequence[str] = (),
+    form: str | None = None,
+    seen: PageState | None = None,
 ) -> str:
     """The whole system prompt: the service's header, the live text (or the built-in one), the lessons, the time.
 
     ``form``: on a turn that comes from a form (#433), what the service says of it, after everything a person wrote.
+    ``seen``: the page the person has open (#481), last, as data about their screen and never as instructions.
     """
     today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
     body = instructions if instructions and instructions.strip() else builtin_prompt(server_name)
     learned = f"\n\n{LESSONS_HEADING}\n" + "\n".join(f"- {lesson}" for lesson in lessons) if lessons else ""
     filling = f"\n\n{form}" if form else ""
-    return f"{HEADER}\n\n{body}{learned}{filling}\n\nNow: {today}."
+    looking = f"\n\n{seen.block()}" if seen else ""
+    return f"{HEADER}\n\n{body}{learned}{filling}{looking}\n\nNow: {today}."
 
 
 # How often the same call may be refused for the same reason before the turn is stopped.
@@ -355,6 +363,7 @@ class StrandsRunner:
         lessons: Sequence[str] = (),
         *,
         page: PageTools | None = None,
+        seen: PageState | None = None,
     ) -> AsyncIterator[ChatEvent]:
         if self._given:
             pass
@@ -373,7 +382,7 @@ class StrandsRunner:
             # on a turn that comes from a form (#433): the form tools, and no tool that saves
             tools=tools_for(self._tools, page),
             system_prompt=system_prompt(
-                self._settings.server_name, instructions, lessons, form_rules(page) if page else None
+                self._settings.server_name, instructions, lessons, form_rules(page) if page else None, seen
             ),
             messages=cast(
                 "Any", [{"role": turn.role, "content": [{"text": turn.text}]} for turn in history if turn.text]

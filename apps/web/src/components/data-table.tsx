@@ -16,6 +16,8 @@ import { useLoad } from "@/lib/live";
 import type { Serve } from "@/lib/serve";
 import { ariaSort, askOf, change, narrowed, nextSort, optionsOf, PAGE_SIZES, pageOf, rangeWords, readState, servedOptions, servedView, viewOf, writeState, type FilterOption, type SortDirection, type SortValue, type TableFilter, type TableSpec, type TableState, type TableView } from "@/lib/table";
 import { cn } from "@/lib/utils";
+import { listFact, type Fact } from "@/lib/page-context";
+import { useTell } from "@/lib/page-told";
 
 /** A column of a `DataTable`. */
 export interface Column<T> {
@@ -359,8 +361,20 @@ function ServedFrame<T>({ serve, ...f }: FrameProps<T> & { serve: Serve<T> }) {
   return <Shell {...f} shown={useServed(f.p, serve, f.spec)} />;
 }
 
+/** What a list tells the Writer of itself (lib/page-context.ts): its counts, its chosen selects and sort, what is typed. A list inside a record tells nothing. */
+function factOf<T>(spec: TableSpec<T>, state: TableState, view: TableView<T> | undefined, inner: boolean): Fact | undefined {
+  if (inner || !view) return undefined;
+  const chosen = (spec.filters ?? []).flatMap((f) => {
+    const value = state.filters[f.id];
+    return value ? [{ label: f.label, word: f.word?.(value) ?? value }] : [];
+  });
+  const sort = state.sort ? `${state.sort.by}, ${state.sort.dir === "desc" ? "descending" : "ascending"}` : undefined;
+  return listFact(spec.prefix?.replace(/\.$/, "") || "list", view, chosen, sort, state.q);
+}
+
 function Shell<T>({ p, spec, sorts, children, shown }: FrameProps<T> & { shown: Shown<T> }) {
   const { inner, state, set, href, view, options, error, reload } = shown;
+  useTell(factOf(spec, state, view, inner));
   // inside a record, a list that fits on one page is only its rows
   const bare = inner && view !== undefined && view.total <= PAGE_SIZES[0] && !narrowed(state);
   return (

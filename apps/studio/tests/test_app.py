@@ -28,6 +28,7 @@ from studio.app import (
 from studio.config import Settings
 from studio.db import Database
 from studio.models import ModelChoice
+from studio.page import PageState
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
@@ -50,6 +51,7 @@ class ScriptedRunner:
         self.thinking: list[str] = []
         self.instructions: list[str | None] = []
         self.lessons: list[list[str]] = []
+        self.pages: list[object] = []
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
@@ -63,8 +65,10 @@ class ScriptedRunner:
         instructions: str | None = None,
         lessons: Sequence[str] = (),
         page: object = None,
+        seen: object = None,
     ) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
+        self.pages.append(seen)
         self.instructions.append(instructions)
         self.lessons.append(list(lessons))
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
@@ -278,6 +282,45 @@ async def test_a_failing_agent_is_reported_and_the_turn_is_still_stored(
     assert "the model went away" in response.text
     messages = (await client.get(f"/studio/conversations/{conversation['id']}")).json()["messages"]
     assert "(The authoring agent stopped: RuntimeError: the model went away)" in messages[1]["text"]
+    await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+async def test_the_page_a_person_has_open_reaches_the_turn_as_data(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    """#481 step 2: the page's declaration travels with the request; one past its bounds is refused, not read."""
+    client, runner = stack
+    signed_in(client)
+    conversation = (await client.post("/studio/conversations", json={"title": "A page"})).json()
+    page = {
+        "address": "/stories",
+        "name": "Stories",
+        "group": "In the game",
+        "about": "Stories being played, one character each.",
+        "shows": [{"part": "list", "name": "list", "value": "rows 1-3 of 3, page 1 of 1"}],
+        "tools": [],
+    }
+    body = {"conversation": conversation["id"], "messages": [{"role": "user", "content": "Where am I?"}], "page": page}
+    assert (await client.post("/studio/chat", json=body)).status_code == 200
+    got = runner.pages[-1]
+    assert isinstance(got, PageState)
+    assert got.name == "Stories"
+    assert got.shows[0].value == "rows 1-3 of 3, page 1 of 1"
+    # without a page the turn is given none
+    body.pop("page")
+    assert (await client.post("/studio/chat", json=body)).status_code == 200
+    assert runner.pages[-1] is None
+    # more than the page may send is refused whole
+    many = page | {"shows": [page["shows"][0]] * 21}
+    too_long = page | {"about": "x" * 601}
+    for wrong in (
+        many,
+        too_long,
+        page | {"address": "stories"},
+        page | {"shows": [{"part": "chat", "name": "x", "value": ""}]},
+    ):
+        refused = await client.post("/studio/chat", json=body | {"page": wrong})
+        assert refused.status_code == 422
     await client.delete(f"/studio/conversations/{conversation['id']}")
 
 

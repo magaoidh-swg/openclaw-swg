@@ -69,6 +69,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Write, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and in the Glossary), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
 | 1a | `packages/web/features.ts` and `apps/web/src/lib/features.ts` | Only for a new feature: add it to `FEATURES` in both (a test holds them equal), derive it in `featuresOf` from the tools or the parts the service has, never from the driver's name, and give it its words in `FEATURE_WORDS`. Need the feature of what the page shows, not of a part that happens to serve it: Model use needed `studio` (the writing tools) and so was hidden on a Core3 server whose agents answer on a model; it needs `usage`, the writing tools or the runner's turns (#370). A section of a page that needs a feature asks `useHas()` (`apps/web/src/lib/server.tsx`) |
 | 1b | `aboutFor` in `apps/web/src/lib/nav.ts` | Only when a page's `about` lists what it holds (Records' tabs, Connect's keys, the Rules page's test list): the sentence for a server that lacks some of it is made there, from the features and whether a Tester key can be made (`useTester`), and the menu and the Glossary read it (#388). Tested in `packages/web/glossary.test.ts` |
+| 1c | `PAGES` in `apps/web/src/lib/page-context.ts` | The page's declaration for the Writer (#481): `shows` (what it tells of what it shows now: `list`, `entry`, `form`), `entry` (what one entry is called, when its address can name one: `/stories/<id>`), `tools` (the page tools its forms may offer), and `secrets` for a page that can show a key or a password (nothing typed on it is told). A page in `NAV` without a line fails `packages/web/page-context.test.ts`. Its lists tell themselves (the shared table); a part of its own that the Writer should know reports a `Fact` with `useTell` (`apps/web/src/lib/page-told.ts`), never a key's field or anything else secret |
 | 2 | `apps/web/src/lib/words.ts`, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of lore entry |
 | 3 | `apps/web/src/pages/<name>.tsx` | The page. Load with `useLoad` from `apps/web/src/lib/live.tsx`, so that it reads again when the live tick moves |
 | 4 | `apps/web/src/App.tsx` | The `<Route>` |
@@ -448,6 +449,13 @@ There is one assistant-ui runtime in the application, in `WriterProvider`
 - **A conversation is put into the runtime with `runtime.thread.reset(messages)`** (`toThread` in
   `apps/web/src/lib/stored-thread.ts` makes them from the Studio's stored ones), after `cancelRun()` if a turn
   runs. A read that answers late must not replace a newer one: count the reads and drop the stale answer.
+- **What the page tells the Writer** goes with each request as `page` (`pageOf` in `apps/web/src/lib/page-context.ts`,
+  read in the provider's `body`): the page of the menu the address opens, its declared parts as the page's parts report
+  them now (`useTell`; each `DataTable` and `DataList` that is not `inner` reports its counts, chosen selects, sort and
+  typed filter), the entry its address names, the open form's kind and entry, and the tools of that form the page
+  declared. A part named like a secret is dropped and a key-shaped text hidden (`SECRET_NAME`, `KEY_SHAPED`); the
+  Studio does both again. To see what a request told in a trial, type "what do you see" with the scripted model of
+  `apps/studio/tests/form_trial.py`: it says back the block it was given.
 - **What the browser keeps is one key** (`gm.writer-panel`: open or not, and the conversation's id), read
   through `keptFrom`, which takes nothing that is not that shape. Nothing about the panel is stored on a server.
 - **The panel pushes the page aside from 1280 pixels, so a page's columns follow the page area, not the

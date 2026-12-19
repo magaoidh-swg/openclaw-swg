@@ -12,6 +12,8 @@ import { starting, switchJob, type ChatChoice } from "@/lib/chat-choice";
 import { NOTHING_CHOSEN } from "@/lib/composer-choice";
 import { FORM_STEPS, problemWords } from "@/lib/form-tools";
 import { inOrder } from "@/lib/in-order";
+import { pageOf, type Fact } from "@/lib/page-context";
+import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
 import { toThread, type StoredMessage } from "@/lib/stored-thread";
 import { WriterContext, type FormAt, type OwnTurn, type WriterForm, type Writing } from "@/lib/writer";
@@ -64,6 +66,19 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   opened.current = open;
   const attached = useRef<(() => WriterForm) | undefined>(undefined);
   const asks = useRef(askLine<OwnTurn>());
+  // what the open page shows now, as its parts report it (lib/page-told.ts), and where it is: read at each request
+  const facts = useRef(new Map<string, Fact>());
+  const telling = useMemo<Telling>(
+    () => ({
+      tell: (id, fact) => {
+        if (fact) facts.current.set(id, fact);
+        else facts.current.delete(id);
+      },
+    }),
+    [],
+  );
+  const where = useRef(pathname);
+  where.current = pathname;
   const line = useRef(inOrder());
   // the turn being answered holds a form's tools: it cannot go on once that form has gone
   const onForm = useRef(false);
@@ -93,7 +108,9 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     }
     onForm.current = Boolean(held);
     if (!talking.current) talk((await studio.create("New conversation")).id);
-    return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: held ? { job: held.job, shown: held.form() } : undefined, own });
+    const shown = held?.form();
+    const page = pageOf(where.current, [...facts.current.values()], shown, (own?.tools ?? held?.tools ?? []).map((tool) => tool.name));
+    return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: held && shown ? { job: held.job, shown } : undefined, own, ...(page ? { page } : {}) });
   }, [talk]);
   const runtime = useDataStreamRuntime({
     api: "/studio/chat",
@@ -337,7 +354,9 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   );
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <WriterContext.Provider value={writing}>{children}</WriterContext.Provider>
+      <PageToldContext.Provider value={telling}>
+        <WriterContext.Provider value={writing}>{children}</WriterContext.Provider>
+      </PageToldContext.Provider>
       <SeasonForm open={seasonOpen} onOpenChange={setSeasonOpen} onSend={sendSeason} />
     </AssistantRuntimeProvider>
   );

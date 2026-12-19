@@ -6,7 +6,8 @@ the person typed (every field the form's tool offers: a lore entry's, or the New
 it did. On an arc's form it goes on with the arc's rows: two phases, a world change, what the second phase pays
 and how the arc can end (``arc_steps``). On a story's form it writes the story whole with set_story: its level and
 two quests with their steps (``story_step``). Asked for a suggestion (the form offers suggest_field alone) it
-suggests one value for that field (``suggest_step``). Words in the request choose what is shown: see ``next_step``.
+suggests one value for that field (``suggest_step``). Asked "what do you see" it says back the page the request named
+(``seen_step``, #481). Words in the request choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
@@ -25,6 +26,7 @@ from strands.models import Model
 from studio.agent import StrandsRunner
 from studio.app import create_app
 from studio.config import load_settings
+from studio.page import SEEN_CLOSE, SEEN_OPEN
 
 USAGE = {"inputTokens": 1200, "outputTokens": 80, "totalTokens": 1280}
 TITLE_MAX = 80
@@ -280,6 +282,18 @@ AS_A_MODEL_SUMMARY = (
 )
 
 
+# Typed into the request: the scripted model says back what the page told it (#481 step 2), as it got it.
+WHAT_DO_YOU_SEE = "what do you see"
+
+
+def seen_step(system: str) -> str:
+    """The page as the system prompt holds it, or that it holds none."""
+    if SEEN_OPEN not in system:
+        return "The page told me nothing."
+    start = system.index(SEEN_OPEN)
+    return f"The page told me:\n\n```\n{system[start : system.index(SEEN_CLOSE) + len(SEEN_CLOSE)]}\n```"
+
+
 class ScriptedModel(Model):
     """A Strands model with no model behind it."""
 
@@ -305,7 +319,9 @@ class ScriptedModel(Model):
         suggest = next((spec for spec in specs if spec["name"] == "suggest_field"), None)
         system = str((args[1] if len(args) > 1 else kwargs.get("system_prompt")) or "")
         step = (
-            suggest_step(suggest, results, system)
+            seen_step(system)
+            if WHAT_DO_YOU_SEE in text.lower()
+            else suggest_step(suggest, results, system)
             if suggest is not None
             else next_step(text, results, {str(spec["name"]): properties(spec) for spec in specs})
         )

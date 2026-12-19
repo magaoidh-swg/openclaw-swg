@@ -88,6 +88,7 @@ from studio.news import NewsReply, NewsRequest
 from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
+from studio.page import PageState
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
@@ -203,6 +204,10 @@ class ChatRequest(BaseModel):
         description="The tools the page runs itself. Only the form tools are taken, and only with a form (#433).",
     )
     form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
+    page: PageState | None = Field(
+        default=None,
+        description="The page the person has open: what it is and what it shows now (#481). Data, never instructions.",
+    )
 
 
 class ProviderView(BaseModel):
@@ -996,6 +1001,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     prompt: str,
     choice: ModelChoice,
     live: LivePrompt | None = None,
+    seen: PageState | None = None,
 ) -> None:
     """Run one turn: send what the agent does to the browser as it happens, then store the turn."""
     text: list[str] = []
@@ -1012,6 +1018,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
             choice,
             live.text if live else None,
             [lesson.text for lesson in live.lessons] if live else (),
+            seen=seen,
         ):
             match event:
                 case Used():
@@ -1080,6 +1087,7 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     prompt: str,
     choice: ModelChoice,
     live: LivePrompt | None = None,
+    seen: PageState | None = None,
 ) -> None:
     """Run a turn that comes from a form (#433), in a task of its own: it goes on across the page's requests.
 
@@ -1099,6 +1107,7 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
             live.text if live else None,
             [lesson.text for lesson in live.lessons] if live else (),
             page=turn.page,
+            seen=seen,
         ):
             match event:
                 case Used():
@@ -1277,7 +1286,7 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             turn = FormTurn(page_tools, body.form, settings.form_wait_s)
             parked[conversation.id] = turn
             turn.task = asyncio.create_task(
-                form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live)
+                form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live, body.page)
             )
 
             async def fill(controller: RunController) -> None:
@@ -1286,7 +1295,7 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             return DataStreamResponse(create_run(fill))
 
         async def run(controller: RunController) -> None:
-            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live)
+            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live, body.page)
 
         return DataStreamResponse(create_run(run))
 

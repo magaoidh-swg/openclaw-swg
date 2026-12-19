@@ -16,7 +16,8 @@ source for how Strands is used, and this skill does not repeat it.
   turn from the service, runs an `Agent` with the turn's token, reports the end), `voice.py` (one
   line for a character), `news.py` (a rule-made headline in a bulletin's voice), `models.py` (providers,
   jobs, keys), `usage.py` (model calls and prices), `exam.py` (eight questions that try a voice
-  model), `forms.py` (the form tools and a turn that waits for the page), `db.py` (PostgreSQL, its
+  model), `forms.py` (the form tools and a turn that waits for the page), `page.py` (what the page a person has
+  open tells the Writer, #481: bounded, given to the model as data, never a secret), `db.py` (PostgreSQL, its
   own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
   of the `author` role and holds that role's tools and nothing else: it reads the game and the
@@ -158,7 +159,9 @@ Studio's side, a headless browser on the page's).
   the form is for (`story`, `arc`, else `chat`) while a form is open. `kind` is a kind of lore entry, or `news` for a
   headline; `entry` is the id of a saved entry, and is held to the shape of an id because it is
   written into the prompt. `offered()` refuses (422) a name not in `FORM_TOOLS`, and tools with no
-  form.
+  form. Every request, with a form or not, also carries `page` (`PageState` in `page.py`): the page it comes from,
+  given to the model last in the system prompt between `<page_seen>` and `</page_seen>` as data, never instructions.
+  A runner's `run` takes it as `seen`; a test's scripted runner takes `seen: object = None` beside `page`.
 - **How the Strands tool waits for the page.** A form tool is a `PythonAgentTool` whose function is
   `async` and awaits an `asyncio.Future` (`PageTools.ask`). Strands awaits an async tool function in
   the agent's own loop, so the turn simply stops there. For that the turn cannot belong to the
