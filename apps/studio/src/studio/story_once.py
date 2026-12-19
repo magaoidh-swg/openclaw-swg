@@ -20,6 +20,7 @@ from typing import Any
 from studio.agent import ChatRunner, StrandsRunner, TextDelta, ToolFinished, ToolStarted, Used
 from studio.config import Settings
 from studio.models import JOBS, JobId, ModelChoice, from_environment
+from studio.page import PageState
 from studio.usage import Tokens, cost, price_of
 
 
@@ -43,7 +44,7 @@ async def run_once(
     state = "done"
     why: str | None = None
     try:
-        async for event in agent.run([], text, choice):
+        async for event in agent.run([], text, choice, seen=PageState(route="/author")):
             match event:
                 case TextDelta():
                     said.append(event.text)

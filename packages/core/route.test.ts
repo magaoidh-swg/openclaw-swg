@@ -218,7 +218,7 @@ describe("the ruleset and the names (#324, #510)", () => {
     const external = { author: { name: "Writer", reached: "works in this server's web application (the Studio)" } };
     // the agent's own name, which no name of the game holds
     const own = routeTell({ from: "kira", to: "Writer", text: "write me a quest" }, NAMES.filter((n) => n.mode !== "author"), {}, held({ external }));
-    expect(own).toMatchObject({ decision: "refused", reason: "external" });
+    expect(own).toMatchObject({ decision: "refused", reason: "external", note: "Writer cannot receive in-game tells. Writer works in this server's web application (the Studio)." });
     expect(refusalAnswer(own, undefined)).toBe("Writer is not in the game: Writer works in this server's web application (the Studio).");
     // a name kept from before, bound to it
     const kept = name({ name: "Scribe", mode: "author", access: "everyone" });

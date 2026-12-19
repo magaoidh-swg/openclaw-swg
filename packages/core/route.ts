@@ -180,7 +180,7 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   if (isSelf(tell.from, tell.to, names)) return { decision: "refused", reason: "self", ...known, note: `${tell.from} is a name of this server, not a player` };
   // An agent that is not told in game (#510): a name kept for it, or its own name, is answered with where it is reached.
   const away = externalOf(tell.to, name, rules);
-  if (away) return { decision: "refused", reason: "external", ...known, note: `${tell.to} is ${away.name}'s, which is not told in game`, said: `${name?.name ?? tell.to} is not in the game: ${away.name} ${away.reached}.` };
+  if (away) return { decision: "refused", reason: "external", ...known, note: `${tell.to} cannot receive in-game tells. ${away.name} ${away.reached}.`, said: `${name?.name ?? tell.to} is not in the game: ${away.name} ${away.reached}.` };
   if (!name) return { decision: "refused", reason: "no_name", note: `no name ${tell.to || "(none)"} is set up on the Agents page` };
   if (!name.on) return { decision: "refused", reason: "off", ...known, note: `${name.name} is switched off` };
   // kept from before every name was answered here (issue #229): nothing answers it until a person saves it

@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Fixes from the 0.58.0 test session** (#550). An answered bridge verb no longer reports a timeout. The Studio scenario runs from the Studio page, where the Writer can save a draft. Under Official, the Game master can continue an adventure for the player after a refused request, for example by writing a chronicle for quarry already in the world. Setup lists enabled names the game forwards. Both drivers wait for their store before starting workers or serving requests, and retry while PostgreSQL starts. A refused tell to the Writer explains where to reach it.
+
 ### The story tools under who-is-affected and gifts (#543)
 
 No store migration. No backwards compatibility: a collection's slot now always waits for a person while the caps

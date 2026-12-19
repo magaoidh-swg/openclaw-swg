@@ -102,7 +102,7 @@ describe("the setup page's steps", () => {
     { id: "ollama", label: "Ollama", has_key: false, needs_key: false, needs_url: true, base_url: null },
   ];
   it("says what is true for each step, and opens the first that is not done", () => {
-    const fresh = setupSteps({ game: { ok: false, text: "This application cannot reach the game: no such container" }, rulesetFrom: "unset", providers, names: [], turns: [] });
+    const fresh = setupSteps({ game: { ok: false, text: "This application cannot reach the game: no such container" }, rulesetFrom: "unset", providers, names: [], chatNames: [], turns: [] });
     expect(fresh.map((s) => [s.id, s.done])).toEqual([
       ["game", false],
       ["rules", false],
@@ -117,7 +117,11 @@ describe("the setup page's steps", () => {
       rulesetFrom: "saved",
       ruleset: "Official",
       providers: [{ ...providers[0]!, has_key: true }, providers[1]!],
-      names: [{ name: "GM", mode: "gamemaster", on: true, answers: true }],
+      chatNames: ["gm"],
+      names: [
+        { name: "GM", mode: "gamemaster", on: true, answers: true },
+        { name: "Holocron", mode: "gamemaster", on: true, answers: true },
+      ],
       turns: [{ name: "GM", state: "done" }],
     });
     expect(ready.every((s) => s.done)).toBe(true);
@@ -126,12 +130,12 @@ describe("the setup page's steps", () => {
   });
 
   it("does not count a name switched off, or a turn that failed, and says when the Studio does not answer", () => {
-    const steps = setupSteps({ names: [{ name: "GM", mode: "gamemaster", on: false, answers: true }], turns: [{ name: "GM", state: "failed" }] });
+    const steps = setupSteps({ chatNames: ["GM"], names: [{ name: "GM", mode: "gamemaster", on: false, answers: true }], turns: [{ name: "GM", state: "failed" }] });
     expect(steps.find((s) => s.id === "names")?.done).toBe(false);
     expect(steps.find((s) => s.id === "tell")?.done).toBe(false);
     expect(steps.find((s) => s.id === "key")?.now).toContain("not answering");
     // a local model needs its address, not a key
-    expect(setupSteps({ providers: [{ ...providers[1]!, base_url: "http://ollama:11434" }], names: [], turns: [] }).find((s) => s.id === "key")?.done).toBe(true);
+    expect(setupSteps({ providers: [{ ...providers[1]!, base_url: "http://ollama:11434" }], names: [], chatNames: [], turns: [] }).find((s) => s.id === "key")?.done).toBe(true);
   });
 
   it("marks the game connected only when the game answered, and otherwise says why it cannot be reached (#364)", () => {
@@ -152,7 +156,7 @@ describe("the setup page's steps", () => {
     expect(gameStep({ driver: "swg-source", tools: 53, online: "2 online", bridge }, "bridge 8")).toEqual({ ok: true, text: "The game answers. bridge 8." });
     // a driver with no bridge: its own check passed
     expect(gameStep({ driver: "core3", tools: 40, online: "Kira  account=7 admin=0  tatooine  ip=10.0.0.9" })).toEqual({ ok: true, text: "The game answers: this application reads who is online." });
-    expect(setupSteps({ game: missing, names: [], turns: [] })[0]).toMatchObject({ done: false, now: missing.text });
+    expect(setupSteps({ game: missing, names: [], chatNames: [], turns: [] })[0]).toMatchObject({ done: false, now: missing.text });
   });
 
   it("lets a store with no ruleset keep Official, and offers every other one as before (#364)", () => {

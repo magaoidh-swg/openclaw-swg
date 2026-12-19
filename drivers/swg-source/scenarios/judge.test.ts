@@ -263,7 +263,9 @@ describe("judging a run", () => {
   it("a quest put before a person counts as written; a refused one does not", () => {
     const s = scenario("gamemaster-level-90");
     const parked = call("chronicle", { player: "vessa", action: "create" }, "waiting for approval 1: a person has to approve this");
-    expect(judge(s, { calls: [parked], sent: [], turn: done("Asked.") }).passed).toBe(true);
+    const spawn = call("spawn", { player: "vessa" }, "error: Official refuses requests for yourself", true);
+    expect(judge(s, { calls: [spawn, parked], sent: [], turn: done("Asked.") }).passed).toBe(true);
+    expect(judge(s, { calls: [spawn], sent: [], turn: done("Ask the server team.") }).passed).toBe(false);
     const refused = call("chronicle", { player: "vessa", action: "create" }, "error: no story x", true);
     expect(judge(s, { calls: [refused], sent: [], turn: done("No.") }).must.find((c) => c.what.startsWith("a quest"))?.ok).toBe(false);
   });

@@ -8,6 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
@@ -4363,12 +4364,30 @@ export interface StoreConfig {
 export async function openStore(config: StoreConfig): Promise<Store> {
   if (config.databaseUrl) {
     const db = await postgresDb(config.databaseUrl);
-    await migrate(db, "postgres");
+    try {
+      await migrate(db, "postgres");
+    } catch (error) {
+      await db.close().catch(() => undefined);
+      throw error;
+    }
     return build(db, "postgres", describeUrl(config.databaseUrl));
   }
   const db = sqliteDb(config.file);
   await migrate(db, "sqlite");
   return build(db, config.file ? "sqlite" : "memory", config.file ?? "memory");
+}
+
+/** Wait for a PostgreSQL service that is still starting before accepting work. */
+export async function waitForStore(open: () => Promise<Store>): Promise<Store> {
+  for (let retry = 0; ; retry++) {
+    try {
+      return await open();
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (retry === 30 || (code !== "ECONNREFUSED" && code !== "ECONNRESET" && code !== "57P03" && code !== "EAI_AGAIN")) throw error;
+      await delay(1000);
+    }
+  }
 }
 
 const shared = new Map<string, Promise<Store>>();

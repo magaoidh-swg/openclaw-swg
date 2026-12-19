@@ -6,13 +6,32 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkDraft } from "./content-check.ts";
 import { checkContent } from "./content.ts";
-import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, STORY_ID, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
+import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, waitForStore, STORY_ID, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
 import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+
+it("waits for PostgreSQL to accept connections and fails immediately on a permanent error", async () => {
+  const store = await openStore({});
+  try {
+    let attempts = 0;
+    const opened = waitForStore(async () => {
+      if (++attempts === 1) throw Object.assign(new Error("database is starting up"), { code: "57P03" });
+      return store;
+    });
+    expect(attempts).toBe(1);
+    await expect(opened).resolves.toBe(store);
+    expect(attempts).toBe(2);
+    await expect(waitForStore(async () => {
+      throw Object.assign(new Error("password authentication failed"), { code: "28P01" });
+    })).rejects.toThrow("password authentication failed");
+  } finally {
+    await store.close();
+  }
+});
 
 function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promise<Store>) {
   describe(name, () => {
