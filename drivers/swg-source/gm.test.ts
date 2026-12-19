@@ -230,6 +230,19 @@ describe("bridge calls", () => {
     await expect(server.bridge("ping", {})).rejects.toThrow(/no bridge reply .* Is the GM bridge \(dsrc script gm\/gm_bridge.java\) deployed/);
   });
 
+  it("reports a player verb's result without a timeout line, and reports silence as a timeout", async () => {
+    let answered = true;
+    const { server } = await boot({
+      script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: answered ? { ok: true, detail: "healed" } : null }),
+    });
+    const heal = () => server.gm.player({ player: "kira", action: "heal" });
+    const result = await heal();
+    expect(result).toContain("healed");
+    expect(result).not.toContain("no result within");
+    answered = false;
+    expect(await heal()).toContain("no result within 2 s");
+  });
+
   it("a late result: the wait gives up, undo finds the objects in the events file later", async () => {
     let withhold = true;
     const { server, calls, events } = await boot({

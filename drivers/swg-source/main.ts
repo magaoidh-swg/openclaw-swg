@@ -38,7 +38,7 @@ import { endOver } from "../../packages/core/when-clock.js";
 import { clockThemes } from "../../packages/core/themes.js";
 import { isSlot, liveText } from "../../packages/core/prompts.js";
 import { lessonsFor } from "../../packages/core/lessons.js";
-import { openStore, sharedStore } from "../../packages/core/store.js";
+import { openStore, sharedStore, waitForStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
 import { NEWS_CLEAR_WAIT_MS } from "./gm.js";
@@ -198,16 +198,12 @@ async function main(): Promise<void> {
     await target.close();
     return;
   }
-  // Open the store at start, so a wrong database URL is reported now and not on the first story.
-  try {
-    const store = await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
-    console.error(`[swg-gamemaster] store: ${store.kind} (${store.where})`);
-    // A call a person approved that was still running when the service stopped: it is not run again.
-    const interrupted = await approvals.recover();
-    if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
-  } catch (e) {
-    console.error(`[swg-gamemaster] the store cannot be opened; stories and the activity log are unavailable until it can: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  // The store must be migrated before agents, inbox workers or clocks can use it.
+  const startupStore = await waitForStore(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings));
+  console.error(`[swg-gamemaster] store: ${startupStore.kind} (${startupStore.where})`);
+  // A call a person approved that was still running when the service stopped: it is not run again.
+  const interrupted = await approvals.recover();
+  if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
   // stdout belongs to the protocol in stdio mode: log to stderr only
   console.error(
     `[swg-gamemaster] swg-source ${VERSION}: ${options.tools.length} tools, server=${settings.serverContainer ?? "-"} database=${settings.databaseContainer ?? "-"}` +
@@ -305,7 +301,7 @@ async function main(): Promise<void> {
     return agent;
   };
   // Made at the start, so the Agents page and the log have them from the first request.
-  void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
+  await agents.define();
   // The web application: the same store, read by a signed-in operator.
   const { on: webOn, password: webPassword, declaredPrivate: webPrivate, actions: webActions, allow: webAllow, proxies: webProxies } = webEnv(env, (file) => readFileSync(file, "utf8"));
   let runs = 0;

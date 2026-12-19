@@ -14,6 +14,8 @@ export interface SetupFacts {
   providers?: ReadonlyArray<{ id: string; label: string; has_key: boolean; needs_key: boolean; needs_url: boolean; base_url: string | null }>;
   /** The names of the server, with the agent each is bound to. */
   names: ReadonlyArray<{ name: string; mode: string; on: boolean; answers: boolean }>;
+  /** The names the game forwards to this service. */
+  chatNames: readonly string[];
   /** The newest turns: one that ended done means an agent answered a tell. */
   turns: ReadonlyArray<{ name: string; state: string }>;
 }
@@ -30,7 +32,8 @@ export interface Step {
 const usable = (p: NonNullable<SetupFacts["providers"]>[number]) => (p.needs_key ? p.has_key : !p.needs_url || Boolean(p.base_url));
 
 export function setupSteps(f: SetupFacts): Step[] {
-  const answered = f.names.filter((n) => n.on && n.answers);
+  const forwarded = new Set(f.chatNames.map((name) => name.toLowerCase()));
+  const answered = f.names.filter((n) => n.on && n.answers && forwarded.has(n.name.toLowerCase()));
   const keyed = f.providers?.filter(usable) ?? [];
   const told = f.turns.find((t) => t.state === "done");
   return [

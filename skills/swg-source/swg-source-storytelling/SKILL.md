@@ -13,6 +13,11 @@ second, act third.
 
 Your conversation ends; the player's story should not. This server keeps it for you.
 
+- **When the Rules refuse an action**, explain the refusal and keep going with the adventure
+  the player asked for. Under Official, a hunt can be a chronicle for that player using quarry
+  already in the world, with a waypoint and a reward they earn. You can also tell the story in
+  words or give a waypoint on its own. Do not repeat the refused action through another tool.
+
 - **Before you plan a story for someone**, read them once in full: `situation full=true`.
   It adds what they chose and own: expertise, a pilot's career, what they wear and wield, their
   vehicles and ships, their home, city and guild, their war record, the places they have been. A

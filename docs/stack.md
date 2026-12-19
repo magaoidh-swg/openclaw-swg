@@ -29,6 +29,8 @@ flowchart LR
 | `studio` | `ghcr.io/magaoidh-swg/swg-gamemaster-studio` | The authoring agent behind the chat ([apps/studio](../apps/studio)) |
 | `db` | `postgres` | The game master's own database. Never the game's |
 
+The game master opens and migrates its store before serving requests. If PostgreSQL is still starting, it retries transient connection failures for up to 30 retries, one second apart.
+
 ## Start it
 
 ```bash

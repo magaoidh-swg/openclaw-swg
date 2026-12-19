@@ -40,7 +40,7 @@ import { createCore3Intake } from "./intake.js";
 import { BOOK, CORE3_RULESET_NOTE, DEVELOPER, MODES, onlyLooks, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
-import { sharedStore } from "../../packages/core/store.js";
+import { sharedStore, waitForStore } from "../../packages/core/store.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { GUIDES, SYSTEM_PROMPT } from "./guides.generated.js";
@@ -169,7 +169,12 @@ async function main(): Promise<void> {
     if (!agent) return undefined;
     return agent.off ? { refused: offText(agent.name) } : { agent: { id: agent.id, name: agent.name } };
   };
-  void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
+  const startupStore = await waitForStore(store);
+  console.error(`[swg-gamemaster] store: ${startupStore.kind} (${startupStore.where})`);
+  // A call a person approved that was still running when the service stopped: it is not run again.
+  const interrupted = await approvals.recover();
+  if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
+  await agents.define();
   // stdout belongs to the protocol in stdio mode: log to stderr only
   console.error(
     `[swg-gamemaster] core3 ${VERSION}: ${options.tools.length} tools, server=${settings.serverContainer ?? "-"} database=${settings.databaseContainer ?? "-"}` +
@@ -181,16 +186,6 @@ async function main(): Promise<void> {
   }
   const port = Number(env.SWG_MCP_PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail("SWG_MCP_PORT must be a port number");
-  // Open the store at start, so a wrong database URL is reported now and not on the first call.
-  await store().then(
-    async (s) => {
-      console.error(`[swg-gamemaster] store: ${s.kind} (${s.where})`);
-      // A call a person approved that was still running when the service stopped: it is not run again.
-      const interrupted = await approvals.recover();
-      if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
-    },
-    (e: unknown) => console.error(`[swg-gamemaster] the store cannot be opened; the activity log and the approvals are unavailable until it can: ${e instanceof Error ? e.message : String(e)}`),
-  );
   // The game's agent chat (chat.ts): the REST inbox the staff's tells and mail reach, and the reply that answers them.
   const chatToken = readSecret(env, "SWG_MCP_CHAT_TOKEN");
   const chat = settings.chatUrl && chatToken

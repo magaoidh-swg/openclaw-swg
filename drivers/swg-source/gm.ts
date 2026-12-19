@@ -1336,7 +1336,7 @@ export function createGm(d: GmDeps) {
     const lines = [`${method} ${reply.id} accepted: ${entry.detail}`];
     if (ev) lines.push(`result: ${formatEvent(ev)}`);
     if (ev && meaning) lines.push(meaning(ev));
-    else {
+    else if (!ev) {
       lines.push(
         `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (events types=result, journal).` +
           (entry.undoable ? " undo looks the objects up in the events file when it runs." : ""),

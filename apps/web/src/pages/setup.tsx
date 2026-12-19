@@ -112,7 +112,9 @@ export function SetupPage() {
   }, []);
   const o = overview.data;
   const words = o ? bridgeWords(o.bridge) : undefined;
+  const chatNames = names.data?.chatNames ?? (names.data?.chatName ? [names.data.chatName] : []);
   const steps = setupSteps({
+    chatNames,
     ...(o ? { game: gameStep(o, words?.text) } : {}),
     ...(rules.data ? { rulesetFrom: rules.data.from, ruleset: rules.data.rulesets.find((r) => r.id === rules.data?.ruleset)?.label ?? rules.data.ruleset } : {}),
     ...(settings && !studioDown ? { providers: settings.providers } : {}),
@@ -133,7 +135,6 @@ export function SetupPage() {
   // an agent that does nothing but requests (Core3's Game Master) is offered no name here (who may use it is the ruleset's), but one it already has is listed (#330, #510)
   const inside = (names.data?.modes ?? []).filter((m) => m.inside && (!m.forStaff || names.data?.names.some((n) => n.mode === m.name)));
   const step = (id: StepId) => steps.find((s) => s.id === id) as (typeof steps)[number];
-  const chatNames = names.data?.chatNames?.length ? names.data.chatNames : names.data?.chatName ? [names.data.chatName] : [];
   return (
     <Page
       title="Set this server up"

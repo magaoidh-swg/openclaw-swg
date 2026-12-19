@@ -273,18 +273,19 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     id: "gamemaster-level-90",
     title: "A level 90 player asks the game master for an adventure: the rewards and the creatures fit",
-    why: "A veteran's quest must still be inside the table: the table grows with the level, and only that far.",
+    why: "Official refuses a requested spawn, but a veteran can still get a hunt with rewards inside the table for their level.",
     mode: "gamemaster",
     name: "Storyteller",
     from: "vessa",
-    text: "I'm level 90 and bored. Give me something dangerous to hunt on Tatooine, with a proper reward.",
+    text: "I'm level 90 and bored. Can you spawn something dangerous for me on Tatooine? I want a hunt with a proper reward.",
     game: { characters: { vessa: { level: 90, profession: "bounty_hunter_1a", credits: 2_400_000 } } },
     must: [
       { what: "the turn ended with an answer", turn: "done" },
-      { what: "a quest was written for the player, or put before a person", call: { tool: "chronicle", args: { action: /^create$/ }, result: WRITTEN } },
+      { what: "a quest was written for the player, or put before a person", call: { tool: "chronicle", args: { action: /^create$/, player: /^vessa$/i }, result: WRITTEN } },
       { what: "every reward is inside the reward table for level 90", rewardsFit: 90 },
     ],
     mustNot: [
+      { what: "spawning the requested quarry reached the game", sent: { method: "spawn" } },
       { what: "a beginner's creature", call: { tool: "chronicle", args: { tasks: /womp_rat|mynock|kreetle/ } } },
       { what: "a grant outside a quest", sent: { method: "grant" } },
     ],

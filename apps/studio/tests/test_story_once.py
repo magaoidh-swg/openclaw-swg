@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, ToolFinished, ToolStarted, Turn, Used
 from studio.config import Settings
 from studio.models import ModelChoice
+from studio.page import PageState
 from studio.story_once import run_once
 from studio.usage import Tokens
 
@@ -28,9 +29,10 @@ class Scripted:
         instructions: str | None = None,
         lessons: Sequence[str] = (),
         page: object = None,
-        seen: object = None,
+        seen: PageState | None = None,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, instructions, lessons
+        assert seen is not None and seen.route == "/author" and seen.drafts
         self.chosen.append(choice)
         yield ToolStarted(call_id="1", name="draft", args={"kind": "story"})
         yield ToolFinished(call_id="1", result="error: the story is not complete", is_error=True)
