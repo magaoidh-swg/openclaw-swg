@@ -73,6 +73,9 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   const opened = useRef(open);
   opened.current = open;
   const attached = useRef<(() => WriterForm) | undefined>(undefined);
+  // A page may lend one form, then another (Agents: a name's form while it is open, the agents' models otherwise).
+  // Detaching the one on top restores the one under it (#586).
+  const lent = useRef<Array<{ get: () => WriterForm; at: FormAt }>>([]);
   const asks = useRef(askLine<OwnTurn>());
   // what the open page shows now, as its parts report it (lib/page-told.ts), and where it is: read at each request
   const facts = useRef(new Map<string, ListReport>());
@@ -387,19 +390,25 @@ export function WriterProvider({ children }: { children: ReactNode }) {
 
   const attach = useCallback(
     (get: () => WriterForm, at: FormAt) => {
+      lent.current = [...lent.current.filter((held) => held.get !== get), { get, at }];
       attached.current = get;
       setForm(at);
       return {
         at: (now: FormAt) => {
+          const held = lent.current.find((one) => one.get === get);
+          if (held) held.at = now;
           if (attached.current === get) setForm(now);
         },
         detach: () => {
+          lent.current = lent.current.filter((held) => held.get !== get);
           if (attached.current !== get) return;
-          attached.current = undefined;
-          setForm(undefined);
+          const under = lent.current.at(-1);
+          attached.current = under?.get;
+          setForm(under?.at);
           // a turn that holds this form's tools has nothing left to set, unless the Writer itself opened another page
-          if (onForm.current && !moving.current && runtime.thread.getState().isRunning) runtime.thread.cancelRun();
-          onForm.current = false;
+          // or another form of the page is still lent
+          if (!under && onForm.current && !moving.current && runtime.thread.getState().isRunning) runtime.thread.cancelRun();
+          if (!under) onForm.current = false;
         },
       };
     },

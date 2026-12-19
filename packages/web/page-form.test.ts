@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { dismissProposal, fill, fillAnswer, fillTool, freshMarks, marked, NO_MARKS, readBack, refusal, setsDirectly, shownFields, staleWords, takeProposal, undoSet, type FormMarks, type PlainForm } from "../../apps/web/src/lib/page-form.ts";
-import { datesForm, jobField, nameForm, rulesForm, settingsForm, settingsOf, ticketForm, type SettingsRead } from "../../apps/web/src/lib/plain-forms.ts";
+import { agentsForm, agentsOf, datesForm, jobField, nameForm, rulesForm, settingsForm, settingsOf, ticketForm, type AgentsRead, type SettingsRead } from "../../apps/web/src/lib/plain-forms.ts";
 import { PAGES } from "../../apps/web/src/lib/page-context.ts";
 
 const NAME_SAVED = { access: "staff", characters: "", on: "on", greeting: "", seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "500", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
@@ -300,6 +300,141 @@ describe("a job's model is one proposal, checked again at Use", () => {
     const told = JSON.stringify([fillTool(form), shownFields(form, saved), readBack(form, saved), fillAnswer(form, proposed), fillAnswer(form, refused), form]);
     for (const secret of [KEY, "wxyz", "0123", "10.1.2.3", "8080", "my-machine", "11434", "http", "sk-"]) expect(told, secret).not.toContain(secret);
     // and what it is told is enough to refuse the custom endpoint
+    expect(refused.ok).toBe(false);
+  });
+
+  it("names a saved provider that is not hosted as the select does, not by its raw id", () => {
+    const local = { ...SETTINGS_SAVED, answer_provider: "ollama", answer_model: "qwen3:14b", answer_effort: "default" };
+    expect(readBack(SETTINGS, local)).toContain("- answer_provider: ollama (Ollama (a model on your own machine))");
+    expect(SETTINGS.fields.find((f) => f.name === "answer_provider")?.shown?.ollama).toBe("Ollama (a model on your own machine)");
+    // the tool still offers only the hosted providers
+    expect((fillTool(SETTINGS).parameters as { properties: Record<string, { enum?: string[] }> }).properties.answer_provider?.enum).toEqual(["anthropic", "openai", "xai"]);
+  });
+});
+
+// An agent's own model on the Agents page (#586): the same one-proposal rule as a job on Settings.
+const AGENTS_LIST = [
+  { job: "support", label: "Support" },
+  { job: "gamemaster", label: "Game Master" },
+];
+const AGENTS = agentsForm({ agents: AGENTS_LIST, providers: PROVIDERS });
+const AGENTS_SAVED = {
+  support_provider: "anthropic", support_model: "claude-haiku-5-5", support_effort: "low",
+  gamemaster_provider: "anthropic", gamemaster_model: "claude-sonnet-5-5", gamemaster_effort: "low",
+};
+
+describe("fill_form on Agents: each agent's own model", () => {
+  it("proposes an agent's provider, model and effort beside the saved ones, and changes nothing until Use", () => {
+    const filled = fill(AGENTS, AGENTS_SAVED, AGENTS_SAVED, { support_provider: "xai", support_model: "grok-4.3", support_effort: "default" });
+    expect(filled).toEqual({ ok: true, values: AGENTS_SAVED, set: [], proposed: { support_provider: "xai", support_model: "grok-4.3", support_effort: "default" } });
+    expect(fillAnswer(AGENTS, filled)).toContain("Shown to the person as a proposal beside the saved value, not set: support_provider, support_model, support_effort.");
+    for (const field of AGENTS.fields) expect(setsDirectly(AGENTS, field, "x", "")).toBe(false);
+  });
+
+  it("offers only hosted providers in the tool, and the page declares the form", () => {
+    const parameters = fillTool(AGENTS).parameters as { properties: Record<string, { enum?: string[]; description: string }> };
+    expect(parameters.properties[jobField("support", "provider")]?.enum).toEqual(["anthropic", "openai", "xai"]);
+    for (const field of Object.values(parameters.properties)) expect(field.description).toContain("proposed to the person, not set");
+    expect(PAGES["/agents"]?.forms?.agents).toMatch(/never a model on the person's own machine/);
+    expect(PAGES["/agents"]?.tools).toEqual(["fill_form"]);
+    expect(PAGES["/agents/external"]?.forms?.agents).toBeUndefined();
+  });
+
+  it("refuses a local model, a provider that is not set up, an effort its provider does not take: one sentence, nothing proposed", () => {
+    for (const [args, said] of [
+      [{ support_provider: "ollama", support_model: "qwen3:14b" }, "Support: provider is one of anthropic, openai, xai."],
+      [{ support_provider: "openai", support_model: "gpt-5.5" }, "OpenAI is not set up on this server: its key is set under Providers first, by the person."],
+      [{ support_provider: "xai", support_model: "grok-4.3", support_effort: "low" }, "xAI (Grok) takes the efforts default."],
+    ] as const) {
+      const filled = fill(AGENTS, AGENTS_SAVED, AGENTS_SAVED, args);
+      expect(filled.ok, JSON.stringify(args)).toBe(false);
+      const answer = fillAnswer(AGENTS, filled);
+      expect(answer).toMatch(/^Refused, nothing was set in the form: .*; fix it and set it again\.$/);
+      expect(sentences(answer)).toBe(1);
+      expect(answer).toContain(said.slice(0, -1));
+    }
+    const local = { ...AGENTS_SAVED, support_provider: "ollama", support_model: "qwen3:14b", support_effort: "default" };
+    expect(fillAnswer(AGENTS, fill(AGENTS, local, local, { support_model: "qwen3:32b" }))).toContain("propose a hosted provider (anthropic, openai, xai) with the model");
+    expect(fill(AGENTS, local, local, { support_provider: "anthropic", support_model: "claude-haiku-5-5", support_effort: "low" })).toMatchObject({ ok: true, values: local, set: [], proposed: { support_provider: "anthropic" } });
+  });
+});
+
+describe("an agent's model is one proposal, checked again at Use", () => {
+  const LOCAL = { ...AGENTS_SAVED, support_provider: "ollama", support_model: "qwen3:14b", support_effort: "default" };
+  const call = (marks: FormMarks, now: Record<string, string>, saved: Record<string, string>, args: Record<string, string>, form = AGENTS) => {
+    const filled = fill(form, now, saved, args);
+    expect(filled.ok, fillAnswer(form, filled)).toBe(true);
+    return marked(marks, form, now, saved, filled);
+  };
+
+  it("an agent on Ollama: the Writer's Anthropic and its model are one proposal with one Use, which takes both or neither", () => {
+    const marks = call(NO_MARKS, LOCAL, LOCAL, { support_provider: "anthropic", support_model: "claude-haiku-5-5", support_effort: "low" });
+    expect(Object.keys(marks.proposals)).toEqual(["support"]);
+    expect(marks.proposals.support?.values).toEqual({ support_provider: "anthropic", support_model: "claude-haiku-5-5", support_effort: "low" });
+    const taken = takeProposal(marks, AGENTS, LOCAL, LOCAL, "support");
+    expect(taken.use).toEqual({ support_provider: "anthropic", support_model: "claude-haiku-5-5", support_effort: "low" });
+    expect(takeProposal(marks, AGENTS, LOCAL, LOCAL, "support_model").use).toBeUndefined();
+  });
+
+  it("checks the agent's EFFECTIVE provider when only a model or an effort is proposed", () => {
+    const onOpenAi = { ...AGENTS_SAVED, support_provider: "openai", support_model: "gpt-5.5", support_effort: "low" };
+    expect(fillAnswer(AGENTS, fill(AGENTS, onOpenAi, onOpenAi, { support_model: "gpt-5.5-mini" }))).toContain("OpenAI is not set up on this server");
+    const custom = agentsForm({ agents: AGENTS_LIST, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true, hosted: false } : p)) });
+    expect(fillAnswer(custom, fill(custom, onOpenAi, onOpenAi, { support_model: "gpt-5.5-mini" }))).toContain("may be a model on the person's own machine");
+    const keyed = agentsForm({ agents: AGENTS_LIST, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true } : p)) });
+    expect(fill(keyed, onOpenAi, onOpenAi, { support_model: "gpt-5.5-mini" })).toMatchObject({ ok: true, proposed: { support_model: "gpt-5.5-mini" } });
+    expect(fillAnswer(AGENTS, fill(AGENTS, AGENTS_SAVED, AGENTS_SAVED, { support_provider: "xai" }))).toContain("a new provider is proposed with its model");
+  });
+
+  it("is checked again at Use: a key removed since drops it, with why", () => {
+    const keyed = agentsForm({ agents: AGENTS_LIST, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true } : p)) });
+    const marks = call(NO_MARKS, AGENTS_SAVED, AGENTS_SAVED, { support_provider: "openai", support_model: "gpt-5.5", support_effort: "low" }, keyed);
+    const taken = takeProposal(marks, AGENTS, AGENTS_SAVED, AGENTS_SAVED, "support");
+    expect(taken.use).toBeUndefined();
+    expect(taken.marks.dropped.support).toBe("The Writer's proposal for Support was dropped: OpenAI is not set up on this server: its key is set under Providers first, by the person.");
+    expect(sentences(taken.marks.dropped.support ?? "")).toBe(1);
+  });
+
+  it("a person's edit or a save while a proposal waits drops it with a line, and never uses it", () => {
+    const marks = call(NO_MARKS, AGENTS_SAVED, AGENTS_SAVED, { support_model: "claude-sonnet-5-5" });
+    const edited = { ...AGENTS_SAVED, support_provider: "ollama", support_model: "", support_effort: "default" };
+    const stale = freshMarks(marks, AGENTS, edited, AGENTS_SAVED);
+    expect(stale.proposals).toEqual({});
+    expect(stale.dropped.support).toBe(staleWords("Support"));
+    expect(takeProposal(marks, AGENTS, edited, AGENTS_SAVED, "support").use).toBeUndefined();
+    const saved = { ...AGENTS_SAVED, support_model: "claude-opus-5-5" };
+    expect(freshMarks(marks, AGENTS, saved, saved).dropped.support).toBe(staleWords("Support"));
+    expect(freshMarks(marks, AGENTS, { ...AGENTS_SAVED, gamemaster_model: "claude-opus-5-5" }, AGENTS_SAVED)).toBe(marks);
+  });
+
+  it("proposals on two agents at once: Use on one leaves the other, Dismiss takes one away, a new proposal replaces the old", () => {
+    let marks = call(NO_MARKS, AGENTS_SAVED, AGENTS_SAVED, { support_model: "claude-sonnet-5-5" });
+    marks = call(marks, AGENTS_SAVED, AGENTS_SAVED, { gamemaster_provider: "xai", gamemaster_model: "grok-4.7", gamemaster_effort: "default" });
+    expect(Object.keys(marks.proposals).sort()).toEqual(["gamemaster", "support"]);
+    const taken = takeProposal(marks, AGENTS, AGENTS_SAVED, AGENTS_SAVED, "gamemaster");
+    expect(taken.use).toEqual({ gamemaster_provider: "xai", gamemaster_model: "grok-4.7", gamemaster_effort: "default" });
+    expect(Object.keys(taken.marks.proposals)).toEqual(["support"]);
+    const afterUse = { ...AGENTS_SAVED, ...taken.use };
+    expect(freshMarks(taken.marks, AGENTS, afterUse, AGENTS_SAVED).proposals.support?.values).toEqual({ support_model: "claude-sonnet-5-5" });
+    expect(dismissProposal(taken.marks, "support").proposals).toEqual({});
+    const again = call({ ...marks, dropped: { support: staleWords("Support") } }, AGENTS_SAVED, AGENTS_SAVED, { support_model: "claude-opus-5-5", support_effort: "high" });
+    expect(again.proposals.support?.values).toEqual({ support_model: "claude-opus-5-5", support_effort: "high" });
+    expect(again.dropped).toEqual({});
+  });
+
+  it("what the Writer is told of Agents holds no key, no key's ending and no address", () => {
+    const KEY = "sk-proj-abcdefghijklmnopqrstuvwxyz0123";
+    const providers = [
+      { id: "anthropic", label: "Anthropic (Claude)", needs_key: true, needs_url: false, has_key: true, key_hint: "…wxyz", key_source: "settings", base_url: null, default_url: null, hosted: true, efforts: ["default", "low"], api_key: KEY },
+      { id: "openai", label: "OpenAI", needs_key: true, needs_url: false, has_key: true, key_hint: "…0123", key_source: "environment", base_url: "http://10.1.2.3:8080/v1", default_url: null, hosted: false, efforts: ["default", "low"] },
+      { id: "ollama", label: "Ollama (a model on your own machine)", needs_key: false, needs_url: true, has_key: false, key_hint: null, key_source: null, base_url: "http://my-machine:11434", default_url: null, hosted: false, efforts: ["default"] },
+    ];
+    const read: AgentsRead = { agents: [{ role: "support", provider: "openai", model: "gpt-5.5", effort: "low" }], providers };
+    const { form, saved } = agentsOf(read);
+    const proposed = fill(form, saved, saved, { support_provider: "anthropic", support_model: "claude-haiku-5-5" });
+    const refused = fill(form, saved, saved, { support_model: "gpt-5.5-mini" });
+    const told = JSON.stringify([fillTool(form), shownFields(form, saved), readBack(form, saved), fillAnswer(form, proposed), fillAnswer(form, refused), form]);
+    for (const secret of [KEY, "wxyz", "0123", "10.1.2.3", "8080", "my-machine", "11434", "http", "sk-"]) expect(told, secret).not.toContain(secret);
     expect(refused.ok).toBe(false);
   });
 });

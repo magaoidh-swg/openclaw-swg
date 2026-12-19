@@ -79,7 +79,8 @@ export function WhenItRuns({
 Optional. Once the arc is on the roadmap, it starts by itself when all of this is true. Times are your browser&apos;s.
         </p>
       </div>
-      <div className="grid gap-3 md:grid-cols-3">
+      {/* The page area, not the window: with the Writer's panel open the three dates stack (#586). */}
+      <div className="grid min-w-0 gap-3 @min-[49rem]/main:grid-cols-3">
         <div className="flex flex-col gap-1.5">
           <span className="flex items-baseline gap-2">
             <Label htmlFor="not-before">Not before</Label>

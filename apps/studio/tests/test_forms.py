@@ -1012,6 +1012,37 @@ def test_a_form_kind_is_bound_to_its_route_as_the_tools_are() -> None:
         offered([], PageState(route="/usage"), FormState.model_validate(SETTINGS_FORM))
 
 
+# An agent's own model on the Agents page (#586): the same checks as a job on Settings. The Studio takes the form
+# only from /agents, never from External agents or Settings.
+AGENTS_FORM = {
+    "kind": "agents",
+    "fields": {"support_provider": "anthropic", "support_model": "claude-haiku-5-5", "support_effort": "low"},
+}
+
+
+def test_the_agents_form_is_offered_only_by_the_agents_page() -> None:
+    agents = PageState(route="/agents")
+    form = FormState.model_validate(AGENTS_FORM)
+    tool_ = offered(["fill_form"], agents, form)["fill_form"]
+    properties = cast("dict[str, dict[str, Any]]", tool_.parameters["properties"])
+    for role in ("support", "gamemaster", "staff"):
+        provider = properties[f"{role}_provider"]
+        assert provider["enum"] == ["anthropic", "openai", "xai"]
+        for part in ("provider", "model", "effort"):
+            assert "proposed to the person, not set" in str(properties[f"{role}_{part}"]["description"])
+    assert set(agents.info.forms) == {"name", "agents"}
+    assert "never a model on the person's own machine" in agents.info.forms["agents"]
+    page = PageTools({"fill_form": tool_}, form, seen=agents)
+    assert page.form_words == agents.info.forms["agents"]
+    for route in ("/agents/external", "/settings", "/usage"):
+        with pytest.raises(FormToolRefused, match=re.escape(f"agents: not a form the page {route} holds")):
+            offered(["fill_form"], PageState(route=route), form)
+    with pytest.raises(FormToolRefused, match=re.escape("settings: not a form the page /agents holds")):
+        offered(["fill_form"], agents, FormState.model_validate(SETTINGS_FORM))
+    # a name's form is still held there
+    assert offered(["fill_form"], agents, FormState(kind="name"))
+
+
 @needs_database
 @script(
     Step(tool="fill_form", args={"answer_provider": "ollama", "answer_model": "qwen3:14b"}),
