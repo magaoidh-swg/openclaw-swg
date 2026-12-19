@@ -15,6 +15,7 @@
       "sku.0/sys.server/compiled/game/script/gm/gm_world.java",
       "sku.0/sys.server/compiled/game/script/gm/gm_news.java",
       "sku.0/sys.server/compiled/game/script/gm/gm_lease.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_lair.java",
       "sku.0/sys.server/compiled/game/script/library/gm_bridge_lib.java",
       "GM-BRIDGE.md"
     ],

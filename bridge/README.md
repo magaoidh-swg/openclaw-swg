@@ -14,7 +14,7 @@ reports itself (`hello`): **`gm-bridge-<version>`**.
 
 | In the release | What it is |
 |---|---|
-| `files/dsrc/…/script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, `gm_lease.java`, `…/script/library/gm_bridge_lib.java` | The bridge's own scripts, whole. New files in the game |
+| `files/dsrc/…/script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, `gm_lease.java`, `gm_lair.java`, `…/script/library/gm_bridge_lib.java` | The bridge's own scripts, whole. New files in the game |
 | `files/dsrc/GM-BRIDGE.md` | The fork's own record of the bridge: what each file does and what outlives it. Copied to the top of `dsrc`; the game does not read it |
 | `patches/dsrc.patch` | The edits to five of the game's files: `base_player.java` (attaches the player script at login), `base_class.java` (a tell from any chat name), `survey_tool_script.java` (the survey event), `terminal_newsnet.tpf` (the news on NewsNet terminals), `datatables/name/reserved.tab` (the names `gm` and `support` reserved) |
 | `patches/src.patch` | The chat server's change (`ChatServer.cpp`, `ConfigChatServer.*`: tells to the names in `[ChatServer] agentChatName` go to `logs/agent-inbox.jsonl`). C++: only for tells, and it needs a build of the server |
@@ -44,6 +44,7 @@ are reserved ([the protocol](../docs/design/gm-bridge-protocol.md#hello-what-thi
 | `gm_world.java` | Attached to the keeper of a `world` npc change | No character kept or put back |
 | `gm_news.java` | Attached to NewsNet terminals by `terminal_newsnet.tpf`; their menu, `OnInitialize`, a trigger volume | The game's own headline only, and no call-out |
 | `gm_lease.java` | Attached to everything the bridge places | Placed things stay after the service has gone |
+| `gm_lair.java` | The lair script of a lair the bridge places: the stock `npc_lair` script, attached by the game's own launcher because the bridge names it in the lair's `poi.script`; it marks each creature as it is made | A placed lair spawns nothing (its script is missing) |
 | `gm_bridge_lib.java` | Shared by the scripts above | Nothing compiles |
 | `base_player.java` (edit) | The game's login handler | The player script is never attached |
 | `base_class.java` (edit) | A tell sent with a sender of the caller's choosing | `tell` cannot answer as the agent's name |
