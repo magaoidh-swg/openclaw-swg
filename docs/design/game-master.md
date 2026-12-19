@@ -142,40 +142,57 @@ agents, the people who run it and the programs connected to it. That is the **ru
 (`packages/core/ruleset.ts`, issue #322; the design is
 [rulesets-and-agents.md](../proposals/rulesets-and-agents.md#4-the-ruleset)):
 
-- **Official**: a community server, run as the original official servers were. Nobody gets what they
-  did not earn, the people who run the server included.
-- **Relaxed**: a small private server, or testing. The team may ask the Game master for things for
-  themselves, gifts are given when asked, a person's grant is free, a draft may be rehearsed; other
-  players may not ask for themselves, and the Developer key changes test characters only.
-- **Developer**: every switch at its loosest but one, the reward caps and the budgets included (the owner's
-  decision in #426: a server where nothing is at stake). Everything given is still recorded and can be
-  undone. An agent asked by a player still acts on that player only (`forOthers: nobody`, as before #510:
-  only a Custom ruleset a person chose opens it), and no profile lets a change to a protected character
-  through without a person.
+The profiles are by the kind of server, and each switch is decided by who a call affects (issue #511):
+
+- **Official**: a server run as the original official servers were. What a character has comes from
+  playing: nobody is given anything because they asked, the people who run the server included, and a
+  change for everyone (an arc, a world change, a headline) is the team's. For a game without the
+  character builder: a frog would hand out what nobody here gives.
+- **Personal**: one to five friends with no rules. The Game master does what anyone asks, for
+  themselves, for another player or for everyone, with no reward caps or budgets (the owner's decisions
+  in #426 and #511: a server where nothing is at stake). Everything given is still recorded and can be
+  undone.
+- **Testing**: a test server. Every player may ask for themselves, with no caps; a request that touches
+  another player, or everyone, is the team's alone. The Developer key changes test characters only.
 - **Custom**: each switch chosen.
 
-| Switch | Official | Relaxed | Developer |
+| Switch | Official | Personal | Testing |
 |---|---|---|---|
-| `forSelf` | `nobody` | `team` | `everyone` |
-| `forOthers` | `nobody` | `nobody` | `nobody` |
-| `forWorld` | `everyone` | `everyone` | `everyone` |
+| `forSelf` | `nobody` | `everyone` | `everyone` |
+| `forOthers` | `nobody` | `everyone` | `team` |
+| `forWorld` | `team` | `everyone` | `team` |
 | `askedGifts` | `never` | `yes` | `yes` |
 | `byHand` | `held` | `free` | `free` |
 | `adminLevel` | `no` | `yes` | `yes` |
 | `agentGives` | `earned` | `anything` | `anything` |
-| `caps` | `held` | `held` | `off` |
-| `code` | `test` | `test` | `on` |
+| `caps` | `held` | `off` | `off` |
+| `code` | `test` | `on` | `test` |
 | `rehearsals` | `off` | `on` | `on` |
 | `testList` | `held` | `free` | `free` |
+
+Two things hold under every profile (`ALWAYS_HELD`): a change to a protected character that someone
+else asked for, or that an agent made with nobody asking, waits for a person (below); and everything
+given is recorded. A saved name outside the four profiles falls back to the configured profile, or
+Official if none is valid. The character builder
+(a game started with it on hands out what a player picks) fits a profile where every player may ask for
+themselves and gifts are given when asked (`builderFits`): Home says so in its line about the builder,
+and each card of the Rules page says which game it fits.
+
+**A protected character** (`protectedCharacters` in the settings) is guarded against others, not
+against itself (#511). A change to it that another player asked for, or that an agent made in a turn
+nobody asked for (the game or the clock started it, or a call with no turn), waits for a person, under
+every profile. What it asks for itself, in a turn its own tell started, is decided by `forSelf` as
+anyone's is: on a personal server the admin player plays the stories and receives the quests. Who
+asked comes from the game's tell, held by the service for the turn (`ownRequest` in
+`packages/core/approvals.ts`), never from a call's arguments; each driver's guard asks it
+(`guardProtected` on SWG-Source, `guard` on Core3).
 
 Eleven switches: what a player may ask for themselves (`forSelf`), what a player may ask that touches
 another player (`forOthers`), what a player may ask that touches everyone (`forWorld`), gifts given
 because someone asked, a person's grant, names for the team alone (`adminLevel`), what an agent may
 give, the reward caps and budgets (`caps`), what the Developer key may change (`code`), rehearsing a
 draft in game, and who may be put on the test list. Official sets each to its strictest value and
-Developer to its loosest, but for the two switches of #510 that every profile sets as a server
-behaved before them: another player never (`forOthers: nobody`) and everyone as the Game master
-always could (`forWorld: everyone`). The first three replaced the Sandbox's switch `sandbox`, whose
+Personal each to its loosest. The first three replaced the Sandbox's switch `sandbox`, whose
 value store migration 47 writes as `forSelf`'s: see [One Game master](#one-game-master-510). Every value carries one short phrase, what it allows
 or what it refuses (`allows`, `refuses` in `packages/core/ruleset.ts`): the Rules page draws each
 profile's card and each switch's values from them, a tick or a cross, and writes none of its own.
@@ -188,7 +205,7 @@ How it is held:
 - **Read on every call that asks** (`rulesetNow` in `packages/core/ruleset-now.ts`). When the store
   cannot be read, Official stands.
 - **Changed by a person only**, on the Rules page, through `POST /api/ruleset`. No tool offers it to
-  an agent. A change that loosens the server (a looser profile, or a switch toward Developer's value) asks for
+  an agent. A change that loosens the server (a looser profile, or a switch toward a looser value) asks for
   the web application's password again (`packages/web/again.ts`); an open deployment refuses it and
   says to set the configuration, then take back what was saved with "Use the configuration", which is
   never asked, as a mode's policy taken back is not. A change toward Official asks nothing. Each
@@ -201,8 +218,8 @@ How it is held:
 
 A role gives an agent its tools (`tools` in the driver's `roles.ts`). Under the Custom profile a person can take
 single tools away from an agent, and give them back (issue #427): Support without `logs`, a Game Master that
-places nothing in the world. Only whole tools, only per agent, and only under Custom: Official, Relaxed and
-Developer give every agent its role's whole list. The rules are `packages/core/agent-tools.ts`, the store's side
+places nothing in the world. Only whole tools, only per agent, and only under Custom: Official, Personal and
+Testing give every agent its role's whole list. The rules are `packages/core/agent-tools.ts`, the store's side
 `packages/core/agent-tools-now.ts`; both drivers get it through `roleView` in `packages/core/roles.ts`.
 
 - **Kept** as one row of the store's `setting` table for each agent, `agent.tools.off.<mode>`: a JSON list of the
@@ -418,16 +435,10 @@ audit report (#333), not prevented.
   admin level counts, anything an agent's tools give, code on, rehearsals off, the test list as any
   setting. It is written only into a store that holds something already; a fresh store gets no row,
   reads as Official, and a person chooses.
-- **A server that had chosen Relaxed while Relaxed set every switch to its loosest** (store migration
-  43) is Custom with every switch written out as it was, each row with who chose Relaxed and when, and
-  `caps` held: nothing is looser and nothing narrower than before the update. A row `ruleset.was` saved
-  by `upgrade` says what it had; the Rules page reads it ("This server had the old Relaxed...") until a
-  person chooses a profile. A server with nothing saved and nothing configured is as before: the caps
-  held.
-- **`relaxed` in the configuration** names today's Relaxed, which is stricter than what the name meant
-  up to 0.49. The service does not refuse it: it says so in its log at the start, and the Rules page
-  shows the same note while the configuration is the source (`configuredNote`). The profile with
-  everything unlocked is written `developer`.
+- **A removed profile** (`relaxed` or `developer`, #511) is ignored. Migration 43 performs no
+  settings rewrite. If the saved profile is unknown, the configured profile applies, or Official
+  if the configuration has no valid profile. The service names the unknown value in its startup
+  log. Choosing a profile on the Rules page saves a valid profile.
 - **The reward caps and budgets** (`caps`) are asked by every place that cuts, parks or refuses for a
   size (`capsHeld`): the gift keeper's reward table and budgets (`holdToBudget`), the cap of credits and
   of objects in one grant, a plan's reward checks at its draft, an arc's budget at its approval, its
@@ -439,23 +450,23 @@ stateDiagram-v2
     [*] --> Unset: a new installation
     [*] --> AsBefore: a running server is upgraded
     Unset --> Official: a person, or the configuration
-    [*] --> Custom: a server that had chosen the Relaxed of before, every switch as it was
-    Unset --> Relaxed: a person with the password, or the configuration
-    Unset --> Developer: a person with the password, or the configuration
+    [*] --> Unset: a saved or configured profile that is gone (relaxed, developer)
+    Unset --> Personal: a person with the password, or the configuration
+    Unset --> Testing: a person with the password, or the configuration
     Unset --> Custom: a person, or the configuration
     AsBefore --> Custom: it is Custom, every switch as the server behaved
-    Official --> Relaxed: a person, password asked again
-    Official --> Developer: a person, password asked again
+    Official --> Personal: a person, password asked again
+    Official --> Testing: a person, password asked again
     Official --> Custom: a person
-    Relaxed --> Official: a person
-    Relaxed --> Developer: a person, password asked again
-    Relaxed --> Custom: a person
-    Developer --> Official: a person
-    Developer --> Relaxed: a person
-    Developer --> Custom: a person
+    Personal --> Official: a person
+    Personal --> Testing: a person
+    Personal --> Custom: a person
+    Testing --> Official: a person
+    Testing --> Personal: a person, password asked again
+    Testing --> Custom: a person
     Custom --> Official: a person
-    Custom --> Relaxed: a person, password asked again when it loosens a switch
-    Custom --> Developer: a person, password asked again when it loosens a switch
+    Custom --> Personal: a person, password asked again when it loosens a switch
+    Custom --> Testing: a person, password asked again when it loosens a switch
     Custom --> Custom: a switch changed, password asked again when it loosens
 ```
 
@@ -491,7 +502,7 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 A character's voice (a placed character that answers by itself) is not a mode: it is a model with
 no token and no tools, asked for one line.
 
-On the pages, these modes are a ruleset for the whole server (Official, Relaxed, Developer, Custom) and
+On the pages, these modes are a ruleset for the whole server (Official, Personal, Testing, Custom) and
 the agents of two pages (#510): **In-game agents**, the Game master and Support, which players reach by a
 tell, and **External agents**, the Writer, which works in the web application (coding agents and test
 runners connect with a key, on Connect a coding agent); the role ids above stay in
@@ -1845,7 +1856,7 @@ support fix moved their belongings to.
 | Who keeps it? | The game, with the character. It survives a restart of the game and of the service, and stays until it is removed |
 | How is it undone? | It is in the journal with the waypoint's id. `undo` (or `player action=waypoint_remove` with the id) removes that waypoint through the same verb |
 | Can it remove a player's own waypoint? | No. The game cannot tell them apart, so the service takes back only an id its journal says it gave to that character |
-| Who may give one? | The developer and QA (test characters); the game master; support only as a call of a ticket's approved plan, like every change of its. A protected character's waits for a person |
+| Who may give one? | The developer, QA for test characters, the Game Master, and Support through a ticket's approved plan. A protected character's own request follows the rule for what a player may ask for themselves. Other gifts to it are held for approval |
 | Is the place checked? | Not as a place to stand: a waypoint may point at a roof or across a river. The planet is one of the twelve a quest can name, and the point is on the map |
 
 ### A tell's way in
@@ -1989,7 +2000,7 @@ the call ("what story acts on cannot be read now"): nothing is decided on a gues
 | Tool | What the service reads | How it is held |
 |---|---|---|
 | `story action=start` | The character the plan is for (`for`), when the call names none; whether any quest or branch of it can put creatures that fight into the world (a hunt that spawns them, or a scene whose cast fights or ambushes: `stagesFight` in `storyrun.ts`); whether its quests pay, a reward to choose included | Who it is for, as a named character is (a protected one waits for a person, whoever starts it). A story that can stage a fight is `staged`: anyone can fight what it spawns, as with `spawn`. One whose quests pay is a gift (`askedGifts`), its rewards held to the budgets with the game's own experience for each quest |
-| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | Who it is for, and a protected character's waits for a person. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. `close` of a running story goes through the runner (`runner.end`): first its quest's promises are let go and its record marked ended, so a completion that still comes pays nothing more; then the run is ended, what it placed is taken out, and its quest is abandoned in the journal. The answer says the quest is out of the journal only when the game's result says so; otherwise it is kept and taken out at the player's next login, until the game says it is |
+| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | The service checks who the story is for. A protected character's own request follows the rule for what a player may ask for themselves. Other changes to its story are held for approval. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. `close` of a running story goes through the runner (`runner.end`): first its quest's promises are let go and its record marked ended, so a completion that still comes pays nothing more; then the run is ended, what it placed is taken out, and its quest is abandoned in the journal. The answer says the quest is out of the journal only when the game's result says so; otherwise it is kept and taken out at the player's next login, until the game says it is |
 | `actor` | The character and the story its scene placed it for (`actor:<oid>`, `existing`) | Who it was placed for, even when the call names no target. The row holds for the game's run it was placed in (the game's start mark) and the scene's minutes, and is removed when the actor is defeated, expires or is taken out (undo, stop everything, the runner): an object id the game gives again after a restart is nobody's. An actor with no row standing is refused in a turn: whom it acts on is not known. `do=react when=near then=attack` is refused for every role but the developer: it would fight whoever walks by, a protected character too, when no call of the service is made; a fight starts with `do=attack target=`, or answers an attacker (`when=attacked`, `half`, `low`) |
 | `chronicle action=advance`, `abandon` | Nothing more | A request (`forSelf`, only in a turn a player asked). `advance` may complete the quest, whose completion pays: a gift. Advancing a quest this server did not write waits for a person while the caps are held: what the game pays for it cannot be read |
 | `chronicle action=create` | Nothing more (its rewards, a reward to choose included, say that it is a gift) | Story work. The whole chain is held to the budgets, each quest's rewards and the game's own experience for completing it, and promised: the first quest's under `chronicle:<oid>`, its follow-ups' under `chronicle:<oid>:then`, dropped when the first is abandoned and written again for the next quest when it starts |
@@ -2047,11 +2058,11 @@ the bridge; and starting a story reads every active run and every running arc.
 
 The ruleset's three switches say who may ask what:
 
-| Switch | What it holds | Official | Relaxed | Developer |
+| Switch | What it holds | Official | Personal | Testing |
 |---|---|---|---|---|
-| `forSelf` | A request for the one who asked | nobody | the team | everyone |
-| `forOthers` | A call that names another player | nobody | nobody | nobody |
-| `forWorld` | A change for every player | everyone | everyone | everyone |
+| `forSelf` | A request for the one who asked | nobody | everyone | everyone |
+| `forOthers` | A call that names another player | nobody | everyone | the team |
+| `forWorld` | A change for every player | the team | everyone | the team |
 
 "The team" is a sender on the told name's own list (access `list`), or one the game says is an admin
 now (`ctx.team`: `inspect` on SWG-Source, the admin level on Core3, remembered three minutes); a game
@@ -2094,8 +2105,8 @@ flowchart TD
 ```
 
 A refusal is the agent's answer to that call, a sentence that names the rule as the Rules page does
-(`the rule "What a player may ask that touches another player" (Nobody) of this server's ruleset
-(Relaxed)`), so the agent tells the player which rule. Nothing is parked for approval: a person
+(`the rule "What a player may ask that touches another player" (The team) of this server's ruleset
+(Testing)`), so the agent tells the player which rule. Nothing is parked for approval: a person
 changes the rule on the Rules page, never by approving a call. A story (a quest written, a story of
 the lore started, a waypoint) is no request: under Official the Game master still answers every
 player with stories.
@@ -2148,7 +2159,7 @@ server's ruleset lets it (#324): under `forSelf` `nobody` (Official) `checkName`
 and `routeTell` refuses every tell to one kept from before, with the reason `ruleset` and a sentence
 for the sender ("GM is not available on this server: its rules let nobody ask for things for
 themselves.", once in ten minutes); under `team` a name for everyone is refused, as before; under
-`everyone` (Developer, or Custom, both a person's choice that asks for the password again) a name may
+`everyone` (Personal, Testing, or Custom, each a person's choice that asks for the password again) a name may
 be for everyone, and its own access may still be narrower. Under "A character's admin level counts"
 `no` (Official), a name of any other agent must be for everyone: one for the team or a list is
 refused when saved and its tells refused with the reason `ruleset`. The ruleset is read for every
@@ -2593,7 +2604,7 @@ What waits is decided in code, where the tool checks it, and there are two kinds
 |---|---|---|
 | A grant of more objects than `bulkCount`, or more credits than `creditsCap`; the same in a quest's rewards | Held | How many, to whom, and the cap |
 | A gift above the reward table for the character's level, or over a budget (a character's day, the agent's day, the arc): a grant, a quest's rewards when it is written, a playable story when it is started for a character ([Budgets](#budgets)) | Held | The numbers: "this would bring kira to 104,000 of 100,000 credits today" |
-| Any change to a protected character: a grant, an action, a quest, a spawn, a scene, an attack, a chronicle, a thing placed, a story started for them, an eval | Held | The character, and what the call does to them |
+| Any change to a protected character that someone else asked for, or that nobody asked for (#511): a grant, an action, a quest, a spawn, a scene, an attack, a chronicle, a thing placed, a story started for them, an eval. What the character asked for itself, in its own turn, is held by `forSelf` as anyone's | Held | The character, and what the call does to them |
 | A broadcast to a planet or the galaxy; a headline; the login message | Held | Who reads it, and the words |
 | Starting or cancelling an arc | Held | The arc and its first phase |
 | Placing a world change by hand outside the running phase of an arc that places that kind on that planet; a push on a war score; removing one by hand | Held | What and where |

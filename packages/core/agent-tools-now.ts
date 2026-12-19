@@ -44,7 +44,7 @@ export interface ToolWords {
 export interface WebAgentTools {
   /** Custom is this server's profile: the choices are held. Under any other they are kept, and not read. */
   held: boolean;
-  /** The profile this server has now, as a person reads it: "Relaxed". */
+  /** The profile this server has now, as a person reads it: "Testing". */
   profile: string;
   /** How many tools the kept rows switch off, over every agent listed: what choosing Custom would take away. */
   kept: number;

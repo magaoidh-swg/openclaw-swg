@@ -94,14 +94,14 @@ Settings in the JSON file:
 
 ### The ruleset
 
-What the server allows at all, for everyone: Official, Relaxed, Developer or Custom
+What the server allows at all, for everyone, by the kind of server: Official, Personal, Testing or Custom
 ([design](design/game-master.md#what-the-server-allows-at-all-the-ruleset)). It is chosen on the
 Rules page of the web application and kept in the store. Until a person saves one there, the
 configuration's stands, for both drivers:
 
 | Setting | Values | |
 |---|---|---|
-| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `relaxed`, `developer`, `custom` | The environment variable wins over the file. Unset: Official. **`relaxed` changed its meaning after 0.49**: it named every switch at its loosest, and now names the Relaxed of the Rules page (the team may ask the Game master for themselves, the Developer key on test characters only, the caps held). The service says so in its log at the start and on the Rules page while the configuration is the source. `developer` is the profile with everything unlocked, the reward caps and budgets included |
+| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `personal`, `testing`, `custom` | The environment variable wins over the settings file. A valid profile saved on the Rules page takes precedence. Personal sets each switch to its loosest value. Testing lets everyone ask for themselves and reserves requests affecting another player or everyone for the team. The startup log names unknown profiles. An unknown saved profile falls back to the configured profile, or Official if none is valid |
 | `rules` in the settings file | An object with a value for each switch: `forSelf`, `forOthers`, `forWorld` (each `nobody`, `team`, `everyone`; `sandbox`, the name before #510, is not read), `askedGifts` (`never`, `yes`), `byHand` (`held`, `free`), `adminLevel` (`no`, `yes`), `agentGives` (`earned`, `anything`), `code` (`test`, `on`), `rehearsals` (`off`, `on`), `testList` (`held`, `free`) | Read under `custom` only. A switch left out, or a value the service does not know, is Official's |
 
 A server upgraded from before rulesets has its ruleset saved in the store by the upgrade (Custom,
@@ -291,7 +291,7 @@ prompt was talked into and whatever a person approves. `swg-source` driver.
 | `developer` | `SWG_MCP_TOKEN` (the main token) | Every tool | None | Nothing | Anyone |
 | `qa` | `SWG_MCP_TOKEN_QA` | Every read (status, online, logs, console, sql, find, read, catalog, inspect, inventory, journal, events, lore, activity, history, situation, scene_events, story, arc and world as reads, guide, approval); grant, player, quest, faction, badge, collection, objvar, lots, spawn, tell, chronicle, qatool, eval | A change must name a test character. `eval` in the `read` and `change` modes only. `qatool` as a test character that is also in `staffCharacters`. It reads the server's configuration too | Nothing | The characters on the test list. A change to anyone else is refused, not parked |
 | `support` | `SWG_MCP_TOKEN_SUPPORT` | ticket, inspect, inventory, situation, online, quest, chronicle, journal, logs, events, history, catalog, lore, news, player, grant, tell, guide, approval | `grant`: one quest item (a `static_item` or `template` the game's own quest tables name), never credits, skills, experience, buffs or a frog. `player`: `heal`, `revive`, `warp`, `unfreeze`. `chronicle`: `status`, `advance`. Refused outright, whatever is approved. A change is made only as a call of a ticket's approved plan (`ticket`): made any other way it is refused, not parked | The plan of a ticket, as one approval for all its calls. `tell` to answer the player waits for nobody | Any player, through a ticket whose plan was approved |
-| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, ask, scene_events, resources, news (also writing a headline, which waits for a person), lore, catalog, find, read, history, events, journal, situation, inspect, online, inventory, notes, guide, approval; and the requests (#510): player, grant, spawn, collection, badge, faction, quest, lots, tell | No `sql`, `eval`, `console`, `restart`, `backup`, `objvar`, `qatool`; never kill, freeze or strip skills. Every call has a class (`CLASSES` in `drivers/swg-source/roles.ts`): a request only in a turn a player's tell started (its key outside a turn makes none), held by the Rules' `forSelf`, `forOthers`, `forWorld`; a gift held to the reward table and the budgets | The risky actions | The one who asked, another player or everyone, as the Rules allow; any player as story; a protected character waits |
+| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, ask, scene_events, resources, news (also writing a headline, which waits for a person), lore, catalog, find, read, history, events, journal, situation, inspect, online, inventory, notes, guide, approval; and the requests (#510): player, grant, spawn, collection, badge, faction, quest, lots, tell | No `sql`, `eval`, `console`, `restart`, `backup`, `objvar`, `qatool`; never kill, freeze or strip skills. Every call has a class (`CLASSES` in `drivers/swg-source/roles.ts`): a request only in a turn a player's tell started (its key outside a turn makes none), held by the Rules' `forSelf`, `forOthers`, `forWorld`; a gift held to the reward table and the budgets | The risky actions | The one who asked, another player or everyone, as the Rules allow. A protected character's own request follows `forSelf`. Other changes to it are held for approval |
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | lore, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | lore, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story. On no page: the role a Game Master name set to start words only runs as (#326); its token opens these tools and nothing more | The risky actions | Any player, with words |
 
@@ -337,7 +337,7 @@ mode that holds it can add a note to any story.
 ## Agents: one for each mode
 
 The product defines one agent for each mode the server has (`DEFINED_AGENTS` in
-`packages/core/agents.ts`): Game master, Support, Sandbox (merged into the Game master by #510: hidden, and made on no new server; on Core3 the mode `staff` is shown as the Game master), Writer (the author mode), the Reviewer
+`packages/core/agents.ts`): Game master (the mode `staff` on Core3), Support, Writer (the author mode), the Reviewer
 (kept, not listed: the button Review feedback, #327), and the
 Tester (`qa`) and the Developer, the two keys of the page Connect a coding agent; and the Narrator,
 kept and not listed (#326). They are

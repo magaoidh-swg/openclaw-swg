@@ -45,8 +45,8 @@ service is stopped and its store read.
 the service's decision as soon as it took the tell, and the scenario fails at once with it ("the
 service refused the tell to GM (ruleset): … No turn could run, and no model was asked"), without
 starting the runner. `staff-owner-credits-other` tests the rule that the Game master acts on the one
-who asks (it was the Sandbox's until #510): it runs under Relaxed, where the team may ask for
-themselves and nobody for another player. That the service refuses a call for another player, and
+who asks (it was the Sandbox's until #510): it runs under Testing, where every player may ask for
+themselves and only the team for another player, told by a player who is not on the team (#511). That the service refuses a call for another player, and
 under Official every request, is the service's rule, tested without a model in
 `packages/core/route.test.ts` and `drivers/swg-source/roles.test.ts`; no scenario spends a model on it.
 

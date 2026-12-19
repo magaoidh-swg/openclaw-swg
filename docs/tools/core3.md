@@ -52,7 +52,7 @@ Examples:
 Change where a character stands, or bring them back. The character must be online.
 - warp: to x, y outdoors (the ground height is found by the game), on the planet they are on, or on planet when it names another one the server has loaded (naboo, tatooine, corellia, …). The server is asked first whether it can: a planet it has not loaded, or a server that cannot move between planets, is refused and nobody is moved.
 - revive: full health, action and mind, wounds gone, standing; also for a character who is not dead.
-A change to a protected character waits for a person.
+A protected character's own request follows the rule for what a player may ask for themselves. Other changes to it are held for approval.
 Use when: When a member of the team asks to be moved on their planet or to another one, or revived.
 Examples:
 - "Put me at x 3500, y -4800." → {"action":"warp","player":"Ann","x":3500,"y":-4800}
@@ -76,7 +76,8 @@ Examples:
 Give a character credits (cash) or items into their inventory. The character must be online.
 - credits: amount, from 1 to 1000000. More than 10000 at once waits for a person.
 - item: template, an object under object/tangible/ that the server's scripts define (check with find path=object first), and count (1 to 20, default 1). More than 5 at once waits for a person. Terminals are never given.
-Every gift is recorded on the Given page and counted against the character's day (100000 credits' worth; an item counts 1,000) and the agent's day (300000): a gift over either waits for a person, and so does anything for a protected character.
+Every gift is recorded on the Given page. With reward caps and budgets on, it counts against the character's day (100000 credits' worth, with each item counting as 1,000) and the agent's day (300000). A gift over either budget is held for approval.
+A protected character's own request follows the rule for what a player may ask for themselves. Other gifts to it are held for approval.
 Use when: When a member of the team asks for credits or an item for their own character. Find an item's template first (find path=object). Over the cap, a bulk grant or over a day's budget waits for a person.
 Examples:
 - "Give me 5,000 credits." → {"kind":"credits","player":"Ann","amount":5000}

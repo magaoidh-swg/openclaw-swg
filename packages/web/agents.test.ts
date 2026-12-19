@@ -43,7 +43,7 @@ describe("Connect a coding agent (#332)", () => {
     const [tester, developer] = KEY_KINDS;
     expect(keyUnderRules(developer, "test", "official")).toMatch(/^Under the Official ruleset a Developer key changes the test characters only: .* waits for a person on the Approvals page\.$/);
     expect(keyUnderRules(developer, "test", "custom")).toMatch(/^Under this server's ruleset a Developer key changes the test characters only/);
-    expect(keyUnderRules(developer, "on", "developer")).toBe("Under this server's ruleset a Developer key may do everything its approval policy below lets through.");
+    expect(keyUnderRules(developer, "on", "personal")).toBe("Under this server's ruleset a Developer key may do everything its approval policy below lets through.");
     expect(keyUnderRules(developer, undefined, undefined)).toBeUndefined();
     expect(keyUnderRules(tester, "test", "official")).toBeUndefined();
   });
