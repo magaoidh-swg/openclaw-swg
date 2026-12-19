@@ -1,5 +1,10 @@
 # A ruleset for the server, and four agents
 
+> Since issue #511 the profiles are by the kind of server: Official, Personal, Testing and Custom.
+> Relaxed and Developer, named below, are gone with no upgrade, and a protected character is guarded
+> against others only. The current design is
+> [the ruleset](../design/game-master.md#what-the-server-allows-at-all-the-ruleset).
+
 The decision document of issue #321, written before any code. The owner agreed on 2026-12-17 that
 two things mixed under the word "mode" are separated: what this **server** allows at all (a
 **ruleset**: Official, Relaxed or Custom), and which **job** an agent does (four **agents**:

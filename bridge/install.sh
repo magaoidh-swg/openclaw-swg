@@ -155,7 +155,7 @@ fi
 cat <<EOF
 2. Configuration, in exe/linux/localOptions.cfg (or your server's own options file):
      [ChatServer]
-     agentChatName=GM,Support,Writer     (only with the chat server patch: the names players tell)
+     agentChatName=GM,Support     (only with the chat server patch: the names players tell, the two the game reserves)
    Leave [GameServer] gmBridgeEval unset: it lets an agent run code inside the game.
 3. Restart the game, with nobody online and after a backup of its database.
 4. Check it: the bridge answers hello with its version and verbs.

@@ -41,7 +41,8 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
 
 ## Guards
 
-- **A risky action waits for a person.** A change to a protected character, a bulk or large grant
+- **A risky action waits for a person.** A change to a protected character that someone else asked
+  for, or nobody did (what it asked for itself in its own turn is decided by the Rules), a bulk or large grant
   (many objects, credits above the cap), a gift above the reward table or over a budget (see
   "What you may give"), a broadcast to a planet or the galaxy, starting or
   cancelling an arc, a change to the world, a dangerous eval, stopping the server: the call is

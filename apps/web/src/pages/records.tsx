@@ -1,5 +1,6 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
 import { BUILDER_TONE, bridgeWords, builderWords } from "@/lib/login";
+import { builderFitsRules } from "@/lib/rules";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -147,6 +148,21 @@ function WaitsForYou() {
   );
 }
 
+/**
+ * Whether the game was started with the character builder on (#267): a warning only where the server's ruleset does not
+ * fit it (#511: Official, or a Custom whose gift switches are strict). A ruleset that cannot be read keeps the warning.
+ */
+function BuilderLine({ bridge }: { bridge: Overview["bridge"] }) {
+  const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
+  const builder = builderWords(bridge, builderFitsRules(rules.data));
+  if (!builder) return null;
+  return (
+    <div className={BUILDER_TONE[builder.level]} role={builder.level === "credits" || builder.level === "on" ? "alert" : undefined}>
+      {builder.text}.
+    </div>
+  );
+}
+
 export function NowPage() {
   // What this server has: a section for something it does not have is left out, and not asked for.
   const there = useHas();
@@ -198,11 +214,7 @@ export function NowPage() {
                 {bridgeWords(o.bridge)?.scripts ? (
                   <div className={bridgeWords(o.bridge)?.scripts?.detached ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}>{bridgeWords(o.bridge)?.scripts?.text}.</div>
                 ) : null}
-                {builderWords(o.bridge) ? (
-                  <div className={BUILDER_TONE[builderWords(o.bridge)?.level ?? "unknown"]} role={builderWords(o.bridge)?.level === "credits" || builderWords(o.bridge)?.level === "on" ? "alert" : undefined}>
-                    {builderWords(o.bridge)?.text}.
-                  </div>
-                ) : null}
+                <BuilderLine bridge={o.bridge} />
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
                 <Expand summary="Details, for whoever runs it">

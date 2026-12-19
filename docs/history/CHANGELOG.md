@@ -8,6 +8,50 @@ a release gives that heading its version and starts an empty one.
 
 - **Quest budgets and queued story starts** (#549). Reset the game master's store and clear outstanding quests written by the game master when upgrading. **Store migration 49** creates the story run and reservation tables and indexes the story plans named by arc phases. Open stories list queued starts, which can be cancelled by plan and player and expire after seven days. Login rechecks the original agent's permissions and any newly exceeded budget. Chronicle XP is counted from the task weights, relic levels and game rates. The same bound is promised when the quest starts. An over-budget story waits for approval under Official even when the operator starts it. Ground quests with unreadable payouts or follow-on effects wait while caps are enabled, and loot choices are priced by their value.
 
+- **Fishing and gambling studies** (#559, #560). The [fishing study](../proposals/fishing.md)
+  identifies where the game knows what it caught. The [gambling study](../proposals/gambling.md)
+  explains why to leave payout announcements out. Neither changes play.
+
+- **A character of an arc's phase offers the phase's story to whoever says its word** (#500). A phase's `npc` world
+  change takes `offers: {story, word}` for a story the phase names (refused for a character placed by hand). A player
+  who says the word near it is checked by the service (who the arc is for, the reward table and the budgets with the
+  arc's, a story already running or finished in the phase, open story records, four quests in the journal, a rest
+  after a window) and asked in the game's own yes/no window with the story's approved words; only their own Yes
+  starts it, claimed once and checked again. A protected character's own Yes starts it. Behind the new switch
+  "Characters that offer stories" on the World page, off by default; while it is off, a character that only offers
+  does not listen (turning it on or off places such characters again). A story that stages a fight is held by what a
+  player may ask for themselves (`forSelf`). The Yes counts only from the speaker's object id, to the yes/no window,
+  within its time; it is recorded in one store step only one answer wins, the start is claimed by one caller, the
+  offer's binding is kept before its window is sent, and a restart between the Yes and the start resumes it by the
+  question's id. The arc's budget check and the promise of the whole story are one step for each arc; the run carries
+  the arc into its quests' promises and payouts; the start is online only, never queued. The character that heard
+  must be the keeper's now (`world check`), and a walk away read from the event file is kept against the offer. A
+  refused word is not looked at again for a minute. No bridge change, no store migration. For every question: an
+  answer that names nobody, or another character, is no longer recorded; an answer is recorded in one store step only
+  one answer wins; and the open windows are kept apart from the 60 questions of the history, so none falls out while
+  it is open.
+
+### Rule profiles by the kind of server (#511)
+
+No store migration. No backwards compatibility: a store or a configuration that names Relaxed or Developer reads
+as Official until a person chooses a profile on the Rules page (the service says so in its log at the start); the
+store may be reset instead.
+
+- **Four profiles, each decided by who a call affects.** Official: what a character has comes from playing, and a
+  change for everyone is the team's. Personal (one to five friends, no rules): the Game master does what anyone
+  asks, for themselves, another player or everyone, with no reward caps or budgets. Testing: every player may ask
+  for themselves with no caps, and a request that touches another player or everyone is the team's alone. Custom:
+  each switch chosen. Relaxed and Developer are gone.
+- **A protected character is guarded against others.** A change to it that another player asked for, or that an
+  agent made with nobody asking, waits for a person under every profile; what it asks for itself in its own turn
+  is decided by "What a player may ask for themselves", as anyone's is. On a personal server the admin player
+  plays the stories and receives the quests. The asker comes from the game's tell, held by the service for the
+  turn, on both drivers.
+- **The character builder.** Each card of the Rules page says which game it fits, and Home says when the game's
+  character builder fits this server's rules (every player may ask for themselves, gifts given when asked).
+- **The turn's limits line** names each part of who is affected: requests for the asker, requests that touch
+  another player, and changes for everyone, each allowed or refused under the server's profile.
+
 ## Server 0.58.0
 
 **One Game master by `/tell gm`, and the service decides by what a call does and who it touches.** The Sandbox

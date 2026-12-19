@@ -111,6 +111,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Not covered": "audit",
   Attendance: "lore",
   Herald: "lore",
+  "A character that offers a story": "world",
   "Event token": "lore",
   "Every year (a server event)": "lore",
   "In force (a server event)": "lore",
@@ -152,17 +153,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Ruleset",
         means:
-          "What this server allows at all, for everyone: its agents, the people who run it, and programs connected to it. One choice on the Rules page, its profile: Official, Relaxed, Developer or Custom. This application holds it on every call; it is never a sentence in a prompt. Example: a community server chooses Official, so nobody, the owner included, is given what they did not earn; five friends choose Relaxed. A server updated from before rulesets is Custom, with every switch as it behaved.",
+          "What this server allows at all, for everyone: its agents, the people who run it, and programs connected to it. One choice on the Rules page, its profile by the kind of server: Official, Personal, Testing or Custom. This application holds it on every call, by who a request affects: the one who asks, another player, or everyone; it is never a sentence in a prompt. Example: a community server chooses Official, so nobody, the owner included, is given what they did not earn; five friends choose Personal.",
       },
       {
         word: "Switch (of the ruleset)",
         means:
-          "One rule of the ruleset, such as what a player may ask for themselves or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"What a player may ask for themselves\" set to The team.",
+          "One rule of the ruleset, such as what a player may ask for themselves or whether a person's grant is held like an agent's. Official, Personal and Testing set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"What a player may ask for themselves\" set to The team.",
       },
       {
-        word: "Profile (Official, Relaxed, Developer, Custom)",
+        word: "Profile (Official, Personal, Testing, Custom)",
         means:
-          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Game Master for things for themselves, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
+          "The four choices of the ruleset, by the kind of server. Official: run as the original official servers were; nothing is given because someone asked, the people who run the server included, and a change for everyone is the team's to ask for; it is for a game without the character builder. Personal: one to five friends with no rules; the Game Master does what anyone asks, for themselves, another player or everyone, with no reward caps or budgets; the character builder may be on or off. Testing: like the official Test Center; every player may ask for themselves, with no caps, and only the team for another player or for everyone; it is for a game started with the character builder on. Custom: each switch chosen, starting from the profile it was chosen from. Under every profile everything given is recorded, and a change to a protected character that someone else asked for, or nobody did, waits for a person. Nothing chosen reads as Official. Example: on a Testing server kira's \"teleport me to Mos Eisley\" is done, and her \"teleport tobin to me\" is refused unless she is on the team.",
       },
       {
         word: "Grant by hand",
@@ -236,12 +237,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Request",
         means:
-          "What a player asks the Game Master to do: move me, heal me, give me this, spawn these around me. The Rules decide by who it touches: the one who asks, another player, or everyone. A request is made only in a turn a player's tell started, for the player who asked: a turn the game started makes none. One the Rules refuse is refused with the rule named, and a gift over the reward table, a cap or a budget waits for a person. Example: under Relaxed mira, an admin, tells gm \"teleport me to Theed\" and is moved; \"teleport kira\" is refused by the rule \"What a player may ask that touches another player\".",
-      },
-      {
-        word: "Sandbox",
-        means:
-          "The agent that did what the one who asked asked, for them, up to version 0.57. It is merged into the Game Master (#510): its names are the Game Master's, its tool choices and approval policy are gone, and who may ask what is the Rules' three switches about requests. Core3's Game Master keeps its id. Example: a name GM that was the Sandbox's is the Game Master's after the update.",
+          "What a player asks the Game Master to do, such as move them, heal them or give them an item. A player's tell starts the request, and their answer in a window can continue it. The Rules decide what is allowed for the asker, for another player and for everyone. On a Testing server, a player outside the team can ask to be teleported to Theed. If they ask to teleport someone else, the refusal names the rule for requests that touch another player.",
       },
       {
         word: "Lowest admin level",
@@ -296,7 +292,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Switched off (a tool)",
         means:
-          "A tool taken away from one agent on the Rules page, under the Custom profile. The agent is no longer told about the tool, and a call to it is refused with a sentence. Switching it back on asks for the web application's password again. Official, Relaxed and Developer give every agent all its tools; the choice is kept and holds again when Custom is chosen. A few tools cannot be switched off, and the list says why. Example: switch the logs off for Support, and it no longer reads this server's logs.",
+          "A tool taken away from one agent on the Rules page, under the Custom profile. The agent is no longer told about the tool, and a call to it is refused with a sentence. Switching it back on asks for the web application's password again. Official, Personal and Testing give each agent its full tool list. The saved selection takes effect again when you choose Custom. A few tools cannot be switched off, and the list says why. Example: switch the logs off for Support, and it no longer reads this server's logs.",
       },
       {
         word: "Switched off (an agent)",
@@ -478,11 +474,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Protected character",
         means:
-          "A character no agent changes by itself, such as the owner's own. Any change to one waits for a person, whatever the agent's approval policy; reading one does not wait. The list is in this server's settings file. Example: an agent asked to heal a protected character waits on the Approvals page.",
+          "A character guarded against changes requested by someone else or made by an agent on its own. Those changes are held for approval. The character's own request follows the Rules page's switch for what a player may ask for themselves. On a Testing server, a protected character can ask to be healed. A team member who asks to heal that character needs approval. The protected character list is in this server's settings file.",
       },
       {
         word: "Cap (of a grant)",
-        means: "The most credits, and the most objects, one grant gives before it waits for a person. Both are in this server's settings file, and the Approvals page shows them. Example: with a cap of 10,000 credits, a grant of 50,000 waits. The Rules page's switch \"Reward caps and budgets\" turns the caps, the reward table and the budgets off together (the Developer profile does): nothing waits for its size then, and everything given is still recorded.",
+        means: "The most credits, and the most objects, one grant gives before it waits for a person. Both are in this server's settings file, and the Approvals page shows them. With a cap of 10,000 credits, a grant of 50,000 waits. Personal and Testing turn off the caps, the reward table and the budgets together. Custom lets you choose on the Rules page. Every gift is recorded.",
       },
       {
         word: "Stop everything (the stop switch)",
@@ -655,7 +651,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Character builder",
-        means: "The game's tool for testers: a builder terminal, or a blue frog in an inventory, gives whoever uses it items and skills, and credits when that part is on. It works only on a game started with it switched on ([CharacterBuilder] builderEnabled, and creditsEnabled for credits), and what it gives is not counted against any budget here. A game with bridge 8 says whether it is on: Home warns when it is. For example: This game was started with the character builder switched on, and it hands out credits.",
+        means: "The game's tool for testers: a builder terminal, or a blue frog in an inventory, gives whoever uses it items and skills, and credits when that part is on. It works only on a game started with it switched on ([CharacterBuilder] builderEnabled, and creditsEnabled for credits), and what it gives is not counted against any budget here. A game with bridge 8 says whether it is on: Home warns when it is and the Rules do not fit it (Official, or a Custom whose gift switches are strict); under Personal and Testing it fits, and Home says so plainly. For example: This game was started with the character builder switched on, and it hands out credits.",
       },
     ],
   },
@@ -669,6 +665,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "The game's own logs", means: "Two files the game writes itself once three lines of its configuration turn them on: the customer service log (every admin command a character runs, with its target and arguments, trades, credits from the game's named accounts) and the GodMode log (an administrator's powers turned on and off). The audit report shows the team's lines, by character name only, never an account or an address. Example: \"kira: admin command /grantSkill combat_brawler_novice, on tobin\"." },
       { word: "Not covered", means: "The end of the audit report: each of the game's own logs that is off, not known or not read, the time before a log's files start, what an admin command did beyond its name and arguments, and what the game never records. Example: \"The game's customer service log, before 2026-12-17 12:00Z\": its files start there." },
       { word: "Attendance", means: "Who came to an event of the Lore that counts it: each character who stayed within 16 m of its herald for the event's minutes (10 by default), or said its word to it. Counted by account, so a player's two characters count once; the account is read from the game's database and never shown. Example: Kira stands at the herald for eleven minutes and her second character says \"present\": one attendance, one token." },
+      { word: "A character that offers a story", means: "A character an arc's phase places with one of the phase's playable stories and a word. A player who says the word near it is asked in the game's own yes/no window whether to take the story, once this application has checked that the arc is for them, that its rewards fit the reward table and the budgets, and that their journal has room (a story that stages a fight, only for those the Rules let ask for themselves); only their own Yes starts it, once. Nothing happens while the switch \"Characters that offer stories\" on the World page is off. Example: Dravis stands at the starport; Kira says \"Any crate work?\" and is asked whether she takes \"The Lost Crate\"." },
       { word: "Herald", means: "The character an event that counts attendance places at its place, from its start to its end. It listens and cannot be fought; it says nothing by itself. Example: \"The Herald\", a commoner by the Mos Eisley cantina." },
       { word: "Event token", means: "The one thing every account that attended an event gets, once, at its next login: one of the game's live-event badges, or a holiday's currency while that holiday runs. Each has a worth in the budgets: a badge 1,000, a holiday coin 100. The game's gear tokens buy gear with stats: Official refuses them. Example: 20 Galactic Moon Festival coins for everyone who came to a festival night." },
       {

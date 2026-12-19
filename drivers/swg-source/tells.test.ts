@@ -1,6 +1,7 @@
 // The service's own intake of tells (tells.ts): the made-up game's chat server appends lines to
 // an inbox file, the intake keeps each tell once and records what the names table decides.
-import { AS_BEFORE, DEVELOPER, OFFICIAL, RELAXED, type Switches } from "../../packages/core/ruleset.ts";
+import { OFFICIAL, PRESETS, type Switches } from "../../packages/core/ruleset.ts";
+import { CUSTOM_BASE } from "../../packages/core/ruleset.fixture.ts";
 import { tellRules, type TellRules } from "../../packages/core/route.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,10 +83,11 @@ async function boot(mode: TellIntakeMode = "on", file?: string, g = game(), rule
 
 describe("the intake of tells under the ruleset (#324)", () => {
   const GM: TellName = { name: "GM", mode: "staff", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) };
-  const asRuleset = (ruleset: "official" | "relaxed" | "developer" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "official" ? OFFICIAL : ruleset === "relaxed" ? RELAXED : ruleset === "developer" ? DEVELOPER : AS_BEFORE), ...switches } }, ["staff"]);
+  const asRuleset = (ruleset: "official" | "personal" | "testing" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "custom" ? CUSTOM_BASE : PRESETS[ruleset]), ...switches } }, ["staff"]);
 
-  it("under Official a tell to a name of an agent that does nothing but requests (Core3's Game master) is refused with a sentence, also from an admin; under Relaxed, Developer and as before it is answered", async () => {
-    for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["relaxed", "routed"], ["developer", "routed"], ["custom", "routed"]] as const) {
+  it("under Official a tell to a name of an agent that does nothing but requests (Core3's Game master) is refused with a sentence, also from an admin; under Personal, Testing and Custom it is answered", async () => {
+    expect(OFFICIAL.forSelf).toBe("nobody");
+    for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["personal", "routed"], ["testing", "routed"], ["custom", "routed"]] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
       await store.saveTellName(GM, "operator", iso(NOW));
@@ -100,7 +102,7 @@ describe("the intake of tells under the ruleset (#324)", () => {
   });
 
   it("routes a tell to a Game Master name under every ruleset: it tells stories too, and the service refuses each request by its rule (#510)", async () => {
-    for (const ruleset of ["official", "relaxed", "developer", "custom"] as const) {
+    for (const ruleset of ["official", "personal", "testing", "custom"] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
       await store.saveTellName({ ...GM, mode: "gamemaster", access: "everyone" }, "operator", iso(NOW));
@@ -111,9 +113,9 @@ describe("the intake of tells under the ruleset (#324)", () => {
     }
   });
 
-  it("under Developer a player who is not an admin reaches such a name for everyone; under Relaxed and under Custom for the team that name is refused", async () => {
+  it("under Personal and Testing a player who is not an admin reaches such a name for everyone; under a Custom for the team that name is refused", async () => {
     const open: TellName = { ...GM, name: "Genie", access: "everyone" };
-    for (const [ruleset, expected] of [["developer", "routed"], ["relaxed", "refused (ruleset)"], ["custom", "refused (ruleset)"]] as const) {
+    for (const [ruleset, expected] of [["personal", "routed"], ["testing", "routed"], ["custom", "refused (ruleset)"]] as const) {
       const g = game();
       const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
       await store.saveTellName(open, "operator", iso(NOW));

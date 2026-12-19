@@ -27,7 +27,7 @@
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
 import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
-import { capsHeld, configuredNote } from "../../packages/core/ruleset.js";
+import { capsHeld, unknownRulesetNote, unknownSavedRulesetNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
@@ -96,9 +96,9 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
-  // `relaxed` unlocked everything until 0.49 and names a stricter profile now (#426): said in the log, never refused
-  const renamed = configuredNote(config.ruleset);
-  if (renamed) console.error(`[swg-gamemaster] ${renamed}`);
+  // a value that names no profile is said in the log, and Official stands until a person chooses one (#511)
+  const unknown = unknownRulesetNote(config.ruleset);
+  if (unknown) console.error(`[swg-gamemaster] ${unknown}`);
   // A character that answers by itself asks the Studio service, with the key the two share: the runner's (#283).
   const shared = () => runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8")).key;
   if (env.SWG_MCP_VOICE_URL) {
@@ -205,6 +205,8 @@ async function main(): Promise<void> {
   // The store must be migrated before agents, inbox workers or clocks can use it.
   const startupStore = await waitForStore(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings));
   console.error(`[swg-gamemaster] store: ${startupStore.kind} (${startupStore.where})`);
+  const unknownSaved = unknownSavedRulesetNote(await startupStore.settings(), settings);
+  if (unknownSaved) console.error(`[swg-gamemaster] ${unknownSaved}`);
   // A call a person approved that was still running when the service stopped: it is not run again.
   const interrupted = await approvals.recover();
   if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);

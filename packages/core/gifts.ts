@@ -71,9 +71,17 @@ export interface GiftKeeper {
    * table is for one quest, the budgets are for all of it together. What is over goes to
    * `needsPerson`: an agent's call waits for a person under every policy but the developer's and
    * QA's `none`, a person's own call goes on with the reasons kept. The service's own work was
-   * approved before it began and is not asked about here.
+   * approved before it began and is not asked about here. A story or Chronicle passes `bound` so an
+   * operator can approve an over-budget payout bound under a ruleset that holds direct grants.
    */
   holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal, exceptStart?: Pick<StoryStart, "player" | "plan">, bound?: boolean): Promise<void>;
+  /**
+   * Why these quests would be over the reward table or a budget (the arc's, when one is named) for the character, as a
+   * person's or the service's own start of them is held, with no agent's day; empty when they are inside, or when the
+   * ruleset's caps and budgets are off. Nothing waits and nothing is parked: a rule that may not ask a person (a story a
+   * character offers, #500) asks this and does nothing when it is over.
+   */
+  overFor(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal): Promise<string[]>;
   /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
   recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<void>;
 }
@@ -157,6 +165,11 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
       }
       const reasons = capped ? await reasonsFor(player, quests, arc, true, signal, exceptStart) : [];
       hold(reasons);
+    },
+
+    async overFor(player, quests, arc, signal) {
+      if (!quests.flatMap(worstCase).length || !capsHeld(d.rules ? await d.rules() : undefined)) return [];
+      return (await reasonsFor(player, quests, arc, false, signal)).map((reason) => reason.text);
     },
 
     async recordGift(player, item, state, from) {

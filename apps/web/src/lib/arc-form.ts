@@ -177,7 +177,9 @@ function untilProblems(value: unknown, path: string, where: string, add: Add): v
   if (given(u.days) && !whole(u.days, 1, ARC_LIMITS.untilDays)) add(`${path}.days`, where, `days left: a whole number from 1 to ${ARC_LIMITS.untilDays}`);
 }
 
-const NPC_ONLY = ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood"] as const;
+const NPC_ONLY = ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "offers"] as const;
+/** The word a player says to be offered a story: as an event's herald's word (packages/core/attendance.ts). */
+const OFFER_WORD = /^[A-Za-z][A-Za-z'-]{1,29}$/;
 
 function placeProblems(w: Rec, path: string, where: string, add: Add): void {
   if (typeof w.planet !== "string" || !ARC_SHAPES.planet.test(w.planet.trim().toLowerCase())) add(`${path}.planet`, where, "choose the planet");
@@ -187,7 +189,7 @@ function placeProblems(w: Rec, path: string, where: string, add: Add): void {
   }
 }
 
-function worldProblems(value: unknown, path: string, where: string, add: Add, regions: readonly string[] | undefined): void {
+function worldProblems(value: unknown, path: string, where: string, add: Add, regions: readonly string[] | undefined, stories: readonly unknown[] = []): void {
   if (!given(value)) return;
   if (!Array.isArray(value) || value.length > ARC_LIMITS.worldChanges) return add(path, where, `at most ${ARC_LIMITS.worldChanges} world changes`);
   value.forEach((raw, i) => {
@@ -251,6 +253,16 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
       if (many) add(`${at}.count`, what, `${words} is one character`);
     }
     if (given(w.about) && text(w.about).trim() && w.answers !== true) add(`${at}.about`, what, "who it is: only for a character that answers by itself");
+    // a character that offers one of the phase's stories to whoever says its word (#500)
+    const offers = rec(w.offers);
+    if (given(w.offers)) {
+      if (!offers || !text(offers.story).trim()) add(`${at}.offers.story`, what, "choose the story it offers, one of the phase's");
+      else if (!stories.includes(text(offers.story).trim())) add(`${at}.offers.story`, what, "the story it offers is one the phase names: add it to the phase's stories first");
+      if (!offers || !OFFER_WORD.test(text(offers.word).trim())) add(`${at}.offers.word`, what, "the word: one word of 2 to 30 letters, such as Bounty");
+      if (w.listens === true) add(`${at}.listens`, what, "one that offers a story is answered by the service, not spoken through by an agent");
+      if (w.attackable === true) add(`${at}.attackable`, what, "one that offers a story cannot be fought");
+      if (many) add(`${at}.count`, what, "one that offers a story is one character");
+    }
     if (w.answers === true && !given(w.cast) && !text(w.about).trim()) add(`${at}.about`, what, "say who it is, or choose a cast member");
   });
 }
@@ -297,7 +309,7 @@ function phaseProblems(data: Rec, add: Add, regions: readonly string[] | undefin
     storyProblems(p, at, where, add, counts);
     rewardProblems(p.rewards, `${at}.rewards`, where, add);
     untilProblems(p.until, `${at}.until`, where, add);
-    worldProblems(p.world, `${at}.world`, where, add, regions);
+    worldProblems(p.world, `${at}.world`, where, add, regions, Array.isArray(p.stories) ? p.stories.map((s) => text(s).trim()) : []);
     const last = i === phases.length - 1;
     for (const [key, needs, words] of [["onTime", "days", "its days"], ["onCount", "count", "its count"], ["onFact", "until", "its resource rule"]] as const) {
       const v = p[key];

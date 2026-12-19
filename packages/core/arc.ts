@@ -268,6 +268,10 @@ export function checkPhases(data: unknown): ArcPhase[] {
       } catch (e) {
         throw new ArcProblem(e instanceof Error ? e.message : String(e));
       }
+      // a character of the phase offers only a story the phase names (#500): what it offers is approved with the arc
+      for (const [i, spec] of world.entries()) {
+        if (spec.offers && !phase.stories?.includes(spec.offers.story)) throw new ArcProblem(`phase ${n} world ${i + 1} offers the story ${spec.offers.story}, which the phase does not name: add it to the phase's stories, or offer one of them`);
+      }
       if (world.length) phase.world = world;
     }
     return phase;

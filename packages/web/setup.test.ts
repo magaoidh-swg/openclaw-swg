@@ -66,13 +66,13 @@ describe("the first-run setup in the data API", () => {
   it("offers it on a fresh store, takes the first ruleset with no password again, and stops offering it once a name is saved or it is done", async () => {
     const { store, get, post } = await start({ password: PASSWORD });
     expect(await get("/api/setup")).toMatchObject({ offered: true, names: 0, turns: 0, done: false, open: false });
-    // the first choice: Relaxed loosens nothing that was set, so it asks nothing
-    const first = await post("/api/ruleset", { ruleset: "relaxed" });
+    // the first choice of a fresh store asks nothing, Testing as any other
+    const first = await post("/api/ruleset", { ruleset: "testing" });
     expect(first.status).toBe(200);
-    expect((await store.settings()).ruleset?.value).toBe("relaxed");
+    expect((await store.settings()).ruleset?.value).toBe("testing");
     // a second loosening asks, as on any server
     expect((await post("/api/ruleset", { ruleset: "official" })).status).toBe(200);
-    expect((await post("/api/ruleset", { ruleset: "relaxed" })).status).toBe(403);
+    expect((await post("/api/ruleset", { ruleset: "testing" })).status).toBe(403);
     // a name: no longer offered by itself
     await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) }, "operator", "2026-12-17T10:00:00.000Z");
     expect(await get("/api/setup")).toMatchObject({ offered: false, names: 1 });
@@ -84,10 +84,10 @@ describe("the first-run setup in the data API", () => {
     expect(await json(await post("/api/setup", { done: false }))).toMatchObject({ done: false });
   });
 
-  it("on an open deployment a fresh store's first choice is held as everywhere: Relaxed is refused with what to set", async () => {
+  it("on an open deployment a fresh store's first choice is held as everywhere: Testing is refused with what to set", async () => {
     const { get, post } = await start();
     expect(await get("/api/setup")).toMatchObject({ offered: true, open: true });
-    const r = await post("/api/ruleset", { ruleset: "relaxed" });
+    const r = await post("/api/ruleset", { ruleset: "testing" });
     expect(r.status).toBe(403);
     expect((await json(r)).error).toContain("SWG_MCP_RULESET");
     // Official is tighter than nothing chosen: it asks nothing, and the ruleset is then chosen (#364)
@@ -162,7 +162,7 @@ describe("the setup page's steps", () => {
   it("lets a store with no ruleset keep Official, and offers every other one as before (#364)", () => {
     const view = (ruleset: RulesView["ruleset"], from: RulesView["from"], actions = true) => ({ actions, ruleset, from }) as Pick<RulesView, "actions" | "ruleset" | "from">;
     expect(choiceButton(view("official", "unset"), { id: "official", label: "Official" })).toBe("Keep Official");
-    expect(choiceButton(view("official", "unset"), { id: "relaxed", label: "Relaxed" })).toBe("Choose Relaxed");
+    expect(choiceButton(view("official", "unset"), { id: "testing", label: "Testing" })).toBe("Choose Testing");
     expect(choiceButton(view("official", "unset"), { id: "custom", label: "Custom" })).toBe("Choose Custom");
     // chosen already: no button for the one this server has
     expect(choiceButton(view("official", "saved"), { id: "official", label: "Official" })).toBeUndefined();

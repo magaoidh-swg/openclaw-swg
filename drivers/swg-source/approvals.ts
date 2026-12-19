@@ -58,7 +58,7 @@ export function withApprovals(
     const agent = saved.agent && await store.getAgent(saved.agent.id);
     if (saved.agent && (!agent || agent.off || agent.revoked)) throw new Refusal(`the agent ${saved.agent.name} is unavailable`);
     const role = roleIn(BOOK, agent?.role ?? saved.role);
-    if (!role && saved.role !== OPERATOR_ROLE) throw new Refusal("the role that queued the story is unavailable");
+    if (!role && (agent || saved.role !== OPERATOR_ROLE)) throw new Refusal("the role that queued the story is unavailable");
     const view = role ? roleView(BOOK, made.options, role, context) : made.options;
     if (!view.tools.some((tool) => tool.name === "story")) throw new Refusal("the current role cannot start stories");
     const turn = saved.turn === undefined ? undefined : await store.getTurn(saved.turn);
@@ -66,7 +66,7 @@ export function withApprovals(
     const team = turn?.asked === true && onList(findName(await store.tellNames(), turn.name), turn.player);
     const name = role?.name ?? OPERATOR_ROLE;
     const why = await view.limits?.("story", saved.args, signal, {
-      role: name, person: saved.person, asker: turn?.player ?? saved.asker, turn: turn?.n, asked: turn?.asked, team,
+      role: name, person: saved.person, asker: turn?.player ?? saved.asker, turn: turn?.n, asked: turn?.asked ?? saved.asked, team,
     });
     if (why) throw new Refusal(why);
     const policy = await made.approvals.policy(name);
@@ -74,7 +74,7 @@ export function withApprovals(
     const autonomy = policy === "autonomous" && saved.person === undefined
       ? await view.approvals?.autonomy?.(name, "story", saved.args)
       : undefined;
-    return { ...saved, role: name, policy, autonomy, agent: agent ? { id: agent.id, name: agent.name } : undefined };
+    return { ...saved, role: name, policy, autonomy, asker: turn?.player ?? saved.asker, asked: turn?.asked ?? saved.asked, agent: agent ? { id: agent.id, name: agent.name } : undefined };
   }
 
   return { options: made.options, approvals: made.approvals, tickets: made.plans as TicketDesk, refreshStoryCaller, whenDecided: made.whenDecided };

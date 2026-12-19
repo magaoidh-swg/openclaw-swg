@@ -56,6 +56,8 @@ export interface ChoiceRecord {
   player: string;
   story?: string;
   arc?: string;
+  /** The arc whose budget it counts against when it does not count for it (#500: an offered story's quest). */
+  paysFor?: string;
   asker?: Giver;
   spec: { title: string; choose?: ChronicleChoice[] };
   choice?: RewardChoice;
@@ -228,7 +230,7 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         let failed: string | undefined;
         let paid = "paid";
         try {
-          const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(record.arc ? { arc: record.arc } : {}), ref: key(oid), text: `${record.spec.title}: chose "${pick.label}"`, ...(record.asker ? { giver: record.asker } : {}) };
+          const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...((record.arc ?? record.paysFor) ? { arc: record.arc ?? record.paysFor } : {}), ref: key(oid), text: `${record.spec.title}: chose "${pick.label}"`, ...(record.asker ? { giver: record.asker } : {}) };
           const out = await d.pay(record.player, { kind: pick.kind, ...(pick.name ? { name: pick.name } : {}), ...(pick.count !== undefined ? { count: pick.count } : {}) }, from, signal);
           // the game said no: nothing was given. No answer in time: it was sent, and counts as paid.
           if (/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) failed = out.split("\n").find((l) => l.startsWith("result:")) ?? "the game said no";

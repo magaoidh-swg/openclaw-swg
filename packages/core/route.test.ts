@@ -199,8 +199,8 @@ describe("the ruleset and the names (#324, #510)", () => {
     // the team: an admin is answered, a name kept for everyone is refused
     expect(routeTell(ask, [gm], { admin: true }, held()).decision).toBe("routed");
     expect(routeTell({ ...ask, to: "Genie" }, [open], {}, held())).toMatchObject({ reason: "ruleset", note: "Genie's agent does nothing but requests, the name is for everyone, and this server's ruleset (Custom) lets the team alone ask for things for themselves" });
-    // Developer: everyone, as widely as the name's own access, which may be narrower
-    const loose = held({ ruleset: "developer", forSelf: "everyone" });
+    // Personal: everyone, as widely as the name's own access, which may be narrower
+    const loose = held({ ruleset: "personal", forSelf: "everyone" });
     expect(routeTell({ from: "kira", to: "Genie", text: "give me a speeder" }, [open], {}, loose).decision).toBe("routed");
     expect(routeTell({ from: "kira", to: "GM", text: "teleport me" }, [gm], { admin: false }, loose)).toMatchObject({ reason: "not_allowed" });
     // with no ruleset given (a test of the routing alone), nothing is held by it

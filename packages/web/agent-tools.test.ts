@@ -7,7 +7,7 @@ import { agentToolsPlan, agentToolsView, narrowed, saveAgentTools, toolsHeldOff 
 import { serveHttp, type McpOptions } from "../core/mcp.ts";
 import { modesView } from "../core/modes.ts";
 import { rulesetPlan, rulesetView, saveRuleset } from "../core/ruleset-now.ts";
-import { AS_BEFORE } from "../core/ruleset.ts";
+import { CUSTOM_BASE } from "../core/ruleset.fixture.ts";
 import { sharedStore } from "../core/store.ts";
 import { BOOK } from "../../drivers/swg-source/roles.ts";
 import { openToolsRefusal } from "./again.ts";
@@ -24,9 +24,9 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-async function start(o: { password?: string; declaredPrivate?: boolean; actions?: boolean; ruleset?: "official" | "relaxed" | "developer" | "custom" } = {}) {
+async function start(o: { password?: string; declaredPrivate?: boolean; actions?: boolean; ruleset?: "official" | "personal" | "testing" | "custom" } = {}) {
   const ruleset = o.ruleset ?? "custom";
-  const settings = { approvalPolicy: {}, testCharacters: [], protectedCharacters: [], ruleset, ...(ruleset === "custom" ? { rules: AS_BEFORE } : {}) };
+  const settings = { approvalPolicy: {}, testCharacters: [], protectedCharacters: [], ruleset, ...(ruleset === "custom" ? { rules: CUSTOM_BASE } : {}) };
   const store = await sharedStore({}, settings);
   let at = 0;
   const now = () => `2026-12-18T10:0${at++}:00.000Z`;
@@ -166,12 +166,12 @@ describe("an agent's tools in the data API", () => {
   });
 
   it("under a profile other than Custom saves nothing, keeps the rows and reads none of them", async () => {
-    const { tools, store, get, off } = await start({ password: PASSWORD, ruleset: "relaxed" });
+    const { tools, store, get, off } = await start({ password: PASSWORD, ruleset: "testing" });
     const r = await tools("support", { off: ["grant"] });
-    expect([r.status, (await json(r)).error]).toEqual([400, "An agent's tools are chosen one by one under Custom only: Relaxed gives every agent its whole list. Choose Custom first."]);
+    expect([r.status, (await json(r)).error]).toEqual([400, "An agent's tools are chosen one by one under Custom only: Testing gives every agent its whole list. Choose Custom first."]);
     // rows from a time under Custom: kept, counted for the page, and not held
     await store.setSetting("agent.tools.off.support", '["grant"]', "operator", "2026-12-17T09:00:00.000Z");
-    expect(await get()).toMatchObject({ held: false, profile: "Relaxed", kept: 1 });
+    expect(await get()).toMatchObject({ held: false, profile: "Testing", kept: 1 });
     expect(await off("support")).toEqual([]);
   });
 
@@ -198,8 +198,8 @@ describe("an agent's tools in the data API", () => {
   });
 
   it("on an open deployment, a profile that would give tools back is refused; the configuration's is taken back with no password", async () => {
-    const { tools, post, off, get } = await start({ ruleset: "relaxed" });
-    // Custom with every switch as Relaxed has it loosens nothing: an open deployment saves it
+    const { tools, post, off, get } = await start({ ruleset: "testing" });
+    // Custom with every switch as Testing has it loosens nothing: an open deployment saves it
     expect((await post("/api/ruleset", { ruleset: "custom" })).status).toBe(200);
     expect((await tools("support", { off: ["grant"] })).status).toBe(200);
     const r = await post("/api/ruleset", { ruleset: "official" });
@@ -208,7 +208,7 @@ describe("an agent's tools in the data API", () => {
     expect(await off("support")).toEqual(["grant"]);
     // "Use the configuration" is what the person who runs the application set: never asked, as for the switches
     expect((await post("/api/ruleset", { ruleset: null })).status).toBe(200);
-    expect(await get()).toMatchObject({ held: false, profile: "Relaxed", kept: 1 });
+    expect(await get()).toMatchObject({ held: false, profile: "Testing", kept: 1 });
     expect(await off("support")).toEqual([]);
   });
 });

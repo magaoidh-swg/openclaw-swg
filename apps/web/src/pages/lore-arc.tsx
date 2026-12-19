@@ -629,8 +629,8 @@ function WarScoreFields({ at, label, w, set }: { at: string; label: (what: strin
   );
 }
 
-function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string; label: (what: string) => string; w: WorldSpec; pattern: boolean; set: (patch: Partial<WorldSpec>) => void; replace: (next: WorldSpec) => void; remove: () => void }) {
-  const { cast } = useArcLists();
+function WorldRow({ at, label, w, pattern, stories, set, replace, remove }: { at: string; label: (what: string) => string; w: WorldSpec; pattern: boolean; stories: readonly string[]; set: (patch: Partial<WorldSpec>) => void; replace: (next: WorldSpec) => void; remove: () => void }) {
+  const { cast, stories: lore } = useArcLists();
   /** The name shown over what is placed: words, not one of the game's names. */
   const shown = (placeholder: string) => (
     <Field path={`${at}.name`}>{(invalid) => <Input aria-label={label("name")} aria-invalid={invalid} className="w-44" placeholder={placeholder} value={w.name ?? ""} onChange={(e) => set({ name: e.target.value })} />}</Field>
@@ -756,6 +756,35 @@ function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string;
           {tick("attackable", "can be fought")}
           {tick("listens", "an agent speaks through it")}
           {tick("answers", "answers players by itself")}
+          {stories.length ? (
+            <Tick label={label("offers a story")} checked={w.offers !== undefined} onChange={(on) => replace(on ? { ...w, offers: { story: stories[0] ?? "", word: "" } } : { ...w, offers: undefined })}>
+              offers one of the phase&apos;s stories
+            </Tick>
+          ) : null}
+          {w.offers ? (
+            <div className="flex basis-full flex-wrap items-center gap-2">
+              <Words>to whoever says</Words>
+              <Field path={`${at}.offers.word`}>{(invalid) => <Input aria-label={label("offer word")} aria-invalid={invalid} className="w-36" placeholder="Bounty" value={w.offers?.word ?? ""} onChange={(e) => set({ offers: { story: w.offers?.story ?? "", word: e.target.value } })} />}</Field>
+              <Words>near it: the story</Words>
+              <Field path={`${at}.offers.story`}>
+                {(invalid) => (
+                  <Select value={w.offers?.story || NONE} onValueChange={(v) => set({ offers: { word: w.offers?.word ?? "", story: v === NONE ? "" : v } })}>
+                    <SelectTrigger className="w-64" aria-label={label("offer story")} aria-invalid={invalid}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>a story of the phase</SelectItem>
+                      {stories.map((id) => (
+                        <SelectItem key={id} value={id}>
+                          {lore.find((s) => s.id === id)?.title ?? id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+            </div>
+          ) : null}
           {w.answers ? (
             <Field path={`${at}.about`} className="basis-full">
               {(invalid) => <Textarea aria-label={label("about")} aria-invalid={invalid} rows={3} maxLength={ARC_LIMITS.worldAbout} placeholder={"A moisture farmer from Anchorhead.\nThe well went dry nine days ago.\nThe raiders took two vaporators."} value={w.about ?? ""} onChange={(e) => set({ about: e.target.value })} />}
@@ -790,7 +819,7 @@ function WorldRow({ at, label, w, pattern, set, replace, remove }: { at: string;
   );
 }
 
-function WorldEditor({ at, phase, world, pattern, onChange }: { at: string; phase: number; world: WorldSpec[]; pattern: boolean; onChange: (world: WorldSpec[]) => void }) {
+function WorldEditor({ at, phase, world, pattern, stories, onChange }: { at: string; phase: number; world: WorldSpec[]; pattern: boolean; stories: readonly string[]; onChange: (world: WorldSpec[]) => void }) {
   const put = (n: number, next: WorldSpec) => onChange(worldChanged(world, n, next));
   return (
     <div className="flex flex-col gap-2 text-sm">
@@ -803,6 +832,7 @@ function WorldEditor({ at, phase, world, pattern, onChange }: { at: string; phas
           label={(what) => `Phase ${phase + 1} world ${n + 1} ${what}`}
           w={w}
           pattern={pattern}
+          stories={stories}
           set={(patch) => put(n, worldPatched(w, patch))}
           replace={(next) => put(n, next)}
           remove={() => onChange(world.filter((_, x) => x !== n))}
@@ -998,7 +1028,7 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
               </div>
               <StoriesEditor at={at} phase={i} p={p} onChange={(patch) => change(i, patch)} />
               <RewardsEditor at={at} phase={i} rewards={p.rewards ?? []} table={table.data?.levels ?? []} held={caps.held} onChange={(rewards) => change(i, { rewards })} />
-              <WorldEditor at={at} phase={i} world={p.world ?? []} pattern={pattern} onChange={(world) => change(i, { world })} />
+              <WorldEditor at={at} phase={i} world={p.world ?? []} pattern={pattern} stories={p.stories ?? []} onChange={(world) => change(i, { world })} />
             </div>
           );
         })}

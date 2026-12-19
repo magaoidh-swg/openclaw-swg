@@ -63,7 +63,7 @@ const arc = (): Entry => ({
         world: [
           { kind: "npc", mobile: "tusken_raider", name: "a sand raider", planet: "tatooine", x: 60, z: -5100, count: 6, radius: 25, wander: true, attackable: true, level: 20, respawn: 120, mood: "angry", yaw: 90, onMap: { name: "The raiders' camp", category: "cantina" } },
           { kind: "npc", cast: "vess-tarkin-k3f9", planet: "tatooine", x: 40, z: -5300, listens: true },
-          { kind: "npc", mobile: "commoner", planet: "tatooine", x: 41, z: -5301, answers: true, about: "A moisture farmer." },
+          { kind: "npc", mobile: "commoner", planet: "tatooine", x: 41, z: -5301, answers: true, about: "A moisture farmer.", offers: { story: "the-lost-shipment", word: "Shipment" } },
           { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 62, z: -5102 },
           { kind: "lair", lair: "bantha_herd", level: 12, planet: "tatooine", x: 900, z: -4100 },
           { kind: "weather", planet: "tatooine", weather: "heavy" },

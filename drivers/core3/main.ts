@@ -17,7 +17,7 @@
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
 import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
-import { configuredNote } from "../../packages/core/ruleset.js";
+import { unknownRulesetNote, unknownSavedRulesetNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { readFileSync } from "node:fs";
 import { createAgents, externalAgents, offText } from "../../packages/core/agents.js";
@@ -114,9 +114,9 @@ async function main(): Promise<void> {
   if (env.SWG_MCP_DATABASE_URL?.trim()) config.databaseUrl = env.SWG_MCP_DATABASE_URL.trim();
   // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
   if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
-  // `relaxed` unlocked everything until 0.49 and names a stricter profile now (#426): said in the log, never refused
-  const renamed = configuredNote(config.ruleset);
-  if (renamed) console.error(`[swg-gamemaster] ${renamed}`);
+  // a value that names no profile is said in the log, and Official stands until a person chooses one (#511)
+  const unknown = unknownRulesetNote(config.ruleset);
+  if (unknown) console.error(`[swg-gamemaster] ${unknown}`);
   if (env.SWG_MCP_STATE_DIR) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   const settings = resolveSettings(config);
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
@@ -171,6 +171,8 @@ async function main(): Promise<void> {
   };
   const startupStore = await waitForStore(store);
   console.error(`[swg-gamemaster] store: ${startupStore.kind} (${startupStore.where})`);
+  const unknownSaved = unknownSavedRulesetNote(await startupStore.settings(), settings);
+  if (unknownSaved) console.error(`[swg-gamemaster] ${unknownSaved}`);
   // A call a person approved that was still running when the service stopped: it is not run again.
   const interrupted = await approvals.recover();
   if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);

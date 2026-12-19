@@ -2,7 +2,7 @@
 // how the switches are grouped. No imports of the application's, so it is tested as it is (packages/web/ruleset.test.ts).
 
 /** A profile's name: the four of packages/core/ruleset.ts. */
-export type Profile = "official" | "relaxed" | "developer" | "custom";
+export type Profile = "official" | "personal" | "testing" | "custom";
 
 /** One line of a list: a tick for what is allowed, a cross for what is refused. */
 export interface RuleLine {
@@ -23,14 +23,15 @@ export interface RulesView {
   by?: string;
   at?: string;
   configured?: Profile;
-  /** The name the profile was saved under before an update wrote it out as Custom, every switch as it was (#426): `relaxed`. */
-  renamedFrom?: string;
-  /** While the configuration is the source and names a profile whose meaning changed: what changed. */
-  configNote?: string;
   /** What this server's driver says about the ruleset on it. */
   notes?: string[];
-  /** `means`: who the profile is for, in one line. `lines`: what it allows and refuses. `holds`: what Developer still holds. */
-  rulesets: Array<{ id: Profile; label: string; means: string; lines?: RuleLine[]; holds?: string[] }>;
+  /** Whether the game's character builder fits the ruleset as it stands (#511). */
+  builderFits?: boolean;
+  /**
+   * `means`: the kind of server the profile is for, in one line; `builder`: whether the character builder fits it.
+   * `lines`: what it allows and refuses. `holds`: what Personal, the loosest, still holds.
+   */
+  rulesets: Array<{ id: Profile; label: string; means: string; builder?: string; lines?: RuleLine[]; holds?: string[] }>;
   /** The headings the switches stand under, in order. */
   groups?: Array<{ id: string; title: string }>;
   switches: Array<{
@@ -52,7 +53,7 @@ const label = (v: Pick<RulesView, "rulesets">, id: Profile) => v.rulesets.find((
 /** Whether this server holds gifts to the reward caps and the budgets, and the profile that says so. */
 export interface Caps {
   held: boolean;
-  /** The profile's name as the Rules page shows it ("Developer"); none when the ruleset could not be read. */
+  /** The profile's name as the Rules page shows it ("Personal"); none when the ruleset could not be read. */
   profile?: string;
 }
 
@@ -79,14 +80,11 @@ export function rulesSource(v: RulesView, when: (iso: string) => string): string
 }
 
 /**
- * The one line for a server an update wrote out as Custom because the profile it had chosen means something else now
- * (#426, store migration 43); undefined for every other server.
+ * Does the game's character builder fit this server's ruleset (#511)? Home warns about a builder that is on only where it
+ * does not: under Official, and under a Custom whose gift switches are strict. A ruleset that could not be read: it
+ * does not, and the warning stands.
  */
-export function upgradeNote(v: Pick<RulesView, "renamedFrom" | "ruleset">): string | undefined {
-  if (!v.renamedFrom || v.ruleset !== "custom") return undefined;
-  const was = `${v.renamedFrom[0]?.toUpperCase()}${v.renamedFrom.slice(1)}`;
-  return `This server had the old ${was}. Its switches are unchanged and shown as Custom. Choose Developer for no caps, or ${was} for the new milder set.`;
-}
+export const builderFitsRules = (v: Pick<RulesView, "builderFits"> | undefined): boolean => v?.builderFits === true;
 
 /** What a looser rule asks for on this web application, in one line. */
 export function looserLine(v: Pick<RulesView, "open" | "access">): string {
@@ -129,7 +127,7 @@ export function choiceButton(v: Pick<RulesView, "actions" | "ruleset" | "from">,
   return v.from === "unset" ? `Keep ${r.label}` : undefined;
 }
 
-/** Would this value loosen the switch: further toward Developer's than the one it has? */
+/** Would this value loosen the switch: further toward its last value than the one it has? */
 export function loosens(s: Pick<RulesView["switches"][number], "values" | "value">, value: string): boolean {
   const at = (x: string) => s.values.findIndex((v) => v.value === x);
   return at(value) > at(s.value);

@@ -14,6 +14,7 @@
 import { asService, callerNow, needsPerson } from "../../packages/core/approvals.js";
 import { phasesOf } from "../../packages/core/arc.js";
 import { categoryLabel } from "../../packages/core/places.js";
+import type { OfferBound } from "../../packages/core/offers.js";
 import type { Store } from "../../packages/core/store.js";
 import {
   ASK_ACTIONS,
@@ -82,8 +83,8 @@ export interface Question {
   expires: string;
   /** Who asked: a role and a client, and the agent when its token named one. */
   by: string;
-  /** What it is for: an agent's own question, or the "is it fixed?" of a ticket. */
-  purpose: "agent" | `ticket:${number}` | `report:${number}`;
+  /** What it is for: an agent's own question, the "is it fixed?" of a ticket, a report's "what happened?", or a story a character offered (#500). */
+  purpose: "agent" | `ticket:${number}` | `report:${number}` | `offer:${string}`;
   /** The turn of this application's runner it was asked in: its answer starts a turn in that lane (issue #211). */
   turn?: number;
   state: "open" | "answered" | "closed" | "no_answer";
@@ -93,6 +94,8 @@ export interface Question {
   /** The choice's line, or what the player typed. */
   said?: string;
   ended?: string;
+  /** A story a character offered (#500): its binding and where its start stands, kept before its window is sent (packages/core/offers.ts). */
+  offer?: OfferBound;
 }
 
 /** What the service last set as the login message. */
@@ -117,8 +120,24 @@ export interface LoginView {
 }
 
 const ASK_KEY = (id: string) => `ask:${id}`;
+/** The questions asked lately, newest last, for `ask action=list`: history only, at most ASK_INDEX_MAX. */
 const ASK_INDEX = "asks:index";
 const ASK_INDEX_MAX = 60;
+/**
+ * Every question whose handling is not over (#500): open, or an offer whose Yes is still being started. One entry per
+ * question, with its player and its end, so that whether a player has a window up is one read, and the sweep finds
+ * every one, however many are open (the history above keeps 60). Never cut to a length.
+ */
+const ASK_OPEN = "asks:open";
+interface OpenEntry {
+  id: string;
+  player: string;
+  expires: string;
+}
+/** How many times a list is written again when another writer changed it in between. */
+const SWAP_TRIES = 16;
+/** An answer to an offer's window timed this much before the question was asked still counts: the game's clock and this service's may differ a little. */
+const ANSWER_EARLY_MS = 5_000;
 const LOGIN_KEPT = "login:kept";
 const LOGIN_ARC = "login:arc";
 export const ASK_WAIT_DEFAULT_S = 20;
@@ -229,14 +248,59 @@ export function createVerbs(d: VerbDeps) {
     }
   };
   const saveQuestion = async (q: Question): Promise<void> => (await d.store()).kvSet(ASK_KEY(q.id), JSON.stringify(q));
-  const index = async (): Promise<string[]> => {
+  const listOf = <T>(raw: string | undefined): T[] => {
     try {
-      const list = JSON.parse((await (await d.store()).kvGet(ASK_INDEX)) ?? "[]") as unknown;
-      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+      const list = JSON.parse(raw ?? "[]") as unknown;
+      return Array.isArray(list) ? (list as T[]) : [];
     } catch {
       return [];
     }
   };
+  const index = async (): Promise<string[]> => listOf<unknown>(await (await d.store()).kvGet(ASK_INDEX)).filter((x): x is string => typeof x === "string");
+  const openEntries = async (): Promise<OpenEntry[]> =>
+    listOf<OpenEntry>(await (await d.store()).kvGet(ASK_OPEN)).filter((e) => typeof e?.id === "string" && typeof e.player === "string" && typeof e.expires === "string");
+
+  /**
+   * Change a list kept in the store in one step that fails when another writer changed it since it was read, and read
+   * it again then (#500): two questions opened or ended at once both stay in it, or both go.
+   */
+  async function updateList<T>(key: string, change: (list: T[]) => T[]): Promise<void> {
+    const store = await d.store();
+    for (let i = 0; i < SWAP_TRIES; i++) {
+      const raw = await store.kvGet(key);
+      const next = JSON.stringify(change(listOf<T>(raw)));
+      // the first write there ever is of a list: there is nothing to swap from
+      if (raw === undefined) return store.kvSet(key, next);
+      if (next === raw || (await store.kvSwap(key, raw, next))) return;
+    }
+    throw new Error(`the list ${key} kept changing while it was written`);
+  }
+  const forgetOpen = (id: string) => updateList<OpenEntry>(ASK_OPEN, (list) => list.filter((e) => e.id !== id));
+
+  /**
+   * Move a question in one store step that fails when the question changed since it was read (#500): of two answers, or
+   * an answer and the sweep, that read the same open question, one moves it. `move` sees the question as it is now and
+   * may refuse (undefined). Answers the question as written; undefined when it did not move.
+   */
+  async function moveQuestion(id: string, move: (q: Question) => Question | undefined): Promise<Question | undefined> {
+    const store = await d.store();
+    for (let i = 0; i < SWAP_TRIES; i++) {
+      const raw = await store.kvGet(ASK_KEY(id));
+      if (!raw) return undefined;
+      let q: Question;
+      try {
+        q = JSON.parse(raw) as Question;
+      } catch {
+        return undefined;
+      }
+      const next = move(q);
+      if (!next) return undefined;
+      if (await store.kvSwap(ASK_KEY(id), raw, JSON.stringify(next))) return next;
+    }
+    return undefined;
+  }
+  /** An offer whose Yes is recorded and whose start is not over: it is resumed, by its question's id, after a restart. */
+  const pending = (q: Question | undefined): boolean => q?.offer?.stage === "accepted" || q?.offer?.stage === "starting";
 
   /** Send the window to the game and wait for the game's word that it is open. Throws when it is not. */
   async function sendAsk(player: string, id: string, kind: AskKind | "ok", title: string, text: string, choices: readonly string[] | undefined, signal?: AbortSignal): Promise<void> {
@@ -263,8 +327,8 @@ export function createVerbs(d: VerbDeps) {
     });
   }
 
-  /** Open a question and remember it, so that its answer, or no answer, is recorded. */
-  async function openQuestion(o: { player: string; kind: AskKind; title: string; text: string; choices?: string[]; minutes: number; purpose: Question["purpose"]; prefix: string; turn?: number }, signal?: AbortSignal): Promise<Question> {
+  /** Open a question and remember it, so that its answer, or no answer, is recorded. An offer's binding is kept with it before its window is sent (#500). */
+  async function openQuestion(o: { player: string; kind: AskKind; title: string; text: string; choices?: string[]; minutes: number; purpose: Question["purpose"]; prefix: string; turn?: number; offer?: OfferBound }, signal?: AbortSignal): Promise<Question> {
     await need("ask", signal);
     const c = callerNow();
     const asked = d.iso();
@@ -281,25 +345,39 @@ export function createVerbs(d: VerbDeps) {
       purpose: o.purpose,
       ...((o.turn ?? c?.turn) !== undefined ? { turn: o.turn ?? c?.turn } : {}),
       state: "open",
+      ...(o.offer ? { offer: o.offer } : {}),
     };
     if (!ASK_ID.test(q.id)) throw new Refusal("the question's id could not be made");
-    // Remembered before it is sent: its answer cannot arrive before the record does.
-    const store = await d.store();
+    // Remembered before it is sent: its answer cannot arrive before the record does, and a stop between the two leaves
+    // a record the sweep ends, never a window the service does not know.
     await saveQuestion(q);
-    await store.kvSet(ASK_INDEX, JSON.stringify([...(await index()), q.id].slice(-ASK_INDEX_MAX)));
+    await updateList<OpenEntry>(ASK_OPEN, (list) => [...list.filter((e) => e.id !== q.id), { id: q.id, player: q.player.toLowerCase(), expires: q.expires }]);
+    await updateList<string>(ASK_INDEX, (list) => [...list.filter((id) => typeof id === "string"), q.id].slice(-ASK_INDEX_MAX));
     try {
       await sendAsk(q.player, q.id, q.kind, q.title, q.text, q.choices, signal);
     } catch (e) {
-      await saveQuestion({ ...q, state: "no_answer", ended: d.iso(), said: `never asked: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
-      await store.kvSet(ASK_INDEX, JSON.stringify((await index()).filter((id) => id !== q.id)));
+      await moveQuestion(q.id, (was) => ({ ...was, state: "no_answer", ended: d.iso(), said: `never asked: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) }));
+      await forgetOpen(q.id);
+      await updateList<string>(ASK_INDEX, (list) => list.filter((id) => id !== q.id));
       throw e;
     }
     d.record({ t: asked, id: q.id, tool: "ask", player: q.player, detail: `asked ${q.player} (${q.kind}): ${q.text.length > 120 ? `${q.text.slice(0, 120)}…` : q.text}`, ok: true, undoable: false });
     return q;
   }
 
+  /** Who is told that a story's offer ended (offers.ts): its Yes starts the story, anything else rests the player. */
+  let offerEnded: ((q: Question) => Promise<void>) | undefined;
+
   /** A question has ended: tell whoever it was for. Never throws. */
   async function ended(q: Question): Promise<void> {
+    if (q.purpose.startsWith("offer:")) {
+      try {
+        await offerEnded?.(q);
+      } catch (e) {
+        console.error(`[swg-gamemaster] the end of offer ${q.id} was not handled: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return;
+    }
     // a reporter's "what happened?": their words go into the report's ticket
     const report = /^report:(\d+)$/.exec(q.purpose)?.[1];
     if (report) {
@@ -319,32 +397,61 @@ export function createVerbs(d: VerbDeps) {
     }
   }
 
+  /** Tell whoever the question was for, then take it off the open list, unless it is an offer whose start is not over (it is resumed). */
+  async function close(q: Question): Promise<void> {
+    await ended(q);
+    if (!pending(await loadQuestion(q.id))) await forgetOpen(q.id);
+  }
+
+  /** Is this answer to an offer's window the speaker's own (#500): the object id of the character who said the word, the yes/no window, and a time within the question's life. */
+  function offerAnswer(q: Question, ev: AgentEvent): boolean {
+    const at = Date.parse(ev.ts);
+    return !!q.offer && ev.oid === q.offer.speaker && ev.kind === "yesno" && Number.isFinite(at) && at >= Date.parse(q.asked) - ANSWER_EARLY_MS && at <= Date.parse(q.expires);
+  }
+
   /** The game reported an answer: record it with its question. A story's choice is not kept here (storyrun.ts reads the same event). Never throws. */
   async function answered(ev: AgentEvent): Promise<void> {
     try {
       if (!ev.id || !ASK_ID.test(ev.id)) return;
       const q = await loadQuestion(ev.id);
       if (!q || q.state !== "open") return;
+      // an answer is the player's the window was opened for: one that names nobody, or another character, is not recorded
+      if (!ev.player || ev.player.trim().toLowerCase() !== q.player.toLowerCase()) return;
+      // an offer's: from the character who said the word, to its yes/no window, in its time (#500)
+      if (q.offer && !offerAnswer(q, ev)) return;
       const answer = ev.answer ?? "closed";
-      const done: Question =
-        answer === "closed"
-          ? { ...q, state: "closed", ended: d.iso() }
-          : { ...q, state: "answered", answer, ...(ev.index !== undefined ? { index: ev.index } : {}), ...(ev.text !== undefined ? { said: ev.text.slice(0, 200) } : {}), ended: d.iso() };
-      await saveQuestion(done);
-      await ended(done);
+      const at = d.iso();
+      // one store step that only one answer wins: a second answer, or the sweep, read the same open question and moves nothing
+      const done = await moveQuestion(q.id, (was) =>
+        was.state !== "open"
+          ? undefined
+          : answer === "closed"
+            ? { ...was, state: "closed", ended: at }
+            : {
+                ...was,
+                state: "answered",
+                answer,
+                ...(ev.index !== undefined ? { index: ev.index } : {}),
+                ...(ev.text !== undefined ? { said: ev.text.slice(0, 200) } : {}),
+                ended: at,
+                // an offer's Yes is recorded as accepted in the same step: a stop after it resumes the start
+                ...(was.offer && answer === "yes" ? { offer: { ...was.offer, stage: "accepted" as const, accepted: at } } : {}),
+              },
+      );
+      if (done) await close(done);
     } catch (e) {
       console.error(`[swg-gamemaster] an answer was not recorded: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  /** Whether a question of this server is open for the player now (its window up, its time not over). Never throws. */
+  /** Whether a question of this server is open for the player now (its window up, its time not over): one read of the open list. Never throws. */
   async function askOpenFor(player: string): Promise<boolean> {
     try {
       const who = player.toLowerCase();
       const now = Date.parse(d.iso());
-      for (const id of await index()) {
-        const q = await loadQuestion(id);
-        if (q?.state === "open" && q.player.toLowerCase() === who && Date.parse(q.expires) > now) return true;
+      for (const e of await openEntries()) {
+        if (e.player !== who || Date.parse(e.expires) <= now) continue;
+        if ((await loadQuestion(e.id))?.state === "open") return true;
       }
     } catch {
       // the store could not be read: nothing is known to be open
@@ -352,21 +459,37 @@ export function createVerbs(d: VerbDeps) {
     return false;
   }
 
+  /** The player's questions that are open now (#500: a walk away from a character is kept against its open offer). */
+  async function openFor(player: string): Promise<Question[]> {
+    const who = player.toLowerCase();
+    const out: Question[] = [];
+    for (const e of await openEntries()) {
+      if (e.player !== who) continue;
+      const q = await loadQuestion(e.id);
+      if (q?.state === "open") out.push(q);
+    }
+    return out;
+  }
+
   /**
-   * Record "no answer" for every question whose time is over: the game sends nothing when a player
-   * logs out with the window open. Called by the clock and whenever an answer is read. Never throws.
+   * Record "no answer" for every question whose time is over: the game sends nothing when a player logs out with the
+   * window open. An offer whose Yes was recorded and whose start a stop cut short is resumed (#500). Called by the clock
+   * and whenever an answer is read. Never throws.
    */
   async function sweepAsks(): Promise<number> {
     let over = 0;
     try {
       const now = Date.parse(d.iso());
-      for (const id of await index()) {
-        const q = await loadQuestion(id);
-        if (!q || q.state !== "open" || Date.parse(q.expires) > now) continue;
-        const done: Question = { ...q, state: "no_answer", ended: d.iso() };
-        await saveQuestion(done);
-        await ended(done);
-        over += 1;
+      for (const e of await openEntries()) {
+        const q = await loadQuestion(e.id);
+        if (q?.state === "open") {
+          if (Date.parse(q.expires) > now) continue;
+          const done = await moveQuestion(q.id, (was) => (was.state === "open" ? { ...was, state: "no_answer", ended: d.iso() } : undefined));
+          if (!done) continue;
+          await close(done);
+          over += 1;
+        } else if (pending(q)) await close(q as Question);
+        else await forgetOpen(e.id);
       }
     } catch (e) {
       console.error(`[swg-gamemaster] questions could not be looked at: ${e instanceof Error ? e.message : String(e)}`);
@@ -412,6 +535,34 @@ export function createVerbs(d: VerbDeps) {
       `Read the answer with ask action=answer id=${q.id} (it waits). When the player closes the window that is the answer "closed"; with no answer in ${minutes} minute(s), "no answer" is recorded: the game says nothing when a player logs out.`,
       "journalled (not undoable)",
     ].join("\n");
+  }
+
+  /** A story a character offers (#500): the yes/no window, opened as the service's own question with the purpose that names the offer. */
+  function openOffer(o: { player: string; title: string; text: string; minutes: number; purpose: `offer:${string}`; prefix: string; offer: OfferBound }, signal?: AbortSignal): Promise<Question> {
+    return asService(() => openQuestion({ ...o, kind: "yesno" }, signal));
+  }
+
+  /**
+   * Move an offer's question from one of `from` to the binding `to` adds, in one store step that only one caller wins
+   * (#500): undefined when it stood elsewhere, or another caller moved it first.
+   */
+  function moveOffer(id: string, from: readonly OfferBound["stage"][], to: Partial<OfferBound>): Promise<Question | undefined> {
+    return moveQuestion(id, (q) => (q.offer && from.includes(q.offer.stage) ? { ...q, offer: { ...q.offer, ...to } } : undefined));
+  }
+
+  /**
+   * A message with an OK button and nothing to answer (bridge 8), such as why a story a player said Yes to could not
+   * start. Nothing is kept: its answer event names no question of this server. Not sent to a game that cannot show one.
+   */
+  async function notice(player: string, title: string, text: string, signal?: AbortSignal): Promise<boolean> {
+    const info = await bridgeInfo(signal).catch(() => undefined);
+    if (!info || !hasVerb(info, "ask") || !asksOk(info)) return false;
+    try {
+      await sendAsk(player, `qn-${d.newId()}`.slice(0, 40), "ok", title, text, undefined, signal);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // A ticket's "is it fixed?": a yes/no window when the game's bridge can ask, and undefined (the desk sends a tell) when it cannot.
@@ -694,6 +845,12 @@ export function createVerbs(d: VerbDeps) {
     ask,
     sendAsk,
     askOpenFor,
+    openFor,
+    openOffer,
+    moveOffer,
+    notice,
+    /** Set who is told that an offer's question ended (offers.ts). */
+    onOfferEnded: (fn: (q: Question) => Promise<void>) => void (offerEnded = fn),
     answered,
     sweepAsks,
     question: loadQuestion,

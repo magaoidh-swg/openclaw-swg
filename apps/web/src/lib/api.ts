@@ -1404,6 +1404,9 @@ export const api = {
   setLogin: (text: string) => post<LoginView>("/api/news/login", { text }),
   clearLogin: () => post<LoginView>("/api/news/login", { clear: true }),
   setLoginArc: (on: boolean) => post<LoginView>("/api/news/login/arc", { on }),
+  /** The switch "Characters that offer stories" (#500): whether a phase's character offers its story to whoever says its word. */
+  offers: () => request<{ on: boolean }>("/api/offers"),
+  setOffers: (on: boolean) => post<{ on: boolean }>("/api/offers", { on }),
   /** Which zones are up, and what waits for each. `fresh` asks the game again. */
   zones: (fresh = false) => request<Zones>(`/api/zones${fresh ? "?fresh=1" : ""}`),
   /** The switch "do not use": false makes the service treat the zone as absent. */
@@ -1412,7 +1415,7 @@ export const api = {
   tools: () => request<{ driver?: string; features?: string[]; actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
-  /** The server's ruleset: its profile (Official, Relaxed, Developer or Custom), and every switch with its words. */
+  /** The server's ruleset: its profile (Official, Personal, Testing or Custom), and every switch with its words. */
   ruleset: () => request<RulesView>("/api/ruleset"),
   /** Change the ruleset, or under Custom some switches. ruleset null: back to the configuration's. A change that loosens it carries the password. */
   saveRuleset: (change: { ruleset?: string | null; switches?: Record<string, string>; password?: string }) => post<RulesView>("/api/ruleset", change),
