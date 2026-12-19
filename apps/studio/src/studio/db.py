@@ -107,7 +107,7 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
 # conversation. It is read only to tell the conversations those boxes left behind.
 FORM_PART: dict[str, JsonValue] = {"type": "form"}
 # A conversation in which every ask carries that part: a box's working memory from before the panel, not one a
-# person opened. It is not listed on the Studio page and is forgotten a day after its last ask. A conversation with
+# person opened. It is not listed in the Writers' room and is forgotten a day after its last ask. A conversation with
 # one message stored without the part is a person's, whatever else is in it.
 ONLY_FORM_ASKS: LiteralString = (
     "(exists (select 1 from studio.message m where m.conversation = c.id and m.role = 'user')"
@@ -322,7 +322,7 @@ class Database:
         return conversation
 
     async def list_conversations(self, limit: int = 100) -> list[Conversation]:
-        """The conversations of the Studio page, newest first: never one a form's box kept to itself (#480)."""
+        """The conversations of the Writers' room, newest first: never one a form's box kept to itself (#480)."""
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(

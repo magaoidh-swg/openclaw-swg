@@ -1,4 +1,4 @@
-// The Studio chat's choice of model, without React: which providers it offers, what a new conversation
+// The Writers' room chat's choice of model, without React: which providers it offers, what a new conversation
 // starts with, and what is kept when the provider changes. No imports, so it is tested as it is
 // (packages/web/chat-choice.test.ts). The Studio checks the same again (studio.models.picked).
 

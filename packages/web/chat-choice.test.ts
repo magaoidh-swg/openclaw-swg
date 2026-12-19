@@ -1,4 +1,4 @@
-// The Studio chat's choice of model (apps/web/src/lib/chat-choice.ts): which providers it offers,
+// The Writers' room chat's choice of model (apps/web/src/lib/chat-choice.ts): which providers it offers,
 // what a conversation opens with, and what is kept when the provider or the job changes.
 import { describe, expect, it } from "vitest";
 import { defaultFor, fit, missing, starting, switchJob, switchProvider, usable, type ProviderLike } from "../../apps/web/src/lib/chat-choice.ts";
@@ -28,7 +28,7 @@ const JOBS = [
   { job: "arc", provider: "anthropic", model: "claude-opus-5-5", effort: "default" },
 ];
 
-describe("the Studio chat's choice of model", () => {
+describe("the Writers' room chat's choice of model", () => {
   it("offers only the providers that are set up", () => {
     expect(PROVIDERS.filter(usable).map((p) => p.id)).toEqual(["anthropic", "ollama"]);
     expect(missing({ job: "chat", provider: "openai", model: "gpt-5", effort: "default", thinking: "default" }, PROVIDERS)).toContain("Settings page");

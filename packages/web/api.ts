@@ -321,7 +321,7 @@ export interface WebOptions {
   driver?: string;
   /**
    * The configuration's one line `setting` (#482, D1): told by `lore` and `situation` only while the lore has no
-   * approved setting for everywhere. The Lore page shows it as "from the configuration". Unset: the configuration has none.
+   * approved setting for everywhere. The Server lore page shows it as "from the configuration". Unset: the configuration has none.
    */
   setting?: string;
   /** Every tool of the server, for the pages that explain them. What this server has is read from their names (features.ts). */
@@ -581,7 +581,7 @@ async function promptsView(store: Store, slot: string) {
  * arm at once, and the arcs the year can archive. Patterns are never started, so they are not on it.
  */
 /**
- * Whether a server event in the lore is in force now, in a few words for the Lore page: "in force until 2027-01-06",
+ * Whether a server event in the lore is in force now, in a few words for the Server lore page: "in force until 2027-01-06",
  * "begins 2026-12-20", "out of its time: comes back 2027-12-20". From the function every reader of an entry's time
  * asks (packages/core/when.ts). A draft, an ended and an archived event say it with their state.
  */
@@ -1174,7 +1174,7 @@ export function createWeb(o: WebOptions): WebHandler {
           ran = { ...(t.prompt ? { promptVersion: t.prompt } : {}), ...(t.lessons?.length ? { lessons: t.lessons.join(", ") } : {}) };
         } else {
           context = studioContext(body.asked, body.answered);
-          if (!context) return json(res, 400, { error: "asked and answered: the message and the Studio's reply it is about" });
+          if (!context) return json(res, 400, { error: "asked and answered: the message and the Writer's reply it is about" });
           mode = "author";
         }
         const saved = await store.saveFeedback({ kind: f.kind, subject: f.subject, verdict: f.verdict, text: f.text, context, by: "operator", ...(mode ? { mode } : {}), ...(name ? { name } : {}), ...ran }, at);

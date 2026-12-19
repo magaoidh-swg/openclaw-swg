@@ -19,7 +19,7 @@ import { ReviewPart } from "./review-part";
 
 /** What feedback can be given on, on this server: a ticket, a story and the Studio only where they exist. */
 const feedbackOn = (there: (f: Feature) => boolean): string =>
-  [there("tickets") ? "a ticket" : "", there("stories") ? "a story" : "", "a call an agent made", there("studio") ? "a reply of the Studio" : "", "an answer an agent gave in game"].filter(Boolean).join(", ");
+  [there("tickets") ? "a ticket" : "", there("stories") ? "a story" : "", "a call an agent made", there("studio") ? "a reply of the Writer" : "", "an answer an agent gave in game"].filter(Boolean).join(", ");
 
 const STATES = [
   ["open", "Open"],
@@ -75,7 +75,7 @@ export function FeedbackPage() {
             ]}
             sorts={[{ id: "when", label: "Newest first", reverse: "Oldest first", value: (f) => f.updated, first: "desc" }]}
             sort={{ by: "when", dir: "desc" }}
-            empty={state === "open" ? "No open feedback. Say what you think of a ticket, a story, a call or a Studio reply on its own page." : "Nothing here."}
+            empty={state === "open" ? "No open feedback. Say what you think of a ticket, a story, a call or a reply of the Writer on its own page." : "Nothing here."}
             note={all.length >= FEEDBACK_READ ? `The newest ${FEEDBACK_READ}` : undefined}
             before={
               <Select value={state} onValueChange={pick}>

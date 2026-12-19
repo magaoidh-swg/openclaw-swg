@@ -245,7 +245,7 @@ export function groundOf(zone: string | undefined, ground: readonly string[]): s
   return space && ground.includes(space) ? space : undefined;
 }
 
-/** A filter of the Lore page and the data API: every entry, those for everywhere only, or those that apply on a planet. */
+/** A filter of the Server lore page and the data API: every entry, those for everywhere only, or those that apply on a planet. */
 export type ScopeFilter = "all" | "everywhere" | string;
 
 export function matchesScope(c: Placed, filter: ScopeFilter | undefined): boolean {
@@ -254,7 +254,7 @@ export function matchesScope(c: Placed, filter: ScopeFilter | undefined): boolea
   return inScope(c, filter);
 }
 
-/** The Lore page's and the data API's filter by side: every entry, those for every side only, or those a side is told (its own and every side's). */
+/** The Server lore page's and the data API's filter by side: every entry, those for every side only, or those a side is told (its own and every side's). */
 export type SideFilter = "all" | "everyone" | Side;
 
 export function matchesSide(c: Placed, filter: SideFilter | undefined): boolean {

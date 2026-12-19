@@ -349,5 +349,5 @@ export function problemWords(error: unknown): string {
   } catch {
     // not JSON: said below
   }
-  return `The Studio did not take the request (${answered[1]}). Try again; if it stays, look at the Studio page.`;
+  return `The Studio service did not take the request (${answered[1]}). Try again; if it stays, look at the Writers' room.`;
 }

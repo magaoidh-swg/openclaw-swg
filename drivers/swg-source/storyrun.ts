@@ -1081,7 +1081,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const store = await d.store();
     const content = await store.getContent(contentId);
     if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
-    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
+    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Server lore page before it can be started`);
     const plan = JSON.parse(content.data) as Plan;
     const player = playerArg(wanted ?? plan.for, "player (the character to start the story for)");
     if (!queued) d.guardStart(player);

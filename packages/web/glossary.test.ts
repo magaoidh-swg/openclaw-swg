@@ -45,7 +45,7 @@ describe("the Glossary", () => {
       const f = need.get(w);
       return (f === undefined || has.includes(f)) && !tester.includes(`"${w}"`);
     });
-    for (const gone of ["Tester key", "Lore", "Kind", "Where it applies", "Draft, approved, active, ended, archived", "Phase", "Count", "Step", "Choice, option, branch", "Question in a window"]) {
+    for (const gone of ["Tester key", "Server lore", "Story content", "Writers' room", "Kind", "Where it applies", "Draft, approved, active, ended, archived", "Phase", "Count", "Step", "Choice, option, branch", "Question in a window"]) {
       expect(words, gone).toContain(gone);
       expect(shown, gone).not.toContain(gone);
     }

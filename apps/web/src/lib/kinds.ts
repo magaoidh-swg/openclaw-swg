@@ -1,5 +1,5 @@
 // The kinds of lore entry, each said in the same four parts: what it is, who it reaches, which of the game's
-// systems carries it, and what a player sees (#430). The Lore form, the Lore list and the Glossary read this one
+// systems carries it, and what a player sees (#430). The Server lore form, the Server lore list and the Glossary read this one
 // text. No React and no import, so it is tested as it is (packages/web/kinds.test.ts).
 //
 // Every sentence here is held to the service's code. Where each comes from:
@@ -140,7 +140,7 @@ export const KIND_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Content
 ];
 
 /**
- * An arc pattern (#482, D4): stored as an arc, shown as its own card beside the form and in the Lore list. The one
+ * An arc pattern (#482, D4): stored as an arc, shown as its own card beside the form and in the Server lore list. The one
  * template that earns its structure, because a rule fills it.
  */
 export const ARC_PATTERN: Omit<KindWords, "example"> = {
@@ -148,7 +148,7 @@ export const ARC_PATTERN: Omit<KindWords, "example"> = {
   what: "An arc with slots for a resource type's name, its planet and its richest point. It is never started itself.",
   reaches: "Nobody until a person approves a draft written from it; then what the arc reaches.",
   carriedBy: "The resource report: for each new resource type that fits, this application writes the arc as a draft with the slots filled in.",
-  sees: "Nothing by itself. Each draft it writes waits for a person on the Lore page, and then runs as any arc does.",
+  sees: "Nothing by itself. Each draft it writes waits for a person on the Server lore page, and then runs as any arc does.",
 };
 
 /** Whether an arc's data (as the form or the store holds it) makes it a pattern. */

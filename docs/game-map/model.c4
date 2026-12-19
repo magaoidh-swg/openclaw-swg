@@ -650,7 +650,7 @@ model {
       #ours
       description 'Where people watch, write and approve. gm/apps/web/src/pages/'
 
-      p_lore = webPage 'Lore' {
+      p_lore = webPage 'Server lore' {
         #ours
         description 'Write and approve setting, themes, events, cast, places, stories, templates, arcs. lore.tsx'
       }
@@ -666,9 +666,9 @@ model {
         #ours
         description 'Risky calls wait here for a person. approvals.tsx'
       }
-      p_studio = webPage 'Studio' {
+      p_studio = webPage "Writers' room" {
         #ours
-        description 'Chat with the authoring agent. studio.tsx'
+        description 'Chat with the Writer, the authoring agent. studio.tsx'
       }
       p_watch = webPage 'Turns, players, world, audit' {
         #ours
@@ -921,7 +921,7 @@ model {
   }
 
   // the lore: who writes it, and what refers to what
-  owner -> domain.lore 'writes, approves, archives (the Lore page)'
+  owner -> domain.lore 'writes, approves, archives (the Server lore page)'
   gm.studio.author -> domain.lore 'writes drafts (tool draft)'
   gm.web.p_lore -> domain.lore 'POST /api/content, /api/content/<id>/state'
   domain.lore.arc -> domain.lore.event 'schedule.during: runs while the event is in force'

@@ -123,7 +123,7 @@ describe("the fields the service writes itself", () => {
     expect(JSON.parse(spot.data)).toMatchObject({ planet: "tatooine", x: 60, z: -5100, seen: { at: "2026-12-18T10:00:00.000Z", from: "arc:the-raids:1:0" } });
     const saved = checkContent({ ...spot }, "a-good-spot");
     expect(JSON.parse(saved.data)).toHaveProperty("seen");
-    // the Lore page sends the entry's data back whole when its title is changed
+    // the Server lore page sends the entry's data back whole when its title is changed
     expect(() => checkContent({ ...spot, title: "The ridge above the well", data: JSON.parse(saved.data) }, "a-good-spot")).not.toThrow();
     // and it is a place's field only
     expect(refusal(() => save("cast", { seen: { at: "2026-12-18T10:00:00.000Z" } }))).toContain("data.seen is not a field of a cast entry");

@@ -15,8 +15,8 @@ export const lessonFindText = (l: { n: number; text: string; by: string; scope: 
 
 /** The scopes that are not one name's, in the order the page shows them, with their words. */
 export const SCOPES: ReadonlyArray<readonly [string, string]> = [
-  ["all", "Every job of the Studio"],
-  ["job:chat", "Studio chat"],
+  ["all", "Every job"],
+  ["job:chat", "Writers' room chat"],
   ["job:story", "Writing a story"],
   ["job:arc", "Writing an arc"],
   ["job:review", "Reviewing feedback"],
@@ -45,7 +45,7 @@ export function scopeWords(scope: string): string {
   return scope;
 }
 
-/** "3 of 10 active: the next run of every job of the Studio gets them, oldest first." */
+/** "3 of 10 active: the next run of every job gets them, oldest first." */
 export function scopeLine(scope: string, active: number, shown?: string): string {
   const them = active === 1 ? "it" : "them";
   if (scope === "names") return `${active} of ${LESSON_LIMITS.all} active: the next turn of every name in game gets ${them}, oldest first.`;
@@ -53,6 +53,6 @@ export function scopeLine(scope: string, active: number, shown?: string): string
   if (name)
     return `${active} of ${LESSON_LIMITS.scope} active, with those for one of its tools: the next turn of ${shown ?? name} gets ${them}, after those for every name; a lesson for one tool is given with that tool.`;
   const max = scope === "all" ? LESSON_LIMITS.all : LESSON_LIMITS.scope;
-  const who = scope === "all" ? "every job of the Studio" : shown ? `"${shown}"` : `the ${scope.replace(/^job:/, "")} job`;
+  const who = scope === "all" ? "every job" : shown ? `"${shown}"` : `the ${scope.replace(/^job:/, "")} job`;
   return `${active} of ${max} active: the next run of ${who} gets ${them}${scope === "all" ? "" : ", after those for every job"}, oldest first.`;
 }

@@ -74,7 +74,7 @@ export function ArcsPage() {
             sort={{ by: "changed", dir: "desc" }}
             text={(a) => `${a.arc.title} ${a.arc.summary} ${a.arc.id} ${a.phases.map((p) => p.title).join(" ")}`}
             find="Title or what it is about, e.g. harvest"
-            empty="No arcs yet. Write one, or ask the Writer in the Studio for one, then approve it on the Lore page."
+            empty="No arcs yet. Write one, or ask the Writer in the Writers' room for one, then approve it on the Server lore page."
           >
             {(page) => (
               <div className="grid gap-3 md:grid-cols-2">
@@ -378,7 +378,7 @@ export function ArcPage() {
                   <CardHeader>
                     <CardTitle className="text-base">A pattern</CardTitle>
                     <CardDescription>
-                      It is never started itself: {a.pattern}, with its slots filled in from the resource report, and each draft waits for you in the Lore. Its log below says what it drafted, and what waits.
+                      It is never started itself: {a.pattern}, with its slots filled in from the resource report, and each draft waits for you in the Server lore. Its log below says what it drafted, and what waits.
                     </CardDescription>
                   </CardHeader>
                 </Card>

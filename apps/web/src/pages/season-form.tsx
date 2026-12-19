@@ -1,6 +1,6 @@
 // "Write a season" in the Studio (issue #191, slice 7): a theme, the months and how many arcs. The
 // arc job drafts them, linked one after the other; a person approves and arms them afterwards. The form is a
-// dialog the Studio page opens from its starter and from the composer's choice of what is made (#483).
+// dialog the Writers' room opens from its starter and from the composer's choice of what is made (#483).
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ export function SeasonForm({ open, onOpenChange, onSend }: { open: boolean; onOp
         <DialogHeader>
           <DialogTitle>Write a season</DialogTitle>
           <DialogDescription>
-            Linked arcs over a few months, drafted by the arc job from one theme. Each is a draft on the Lore page: you approve them, and arm the first with its chain on the Roadmap page.
+            Linked arcs over a few months, drafted by the arc job from one theme. Each is a draft on the Server lore page: you approve them, and arm the first with its chain on the Roadmap page.
           </DialogDescription>
         </DialogHeader>
         <form

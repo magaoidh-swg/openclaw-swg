@@ -113,7 +113,7 @@ function WhoItIsFor({ kind, data, value, onChange }: { kind: ContentKind; data: 
 }
 
 /**
- * "Who and where", on the Lore editor (#197, #496). Everywhere (no planets), or on the planets ticked; for a theme,
+ * "Who and where", on the Server lore editor (#197, #496). Everywhere (no planets), or on the planets ticked; for a theme,
  * an event and an arc also which sides and levels it is for. A place shows its own planet and a story the planets of
  * its steps: neither takes one of its own. An event that names a holiday applies everywhere: the game runs its
  * holidays on every planet.

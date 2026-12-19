@@ -290,7 +290,7 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
           {keptNote(name, list.modes)}{" "}
           {name.mode === "author" ? (
             <Link className="underline underline-offset-4" to="/author">
-              Studio
+              Writers&apos; room
             </Link>
           ) : null}
         </p>

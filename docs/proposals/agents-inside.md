@@ -65,7 +65,7 @@ approvals and the activity log apply to every caller without a second implementa
 | Who connects | With what | For |
 |---|---|---|
 | A turn of the runner | A token made for that turn: its name's mode, the player who asked, a few minutes | Answering a tell or an event of the game |
-| The Studio's authoring agent | The author token (`SWG_MCP_TOKEN_AUTHOR`) | The Studio chat and the drafts |
+| The Studio's authoring agent | The author token (`SWG_MCP_TOKEN_AUTHOR`) | The Writers' room chat and the drafts |
 | The review job | A token for that run | Reading feedback, drafting lessons |
 | The owner's coding agent, a test runner, another program | A developer or QA key (the Agents page or the configuration), or another mode's key of the configuration | Tools for work a person does: building, testing, looking something up. No player's tell reaches it |
 
@@ -383,7 +383,7 @@ what is missing, and says how a tell to a name reaches the right mode.
 | Name | For | The mode that exists | What fits | What is missing |
 |---|---|---|---|---|
 | **Support** | Any player: a problem on their own character, a bug to work around, a lost item, a stuck quest, a report of abuse | `support`, with tickets | Nearly all of it. The mode reads, plans, waits for a person and fixes; it gives back a quest item and nothing else | It should act for the **sender** only: today a plan acts on "the ticket's player", and the agent chooses who that is. Abuse reports: see section 6.5 |
-| **Writer** | The server team: canon, arcs, quests | `author`: the Studio's chat, and a name for the team (step 7) | The tools (canon, drafts, the catalog) | A name bound to the `author` mode for staff. "Try this story on me" is not the author's: starting a story for a character is the team's name below, or the Canon page |
+| **Writer** | The server team: canon, arcs, quests | `author`: the Writers' room chat, and a name for the team (step 7) | The tools (canon, drafts, the catalog) | A name bound to the `author` mode for staff. "Try this story on me" is not the author's: starting a story for a character is the team's name below, or the Canon page |
 | **GM** | The server team: teleport me, give me armour, spawn enemies around me, change the weather, grant me a collection | None. `developer` holds these and also code, SQL and a restart, which a tell must never reach. `qa` holds these for a list of test characters, with `eval` and `sql`, for any holder of its token | The tools: `player`, `grant`, `spawn`, `collection`, `badge`, `faction`, `quest`, `lots`, `inventory`, `situation`, `catalog` | A mode for the team's own requests: call it `staff`. It acts on the **asker only**. That is a fourth kind of "who it may act on", beside anyone, test characters and nobody, and the service can hold it only when it knows the asker (section 3). Weather has no tool and no bridge verb (below) |
 
 The in-game name "GM" and the mode `gamemaster` are different things. To keep them apart this

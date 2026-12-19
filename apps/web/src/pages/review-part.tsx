@@ -18,7 +18,7 @@ import { useLoad } from "@/lib/live";
 
 const KIND_WORDS: Record<Proposal["kind"], string> = { lesson: "Lesson", prompt: "Prompt version", issue: "Issue text" };
 const RUN_WORDS: Record<ReviewRun["state"], string> = {
-  queued: "waiting for the Studio",
+  queued: "waiting for the Studio service",
   running: "running",
   done: "done",
   failed: "failed",
@@ -123,7 +123,7 @@ function Review({ data, reload }: { data: ProposalList; reload: () => void }) {
     setBusy(true);
     try {
       const r = await api.startReview();
-      toast.success(`Review ${r.n} asked for: the Studio reads the open feedback and drafts what it asks for. Each draft waits for you here.`);
+      toast.success(`Review ${r.n} asked for: the Studio service reads the open feedback and drafts what it asks for. Each draft waits for you here.`);
       reload();
     } catch (e) {
       fail(e);

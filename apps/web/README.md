@@ -1,7 +1,8 @@
 # Web application
 
 The pages of swg-gamemaster: what the game master is doing (Now, Stories, Characters, Activity,
-Events), the lore people write (Lore), and the chat with the authoring agent (Studio).
+Events), what people write under Story content (Server lore, the Roadmap), and the chat with the
+Writer, the authoring agent (the Writers' room).
 
 React, TypeScript, Tailwind, shadcn/ui and assistant-ui, built with Bun and Vite.
 

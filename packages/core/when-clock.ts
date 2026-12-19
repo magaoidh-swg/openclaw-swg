@@ -3,7 +3,7 @@
  *
  * Whether a server event is in force is asked of `inForce` (when.ts) on each read and kept nowhere. One thing
  * is written: an approved event whose time cannot come again (its `ends` has passed and it does not come
- * back every year) is set to `ended`, with a line in the activity and one in its own history. So the Lore
+ * back every year) is set to `ended`, with a line in the activity and one in its own history. So the Server lore
  * list stops showing a past event as approved. An event that comes back every year is never over: it stays
  * approved between its windows.
  *

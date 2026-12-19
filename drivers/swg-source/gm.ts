@@ -3494,13 +3494,13 @@ export function createGm(given: GmDeps) {
       // an arc's dates against what runs or is on the roadmap (#318): a warning on the draft, never a refusal
       const overlaps = saved.kind === "arc" ? await draftWarnings(store, saved, Date.parse(d.iso())) : [];
       const warned = overlaps.length
-        ? `\nWARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Lore and Roadmap pages before approving it:\n${overlaps.map((x) => `- ${x}`).join("\n")}\nUnless the person asked for these dates, choose others: read arc action=roadmap with from and to around the dates you want, then send the draft again with id=${saved.id}. Otherwise tell the person it overlaps.`
+        ? `\nWARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Server lore and Roadmap pages before approving it:\n${overlaps.map((x) => `- ${x}`).join("\n")}\nUnless the person asked for these dates, choose others: read arc action=roadmap with from and to around the dates you want, then send the draft again with id=${saved.id}. Otherwise tell the person it overlaps.`
         : "";
       // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
       const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
       const savedPlan = stored ? (JSON.parse(stored.data) as Plan) : undefined;
       const kept = stored && savedPlan ? `\nWHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n${planOutline(savedPlan, await castTitles(savedPlan, (cid) => store.getContent(cid)))}` : "";
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", ${appliesWords(saved)}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", ${appliesWords(saved)}.${checked} It is not approved lore yet: ${saved.kind === "story" ? "a person approves it on the Server lore page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -4209,7 +4209,7 @@ export function createGm(given: GmDeps) {
     auditReport: (days?: number, signal?: AbortSignal) => audit.report(days, signal, { housekeeping: true }),
     /** A person closes an event that counts attendance before its end; a second close pays nothing. */
     closeEvent: (id: string, signal?: AbortSignal) => eventsOf.close(id, signal),
-    /** What the Lore page shows of an event's attendance: by character, never by account. */
+    /** What the Server lore page shows of an event's attendance: by character, never by account. */
     eventView: (id: string) => eventsOf.view(id),
     /** The Settings page's holidays: the keys this game was started with, what runs, the events that name each. */
     holidaysView: (signal?: AbortSignal) => holidays.view(signal),
@@ -4293,8 +4293,8 @@ export function createGm(given: GmDeps) {
           await store.kvSet(done, saved.id);
           // a field the pattern holds and an arc does not have is not carried into its drafts (fillPattern, #494): the log says which
           const left = strayFields("arc", JSON.parse(arc.data));
-          const leftOut = left.length ? `. Left out of the draft: ${left.map((key) => `data.${key.slice(0, 40)}`).join(", ")}, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page` : "";
-          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Lore page${leftOut}`, nowIso);
+          const leftOut = left.length ? `. Left out of the draft: ${left.map((key) => `data.${key.slice(0, 40)}`).join(", ")}, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Server lore page` : "";
+          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Server lore page${leftOut}`, nowIso);
           written.push(saved.id);
           break;
         }
@@ -4546,7 +4546,7 @@ export function createGm(given: GmDeps) {
         throw e;
       }
       // a character that offers a story is a phase's (#500): its story is one the phase names, approved with the arc
-      if (spec.offers) throw new Refusal("offers is for a character of an arc's phase: write it into the phase's world on the Lore page, with a story the phase names. A character placed by hand offers nothing");
+      if (spec.offers) throw new Refusal("offers is for a character of an arc's phase: write it into the phase's world on the Server lore page, with a story the phase names. A character placed by hand offers nothing");
       const zone = zoneOf(spec);
       // asked of the store, not of the game: nothing is sent to the game before a person said yes
       if (zone && parseOff(await store.kvGet(ZONES_OFF_KEY)).includes(zone)) throw new Refusal(switchedOff(zone));
@@ -4566,7 +4566,7 @@ export function createGm(given: GmDeps) {
       if (spec.cast) {
         const cast = await store.getContent(spec.cast);
         if (cast?.kind === "cast" && cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) {
-          throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Lore page`);
+          throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Server lore page`);
         }
       }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a

@@ -56,7 +56,7 @@ export function agentState(a: AgentLike): "on" | "off" | "withdrawn" {
  * of the server's configuration that opens it, which is refused too.
  */
 export function offMeans(a: Pick<AgentLike, "defined">, variable?: string): string {
-  return `Every request of it is refused until a person switches it on again${variable ? `, with the key ${variable} too` : ""}.${a.defined === "author" ? " The Studio chat cannot read the game or save drafts while it is off." : ""}`;
+  return `Every request of it is refused until a person switches it on again${variable ? `, with the key ${variable} too` : ""}.${a.defined === "author" ? " The Writers' room chat cannot read the game or save drafts while it is off." : ""}`;
 }
 
 /** How an agent connects, in a sentence: a key made here, its mode's key in the server's configuration, both, or nothing yet. */
@@ -64,7 +64,7 @@ export function connectsWith(a: AgentLike, fixed: ReadonlyArray<{ role: string; 
   if (a.revoked) return "Withdrawn: its key is refused, and its calls stay in the log under its name.";
   const configured = a.defined ? fixed.find((f) => f.role === a.defined) : undefined;
   // The Studio's authoring agent connects with its mode's key of the configuration; every other agent that runs here gets a key for each turn.
-  if (a.runs === "here" && a.defined === "author") return configured ? `It runs in this application. It connects with the key ${configured.variable} of the server's configuration, which the Studio holds: there is nothing to set up.` : "It runs in this application. The server's configuration has no key for it, so it cannot connect.";
+  if (a.runs === "here" && a.defined === "author") return configured ? `It runs in this application. It connects with the key ${configured.variable} of the server's configuration, which the Studio service holds: there is nothing to set up.` : "It runs in this application. The server's configuration has no key for it, so it cannot connect.";
   if (a.runs === "here") {
     // a key given to a program before every agent ran here (issue #229) still opens it, until a person takes it away
     const left = [...(a.keyed ? ["a key made here before"] : []), ...(configured ? [`the key ${configured.variable} of the server's configuration`] : [])];

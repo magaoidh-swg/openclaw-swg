@@ -554,7 +554,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const at = now();
       for (const t of await store.turns({ state: "queued", limit: 1000 })) {
         // Nobody claimed it in time (no runner, or its agent was off): the player has moved on, and is not answered.
-        if (at - Date.parse(t.created) > TURN_WAIT_MS) await store.endTurn(t.n, { state: "expired", now: iso(), why: "nothing claimed it within ten minutes: is the Studio's runner up, and the mode's agent on?" });
+        if (at - Date.parse(t.created) > TURN_WAIT_MS) await store.endTurn(t.n, { state: "expired", now: iso(), why: "nothing claimed it within ten minutes: is the Studio service's runner up, and the mode's agent on?" });
       }
       for (const t of await store.turns({ state: "running", limit: 1000 })) {
         if (t.expires && Date.parse(t.expires) < at) await close(t, "timed_out", "its time ran out before the runner reported an end");

@@ -211,7 +211,7 @@ person approves it; then the owner starts it.
 **Its dates.** Before you choose them, read `arc action=roadmap` with `from` and `to` around the
 dates the arc would occupy: asked in December for an arc in May, `from=<next year>-05-01
 to=<next year>-05-31`. A draft whose dates overlap an arc that runs or is on the roadmap is saved
-with a warning, in the draft's reply and on the Lore and Roadmap pages: move its dates, or tell
+with a warning, in the draft's reply and on the Server lore and Roadmap pages: move its dates, or tell
 the person that those dates are taken.
 
 ## Limits

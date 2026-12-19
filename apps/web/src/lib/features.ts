@@ -8,7 +8,7 @@ export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is called in a sentence: "This server does not have <words>." */
 export const FEATURE_WORDS: Record<Feature, string> = {
-  studio: "the Studio",
+  studio: "the Writers' room",
   lore: "lore",
   arcs: "arcs",
   approvals: "approvals",
@@ -69,7 +69,7 @@ export function missingText(needs: Feature, server: ServerHas | undefined): stri
   // The report needs more than its tool: a database the service can read.
   if (needs === "resources") return `This server does not have ${FEATURE_WORDS[needs]}: the game's database is not set in the service's settings, or it has never been readable.`;
   // Model use is there wherever a model is called: name the two things that call one (#370).
-  if (needs === "usage") return `This server does not have ${FEATURE_WORDS[needs]}: no agent of this application answers players in game here (the service does not read the game's tells), and there is no writing in the Studio.`;
+  if (needs === "usage") return `This server does not have ${FEATURE_WORDS[needs]}: no agent of this application answers players in game here (the service does not read the game's tells), and there is no Writers' room.`;
   return `This server does not have ${FEATURE_WORDS[needs]}${server?.driver ? ": this application has no tools for it on this kind of game server" : ""}.`;
 }
 
