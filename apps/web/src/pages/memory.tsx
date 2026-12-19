@@ -4,11 +4,13 @@
 // nothing the service allows.
 import { useState } from "react";
 import { toast } from "sonner";
-import { Empty } from "@/components/rows";
+import { DataList, type ListSort } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, type Lesson } from "@/lib/api";
 import { ago, when } from "@/lib/format";
+import { LESSONS_READ, lessonFindText, lessonStateWords } from "@/lib/lessons";
+import type { TableFilter } from "@/lib/table";
 
 function LessonRow({ l, actions, onChanged }: { l: Lesson; actions: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -40,29 +42,49 @@ function LessonRow({ l, actions, onChanged }: { l: Lesson; actions: boolean; onC
   );
 }
 
-/** The lessons of one scope, or of one name with its tools, active first. */
+const LESSON_SORTS: ListSort<Lesson>[] = [
+  { id: "state", label: "Active first", reverse: "Retired first", value: (l) => (l.state === "active" ? 0 : 1) },
+  { id: "n", label: "Newest", reverse: "Oldest", value: (l) => l.n, first: "desc" },
+  { id: "text", label: "Text, A to Z", reverse: "Text, Z to A", value: (l) => l.text.toLowerCase() },
+];
+
+/** The lessons of one scope, or of one name with its tools: the shared list inside the agent's tab (#489). */
 export function LessonList({ lessons, actions, onChanged, toolOfLesson }: { lessons: Lesson[]; actions: boolean; onChanged: () => void; toolOfLesson?: (l: Lesson) => string | undefined }) {
-  const active = lessons.filter((l) => l.state === "active");
+  const filters: TableFilter<Lesson>[] = [
+    { id: "state", label: "State", value: (l) => l.state, word: lessonStateWords },
+    ...(toolOfLesson ? [{ id: "tool", label: "For", value: (l: Lesson) => toolOfLesson(l) ?? "whole", word: (t: string) => (t === "whole" ? "all of its work" : t) }] : []),
+  ];
   return (
     <>
-      {lessons.length ? (
-        <div className="flex flex-col divide-y rounded-lg border">
-          {[...active, ...lessons.filter((l) => l.state === "retired")].map((l) => (
-            <div key={l.n} className="flex flex-wrap items-center gap-2">
-              {toolOfLesson?.(l) ? (
-                <Badge variant="outline" className="ml-3">
-                  {toolOfLesson(l)}
-                </Badge>
-              ) : null}
-              <div className="min-w-0 flex-1">
-                <LessonRow l={l} actions={actions} onChanged={onChanged} />
+      <DataList
+        inner
+        rows={lessons}
+        rowKey={(l) => l.n}
+        filters={filters}
+        sorts={LESSON_SORTS}
+        sort={{ by: "state", dir: "asc" }}
+        text={lessonFindText}
+        find="A lesson, e.g. shuttleport"
+        empty="No lesson yet."
+        note={lessons.length >= LESSONS_READ ? `The newest ${LESSONS_READ}` : undefined}
+      >
+        {(page) => (
+          <div className="flex flex-col divide-y rounded-lg border">
+            {page.map((l) => (
+              <div key={l.n} className="flex flex-wrap items-center gap-2">
+                {toolOfLesson?.(l) ? (
+                  <Badge variant="outline" className="ml-3">
+                    {toolOfLesson(l)}
+                  </Badge>
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <LessonRow l={l} actions={actions} onChanged={onChanged} />
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <Empty>No lesson yet.</Empty>
-      )}
+            ))}
+          </div>
+        )}
+      </DataList>
       {lessons.some((l) => l.state === "retired") ? <Badge variant="outline">retired lessons are kept, struck through, and can be restored</Badge> : null}
     </>
   );

@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, forwardedLine, forwardedOf, FORWARDING_UNKNOWN, offeredName, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, forwardedLine, forwardedOf, FORWARDING_UNKNOWN, offeredName, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameAnswersWords, nameFindText, nameLimitLines, nameOnWords, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -25,6 +25,16 @@ describe("the Agents page", () => {
     expect(accessText({ access: "list", characters: ["kira"] })).toBe("kira");
     expect(accessText({ access: "list", characters: ["kira", "tobin", "mira"] })).toBe("kira, tobin and mira");
     expect(accessText({ access: "list", characters: [] })).toBe("nobody (its list is empty)");
+  });
+
+  it("names a name's list filters and what its text filter looks in", () => {
+    expect(nameOnWords(true)).toBe("switched on");
+    expect(nameOnWords(false)).toBe("switched off");
+    expect(nameAnswersWords(true)).toBe("answers");
+    expect(nameAnswersWords(false)).toBe("waiting for a person");
+    expect(nameFindText({ name: "Holocron", greeting: "Well met.", access: "everyone", characters: [] })).toContain("Holocron");
+    expect(nameFindText({ name: "Holocron", greeting: "Well met.", access: "everyone", characters: [] })).toContain("Well met.");
+    expect(nameFindText({ name: "Holocron", greeting: "", access: "staff", characters: [] })).toContain("The server's team");
   });
 
   it("says what stops a form before the service is asked, and the service agrees", () => {

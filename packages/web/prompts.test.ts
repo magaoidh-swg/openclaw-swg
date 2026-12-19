@@ -1,6 +1,7 @@
 // The Agents page's rules (apps/web/src/lib/prompts.ts).
 import { describe, expect, it } from "vitest";
-import { diffLines, diffWords, foldDiff, promptStanding } from "../../apps/web/src/lib/prompts.ts";
+import { diffLines, diffWords, foldDiff, promptStanding, PROMPT_VERSIONS_READ, runFindText, versionFindText, versionFromWords, versionLiveWords } from "../../apps/web/src/lib/prompts.ts";
+import { PROMPT_VERSIONS_MAX } from "../core/prompts.ts";
 
 describe("the Agents page", () => {
   it("shows a version against another line by line", () => {
@@ -44,5 +45,15 @@ describe("the Agents page", () => {
     expect(promptStanding(builtIn, versions, { version: 2 })).toMatchObject({ text: "Ballads.", words: "version 2", builtInChanged: true });
     // a pointer to a version that is not there: the built-in one, as the service reads it
     expect(promptStanding(builtIn, versions, { version: 9 })).toMatchObject({ words: "the built-in one" });
+  });
+
+  it("names a version's list filters and what the versions and runs look in", () => {
+    expect(PROMPT_VERSIONS_READ).toBe(PROMPT_VERSIONS_MAX);
+    expect(versionLiveWords(true)).toBe("live");
+    expect(versionLiveWords(false)).toBe("not live");
+    expect(versionFromWords(true)).toBe("an older built-in text");
+    expect(versionFromWords(false)).toBe("this release's built-in text");
+    expect(versionFindText({ version: 2, by: "operator", why: "shorter", text: "Greet by name." })).toContain("shorter");
+    expect(runFindText({ prompt: "v2", at: "2026-12-16T12:00:00.000Z" })).toContain("v2");
   });
 });

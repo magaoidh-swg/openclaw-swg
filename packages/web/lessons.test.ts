@@ -1,6 +1,6 @@
 // The Agents page's rules (apps/web/src/lib/lessons.ts), held to the service's numbers.
 import { describe, expect, it } from "vitest";
-import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, scopeWords, toolOf } from "../../apps/web/src/lib/lessons.ts";
+import { isNames, LESSON_LIMITS, LESSONS_READ, lessonFindText, lessonStateWords, nameScope, SCOPES, scopeLine, scopeWords, toolOf } from "../../apps/web/src/lib/lessons.ts";
 import { isScope, LESSON_SCOPES, LESSON_TEXT_MAX, LESSONS_MAX_ALL, LESSONS_MAX_SCOPE, nameScope as serviceScope } from "../core/lessons.ts";
 
 describe("the Agents page", () => {
@@ -32,5 +32,12 @@ describe("the Agents page", () => {
     expect(isNames("name:supporter", "support")).toBe(false);
     expect(serviceScope(nameScope("Support", "ticket"))).toEqual({ name: "support", tool: "ticket" });
     expect(isScope(nameScope("GM"))).toBe(true);
+  });
+
+  it("names a lesson's list filters and what its text filter looks in", () => {
+    expect(LESSONS_READ).toBe(1000);
+    expect(lessonStateWords("active")).toBe("active");
+    expect(lessonStateWords("retired")).toBe("retired");
+    expect(lessonFindText({ n: 3, text: "Say where the shuttleport is.", by: "operator", scope: "names" })).toContain("shuttleport");
   });
 });
