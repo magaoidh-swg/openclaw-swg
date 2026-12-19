@@ -37,7 +37,7 @@ are reserved ([the protocol](../docs/design/gm-bridge-protocol.md#hello-what-thi
 | File | The game's entry point | Without it |
 |---|---|---|
 | `gm_bridge.java` | The console's `runScript` (`game any` or `game <pid>`): every verb comes in here | No verb at all |
-| `gm_bridge_player.java` | Attached to each player at login (`base_player.java`); the player's triggers `OnLogin`, `OnLogout`, `OnSurveyDataReceived`, `OnPlayerReportedChat`, `OnSomeTaskCompleted`, `OnAddedToGroup`, `OnGroupFormed`, `OnCollectionSlotModified`, and the windows' callbacks | No player verb, no `login`, `logout`, `survey`, `report` or `interest` event, no answer to `ask` |
+| `gm_bridge_player.java` | Attached to each player at login (`base_player.java`); the player's triggers `OnLogin`, `OnLogout`, `OnSurveyDataReceived`, `OnPlayerReportedChat`, `OnSomeTaskCompleted`, `OnAddedToGroup`, `OnGroupFormed`, `OnGroupMembersChanged`, `OnCollectionSlotModified`, and the windows' callbacks | No player verb, no `login`, `logout`, `survey`, `report` or `interest` event, no answer to `ask` |
 | `gm_actor.java` | Attached to each actor of `scene` (and a listening `world` character); its triggers: speech heard, emotes seen, a trigger volume, damage, incapacitation, death, a gift | Actors that neither report nor react |
 | `gm_chronicle.java` | Attached to a Chronicle holocron the bridge starts; the quest object's messages, `OnTransferred`, `OnDestroy` | No `chronicle` event; tasks opened together not marked in the journal |
 | `gm_prop.java` | Attached to a `prop`; its menu and the opening of a container | A prop that does nothing when used |
@@ -54,8 +54,16 @@ are reserved ([the protocol](../docs/design/gm-bridge-protocol.md#hello-what-thi
 
 The bridge observes players and keeps what it placed only while the service holds its **lease** on
 each game server, renewed every few minutes. Without it nothing is observed, nothing is placed, and
-what was placed removes itself within 30 seconds
-([the lease](../docs/design/gm-bridge-protocol.md#lease-the-services-lease-on-a-game-server-bridge-10)).
+what was placed removes itself within 30 seconds of the lease's end
+([the lease](../docs/design/gm-bridge-protocol.md#lease-the-services-lease-on-a-game-server-bridge-10),
+with the few exceptions it states).
+
+**Deploy the service before the game.** A bridge 10 game beside a service that does not hold the
+lease writes no events and refuses every placement, and the bridge 9 service sends attack reactions
+without `only`, which bridge 10 refuses. Release the service first (it renews the lease on every
+game server process, sends `only` with attack reactions, and has the bridge 10 `BRIDGE_SINCE`
+entries), then the game image with bridge 10; never the other way round
+([the protocol's versions](../docs/design/gm-bridge-protocol.md#6-versions)).
 
 ## Install it on a stock SWG Source server
 
@@ -89,8 +97,12 @@ what is installed as it is. It changes files under `/swg-main/dsrc` only (and `/
 The game keeps some of what the bridge did, so take it out in two steps.
 
 1. **Hand back** ([the off contract](../docs/design/gm-bridge-protocol.md#the-off-contract-bridge-10)).
-   Stop the service, or send `lease action=off` to every game server: within 30 seconds nothing is
-   observed and nothing the bridge placed stands. The news edition ends at its `ttl`. Clear the
+   Either send `lease action=off` to every game server (each pid of `game enumerate`): at once
+   nothing is observed, and within 30 seconds nothing the bridge placed stands. Or stop the
+   service and wait out the lease it last renewed: nothing changes until that `ttl` runs out (up
+   to 15 minutes with the service's rhythm), and 30 seconds later nothing it placed stands.
+   `lease action=get` on each game server says which: `lease=0` everywhere means the lease is
+   gone. The news edition ends at its `ttl`. Clear the
    login message the service set (`motd action=clear`) and set the weather back. `handback` on each
    character the service touched lists what the game keeps for it: the objvar `invulnerable`, a
    Chronicle holocron with its watcher. Take those away (`act action=vulnerable`,
@@ -164,6 +176,11 @@ git -C ../swgsource-src tag -a gm-bridge-10 -m gm-bridge-10
 
 Push that branch and the tag. The expertise guard stays on `magaoidh` as the fork's own fix, and
 the game the forks build keeps it.
+
+**The service goes first.** A bridge version that changes what the service must send (bridge 10:
+the lease on every game server process, `only` on attack reactions) is deployed to a game only
+after a service release that speaks it, with its `BRIDGE_SINCE` and `BRIDGE_ANSWERS_SINCE`
+entries, is deployed beside that game. Then the game image. Never the game image first.
 
 **The steps around it, in the forks:**
 
