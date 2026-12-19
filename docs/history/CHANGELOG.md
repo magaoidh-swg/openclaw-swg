@@ -6,6 +6,10 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Fishing and gambling studies** (#559, #560). The [fishing study](../proposals/fishing.md)
+  identifies where the game knows what it caught. The [gambling study](../proposals/gambling.md)
+  explains why to leave payout announcements out. Neither changes play.
+
 - **A character of an arc's phase offers the phase's story to whoever says its word** (#500). A phase's `npc` world
   change takes `offers: {story, word}` for a story the phase names (refused for a character placed by hand). A player
   who says the word near it is checked by the service (who the arc is for, the reward table and the budgets with the
