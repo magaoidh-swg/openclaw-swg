@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Quest budgets and queued story starts** (#549). Reset the game master's store and clear outstanding quests written by the game master when upgrading. **Store migration 49** creates the story run and reservation tables and indexes the story plans named by arc phases. A queued start reserves its full payout and is checked again at login. The budgets use an upper bound for native XP. A ground quest with unreadable payout fields or follow-on effects waits for approval, and its loot choices are priced by their value.
+
 ## Server 0.58.0
 
 **One Game master by `/tell gm`, and the service decides by what a call does and who it touches.** The Sandbox

@@ -48,6 +48,36 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     const id = `the-well-${run}`;
     const player = `kira${run}`;
 
+    it("targets story starts by player and plan, and current arc phases by the story they name", async () => {
+      const s = await get();
+      const now = "2026-12-17T09:00:00.000Z";
+      const arc = `names-${run}`;
+      const start = { player, plan: id, ts: now, version: 1, role: "gamemaster", client: `story-test-${run}`, caller: "{}", value: 2000 };
+      expect(await s.reserveStoryStart(start)).toBe(true);
+      expect(await s.reserveStoryStart(start)).toBe(false);
+      expect(await s.budgetGiftSum({ player }, start)).toBe(0);
+      expect(await s.budgetGiftSum({ player, since: "2026-12-18T00:00:00.000Z" })).toBe(2000);
+      const story = { story: `run-${run}`, content: id, player, state: "running" };
+      await s.saveStoryRun(story, "{}");
+      expect(await s.activeStoryRuns(player, id)).toEqual([story.story]);
+      expect(await s.activeStoryRuns(player, "another-plan")).toEqual([]);
+      expect(await s.queuedStoryStarts(player)).toEqual([]);
+      await s.useStoryReservation(story.story, 1500);
+      expect(await s.budgetGiftSum({ role: start.role, client: start.client, agent: null })).toBe(500);
+      await s.saveStoryRun({ ...story, state: "done" }, "{}");
+      expect(await s.activeStoryRuns(player, id)).toEqual([]);
+      expect(await s.budgetGiftSum({ player })).toBe(0);
+
+      const entry = { id: arc, kind: "arc" as const, title: "Names", summary: "Arc.", text: "Arc.", author: "human" as const };
+      await s.saveContent({ ...entry, data: JSON.stringify({ phases: [{ stories: [id] }, { stories: ["another-plan"] }] }) }, "operator", now);
+      await s.startArcRun(arc, now);
+      expect((await s.arcRunsNamingStory(id)).map((r) => r.arc)).toEqual([arc]);
+      await s.updateArcRun(arc, { phase: 1, state: "suspended" }, now);
+      expect(await s.arcRunsNamingStory(id)).toEqual([]);
+      await s.saveContent({ ...entry, data: JSON.stringify({ phases: [{}, { stories: [id] }] }) }, "operator", now);
+      expect(await s.arcRunsNamingStory(id)).toMatchObject([{ arc, phase: 1, state: "suspended" }]);
+    });
+
     it("pages an arc's ledger in the service (#489): a row for each character and phase, its payout's state, notes found by the text", async () => {
       const s = await get();
       const arc = `ledger-${run}`;

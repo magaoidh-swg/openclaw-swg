@@ -19,6 +19,8 @@
  * not found here, and Support does not give it back.
  */
 
+import { creditValue } from "../../packages/core/budget.js";
+
 /** Where the ground quests' tables and their English strings are, under the game's main folder. */
 export const QUEST_TASK_DIR = "dsrc/sku.0/sys.shared/compiled/game/datatables/questtask/quest";
 export const QUEST_LIST_DIR = "dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest";
@@ -114,49 +116,99 @@ export interface PaidLine {
   amount: number;
 }
 
+function payoutRows(text: string, required: readonly string[]): Array<Record<string, string>> | undefined {
+  const [header, types, ...body] = text.trimEnd().split(/\r?\n/);
+  const columns = header?.split("\t") ?? [];
+  const fieldTypes = types?.split("\t") ?? [];
+  if (columns.some((c) => !/^[A-Za-z_][A-Za-z_0-9]*$/.test(c)) || new Set(columns).size !== columns.length ||
+      required.some((c) => !columns.includes(c)) || fieldTypes.length !== columns.length ||
+      fieldTypes.some((type) => !/^[a-zA-Z](?:\([^\r\n]*\))?(?:\[[^\r\n]*\])?$/.test(type))) return undefined;
+  const rows = body.filter((line) => line.trim()).map((line) => line.split("\t"));
+  // Some source rows omit empty cells at the end. Defaulted columns need the compiled table.
+  if (rows.some((cells) => cells.length > columns.length || fieldTypes.some((type, i) => type.includes("[") && !cells[i]?.trim() &&
+    /(?:EXPERIENCE|LOOT|BANK_CREDITS|ALLOW_REPEATS|CREATE_ITEM|GRANT_QUEST|SIGNALS_ON_|REWARD|^(?:LEVEL|TIER|ITEM|WEAPON|ARMOR|COUNT))/.test(columns[i] ?? "")))) return undefined;
+  return rows.map((cells) => Object.fromEntries(columns.map((c, i) => [c, (cells[i] ?? "").trim()])));
+}
+
+function payoutInteger(cell: string | undefined): number | undefined {
+  if (!cell || !/^-?\d+$/.test(cell)) return undefined;
+  const n = Number(cell);
+  return n >= -2_147_483_648 && n <= 2_147_483_647 ? n : undefined;
+}
+
 /**
  * What a ground quest pays (#543), read from its tables as the game pays it: each reward task's row when that task runs
  * (reward.java:19-49: no level or tier, so its experience is the row's amount), and the quest's own row of the quest
  * list when it is completed (groundquests.java:1004-1070: its experience is the game's table for the quest's level and
  * tier, `xp`, unless the level is below 1 or the tier below 0; a tier of 0 pays none). Credits, experience (only with a
  * type, as the game pays it), items, weapons, armour, loot, one of the exclusive loot to choose, and a badge. A count of
- * -1 or none is one, as the game makes it. Faction standing and the Galactic Civil War's points are not counted: no budget
- * counts them. `unknown`: what it pays that cannot be read (the experience table for its tier).
+ * -1 or none is counted as one. Faction standing and Galactic Civil War points have no budget value.
+ * `unknown` names fields and script paths whose full payout requires a person's review.
  */
 export function questPayout(taskText: string, listText: string, xp?: (level: number, tier: number) => number | undefined): { paid: PaidLine[]; unknown: string[] } {
   const paid: PaidLine[] = [];
   const unknown: string[] = [];
-  const whole = (cell: string | undefined) => {
-    const n = Number(cell);
-    return Number.isFinite(n) ? Math.trunc(n) : 0;
+  const tasks = payoutRows(taskText, ["ATTACH_SCRIPT"]);
+  const list = payoutRows(listText, ["LEVEL", "TIER"]);
+  if (!tasks?.length) unknown.push("its task table is empty or malformed");
+  if (list?.length !== 1) unknown.push("its quest list needs one valid row");
+  const whole = (row: Record<string, string>, col: string, required = false) => {
+    const n = payoutInteger(row[col]);
+    if (n === undefined && (required || row[col])) unknown.push(`the ${col} value is missing or invalid`);
+    return n;
   };
-  const count = (cell: string | undefined) => Math.max(1, whole(cell));
-  const thing = (name: string, n: number) => paid.push({ kind: name.startsWith("object/") ? "template" : "static_item", name, amount: n });
+  const line = (name: string, amount: number) => ({ kind: grantKind(name), name, amount });
+  const readItems = (row: Record<string, string>, col: string) => {
+    const names = (row[col] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (names.some((n) => !SAFE_ITEM.test(n))) unknown.push(`the ${col} item name is invalid`);
+    return names.filter((n) => SAFE_ITEM.test(n));
+  };
+  const loot = (row: Record<string, string>, col: string, num: string) => readItems(row, col).map((name) => line(name, Math.max(1, whole(row, num) ?? 1)));
   const pays = (row: Record<string, string>, p: string, xpAmount: number | undefined) => {
     if (xpAmount && xpAmount > 0 && row[`${p}EXPERIENCE_TYPE`]) paid.push({ kind: "xp", name: row[`${p}EXPERIENCE_TYPE`], amount: xpAmount });
-    const credits = whole(row[`${p}BANK_CREDITS`]);
+    const credits = whole(row, `${p}BANK_CREDITS`) ?? 0;
     if (credits > 0) paid.push({ kind: "credits", amount: credits });
-    for (const [col, num] of [["ITEM", "COUNT"], ["WEAPON", "COUNT_WEAPON"], ["ARMOR", "COUNT_ARMOR"]] as const) for (const name of items(row[`${p}${col}`])) thing(name, count(row[`${p}${num}`]));
-    for (const [col, num] of [["LOOT_NAME", "LOOT_COUNT"], ["LOOT_NAME_2", "LOOT_COUNT_2"], ["LOOT_NAME_3", "LOOT_COUNT_3"]] as const) for (const name of items(row[`${p}${col}`])) thing(name, count(row[`${p}${num}`]));
-    // the player chooses one of the exclusive loot: the most of any one of them is counted
+    for (const [col, num] of [["ITEM", "COUNT"], ["WEAPON", "COUNT_WEAPON"], ["ARMOR", "COUNT_ARMOR"], ["LOOT_NAME", "LOOT_COUNT"], ["LOOT_NAME_2", "LOOT_COUNT_2"], ["LOOT_NAME_3", "LOOT_COUNT_3"]] as const) paid.push(...loot(row, p + col, p + num));
+    const value = (g: PaidLine) => creditValue(g.kind, g.amount, g.name);
     const choice = Object.entries(row)
       .filter(([col, cell]) => col.startsWith(`${p}EXCLUSIVE_LOOT_NAME`) && cell)
-      .flatMap(([col, cell]) => items(cell).map((name) => ({ name, n: count(row[col.replace("NAME", "COUNT")]) })))
-      .sort((a, b) => b.n - a.n)[0];
-    if (choice) thing(choice.name, choice.n);
+      .flatMap(([col]) => loot(row, col, col.replace("NAME", "COUNT")))
+      .sort((a, b) => value(b) - value(a))[0];
+    if (choice) paid.push(choice);
     const badge = (row.REWARD_BADGE ?? "").trim();
     if (badge) paid.push({ kind: "badge", name: badge, amount: 1 });
   };
-  for (const row of tableRows(taskText)) if ((row.ATTACH_SCRIPT ?? "").split(".").pop() === "reward") pays(row, "", whole(row.EXPERIENCE_AMOUNT));
-  const own = tableRows(listText)[0];
-  if (own) {
-    const level = whole(own.LEVEL);
-    const tier = whole(own.TIER);
-    let amount: number | undefined = whole(own.QUEST_REWARD_EXPERIENCE_AMOUNT);
-    if (own.QUEST_REWARD_EXPERIENCE_TYPE && level >= 1 && tier >= 0) {
-      amount = tier === 0 ? 0 : xp?.(level, Math.min(6, tier));
-      if (amount === undefined) unknown.push(`its experience is the game's table for level ${level}, tier ${tier}, which cannot be read`);
+  for (const [i, row] of (tasks ?? []).entries()) {
+    const task = row.ATTACH_SCRIPT;
+    if (task === "quest.task.ground.reward") pays(row, "", whole(row, "EXPERIENCE_AMOUNT", !!row.EXPERIENCE_TYPE));
+    else if (task === "quest.task.ground.give_item") {
+      if (truthy(row.CREATE_ITEM)) {
+        const [name] = readItems(row, "ITEM_TO_GIVE");
+        if (name) paid.push(line(name, 1));
+        else unknown.push(`task ${i + 1} creates an item it does not name`);
+      } else if (row.CREATE_ITEM && row.CREATE_ITEM !== "0" && row.CREATE_ITEM.toLowerCase() !== "false") unknown.push(`task ${i + 1} has an invalid CREATE_ITEM value`);
+    } else if (!task || !["comm_player", "nothing", "retrieve_item", "wait_for_signal"].some((name) => task === `quest.task.ground.${name}`)) {
+      unknown.push(`task ${i + 1}'s script ${task || "(missing)"} has no payout rule`);
     }
+    for (const key of ["GRANT_QUEST_ON_COMPLETE", "GRANT_QUEST_ON_FAIL", "SIGNALS_ON_COMPLETE", "SIGNALS_ON_FAIL"] as const) {
+      if (row[key]) unknown.push(`task ${i + 1} can trigger another payout via ${key} (${row[key]})`);
+    }
+    if (row.ALLOW_REPEATS && row.ALLOW_REPEATS !== "0" && row.ALLOW_REPEATS.toLowerCase() !== "false") unknown.push(`task ${i + 1} can repeat`);
+  }
+  const own = list?.[0];
+  if (own) {
+    let amount: number | undefined;
+    if (own.QUEST_REWARD_EXPERIENCE_TYPE) {
+      const level = whole(own, "LEVEL", true);
+      const tier = whole(own, "TIER", true);
+      if (level !== undefined && tier !== undefined) {
+        amount = level < 1 || tier < 0 ? whole(own, "QUEST_REWARD_EXPERIENCE_AMOUNT", true)
+          : tier === 0 ? 0 : xp?.(level, Math.min(6, tier));
+        if (level >= 1 && tier > 0 && amount === undefined) unknown.push(`its experience is the game's table for level ${level}, tier ${tier}, which cannot be read`);
+      }
+    }
+    if (own.CONDITIONAL_QUEST_GRANT_QUEST) unknown.push(`its conditional follow-on ${own.CONDITIONAL_QUEST_GRANT_QUEST} can pay`);
+    if (Object.entries(own).some(([col, cell]) => cell && /^(?:QUEST_REWARD_)?GCW.*REWARD/.test(col))) unknown.push("it can pay faction-specific items");
     pays(own, "QUEST_REWARD_", amount);
   }
   return { paid, unknown };
@@ -164,9 +216,10 @@ export function questPayout(taskText: string, listText: string, xp?: (level: num
 
 /** The experience of the game's quest table at a level and a tier (1 to 6); undefined when that row is not there. */
 export function questXp(text: string, level: number, tier: number): number | undefined {
-  const row = tableRows(text).find((r) => Number(r.LEVEL) === level);
-  const n = Number(row?.[`TIER_${tier}_EXPERIENCE`]);
-  return row && Number.isFinite(n) ? n : undefined;
+  const column = `TIER_${tier}_EXPERIENCE`;
+  const rows = payoutRows(text, ["LEVEL", column])?.filter((r) => payoutInteger(r.LEVEL) === level);
+  const n = payoutInteger(rows?.[0]?.[column]);
+  return rows?.length === 1 && n !== undefined && n >= 0 ? n : undefined;
 }
 
 /** The string reference of a quest's journal title, such as `@quest/ground/speeder_quest:journal_entry_title`. */

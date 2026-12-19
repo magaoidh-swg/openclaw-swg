@@ -167,7 +167,7 @@ export async function storyFinished(store: Store, f: Finished, now: string, who:
 /** The running arcs whose current phase names a story: for the start of a run, held to who each arc is for (#496). */
 export async function arcsNaming(store: Store, content: string): Promise<Array<{ arc: Content; phase: ArcPhase; index: number }>> {
   const out: Array<{ arc: Content; phase: ArcPhase; index: number }> = [];
-  for (const run of await store.listArcRuns(["running", "suspended"])) {
+  for (const run of await store.arcRunsNamingStory(content)) {
     const arc = await store.getContent(run.arc);
     if (!arc || arc.kind !== "arc") continue;
     const phase = phasesOf(arc)[run.phase];

@@ -886,13 +886,13 @@ stateDiagram-v2
 | In the game | Nothing |
 | Told | `story action=read` |
 
-### 5.9 A story run (the key-value rows `run:<story>`, `runof:<chronicle>`, `runqueue:<player>`, `runs:active`)
+### 5.9 A story run (tables `story_run`, `story_start` and the key-value row `runof:<chronicle>`)
 
 | | |
 |---|---|
 | For | "Which quest and task is this character's playable story on?" |
 | Fields | `RunState` (`drivers/swg-source/storyrun.ts`): `story`, `content`, `version`, `player`, `plan` (its own copy), `quest`, `task`, `branch`, `chose`, `chronicle`, `state`, `waiting`, and for a rehearsal `rehearsal` |
-| Life | Started by `story action=start`, by an agent or a person, for one character; queued to their next login when they are offline. Moved only by the game's events: `task`, `complete`, `answer`, `prop`, `scene`. No model. Played to its end (`done`, never a rehearsal), it tells the arcs whose running phase names its story (5.4) before its record is closed. A start of a story a running phase names is held to who that arc is for (#496). Nothing holds one story of a phase for a character at a time: `start` refuses only when that character is already playing that same story (`drivers/swg-source/storyrun.ts`) |
+| Life | Started by `story action=start`, by an agent or a person, for one character. The reservation holds the approved plan version, giver and full payout, and survives a service restart. If the character is offline, the start is checked again at login. A move comes from the game's `task`, `complete`, `answer`, `prop` and `scene` events. Played to its end (`done`, never a rehearsal), it tells the arcs whose running phase names its story (5.4) before closing. The same character and plan can have one queued start or active run. The indexed arc-phase references hold starts to the audience of each current phase that names the plan (#496) |
 | In the game | 4.6 |
 | Told | Nothing while it runs |
 

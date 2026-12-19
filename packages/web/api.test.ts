@@ -1924,8 +1924,8 @@ describe("zones", () => {
     await store.updateWorldChange("w-aaaaaaaa", { state: "wanted", result: "waiting for tatooine" }, "2026-12-16T12:00:00.000Z");
     await store.addWorldChange({ id: "w-bbbbbbbb", key: "w-bbbbbbbb", kind: "object", spec: JSON.stringify({ kind: "object", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 }) }, "2026-12-16T12:00:00.000Z");
     const plan = { quests: [{ title: "Q", text: "x", steps: [{ kind: "find", title: "The letter", text: "x", planet: "tatooine", x: 1, z: 2, place: "The lake", thing: { name: "A letter", text: "x" } }], rewards: [] }] };
-    await store.kvSet("runs:active", JSON.stringify(["a-letter-0000"]));
-    await store.kvSet("run:a-letter-0000", JSON.stringify({ story: "a-letter-0000", content: "a-letter", version: 1, player: "kira", plan, quest: 0, task: 1, state: "running", waiting: { task: 1, zone: "tatooine", why: "down", since: "2026-12-16T12:30:00.000Z" } }));
+    const run = { story: "a-letter-0000", content: "a-letter", version: 1, player: "kira", plan, quest: 0, task: 1, state: "running", waiting: { task: 1, zone: "tatooine", why: "down", since: "2026-12-16T12:30:00.000Z" } };
+    await store.saveStoryRun(run, JSON.stringify(run));
 
     const zones = await get("zones");
     expect(zones).toMatchObject({ known: true, game: true, asked: "2026-12-16T12:59:00.000Z" });

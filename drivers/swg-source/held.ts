@@ -25,7 +25,9 @@ export const HELD: readonly Held[] = [
   { what: "A line in an arc's ledger for a character the game reported nothing about", kind: "risky", tools: ["arc"], says: ["would be put in the ledger of"] },
   { what: "A line in the ledger of an arc that is for some sides or levels, for a character whose side or level the game could not say", kind: "risky", tools: ["arc", "chronicle"], says: ["the game could not say"] },
   { what: "A support ticket's plan, as one approval for all its calls", kind: "risky", tools: ["ticket"], says: ["the plan of support ticket"] },
-  { what: "A gift whose worth cannot be read: a collection's slot (a complete collection pays its own reward), or a quest of the game whose tables cannot be read", kind: "held", tools: ["collection", "quest"], says: ["pays what this server cannot read"], caps: true },
+  { what: "A ground quest whose payout cannot be bounded", kind: "held", tools: ["quest"], says: ["pays what this server cannot read"] },
+  { what: "A collection's slot (a complete collection pays its own reward)", kind: "held", tools: ["collection"], says: ["pays what this server cannot read"], caps: true },
+  { what: "A queued story whose approval reasons change at login", kind: "setting", tools: ["story"], says: ["a queued story needs a new decision at login"] },
   { what: "Advancing a quest this server did not write: the game may complete it and pay what cannot be read", kind: "held", tools: ["chronicle"], says: ["a quest this server did not write"], caps: true },
 ];
 

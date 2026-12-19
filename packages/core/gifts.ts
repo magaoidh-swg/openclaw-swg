@@ -8,7 +8,7 @@ import { callerNow, isService, NeedsApproval, needsPerson } from "./approvals.js
 import { DEVELOPER_NAME, OPERATOR_ROLE } from "./roles.js";
 import { capsHeld, rulesetNamed, type RulesetNow } from "./ruleset.js";
 import { aboveTable, creditValue, dayStart, insideFloor, mostValuable, overBudget, rewardTable, totalValue, type Budgets, type GiftItem, type GiftOption } from "./budget.js";
-import type { Gift, GiftSource, Store } from "./store.js";
+import type { Gift, GiftFilter, GiftSource, Store, StoryStart } from "./store.js";
 
 /** Who gave: the role, the client, the agent, and the person who stood behind it. */
 export interface Giver {
@@ -42,6 +42,8 @@ export interface QuestGifts {
   what: string;
   gifts: GiftItem[];
   options?: GiftOption[];
+  /** The game controls this payout. Use its upper bound for budgets and hold the authored rewards to the level table. */
+  budgetOnly?: boolean;
 }
 
 /** What a quest may pay at most: its gifts and the option worth the most. */
@@ -71,7 +73,7 @@ export interface GiftKeeper {
    * QA's `none`, a person's own call goes on with the reasons kept. The service's own work was
    * approved before it began and is not asked about here.
    */
-  holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal): Promise<void>;
+  holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal, exceptStart?: Pick<StoryStart, "player" | "plan">): Promise<void>;
   /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
   recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<void>;
 }
@@ -86,17 +88,18 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
    * Why this gift is over the reward table or a budget; none when it is inside them. `withAgent`: an agent's
    * call is held to the agent's day too; a grant by hand is not an agent's.
    */
-  async function reasonsFor(player: string, quests: readonly QuestGifts[], arc: string | undefined, withAgent: boolean, signal?: AbortSignal): Promise<string[]> {
+  async function reasonsFor(player: string, quests: readonly QuestGifts[], arc: string | undefined, withAgent: boolean, signal?: AbortSignal, exceptStart?: Pick<StoryStart, "player" | "plan">): Promise<string[]> {
     const all = quests.flatMap(worstCase);
     const reasons: string[] = [];
     // a reward with a choice: the quest pays its rewards and one option, so each option is held to the table with them
-    const each = quests.flatMap((q) => (q.options?.length ? q.options.map((o) => ({ what: `${q.what} with the reward "${o.label}"`, gifts: [...q.gifts, ...o.gifts] })) : [q]));
+    const each = quests.filter((q) => !q.budgetOnly).flatMap((q) => (q.options?.length ? q.options.map((o) => ({ what: `${q.what} with the reward "${o.label}"`, gifts: [...q.gifts, ...o.gifts] })) : [q]));
     if (!each.every((q) => insideFloor(q.gifts))) {
       const limit = rewardTable(await d.levelOf(player, signal));
       for (const q of each) reasons.push(...aboveTable(q.what, player, q.gifts, limit));
     }
     const store = await d.store();
     const since = dayStart(Date.parse(d.iso()));
+    const today = (f: Pick<GiftFilter, "player" | "agent" | "role" | "client">) => store.budgetGiftSum({ ...f, since }, exceptStart);
     const c = callerNow();
     // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
     // An agent is counted by itself, also when it connects with its mode's token of the configuration;
@@ -105,14 +108,14 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
     const agent = !asks
       ? undefined
       : asks.agent
-        ? { name: asks.agent.name, today: await store.giftSum({ agent: asks.agent.id, since }) }
-        : { name: asks.client ? `${asks.role} (${asks.client})` : asks.role, today: await store.giftSum({ role: asks.role, client: asks.client, agent: null, since }) };
+        ? { name: asks.agent.name, today: await today({ agent: asks.agent.id }) }
+        : { name: asks.client ? `${asks.role} (${asks.client})` : asks.role, today: await today({ role: asks.role, client: asks.client, agent: null }) };
     reasons.push(
       ...overBudget({
         budgets: d.budgets,
         value: totalValue(all),
         player,
-        characterToday: await store.giftSum({ player, since }),
+        characterToday: await today({ player }),
         ...(agent ? { agent } : {}),
         ...(arc ? { arc: { id: arc, spent: await store.giftSum({ arc }) } } : {}),
       }),
@@ -123,7 +126,7 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
   return {
     giver,
 
-    async holdToBudget(player, quests, arc, signal) {
+    async holdToBudget(player, quests, arc, signal, exceptStart) {
       const all = quests.flatMap(worstCase);
       if (!all.length || isService()) return;
       const c = callerNow();
@@ -137,13 +140,13 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
         const rules = await d.rules();
         const test = ((await d.testCharacters?.()) ?? []).map((n) => n.toLowerCase());
         if (rules.switches.byHand === "held" && !test.includes(player.trim().toLowerCase())) {
-          const over = capped ? await reasonsFor(player, quests, arc, false, signal) : [];
+          const over = capped ? await reasonsFor(player, quests, arc, false, signal, exceptStart) : [];
           if (over.length) throw new Error(`${rulesetNamed(rules)} holds a grant by hand like an agent's, and this one is over: ${over.join("; ")}. It is refused, not kept for approval: a refund above the table is made with the game's own commands, and shows in the audit report`);
           if (c.approval === undefined) throw new NeedsApproval(`under ${rulesetNamed(rules)} a grant by hand to ${player}, who is not on the test list, waits like an agent's, and is held to the reward table for their level`);
           return;
         }
       }
-      const reasons = capped ? await reasonsFor(player, quests, arc, true, signal) : [];
+      const reasons = capped ? await reasonsFor(player, quests, arc, true, signal, exceptStart) : [];
       if (reasons.length) needsPerson(reasons.join("; "));
     },
 

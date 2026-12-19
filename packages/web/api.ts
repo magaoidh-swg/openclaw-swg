@@ -77,7 +77,7 @@ async function outlineOf(store: Store, kind: string, data: string): Promise<stri
 /** Where a story the server runs stands, from what the runner keeps in the store. */
 async function runOf(store: Store, story: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const raw = await store.kvGet(`run:${story}`);
+    const raw = await store.storyRunData(story);
     if (!raw) return undefined;
     const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; branch?: number; staged?: { ask?: { state: "open" | "closed" | "answered" }; scene?: { played: boolean; fighters: string[] } }; waiting?: { task: number; zone: string; why: string; since: string } };
     // the quest that is in the journal: the plan's own, or the branch of the answer the player gave at its choice
@@ -1813,7 +1813,7 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/runs") {
-      const ids = JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[];
+      const ids = await store.activeStoryRuns();
       const out: Array<Record<string, unknown>> = [];
       for (const id of ids) {
         const run = await runOf(store, id);
@@ -1849,7 +1849,7 @@ export function createWeb(o: WebOptions): WebHandler {
         w.changes += 1;
         if (c.arc && !w.arcs.includes(c.arc)) w.arcs.push(c.arc);
       }
-      for (const id of JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[]) {
+      for (const id of await store.activeStoryRuns()) {
         const run = await runOf(store, id);
         const w = run?.waiting as { zone: string } | undefined;
         if (w) at(w.zone).stories.push(id);

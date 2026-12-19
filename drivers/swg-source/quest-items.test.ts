@@ -113,7 +113,9 @@ describe("what a quest pays, from its tables (#543)", () => {
       unknown: [],
     });
     // the loot a quest pays, and a reward task's item
-    expect(questPayout(text(`${QUEST_TASK_DIR}/lost_datapad.tab`), text(`${QUEST_LIST_DIR}/lost_datapad.tab`), xp).paid).toEqual([{ kind: "static_item", name: "item_reward_medal_01", amount: 1 }]);
+    expect(questPayout(text(`${QUEST_TASK_DIR}/lost_datapad.tab`), text(`${QUEST_LIST_DIR}/lost_datapad.tab`), xp).paid).toEqual([
+      { kind: "static_item", name: "item_quest_datapad", amount: 1 }, { kind: "static_item", name: "item_reward_medal_01", amount: 1 },
+    ]);
     expect(questPayout(text(`${QUEST_TASK_DIR}/speeder_run.tab`), text(`${QUEST_LIST_DIR}/speeder_run.tab`), xp).paid).toEqual([
       { kind: "static_item", name: "item_deed_speeder_01", amount: 1 },
       { kind: "static_item", name: "item_deed_speeder_01", amount: 1 },
@@ -134,11 +136,20 @@ describe("what a quest pays, from its tables (#543)", () => {
 
   it("reads the experience table only for a quest that pays by its tier, and is undefined when the tables cannot be read", async () => {
     const { q, sent } = reader();
-    expect((await q.payout("lost_datapad"))?.paid).toHaveLength(1);
+    expect((await q.payout("lost_datapad"))?.paid).toHaveLength(2);
     expect(sent.some((cmd) => cmd.at(-1)?.endsWith(QUEST_XP_TABLE))).toBe(false);
     expect((await q.payout("bounty_board"))?.paid).toContainEqual({ kind: "xp", name: "quest_combat", amount: 450 });
     expect(sent.some((cmd) => cmd.at(-1)?.endsWith(QUEST_XP_TABLE))).toBe(true);
     expect(await q.payout("no_such_quest")).toBeUndefined();
     expect((await reader((cmd) => (cmd.at(-1) ?? "").endsWith(QUEST_XP_TABLE)).q.payout("bounty_board"))?.unknown).toEqual(["its experience is the game's table for level 12, tier 2, which cannot be read"]);
+  });
+
+  it("keeps a blank XP cell unknown, rejects a malformed table, and identifies follow-on quests", () => {
+    expect(questXp(tab(["LEVEL", "TIER_1_EXPERIENCE"], [["12", ""]]), 12, 1)).toBeUndefined();
+    expect(questXp(tab(["LEVEL", "TIER_1_EXPERIENCE"], [["12", "0"]]), 12, 1)).toBe(0);
+    const list = tab(["LEVEL", "TIER"], [["5", "0"]]);
+    expect(questPayout("not a task table", list).unknown).toContain("its task table is empty or malformed");
+    const task = tab(["ATTACH_SCRIPT", "GRANT_QUEST_ON_COMPLETE"], [["quest.task.ground.nothing", "quest/next_pays"]]);
+    expect(questPayout(task, list).unknown.join(" ")).toContain("quest/next_pays");
   });
 });

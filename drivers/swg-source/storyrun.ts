@@ -34,7 +34,8 @@
  */
 import { castAppearance, castIds, castTitles, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
 import { branchQuest, choiceOf, everyQuest, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
-import type { Store } from "../../packages/core/store.js";
+import type { Content, Store, StoryStart } from "../../packages/core/store.js";
+import type { Giver } from "../../packages/core/gifts.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
 import { knowsOf } from "./voice.js";
@@ -74,6 +75,7 @@ export const SCENE_LINGER_MS = 45_000;
 const SCENE_CALL_MAX = 6;
 
 export interface RunState {
+  giver?: Giver;
   story: string;
   /** The content it was started from, and the plan as it was then: a later edit does not change a story in play. */
   content: string;
@@ -145,6 +147,8 @@ export interface StoryRunDeps {
   zone?: (planet: string, fresh?: boolean) => Promise<{ wait?: ZoneWait; mark?: string; wasUp: boolean }>;
   /** Problems with a plan against the game as it is now: names that do not exist, planets that are not running. */
   verify: (plan: Plan) => Promise<string[]>;
+  checkStart: (content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) => Promise<{ reservation: StoryStart; giver: Giver }>;
+  parkStart: (queued: StoryStart, reason: unknown) => Promise<boolean>;
   openStory: (player: string, title: string, brief: string) => Promise<string>;
   closeStory: (story: string, result: "done" | "abandoned", text: string) => Promise<void>;
   note: (story: string, kind: string, text: string) => Promise<void>;
@@ -153,12 +157,12 @@ export interface StoryRunDeps {
    * (#543): whether it was done, and the objects it reported. An id is never read out of the text, which carries names
    * and titles a plan or a model wrote.
    */
-  chronicle: (p: Record<string, unknown>) => Promise<Placed>;
+  chronicle: (p: Record<string, unknown>, giver?: Giver) => Promise<Placed>;
   prop: (p: Record<string, unknown>) => Promise<Placed>;
   scene: (p: Record<string, unknown>) => Promise<Placed>;
   /**
-   * A story the server runs is closed before its end (#543): the quest `oid` pays nothing more, whatever the game does
-   * with it now (its promised rewards are let go, and a completion that still comes pays nothing). Unset: nothing kept.
+   * A story closed before its end releases its authored rewards. Native XP stays reserved until the game confirms
+   * the quest's outcome.
    */
   settle?: (oid: string) => Promise<void>;
   /** One action of one actor. False when the actor did not answer. */
@@ -217,10 +221,7 @@ export const SCENE_ID_VOICED = /^sv-/;
 /** The planet a step puts something on (creatures to hunt, a thing to find, a scene); none for a step that places nothing. */
 export const stagedPlanet = (step: PlanStep): string | undefined => (step.kind === "find" || step.kind === "scene" || (step.kind === "hunt" && step.spawn) ? step.planet : undefined);
 
-const RUN = (story: string) => `run:${story}`;
 const RUN_OF = (chronicle: string) => `runof:${chronicle}`;
-const QUEUE = (player: string) => `runqueue:${player}`;
-const ACTIVE = "runs:active";
 
 /** A rehearsal's id: it has no story record, so nothing of it reaches a character's history, the news or the Given page. */
 export const REHEARSAL_ID = /^rh-[a-z0-9]{6,16}$/;
@@ -310,6 +311,14 @@ export function briefNow(stored: string, live: string | undefined): string {
 }
 
 export function createStoryRunner(d: StoryRunDeps) {
+  // One game master owns the game connection. Serialize admission through the reservation write so
+  // parallel tool calls and login events see each other's reservations, including the agent's budget.
+  let admissions: Promise<unknown> = Promise.resolve();
+  function admit<T>(work: () => Promise<T>): Promise<T> {
+    const next = admissions.then(work);
+    admissions = next.catch(() => undefined);
+    return next;
+  }
   /** One thing at a time for one story: events and scenes would otherwise overtake each other. */
   const chains = new Map<string, Promise<unknown>>();
   const inTurn = <T>(story: string, work: () => Promise<T>): Promise<T> => {
@@ -401,7 +410,7 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   const load = async (story: string): Promise<RunState | undefined> => {
-    const raw = await (await d.store()).kvGet(RUN(story));
+    const raw = await (await d.store()).storyRunData(story);
     if (!raw) return undefined;
     try {
       return JSON.parse(raw) as RunState;
@@ -410,20 +419,9 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
   };
   const save = async (run: RunState): Promise<void> => {
-    await (await d.store()).kvSet(RUN(run.story), JSON.stringify(run));
+    await (await d.store()).saveStoryRun(run, JSON.stringify(run));
   };
-  const active = async (): Promise<string[]> => {
-    try {
-      const list = JSON.parse((await (await d.store()).kvGet(ACTIVE)) ?? "[]") as unknown;
-      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  };
-  const setActive = async (story: string, on: boolean): Promise<void> => {
-    const now = (await active()).filter((s) => s !== story);
-    await (await d.store()).kvSet(ACTIVE, JSON.stringify(on ? [...now, story] : now));
-  };
+  const active = async (player?: string): Promise<string[]> => (await d.store()).activeStoryRuns(player);
   const worldKey = (run: RunState, task: number) => `story:${run.story}:${run.quest}:${task}`;
   /** The quest that is in the journal: the plan's own, or the branch of the answer the player gave. */
   const questOf = (run: RunState): PlanQuest | undefined => {
@@ -714,7 +712,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       rewards: run.rehearsal ? [] : quest.rewards,
       // a reward with a choice: the chronicle asks for the pick in a list window when the quest completes (#402)
       ...(run.rehearsal || !quest.choose ? {} : { choose: quest.choose }),
-    });
+    }, run.giver);
     const oid = written.ok === false ? undefined : written.objects[0];
     if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${written.text.split("\n")[0] ?? ""}`);
     run.chronicle = oid;
@@ -722,7 +720,9 @@ export function createStoryRunner(d: StoryRunDeps) {
     run.task = 0;
     run.staged = undefined;
     await save(run);
-    await (await d.store()).kvSet(RUN_OF(oid), run.story);
+    const store = await d.store();
+    await store.kvSet(RUN_OF(oid), run.story);
+    if (!run.rehearsal) await store.useStoryReservation(run.story, await store.giftSum({ ref: `chronicle:${oid}` }));
     if (run.rehearsal) {
       await markRehearsed(oid, run.story);
       // a rehearsal's quest never completes: the game's own experience the service counts for a quest written is not
@@ -740,7 +740,6 @@ export function createStoryRunner(d: StoryRunDeps) {
     await clear(run, run.rehearsal !== undefined);
     run.state = how;
     await save(run);
-    await setActive(run.story, false);
     if (run.rehearsal) {
       // Ended before its last quest completed: the quest in the journal is abandoned. Its record has no story to close.
       if (how === "abandoned" && run.chronicle) {
@@ -900,20 +899,13 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   /** Start an approved story for a character who is online. */
-  async function begin(contentId: string, player: string): Promise<string> {
+  async function begin(content: Content, plan: Plan, player: string, giver: Giver): Promise<string> {
     const store = await d.store();
-    const content = await store.getContent(contentId);
-    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
-    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
-    const plan = JSON.parse(content.data) as Plan;
-    const problems = await d.verify(plan);
-    if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
     const faces = await facesFor(plan);
     const titles = await castTitles(plan, (id) => store.getContent(id));
     const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan, d.speak !== undefined, titles));
-    const run: RunState = { story, content: content.id, version: content.version, player, plan, ...(faces ? { faces } : {}), quest: 0, task: 0, state: "running" };
+    const run: RunState = { story, content: content.id, version: content.version, player, plan, giver, ...(faces ? { faces } : {}), quest: 0, task: 0, state: "running" };
     await save(run);
-    await setActive(story, true);
     await note(story, "run", `started from ${content.id} (version ${content.version}) for ${player}: ${plan.quests.length} quest(s)`);
     try {
       await inTurn(story, () => startQuest(run));
@@ -924,31 +916,39 @@ export function createStoryRunner(d: StoryRunDeps) {
     return story;
   }
 
+  async function start(contentId: string, wanted: string | undefined, queued?: StoryStart, signal?: AbortSignal): Promise<string> {
+    const store = await d.store();
+    const content = await store.getContent(contentId);
+    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
+    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
+    const plan = JSON.parse(content.data) as Plan;
+    const player = (wanted ?? plan.for)?.trim().toLowerCase();
+    if (!player) throw new Refusal("player: the character to start it for (the story names none)");
+    if (queued && queued.version !== content.version) throw new Refusal(`"${content.title}" was edited after it was queued. Request the new version again.`);
+    const [running] = await store.activeStoryRuns(player, contentId);
+    if (running) throw new Refusal(`${player} is already playing "${content.title}" (story ${running})`);
+    if (!queued && (await store.queuedStoryStarts(player)).some((s) => s.plan === contentId)) {
+      return `"${content.title}" is already queued for ${player}.`;
+    }
+    const { reservation, giver } = await d.checkStart(content, plan, player, queued, signal);
+    const problems = await d.verify(plan);
+    if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+    const online = queued !== undefined || await d.online(player);
+    if (!queued && !(await store.reserveStoryStart(reservation))) throw new Refusal(`"${content.title}" is already reserved for ${player}.`);
+    if (!online) return `${player} is not online: "${content.title}" starts when they next log in.`;
+    try {
+      const story = await begin(content, plan, player, giver);
+      return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
+    } catch (e) {
+      await store.dropStoryStart(player, contentId);
+      throw e;
+    }
+  }
+
   return {
     /** story action=start: start an approved story for a character; at their next login when they are offline. */
-    async start(contentId: string, wanted: string | undefined): Promise<string> {
-      const store = await d.store();
-      const content = await store.getContent(contentId);
-      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
-      if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
-      const plan = JSON.parse(content.data) as Plan;
-      const player = wanted ?? plan.for;
-      if (!player) throw new Refusal("player: the character to start it for (the story names none)");
-      for (const id of await active()) {
-        const other = await load(id);
-        if (other?.state === "running" && other.player === player && other.content === contentId) throw new Refusal(`${player} is already playing "${content.title}" (story ${id})`);
-      }
-      if (!(await d.online(player))) {
-        const problems = await d.verify(plan);
-        if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
-        const key = QUEUE(player);
-        const queue = new Set<string>(JSON.parse((await store.kvGet(key)) ?? "[]") as string[]);
-        queue.add(contentId);
-        await store.kvSet(key, JSON.stringify([...queue]));
-        return `${player} is not online: "${content.title}" starts when they next log in.`;
-      }
-      const story = await begin(contentId, player);
-      return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
+    start(contentId: string, player: string | undefined, signal?: AbortSignal): Promise<string> {
+      return admit(() => start(contentId, player, undefined, signal));
     },
 
     /**
@@ -963,7 +963,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         const run = await load(story);
         if (!run || run.state !== "running") return undefined;
         const quest = run.chronicle;
-        // first: whatever the game does with the quest now, it pays nothing more (its promises are let go)
+        // Release the service's rewards before the quest can report a late completion.
         if (quest) await d.settle?.(quest);
         await finish(run, "abandoned", text);
         let journal = "";
@@ -1114,7 +1114,6 @@ export function createStoryRunner(d: StoryRunDeps) {
       const until = new Date(Date.parse(d.iso()) + REHEARSAL_MINUTES * 60_000).toISOString();
       const run: RunState = { story: id, content: content.id, version: content.version, player, plan, ...(faces ? { faces } : {}), quest: step?.quest ?? 0, task: 0, state: "running", rehearsal: { mode: step ? "step" : "story", by, until, boot: await d.boot(), ...(step ? {} : { held: true }) } };
       await save(run);
-      await setActive(id, true);
       await note(id, "run", `rehearsal of ${content.id} (version ${content.version}, ${content.state}) for ${player}, started by ${by}: ${step ? `step ${step.step + 1} of quest ${step.quest + 1} alone, no quest in the journal` : `the whole story, ${plan.quests.length} quest(s), nothing paid`}`);
       if (step && quest && task !== undefined) {
         await inTurn(id, () => open(run, task, true));
@@ -1397,7 +1396,7 @@ export function createStoryRunner(d: StoryRunDeps) {
             const store = await d.store();
             // 0. a rehearsal of this player from before the game restarted is over: its quest is taken out of the journal
             const boot = await d.boot();
-            for (const id of (await active()).filter(isRehearsal)) {
+            for (const id of (await active(player)).filter(isRehearsal)) {
               await inTurn(id, async () => {
                 const run = await load(id);
                 if (run?.rehearsal && run.state === "running" && run.player === player && boot !== undefined && run.rehearsal.boot !== undefined && run.rehearsal.boot !== boot) {
@@ -1413,20 +1412,20 @@ export function createStoryRunner(d: StoryRunDeps) {
               await store.kvSet(LEFTOVER(player), JSON.stringify(kept));
             }
             // 1. stories that were waiting for this player
-            const key = QUEUE(player);
-            const queue = JSON.parse((await store.kvGet(key)) ?? "[]") as string[];
-            if (queue.length) {
-              await store.kvSet(key, "[]");
-              for (const contentId of queue) {
+            await admit(async () => {
+              for (const queued of await store.queuedStoryStarts(player)) {
                 try {
-                  await begin(contentId, player);
+                  await start(queued.plan, player, queued);
                 } catch (e) {
+                  // A newly held start goes through Approvals again. If parking fails, this row still
+                  // reserves its payout and the next login can retry it.
+                  if (await d.parkStart(queued, e)) await store.dropStoryStart(player, queued.plan);
                   console.error(`[swg-gamemaster] a story queued for ${player} could not be started: ${says(e)}`);
                 }
               }
-            }
+            });
             // 2. stories in play: what the open step needs may be gone (a restart, a day away), or was never placed because its zone was not up
-            for (const id of await active()) await again(id, { player });
+            for (const id of await active(player)) await again(id, { player });
           }
         } catch (e) {
           console.error(`[swg-gamemaster] a story's event was not handled: ${says(e)}`);

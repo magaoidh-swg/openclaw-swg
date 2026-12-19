@@ -54,7 +54,7 @@ async function boot(result: (c: Call) => Record<string, unknown> | null = (c) =>
     },
   };
   engine.set("nge", cluster);
-  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, protectedCharacters: ["tobin"], resultWaitMs: 2000, pollIntervalMs: 5 });
+  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, protectedCharacters: ["tobin"], resultWaitMs: 2000, pollIntervalMs: 5, budgetCharacterDay: 300_000_000 });
   const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), { now: () => (tick += 100) });
   return { server, calls, append };
 }
@@ -205,9 +205,6 @@ describe("chronicle", () => {
   it("sends a draft, each task, then the start, and journals the quest once", async () => {
     const { server, calls } = await boot((c) => ({ ok: true, detail: `${c.params.action} done`, objects: c.params.action === "start" ? ["700"] : undefined }));
     const text = await server.gm.chronicle(quest);
-    // the character's level is read first: the game's own experience for completing the quest is held to the budgets (#543)
-    expect(calls[0]?.method).toBe("inspect");
-    calls.shift();
     expect(calls.map((c) => c.params.action)).toEqual(["draft", "task", "task", "task", "start"]);
     expect(calls[0]?.params).toMatchObject({ title: "The Well at Dusk", by: "Vess Tarkin", text: "Something has been taking water from the old well." });
     expect(calls[2]?.params).toMatchObject({ relic: "relic_goto_global_generic", planet: "tatooine", x: "3900", z: "-4600", place: "The Old Well" });
