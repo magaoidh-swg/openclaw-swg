@@ -63,8 +63,6 @@ export interface OfferBound {
   accepted?: string;
   run?: string;
 }
-/** The ref prefix of what an acceptance promises for the offered story's quests (`${ref}:<k>`, k from `everyQuest`), until each is written or the run ends. */
-export const OFFER_RESERVE_REF = (question: string) => `offer:${question}`;
 /** An accepted start not resumed within this is refused: the player has long moved on. */
 export const OFFER_RESUME_MS = 10 * 60_000;
 /** After a refusal or a window that could not be opened, the same character's word to the same character is not looked at again for this long. */

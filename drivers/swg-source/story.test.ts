@@ -9694,12 +9694,12 @@ describe("a character of a phase offers its story to whoever says its word (#500
   };
 
   /** A running arc whose first phase places Dravis, who offers its story; the switch on unless a test says off. */
-  async function offering(o: { more?: Record<string, unknown>; rewards?: unknown[]; steps?: unknown[]; off?: boolean; world?: (story: string) => unknown[]; file?: string } = {}) {
+  async function offering(o: { more?: Record<string, unknown>; rewards?: unknown[]; steps?: unknown[]; off?: boolean; world?: (story: string) => unknown[]; file?: string; databaseUrl?: string } = {}) {
     const file = o.file ?? join(mkdtempSync(join(tmpdir(), "swg-offer-")), "stories.db");
     const online = ["kira", "tobin", "vess", "orla"];
-    const game = await boot(file, online, true, { protectedCharacters: ["vess"], ...o.more });
+    const game = await boot(file, online, true, { protectedCharacters: ["vess"], databaseUrl: o.databaseUrl, ...o.more });
     game.world.manyQuests = true;
-    const store = await sharedStore({ file }, {});
+    const store = await sharedStore({ file, databaseUrl: o.databaseUrl }, {});
     const story = /draft (\S+) saved/.exec(await game.server.gm.draft(crate(o.rewards, o.steps)))?.[1] ?? "";
     await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
     if (!o.off) await game.server.gm.setOffers(true);
@@ -9992,6 +9992,51 @@ describe("a character of a phase offers its story to whoever says its word (#500
     await Promise.all([o.server.gm.gameEvents([o.yes(k)]), o.server.gm.gameEvents([o.yes(t, "tobin")])]);
     expect(o.starts()).toHaveLength(1);
     expect((await o.log()).some((l) => /and it was not started: its rewards are over for (kira|tobin): .*arc/.test(l))).toBe(true);
+    expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
+  });
+
+  it.each([
+    ["SQLite", undefined] as const,
+    ...(process.env.TEST_DATABASE_URL ? [["PostgreSQL", process.env.TEST_DATABASE_URL] as const] : []),
+  ])("admits only one of two Yeses handled by independent services on %s", async (_backend, url) => {
+    const one = 100 + GO_QUEST_VALUE;
+    const budgetArc = Math.floor(one * 1.5);
+    let databaseUrl: string | undefined;
+    if (url) {
+      const { default: pg } = await import("pg");
+      const schema = "offer_" + Math.random().toString(36).slice(2, 10);
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      try {
+        await admin.query("create schema " + schema);
+      } finally {
+        await admin.end();
+      }
+      const there = new URL(url);
+      there.searchParams.set("options", "-c search_path=" + schema);
+      databaseUrl = there.toString();
+    }
+    const o = await offering({ databaseUrl, rewards: [{ kind: "credits", count: 100 }], more: { budgetArc } });
+    const other = await boot(o.file, ["kira", "tobin"], true, { databaseUrl, budgetArc });
+    await o.server.gm.gameEvents([o.heard("kira", "crate"), o.heard("tobin", "crate")]);
+    expect(o.asks()).toHaveLength(2);
+    const [k, t] = [o.asks()[0]?.ask ?? "", o.asks()[1]?.ask ?? ""];
+    await Promise.all([o.server.gm.gameEvents([o.yes(k)]), other.server.gm.gameEvents([o.yes(t, "tobin")])]);
+    const stages = await Promise.all([o.question(k), o.question(t)]);
+    expect(stages.map((q) => q?.offer?.stage).sort()).toEqual(["refused", "started"]);
+    expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
+    expect(await o.store.gifts({ arc: o.arc, states: ["dropped"] })).toEqual([]);
+  });
+
+  it("holds a plain story start when its arc is out of budget", async () => {
+    const one = 100 + GO_QUEST_VALUE;
+    const o = await offering({ rewards: [{ kind: "credits", count: 100 }], more: { budgetArc: one } });
+    await asPerson("operator", () => o.server.gm.story({ action: "start", plan: o.story, player: "kira" }));
+    expect(o.starts()).toEqual(["kira"]);
+    const args = { action: "start", plan: o.story, player: "tobin" };
+    const caller = { tool: "story", args, role: "gamemaster", client: "", policy: "risky" as const, passed: [] };
+    await expect(asCaller(caller, () => o.server.gm.story(args))).rejects.toThrow(/arc/);
+    expect(o.starts()).toEqual(["kira"]);
     expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
   });
 

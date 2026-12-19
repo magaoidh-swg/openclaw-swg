@@ -33,7 +33,7 @@
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
 import { castAppearance, castIds, castTitles, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
-import { branchQuest, choiceOf, everyQuest, pathIndex, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
+import { branchQuest, choiceOf, everyQuest, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
 import { STORY_START_DAYS, storyStartCutoff, type Content, type Store, type StoryStart } from "../../packages/core/store.js";
 import type { Giver } from "../../packages/core/gifts.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, playerArg, type AgentEvent } from "./bridge.js";
@@ -104,17 +104,11 @@ export interface RunState {
   messages?: "service";
   state: "running" | "done" | "abandoned";
   /**
-   * The arc whose budget its quests' promises and payouts count against (#500: a story an arc's character offered). It
-   * does not put the player in the arc's ledger: finishing the story does that, as for any story the phase names.
+   * The arc whose budget its quests' promises and payouts count against. This does not put the player in the arc's ledger: finishing the story does that, as for any story the phase names.
    */
   arc?: string;
   /** The question of the offer whose Yes started it (#500): a start a stop cut short is found by it, never made twice. */
   offer?: string;
-  /**
-   * What was promised for its quests before they were written (#500), one ref for each quest of `everyQuest`:
-   * `${reserved}:<k>`. Each is let go when that quest's own promises are kept, and the rest when the run ends.
-   */
-  reserved?: string;
   /**
    * A rehearsal of a draft (#334): played for one test or team character, with nothing paid and nothing kept. "story":
    * a real run in the journal, its quests written with no rewards. "step": one step's things placed, with no quest in
@@ -729,7 +723,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       // a reward with a choice: the chronicle asks for the pick in a list window when the quest completes (#402)
       ...(run.rehearsal || !quest.choose ? {} : { choose: quest.choose }),
     };
-    // an offered story's quests count against the arc's budget, what they promise and what they pay (#500)
+    // A story's quests promise and pay against the arc that started the run.
     const written = await d.chronicle(sent, run.giver, run.rehearsal ? undefined : run.arc);
     const oid = written.ok === false ? undefined : written.objects[0];
     if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${written.text.split("\n")[0] ?? ""}`);
@@ -741,8 +735,6 @@ export function createStoryRunner(d: StoryRunDeps) {
     const store = await d.store();
     await store.kvSet(RUN_OF(oid), run.story);
     if (!run.rehearsal) await store.useStoryReservation(run.story, await store.giftSum({ ref: `chronicle:${oid}` }));
-    // what was reserved for this quest before it was written: its own promises hold it now (#500)
-    if (run.reserved) await store.dropPromises(`${run.reserved}:${pathIndex(run.plan, run.quest, run.branch)}`, d.iso()).catch(() => undefined);
     if (run.rehearsal) {
       await markRehearsed(oid, run.story);
       // a rehearsal's quest never completes: the game's own experience the service counts for a quest written is not
@@ -760,8 +752,6 @@ export function createStoryRunner(d: StoryRunDeps) {
     await clear(run, run.rehearsal !== undefined);
     run.state = how;
     await save(run);
-    // what was reserved for quests it never wrote (a branch not taken, an end before the last) stops counting (#500)
-    if (run.reserved) await letGo(run.reserved, run.plan);
     if (run.rehearsal) {
       // Ended before its last quest completed: the quest in the journal is abandoned. Its record has no story to close.
       if (how === "abandoned" && run.chronicle) {
@@ -920,14 +910,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     await finish(run, "done", `played to the end: ${run.plan.quests.map((q) => `"${q.title}"`).join(", ")}`);
   }
 
-  /** Let go what was reserved for each quest of a plan under `ref` (#500). */
-  async function letGo(ref: string, plan: Plan): Promise<void> {
-    const store = await d.store();
-    for (let k = 0; k < everyQuest(plan).length; k++) await store.dropPromises(`${ref}:${k}`, d.iso()).catch(() => undefined);
-  }
-
   /** Start an approved story for a character who is online. */
-  async function begin(content: Content, plan: Plan, player: string, extra: Pick<RunState, "arc" | "offer" | "reserved" | "giver">): Promise<string> {
+  async function begin(content: Content, plan: Plan, player: string, extra: Pick<RunState, "arc" | "offer" | "giver">): Promise<string> {
     const store = await d.store();
     const faces = await facesFor(plan);
     const titles = await castTitles(plan, (id) => store.getContent(id));
@@ -964,9 +948,9 @@ export function createStoryRunner(d: StoryRunDeps) {
     const online = queued !== undefined || await d.online(player);
     if (!queued && !(await store.reserveStoryStart(reservation))) throw new Refusal(`"${content.title}" is already reserved for ${player}.`);
     if (!online) return `${player} is not online: "${content.title}" starts when they next log in within ${STORY_START_DAYS} days.`;
-    if (queued) await store.resizeStoryStart(player, contentId, reservation.value);
+    if (queued) await store.resizeStoryStart(player, contentId, reservation.value, reservation.arc);
     try {
-      const story = await begin(content, plan, player, { giver });
+      const story = await begin(content, plan, player, { giver, arc: reservation.arc });
       return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
     } catch (e) {
       await store.dropStoryStart(player, contentId);
@@ -990,21 +974,26 @@ export function createStoryRunner(d: StoryRunDeps) {
     /**
      * The start of a story a character offered, on the player's Yes (#500): online only, never queued for a later login
      * (the phase may be over by then, or offers switched off), with the arc its quests count against, the offer's
-     * question and what the acceptance reserved. Throws when it cannot start now.
+     * question that identifies its reservation. Throws when it cannot start now.
      */
-    async startNow(contentId: string, player: string, extra: Required<Pick<RunState, "arc" | "offer">> & Pick<RunState, "reserved">): Promise<string> {
+    async startNow(contentId: string, player: string, { arc, offer, version, expires }: { arc: string; offer: string; version: number; expires: string }): Promise<string> {
       return admit(async () => {
         if (!(await d.online(player))) throw new Refusal(`${player} is not in the game`);
         const store = await d.store();
         const content = await store.getContent(contentId);
         if (!content || content.kind !== "story" || !["approved", "active"].includes(content.state)) throw new Refusal(`no approved story ${contentId} in the lore`);
+        if (content.version !== version) throw new Refusal("the offered story changed while it was checked");
+        const running = (await store.activeStoryRuns(player, contentId)).some((id) => !id.startsWith("rh-"));
+        if (running) throw new Refusal(player + " is already playing this story");
         const plan = JSON.parse(content.data) as Plan;
         const problems = await d.verify(plan);
         if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.join("\n")}`);
         if ((await store.queuedStoryStarts(player, storyStartCutoff(d.iso()))).some((start) => start.plan === contentId)) {
           throw new Refusal(`"${content.title}" is already queued for ${player}`);
         }
-        return begin(content, plan, player, extra);
+        if (!(await d.online(player))) throw new Refusal(player + " left the game while it was checked");
+        if (d.iso() >= expires) throw new Refusal("the Yes is too old to start it now");
+        return begin(content, plan, player, { arc, offer });
       });
     },
 
