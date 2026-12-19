@@ -75,9 +75,16 @@ export function fakeQuestFiles(quests: Record<string, FakeQuest> = FAKE_QUESTS):
   files.set(RELIC_TABLE, table(["bookName", "collectionName", "slotName", "category2"], [
     { bookName: "saga_relic_book", collectionName: "saga_relic_destroy_multiple", slotName: "relic_destroy_tusken_raider", category2: "relic_data:30:0:0:0" },
     { collectionName: "saga_relic_comm_message", slotName: "relic_comm_message_box", category2: "relic_data:1:0:0:0" },
+    { slotName: "relic_perform_named_message" },
     { slotName: "relic_comm_trandoshan_male", category2: "relic_data:1:0:0:0" },
     { collectionName: "saga_relic_goto_location", slotName: "relic_goto_global_generic", category2: "relic_data:10:0:0:0" },
     { slotName: "relic_goto_tatooine_jabba", category2: "relic_data:1:0:0:0" },
+    { collectionName: "saga_relic_perform", slotName: "relic_perform_eisley_cantina", category2: "quest_data:5:0:0:0" },
+    { slotName: "custom_cantina_set" },
+    { slotName: "relic_perform_darklighter_estate" },
+    { slotName: "relic_perform_kaadara_cantina" },
+    { collectionName: "saga_relic_retrieve_item", slotName: "saga_test_retrieve_item_01" },
+    { slotName: "custom_recovery" },
   ]));
   return files;
 }
