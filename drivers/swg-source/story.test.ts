@@ -524,7 +524,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const outcomes = more.lootMakes as string[] | undefined ?? ["item_medpack"];
           const made = outcomes.slice(0, Number(params.count)).map((name): [string, string] => [String(++world.next), name]);
           world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...made]);
-          const detail = more.lootResult ?? `rolled loot ${params.name} L${params.level} x${made.length} of ${params.count}:${made.map(([id, name]) => ` ${id}=${name}`).join("")}`;
+          const detail = `rolled loot ${params.name} L${params.level} x${made.length} of ${params.count}:${made.map(([id, name]) => ` ${id}=${name}`).join("")}`;
           const result = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects: made.map(([id]) => id) })}\n`;
           if (world.grantLost) world.lostResults.push(result);
           else file = Buffer.concat([file, Buffer.from(result)]);
