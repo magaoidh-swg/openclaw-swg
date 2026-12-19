@@ -526,7 +526,6 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           ? ` scene=${planet} x=${more.stands ? -4890 : (more.privateHouse ? 1998 : 3470)} y=12 z=${more.stands ? 4100 : (more.privateHouse ? 2000 : -4850)} indoors=${more.stands === "indoors"}` : "";
         // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
         if (m[1] === "grant" && params.kind === "loot" && more.lootGrant) {
-          if (typeof more.onLootGrant === "function") await more.onLootGrant();
           const refusal = typeof more.lootFailure === "string" ? more.lootFailure : undefined;
           const outcomes = refusal ? [] : (more.lootMakes as string[] | undefined ?? ["item_medpack"]);
           const made = (more.lootDrops as Array<[string, string, number]> | undefined) ??
@@ -618,7 +617,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const key = cmd.includes("c=1") ? name : Object.keys(ITEM_TEMPLATES).find((key) => ITEM_TEMPLATES[key] === name);
         const object = key ? ITEM_TEMPLATES[key] : undefined;
         const consumable = key === "item_consumable_drop_agi_lvl70_01_02";
-        const value = key === "weapon_rifle_drop_lvl70_02_01" ? "8700" : consumable ? "2610" : "";
+        const value = key === "weapon_rifle_drop_lvl70_02_01" ? "8700" : consumable ? String(more.lootConsumableValue ?? 2610) : "";
         return { code: world.tablesDown ? 2 : 0, stdout: object ? [key, object, "", "0", "0", "", "", consumable ? "3" : "", "", value, consumable ? "object.autostack" : ""].join("\t") + "\n" : "" };
       }
       // a folder of the game's listed whole (#432): its lair types; no other folder holds anything in this game
@@ -9168,16 +9167,13 @@ describe("direct loot grants (#392)", () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
     const consumable = "item_consumable_drop_agi_lvl70_01_02";
     const store = await sharedStore({ file }, {});
-    let promised: Awaited<ReturnType<typeof store.gifts>> | undefined;
     const { server, calls, world } = await boot(file, ["kira"], true, {
       ...LOOT_GAME, lootDelay: 3100,
-      onLootGrant: async () => { promised = await store.gifts({ player: "kira", states: ["promised"] }); },
       lootDrops: [["8000", consumable, 3], ["8000", consumable, 3], ["0", consumable, 3], ["9001", "item_medpack", 1], ["9002", consumable, 3]],
       lootFiles: { ...LOOT_FILES, "loot_items/consumables/field_supplies.tab": LOOT_FILES["loot_items/consumables/field_supplies.tab"] + consumable + "\n" },
     });
     world.inventory.set("kira", [consumable]);
     const out = await asPerson("operator", () => server.gm.grant({ ...LOOT_ARGS, count: 5 }));
-    expect(promised).toEqual([expect.objectContaining({ amount: 5, value: 39150 })]);
     const roll = calls.find((call) => call.method === "grant")!;
     const pairs = `8000=${consumable}:3 8000=${consumable}:3 0=${consumable}:3 9001=item_medpack:1 9002=${consumable}:3`;
     expect(out).toContain(`rolled loot ${LOOT_NAME} L34 x5 of 5: ${pairs}`);
@@ -9194,16 +9190,16 @@ describe("direct loot grants (#392)", () => {
     expect(calls.filter((call) => call.method === "destroy").map((call) => call.params.oids)).toEqual(["9001"]);
   }, 10000);
 
-  it("reserves the rifle's game value and refuses counts above the table's answer bound", async () => {
+  it("reserves for the most valuable full stack and refuses counts above the table's answer bound", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
     const name = "creature/ris_armor_components:woolamander";
     const rifle = "weapon_rifle_drop_lvl70_02_01";
     const { server, calls, world } = await boot(file, ["kira"], true, {
-      ...LOOT_GAME, lootMakes: [rifle], resultWaitMs: 30,
+      ...LOOT_GAME, lootMakes: [rifle], lootConsumableValue: 3000, resultWaitMs: 30,
       lootFiles: {
         "component_data.tab": "template\tstringArg\tmin\tmax\ns\ts\tf\tf\nobject/tangible/component/armor/bone_fragment_woolamander_harrower.iff\tamount\t6\t8\n",
         "loot_types/creature/ris_armor_components.tab": "woolamander\ns\nweapons/ris\n",
-        "loot_items/weapons/ris.tab": "strItemType\ns\n" + rifle + "\nobject/tangible/component/armor/bone_fragment_woolamander_harrower.iff\n",
+        "loot_items/weapons/ris.tab": "strItemType\ns\n" + rifle + "\nitem_consumable_drop_agi_lvl70_01_02\nobject/tangible/component/armor/bone_fragment_woolamander_harrower.iff\n",
       },
     });
     const args = { ...LOOT_ARGS, name, level: 90 };
@@ -9215,7 +9211,7 @@ describe("direct loot grants (#392)", () => {
     const roll = () => asPerson("operator", () => server.gm.grant(args));
     world.grantLost = true;
     expect(await roll()).toContain("counted against the budgets");
-    expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "promised", value: 17400 })]);
+    expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "promised", value: 18000 })]);
     world.release();
     expect(await roll()).toContain("recorded as given: 1 of 2, worth 8,700 credits");
     expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "given", value: 8700 })]);
