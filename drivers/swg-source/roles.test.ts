@@ -479,9 +479,10 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     }
     // it acts on its character alone, whatever forOthers says
     expect(await refusal(gm, "narrate", { player: "tobin", how: "message", text: "x" }, everyone, undefined, false, game)).toMatch(/^this turn was started by the game about kira, not by a player's tell: it acts on kira only/);
-    // its story work goes on: a scene, a prop, an actor, a quest it writes, words, a waypoint
-    expect(await refusal(gm, "scene", { player: "kira", scene: "ambush", mobile: "tusken_raider", hold: false }, everyone, undefined, false, game)).toBeUndefined();
-    expect(await refusal(gm, "prop", { player: "kira", name: "A crate" }, everyone, undefined, false, game)).toBeUndefined();
+    // its story work goes on: a scene and a prop for the story that woke it (#543), a quest it writes, words, a waypoint
+    const woken = { ...everyone, turnStory: async (n: number) => (n === 7 ? "st-pell" : undefined) };
+    expect(await refusal(gm, "scene", { player: "kira", scene: "ambush", mobile: "tusken_raider", hold: false, story: "st-pell" }, woken, undefined, false, { ...game, turn: 7 })).toBeUndefined();
+    expect(await refusal(gm, "prop", { player: "kira", name: "A crate", story: "st-pell" }, woken, undefined, false, { ...game, turn: 7 })).toBeUndefined();
     expect(await refusal(gm, "chronicle", { player: "kira", action: "create", title: "x", rewards: [{ kind: "credits", count: 100 }] }, under({ askedGifts: "never" }), undefined, false, game)).toBeUndefined();
     expect(await refusal(gm, "player", { player: "kira", action: "waypoint", planet: "naboo", x: 1, z: 2 }, everyone, undefined, false, game)).toBeUndefined();
   });
@@ -501,7 +502,7 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
   it("holds a model's scene or prop as a request in a turn a player asked, whatever story it names, and outside a turn (S2)", async () => {
     const nobody = under({ forSelf: "nobody" });
     const scene = { player: "kira", scene: "ambush", mobile: "krayt_dragon", count: 6, hold: false };
-    const said = 'scene for kira is a request for themselves, because it puts something beside them in a turn they asked for, whatever story it names (story action=start starts one of the lore, whose own steps stage what it needs), and the rule "What a player may ask for themselves" (Nobody) of this server\'s ruleset (Custom) lets nobody ask for it. It is refused, and not kept for approval';
+    const said = 'scene for kira is a request for themselves, because it puts something beside them in a turn they asked for, whatever story it names, and the rule "What a player may ask for themselves" (Nobody) of this server\'s ruleset (Custom) lets nobody ask for it. It is refused, and not kept for approval';
     expect(await refusal(gm, "scene", scene, nobody, undefined, false, "kira")).toBe(said);
     // naming a story is no proof: the agent's notebook, or a story of the lore running for kira (one this turn may just
     // have started), changes nothing; the runner stages an approved step itself, as the service, through no role
@@ -513,11 +514,12 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     expect(await refusal(gm, "scene", { ...scene, player: "kira", story: "st-pell" }, nobody, undefined, false, "mira")).toMatch(/touches another player/);
     // allowed as a request where the rule lets the asker ask for themselves
     expect(await refusal(gm, "scene", scene, under({ forSelf: "everyone" }), undefined, false, "kira")).toBeUndefined();
-    // in a turn the game started for its story, it is story work, for its own character only
-    const game = { asker: "kira", asked: false };
-    expect(await refusal(gm, "scene", { ...scene, story: "st-pell" }, nobody, undefined, false, game)).toBeUndefined();
-    expect(await refusal(gm, "prop", { player: "kira", name: "A crate" }, nobody, undefined, false, game)).toBeUndefined();
-    expect(await refusal(gm, "scene", { ...scene, player: "tobin" }, nobody, undefined, false, game)).toMatch(/it acts on kira only/);
+    // in a turn the game started for its story, it is story work for that story (#543), for its own character only
+    const game = { asker: "kira", asked: false, turn: 7 };
+    const woken = { ...nobody, turnStory: async (n: number) => (n === 7 ? "st-pell" : undefined) };
+    expect(await refusal(gm, "scene", { ...scene, story: "st-pell" }, woken, undefined, false, game)).toBeUndefined();
+    expect(await refusal(gm, "prop", { player: "kira", name: "A crate", story: "st-pell" }, woken, undefined, false, game)).toBeUndefined();
+    expect(await refusal(gm, "scene", { ...scene, player: "tobin", story: "st-pell" }, woken, undefined, false, game)).toMatch(/it acts on kira only/);
     // a key outside a turn (the web application, an external agent) stages nothing: it is held as a request is
     for (const rules of [nobody, under({ forSelf: "everyone" })]) {
       expect(await refusal(gm, "scene", scene, rules)).toMatch(/^scene is a request a player makes for a character, and the gamemaster role makes one only for the player who asked in game, in a turn their tell started/);
@@ -525,7 +527,8 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     }
     expect(asCalled(BOOK, "scene", scene, undefined)).toBe("request");
     expect(asCalled(BOOK, "scene", scene, { asker: "kira", asked: true })).toBe("request");
-    expect(asCalled(BOOK, "scene", scene, game)).toBe("story");
+    expect(asCalled(BOOK, "scene", scene, game, undefined, true)).toBe("story");
+    expect(asCalled(BOOK, "scene", scene, game)).toBe("request");
     // an actor of a scene is directed as story; its target another player is another player
     expect(await refusal(gm, "actor", { actor: "123", do: "attack", target: "kira" }, nobody, undefined, false, "kira")).toBeUndefined();
     expect(await refusal(gm, "actor", { actor: "123", do: "attack", target: "tobin" }, nobody, undefined, false, "kira")).toMatch(/actor for tobin touches another player/);
@@ -582,6 +585,105 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     expect(classGaps(BOOK, grow("actor", "do", "strip"), names, PARAMETERS).missing).toEqual(["actor do=strip: no class"]);
     expect(classGaps(BOOK, grow("narrate", "how", "sky"), names, PARAMETERS).missing).toEqual(["narrate how=sky: no class"]);
     expect(classGaps(BOOK, grow("spawn", "mode", "swarm"), names, PARAMETERS).missing).toEqual(["spawn: its argument mode (swarm) is neither what its class is read from nor a value of the call"]);
+  });
+});
+
+describe("the story tools under who-is-affected and gifts (#543)", () => {
+  const gm = role("gamemaster");
+  type Facts = Record<string, { for?: string; stages?: boolean; gives?: "earned"; story?: string; unknown?: string } | undefined>;
+  /** The switches, and what the service's records say of each call (`callFacts`), by tool and action. */
+  const under = (switches: Partial<typeof OFFICIAL>, facts: Facts = {}, woke?: string) => ({
+    testCharacters: () => ["Testa"],
+    rules: async () => ({ ruleset: "custom" as const, switches: { ...OFFICIAL, askedGifts: "yes" as const, agentGives: "anything" as const, ...switches }, from: "saved" as const }),
+    callFacts: async (tool: string, args: Record<string, unknown>) => facts[`${tool} ${String(args.action ?? args.do ?? "")}`],
+    turnStory: async (n: number) => (n === 7 ? woke : undefined),
+  });
+  const asked = (asker: string) => ({ asker, asked: true });
+  const game = (asker: string) => ({ asker, asked: false, turn: 7 });
+  const hunt = { "story start": { stages: true } };
+
+  it("a story that spawns a hunt is held as a scene is: by who may ask for themselves, and in a game's turn only for the story that woke it", async () => {
+    const start = { action: "start", plan: "the-camp-0001", player: "kira" };
+    // a player's turn: a request for themselves, named by its rule
+    expect(await refusal(gm, "story", start, under({ forSelf: "nobody" }, hunt), undefined, false, asked("kira"))).toBe(
+      'story action=start for kira is a request for themselves, because the story spawns creatures anyone can fight, as spawn does, and the rule "What a player may ask for themselves" (Nobody) of this server\'s ruleset (Custom) lets nobody ask for it. It is refused, and not kept for approval',
+    );
+    expect(await refusal(gm, "story", start, under({ forSelf: "everyone" }, hunt), undefined, false, asked("kira"))).toBeUndefined();
+    // a story with no hunt that spawns is story work, whatever the rule
+    expect(await refusal(gm, "story", start, under({ forSelf: "nobody" }), undefined, false, asked("kira"))).toBeUndefined();
+    // a game's turn: starting another story that spawns is no work of the story that woke it
+    expect(await refusal(gm, "story", start, under({ forSelf: "everyone" }, hunt, "st-pell"), undefined, false, game("kira"))).toBe(
+      "story action=start is a request a player makes for a character unless it is story work: it puts something into the world, which a turn the game started does only for the story that woke it (st-pell), and this call is for no story of it. It is refused, and not kept for approval",
+    );
+    expect(await refusal(gm, "story", start, under({ forSelf: "everyone" }), undefined, false, game("kira"))).toBeUndefined();
+    // restaged: its own story's hunt, in the turn that story woke, is its story work; another story's is not
+    const restage = { action: "restage", story: "st-pell" };
+    const pells = { "story restage": { for: "kira", story: "st-pell", stages: true } };
+    expect(await refusal(gm, "story", restage, under({ forSelf: "nobody" }, pells, "st-pell"), undefined, false, game("kira"))).toBeUndefined();
+    expect(await refusal(gm, "story", restage, under({ forSelf: "nobody" }, pells, "st-other"), undefined, false, game("kira"))).toMatch(/does only for the story that woke it \(st-other\), and this call is for st-pell\. It is refused/);
+    expect(await refusal(gm, "story", restage, under({ forSelf: "nobody" }, pells), undefined, false, asked("kira"))).toMatch(/^story action=restage for kira is a request for themselves, because the story spawns creatures anyone can fight/);
+  });
+
+  it("a story's start, restage or close acts on the character it is for: the plan's or the run's, whatever its arguments name", async () => {
+    // the plan is for testa, and kira asked: another player
+    const forTesta = { "story start": { for: "testa" } };
+    expect(await refusal(gm, "story", { action: "start", plan: "the-camp-0001" }, under({ forSelf: "everyone", forOthers: "nobody" }, forTesta), undefined, false, asked("kira"))).toMatch(
+      /^this turn was started by kira, and it acts on kira only: story for testa touches another player, and the rule "What a player may ask that touches another player" \(Nobody\)/,
+    );
+    expect(await refusal(gm, "story", { action: "start", plan: "the-camp-0001" }, under({ forOthers: "nobody" }, forTesta), undefined, false, game("kira"))).toMatch(/^this turn was started by the game about kira, not by a player's tell: it acts on kira only, and story for testa is refused/);
+    // closing testa's story from kira's turn is the same; her own is hers to close
+    const close = { action: "close", story: "st-testa", text: "x" };
+    expect(await refusal(gm, "story", close, under({ forSelf: "everyone", forOthers: "nobody" }, { "story close": { for: "testa", story: "st-testa" } }), undefined, false, asked("kira"))).toMatch(/story for testa touches another player/);
+    expect(await refusal(gm, "story", close, under({ forSelf: "nobody", forOthers: "nobody" }, { "story close": { for: "kira", story: "st-testa" } }), undefined, false, asked("kira"))).toBeUndefined();
+    // what cannot be read is not guessed
+    const broken = { ...under({ forSelf: "everyone" }), callFacts: async () => Promise.reject(new Error("the store is down")) };
+    expect(await refusal(gm, "story", close, broken, undefined, false, asked("kira"))).toBe("what story acts on cannot be read now (the store is down): nothing was done");
+    // closing is a change now, not a read: the Writer and the reviewer still cannot close one
+    expect(classOf(BOOK, "story", close)).toBe("story");
+  });
+
+  it("a story whose quests pay is a gift its start promises: held by what may be given because it was asked", async () => {
+    const start = { action: "start", plan: "the-camp-0001", player: "kira" };
+    const pays = { "story start": { gives: "earned" as const } };
+    expect(await refusal(gm, "story", start, under({ forSelf: "everyone", askedGifts: "never" }, pays), undefined, false, asked("kira"))).toMatch(/gives nothing because it was asked: .* is refused, and not kept for approval$/);
+    expect(await refusal(gm, "story", start, under({ forSelf: "everyone", askedGifts: "yes", agentGives: "earned" }, pays), undefined, false, asked("kira"))).toBeUndefined();
+    expect(await refusal(gm, "story", start, under({ forSelf: "everyone", askedGifts: "never" }), undefined, false, asked("kira"))).toBeUndefined();
+  });
+
+  it("an actor acts on the character its scene was placed for, an actor no scene placed is refused, and a reaction that attacks whoever comes near is never loaded", async () => {
+    const mine = { "actor attack": { for: "kira", story: "st-pell" }, "actor say": { for: "kira", story: "st-pell" } };
+    // no target: the character it was staged for; testa asking for kira's actor touches another player
+    expect(await refusal(gm, "actor", { actor: "501", do: "attack" }, under({ forSelf: "everyone", forOthers: "nobody" }, mine), undefined, false, asked("testa"))).toMatch(/^this turn was started by testa, and it acts on testa only: actor for kira touches another player/);
+    expect(await refusal(gm, "actor", { actor: "501", do: "attack" }, under({ forSelf: "nobody", forOthers: "nobody" }, mine), undefined, false, asked("kira"))).toBeUndefined();
+    expect(await refusal(gm, "actor", { actor: "501", do: "say", text: "x" }, under({ forOthers: "nobody" }, mine), undefined, false, game("testa"))).toMatch(/it acts on testa only, and actor for kira is refused/);
+    // an actor the server did not place: who it acts on is not known
+    const stray = { "actor attack": { unknown: "actor 777 was not placed by a scene of this server, so whom it acts on is not known" } };
+    expect(await refusal(gm, "actor", { actor: "777", do: "attack", target: "kira" }, under({ forSelf: "everyone", forOthers: "everyone" }, stray), undefined, false, asked("kira"))).toBe(
+      "actor 777 was not placed by a scene of this server, so whom it acts on is not known: who it acts on cannot be held, so it is refused, and not kept for approval",
+    );
+    // the reaction that would fight whoever walks by: refused for every role but the developer, in a turn or not
+    const near = { actor: "501", do: "react", when: "near", then: "attack", text: "Die!" };
+    for (const of of [asked("kira"), game("kira"), undefined]) expect(await refusal(gm, "actor", near, under({ forSelf: "everyone" }, mine), undefined, false, of)).toMatch(/^a reaction that attacks whoever comes near fights any player who walks by/);
+    expect(await refusal(gm, "actor", { ...near, when: "attacked" }, under({ forSelf: "everyone" }, { "actor react": { for: "kira" } }), undefined, false, asked("kira"))).toBeUndefined();
+    expect(await refusal(DEVELOPER, "actor", near, under({}))).toBeUndefined();
+  });
+
+  it("a chronicle advanced or abandoned directly is a request, and an advance gives: held by the switches in either turn", async () => {
+    const advance = { player: "kira", action: "advance", chronicle: "700", task: 1 };
+    const abandon = { player: "kira", action: "abandon", chronicle: "700" };
+    expect(classOf(BOOK, "chronicle", advance)).toBe("request");
+    expect(classOf(BOOK, "chronicle", abandon)).toBe("request");
+    for (const args of [advance, abandon]) {
+      expect(await refusal(gm, "chronicle", args, under({ forSelf: "nobody" }), undefined, false, asked("kira"))).toMatch(new RegExp(`^chronicle action=${args.action} for kira is a request for themselves, and the rule "What a player may ask for themselves" \\(Nobody\\)`));
+      expect(await refusal(gm, "chronicle", args, under({ forSelf: "everyone" }), undefined, false, game("kira"))).toMatch(new RegExp(`^chronicle action=${args.action} is a request a player makes for a character, and this turn was started by the game about kira`));
+      expect(await refusal(gm, "chronicle", args, under({ forSelf: "everyone" }), undefined, false, asked("kira"))).toBeUndefined();
+    }
+    // an advance may complete the quest, and its completion pays: a gift
+    expect(await refusal(gm, "chronicle", advance, under({ forSelf: "everyone", askedGifts: "never" }), undefined, false, asked("kira"))).toMatch(/gives nothing because it was asked/);
+    expect(await refusal(gm, "chronicle", abandon, under({ forSelf: "everyone", askedGifts: "never" }), undefined, false, asked("kira"))).toBeUndefined();
+    // writing one is still story work, read is a read
+    expect(classOf(BOOK, "chronicle", { action: "create" })).toBe("story");
+    expect(classOf(BOOK, "chronicle", { action: "status" })).toBe("read");
   });
 });
 

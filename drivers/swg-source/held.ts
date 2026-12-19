@@ -25,6 +25,8 @@ export const HELD: readonly Held[] = [
   { what: "A line in an arc's ledger for a character the game reported nothing about", kind: "risky", tools: ["arc"], says: ["would be put in the ledger of"] },
   { what: "A line in the ledger of an arc that is for some sides or levels, for a character whose side or level the game could not say", kind: "risky", tools: ["arc", "chronicle"], says: ["the game could not say"] },
   { what: "A support ticket's plan, as one approval for all its calls", kind: "risky", tools: ["ticket"], says: ["the plan of support ticket"] },
+  { what: "A gift whose worth cannot be read: a collection's slot (a complete collection pays its own reward), or a quest of the game whose tables cannot be read", kind: "held", tools: ["collection", "quest"], says: ["pays what this server cannot read"], caps: true },
+  { what: "Advancing a quest this server did not write: the game may complete it and pay what cannot be read", kind: "held", tools: ["chronicle"], says: ["a quest this server did not write"], caps: true },
 ];
 
 /** Examples of what runs with nobody asked. `story.test.ts` makes each call under "risky actions wait" and sees it run. */

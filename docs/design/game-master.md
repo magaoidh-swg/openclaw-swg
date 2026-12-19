@@ -1961,29 +1961,67 @@ does), and a call classed `read` that changes something. A call whose class cann
 | `request` | What a player asks for a character: a gift, a move or a heal, creatures spawned, a badge, a quest granted or completed, a collection's slot, faction, lots, a rehearsal steered | `forSelf`, or `forOthers` when it names another character; only in a turn a player asked |
 | `others` | A call that reaches another character by what it is (`tell`) | `forOthers` |
 | `world` | A change for every player: an arc, a world change, a headline, the login message | `forWorld` |
-| `story` | The Game master's storytelling: a story of the lore started or restaged, a quest it writes, a waypoint, words, a window, the countdown bar (`narrate how=timer`, `timer_close`), an actor directed | Who it names |
-| `staged` | Something a model puts beside a character: `scene`, `prop` | Story work in a turn the game started; in a turn a player asked, and outside a turn, a request |
+| `story` | The Game master's storytelling: a story of the lore started, restaged or closed, a quest it writes, a waypoint, words, a window, the countdown bar (`narrate how=timer`, `timer_close`), an actor directed | Who it names, and whom its story, actor or quest is for (#543) |
+| `staged` | Something a model puts beside a character: `scene`, `prop`, and a story that spawns a hunt (#543) | Story work only in a turn the game started for that same story; otherwise a request |
 
 A **staged** call is resolved by the turn before anything else holds it (`asCalled`): story work only
-when the turn was not asked (the game started it for the story or the scene that woke it, and it acts on
-its own character only). In a turn a player asked it is always a request, held by `forSelf`, whatever
-`story` it names: a model can name any story, the agent's own notebook or a story of the lore it started
-in the same turn, so naming one proves nothing. With a key outside a turn it is refused as a request is.
-The one exemption is the story runner's own staging of an approved step (`drivers/swg-source/storyrun.ts`,
-through `asService` in `gm.ts`): that is the service doing what a person approved, not a model's call, and
-it goes through no role at all. The refusal says that `story action=start` starts one of the lore, whose
-own steps stage what it needs. `actor` directs an actor that a scene placed, which was held when it was
-placed: it is story work, and a target other than the asker is another player. On Core3 every change the
+when the turn was not asked **and the call serves the story that woke it** (#543). The service reads that
+story from the turn (`turnStory` in `drivers/swg-source/gm.ts`, through `RoleContext.turnStory`): a turn
+`about` a story is that story's; one about a scene is the story the scene was placed for (kept when it was
+placed, `scene:<id>` in the store's key-value table); an answer to a window, or a person's decision on a
+parked call, follows the turn it continues. The call serves the story its `story` argument names, or the
+one the service has for it. A prop or a scene for another story, or for none, in a turn the game started is
+a request, and nobody asked: refused, with the story that woke the turn named. In a turn a player asked it
+is always a request, held by `forSelf`, whatever `story` it names: a model can name any story, the agent's
+own notebook or a story of the lore it started in the same turn, so naming one proves nothing. With a key
+outside a turn it is refused as a request is. The one exemption is the story runner's own staging of an
+approved step (`drivers/swg-source/storyrun.ts`, through `asService` in `gm.ts`): that is the service doing
+what a person approved, not a model's call, and it goes through no role at all. On Core3 every change the
 Game master can make is a request.
 
-**Gifts.** A quest granted, completed or signalled, a badge given, a collection's slot, and the rewards of a
-quest the Game master writes (`chronicle action=create` with `rewards` or `then`) are gifts, as a
-`grant` is: the driver's `gives` says so, `askedGifts: never` refuses them in a turn a player asked,
-and each is held to the reward table and the budgets and recorded as given (`givenByTheGame` in
-`drivers/swg-source/gm.ts`; a quest's rewards when it is written). A signal can finish the quest and
-pay its reward. Like `complete`, it is checked before the bridge call and each successful signal
-counts as one quest in the budgets and on Given, even when the step needs more signals. This also
-applies when the call runs as part of an approved support plan.
+**The story tools (#543).** A call's arguments do not always say what it does: `story action=start` names a
+plan, `restage` and `close` a story, `actor` an object. Before the call is decided the service reads what
+it does from its own records (`callFacts` in `gm.ts`, through `RoleContext.callFacts`; a model's words never
+set it), and `refusal` holds the call by that as if the arguments had said it. What cannot be read refuses
+the call ("what story acts on cannot be read now"): nothing is decided on a guess.
+
+| Tool | What the service reads | How it is held |
+|---|---|---|
+| `story action=start` | The character the plan is for (`for`), when the call names none; whether a quest of it has a hunt that spawns creatures (`spawn`); whether its quests pay | Who it is for, as a named character is (a protected one waits for a person, whoever starts it). A story that spawns a hunt is `staged`: anyone can fight what it spawns, as with `spawn`. One whose quests pay is a gift (`askedGifts`), its rewards held to the budgets with the game's own experience for each quest |
+| `story action=restage`, `close` | The run's character (or the kept record's), its story, and whether its plan spawns a hunt (`restage`) | Who it is for; a restage that spawns is `staged`, story work in the turn its own story woke. `close` of a running story goes through the runner (`runner.end`): the run is ended, what it placed is taken out and its quest is abandoned in the journal, as when the player gives it up |
+| `actor` | The character and the story its scene was placed for (`actor:<oid>`, kept when the scene placed it) | Who it was placed for, even when the call names no target. An actor no scene of this server placed is refused in a turn: whom it acts on is not known. `do=react when=near then=attack` is refused for every role but the developer: it would fight whoever walks by, a protected character too, when no call of the service is made; a fight starts with `do=attack target=`, or answers an attacker (`when=attacked`, `half`, `low`) |
+| `chronicle action=advance`, `abandon` | Nothing more | A request (`forSelf`, only in a turn a player asked). `advance` may complete the quest, whose completion pays: a gift. Advancing a quest this server did not write waits for a person while the caps are held: what the game pays for it cannot be read |
+| `chronicle action=create` | Nothing more | Story work. The whole chain is held to the budgets, each quest's rewards and the game's own experience for completing it, and promised: the first quest's under `chronicle:<oid>`, its follow-ups' under `chronicle:<oid>:then`, dropped when the first is abandoned and written again for the next quest when it starts |
+
+**Gifts.** A quest granted, completed or signalled, a badge given, a collection's slot, the rewards of a quest the
+Game master writes (`chronicle action=create` with `rewards` or `then`), a story whose quests pay, and a
+chronicle advanced are gifts, as a `grant` is: the driver's `gives` says so (for a story, `callFacts`),
+`askedGifts: never` refuses them in a turn a player asked, and each is held to the reward table and the
+budgets and recorded as given (`givenByTheGame` in `drivers/swg-source/gm.ts`; a quest's rewards when it is
+written). What is counted is what the game pays (#543):
+
+- **A ground quest of the game** (`quest action=grant`, `complete`, `signal`): what its tables say
+  (`questPayout` in `drivers/swg-source/quest-items.ts`). Each reward task as it runs (`reward.java`: its
+  row's experience, credits, items, weapons, armour, loot and badge), and the quest's own row of the quest
+  list when it completes (`groundquests.java`: credits, items, loot, the most of one exclusive choice, a
+  badge, and experience from the game's table `quest/quest_experience.tab` by the quest's level and tier,
+  unless its level is below 1 or its tier below 0, when the row's own amount is paid; tier 0 pays none).
+  Faction standing and the Civil War's points are not counted: no budget counts them. A quest whose tables
+  cannot be read waits for a person while the caps are held. A signal can finish the quest, so each one is
+  counted as the whole quest, even when its step needs more signals; this holds for a call of an approved
+  Support plan too.
+- **A reward to choose** (`choose`, #402): promised at the worth of its most valuable option, and the pick
+  recorded as given when it is paid.
+- **A collection's slot**: its count. A slot that completes its collection pays the collection's own
+  reward, which its script pays and no table says, so every `collection action=add` waits for a person
+  while the caps are held.
+- **A quest the Game master writes**: its rewards, and the game's own experience for completing it, which
+  the game pays whatever the rewards say (`docs/knowledge/a-completed-chronicle-always-pays-experience.md`).
+  The service cannot read the game's weight for it, so it counts the reward table's experience line for the
+  character's level, a lower bound, as an entry of its own. It is not counted as a gift for `askedGifts`:
+  a quest with no reward is still no gift by what it says.
+
+With the caps and budgets off (`caps: off`) nothing waits for what cannot be read: it is paid and recorded.
 
 The ruleset's three switches say who may ask what:
 
@@ -2010,11 +2048,12 @@ Core3's, which does what the team asks for themselves.
 
 ```mermaid
 flowchart TD
-    turnCall["A call in a turn<br/>(the token names its character)"] --> cls["Its class<br/>(CLASSES in the driver)"]
+    turnCall["A call in a turn<br/>(the token names its character)"] --> facts["What it does beyond its arguments<br/>(callFacts: whom it is for, a hunt it spawns)"]
+    facts --> cls["Its class<br/>(CLASSES in the driver)"]
     cls --> asked{"Did a player ask<br/>in this turn?"}
     asked -- no --> other0{"Does it name<br/>another player?"}
     other0 -- yes --> ref0["Refused: it acts on<br/>its character only"]
-    other0 -- no --> req0{"A request?<br/>(staged is story work here)"}
+    other0 -- no --> req0{"A request?<br/>(staged is story work only<br/>for the story that woke it)"}
     req0 -- yes --> refA["Refused: nobody asked<br/>not parked"]
     req0 -- no --> policy
     asked -- yes --> others{"Does it name<br/>another player?"}

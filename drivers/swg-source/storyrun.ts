@@ -678,7 +678,12 @@ export function createStoryRunner(d: StoryRunDeps) {
     run.staged = undefined;
     await save(run);
     await (await d.store()).kvSet(RUN_OF(oid), run.story);
-    if (run.rehearsal) await markRehearsed(oid, run.story);
+    if (run.rehearsal) {
+      await markRehearsed(oid, run.story);
+      // a rehearsal's quest never completes: the game's own experience the service counts for a quest written is not
+      // promised for it (#543)
+      await (await d.store()).dropPromises(`chronicle:${oid}`, d.iso()).catch(() => undefined);
+    }
     await open(run, 1);
     // what the game reported while the quest was being written
     const waiting = early.get(oid) ?? [];
@@ -907,6 +912,32 @@ export function createStoryRunner(d: StoryRunDeps) {
       }
       const story = await begin(contentId, player);
       return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
+    },
+
+    /**
+     * story action=close of a story the server runs (#543): its run ends as abandoned, through the runner, as a player's
+     * abandon would: what it placed is taken out, its quest is taken out of the journal (nothing more is paid), and its
+     * record is closed with `text`. Undefined when the server does not run this story, or it is not running.
+     */
+    async end(story: string, text: string): Promise<string | undefined> {
+      const was = await load(story);
+      if (!was || was.state !== "running" || was.rehearsal) return undefined;
+      return inTurn(story, async () => {
+        const run = await load(story);
+        if (!run || run.state !== "running") return undefined;
+        const quest = run.chronicle;
+        await finish(run, "abandoned", text);
+        let journal = "";
+        if (quest) {
+          try {
+            await d.chronicle({ player: run.player, action: "abandon", chronicle: quest });
+            journal = ", and its quest was taken out of the journal";
+          } catch (e) {
+            journal = `; its quest could not be taken out of the journal now (${says(e)})`;
+          }
+        }
+        return `story ${story} closed (abandoned): the server stopped running it, what it placed was taken out${journal}`;
+      });
     },
 
     /** story action=restage: put the open step of a story into the game again. */

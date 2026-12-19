@@ -28,7 +28,10 @@ Your conversation ends; the player's story should not. This server keeps it for 
 - **After each beat**, one `action=note`: what happened, what the player chose, what an NPC
   promised, what should come next. Write it for a reader who was not there. Names, places, debts.
 - **When the plan changes**, `action=brief`. **When it ends**, `action=close` with the outcome, `result` (done, failed or abandoned) and
-  the thread left hanging.
+  the thread left hanging. Closing a story of the lore the server still runs stops it: what it placed is taken out and its
+  quest leaves the journal, as when the player gives it up. A story is its character's: starting, restaging or closing one
+  for another player is held as anything that touches another player is, and one whose hunt spawns creatures anyone can
+  fight is held as a scene is.
 
 A returning player's quest is still in their journal, but the NPCs and creatures you staged are
 not. When a story's player is online again, read the log, check `chronicle action=status`, and
