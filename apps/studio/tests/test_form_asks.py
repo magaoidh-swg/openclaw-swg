@@ -19,7 +19,6 @@ from test_app import PAGE, WEB_PASSWORD, ScriptedRunner, core_service, signed_in
 from studio.app import create_app
 from studio.config import Settings
 from studio.db import FORM_PART, MIGRATIONS, Database
-from studio.forms import FORM_TOOLS
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
@@ -39,10 +38,27 @@ async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, ScriptedRunner]]:
             yield client, runner
 
 
-# What a form's box posts with an ask: the one tool of a suggestion, and the form as it is.
+# The form tools there were when migration 7 marked the asks from a form (0.52 to 0.54): it names each.
+FORM_TOOLS_THEN = (
+    "set_fields",
+    "add_phase",
+    "change_phase",
+    "remove_phase",
+    "add_world_change",
+    "change_world_change",
+    "remove_world_change",
+    "set_rewards",
+    "set_arc_plan",
+    "set_story",
+    "suggest_field",
+)
+
+
+# What a form's box posts with an ask: the one tool of a suggestion, the form as it is, and the page it is on.
 FROM_A_FORM: dict[str, object] = {
     "tools": {"suggest_field": {"description": "Suggests a value.", "parameters": {"type": "object"}}},
     "form": {"kind": "theme", "fields": {"title": ""}},
+    "page": {"route": "/lore/new", "shows": [], "tools": ["suggest_field"]},
 }
 
 
@@ -219,7 +235,7 @@ async def test_an_ask_from_before_is_told_by_its_conversations_form_tool_calls(
     assert number == 7  # a later migration: read this one by its number instead
     (mark,) = statements
     # every form tool of that time is named in it; no ask is marked since the panel, so a later tool needs none
-    assert all(f"'{name}'" in mark for name in FORM_TOOLS)
+    assert all(f"'{name}'" in mark for name in FORM_TOOLS_THEN)
 
     def call(name: str) -> list[dict[str, object]]:
         return [

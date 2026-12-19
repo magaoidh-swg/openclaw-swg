@@ -21,6 +21,11 @@ import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
 import { nameAnchor, teamTitle } from "@/lib/team";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import type { PlainForm } from "@/lib/page-form";
+
+/** How wide each choice of who may use a name is: a wider one loosens the server. */
+const WIDTH: Record<string, number> = { list: 0, staff: 1, everyone: 2 };
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
 type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Limits; level: string; events: string[]; starts: string };
@@ -54,6 +59,33 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const problem = nameProblem(form, list.modes, list.rules);
   const id = old ? `name-${old.name}` : "name-new";
+  // the Writer can fill the name in; a wider "who may use it", or a name switched back on, is proposed (#481)
+  const plain: PlainForm = {
+    kind: "name",
+    ...(old ? { entry: old.name } : {}),
+    fields: [
+      ...(old ? [] : [{ name: "name", label: "Name in game", type: "text" as const, max: 40 }]),
+      { name: "access", label: "Who may use it", type: "choice", choices: ACCESS.map((a) => ({ value: a, label: ACCESS_WORDS[a].label })), loosens: (value) => (WIDTH[value] ?? 2) > (WIDTH[form.access] ?? 2) },
+      { name: "characters", label: "The characters it is for (when who may use it is the characters you name), by name, separated by commas", type: "text", max: 2000 },
+      { name: "on", label: "Switched on", type: "switch", loosens: (value) => value === "on" && !form.on },
+      { name: "greeting", label: "Greeting", type: "text", max: 200 },
+      ...LIMIT_WORDS.map((l) => ({ name: l.key, label: `${l.label} (empty: the default)`, type: "number" as const, min: l.min, max: l.max })),
+    ],
+  };
+  const writer = usePageForm(
+    plain,
+    { name: form.name, access: form.access, characters: form.characters, on: form.on ? "on" : "off", greeting: form.greeting, ...form.limits },
+    (next) =>
+      setForm((f) => ({
+        ...f,
+        name: old ? f.name : (next.name ?? f.name),
+        access: next.access ?? f.access,
+        characters: next.characters ?? f.characters,
+        on: next.on === undefined ? f.on : next.on === "on",
+        greeting: next.greeting ?? f.greeting,
+        limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, next[l.key] ?? f.limits[l.key]])) as Limits,
+      })),
+  );
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -182,6 +214,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
           ))}
         </div>
       </div>
+      <PageFormLines form={plain} writer={writer} />
       {problem && (form.name || form.mode) ? (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
           {problem}

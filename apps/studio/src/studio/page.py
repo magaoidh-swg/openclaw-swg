@@ -15,7 +15,8 @@ Nothing secret: a part named like a secret is dropped and anything shaped like a
 
 And the tools of the turn: only on the Studio page itself (``DRAFTS_ON``) does the Writer hold a tool that saves.
 From the panel on any other page it looks and answers (``forms.looking``): the agent saves nothing and approves
-nothing from the panel.
+nothing from the panel. The page tools a request may offer are the route's in ``pages.json`` (step 3): a page added
+later offers its tools by declaring them in the web application's registry, with no change here.
 """
 
 import json
@@ -73,6 +74,10 @@ class PageInfo(BaseModel):
     about: str
     entry: str | None = None
     fresh: bool = False
+    # The page tools it may offer (#481, step 3): a request that names this route offers no other.
+    tools: frozenset[str] = frozenset()
+    # Its plain forms by kind (step 5): what each is for, in the service's words.
+    forms: dict[str, str] = Field(default_factory=dict[str, str])
 
 
 @cache

@@ -22,6 +22,8 @@ import type { TableFilter } from "@/lib/table";
 import { byState, callStandings, CLOSED_AS, lastEntry, reportsOf, saidBy, stateLabel, type AttachedReport, type CallStanding } from "@/lib/tickets";
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import type { PlainForm } from "@/lib/page-form";
 
 const stateVariant = (t: Pick<Ticket, "state" | "closedAs">): "default" | "secondary" | "destructive" | "outline" =>
   t.state === "planned" ? "default" : t.state === "refused" ? "destructive" : t.state === "closed" ? "outline" : "secondary";
@@ -192,6 +194,32 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
   const [as, setAs] = useState<ClosedAs>("not_a_fault");
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
+  // the Writer can write the note and the closing for the person, who adds or closes it themselves (#481)
+  const open = d.ticket.state !== "closed";
+  const form: PlainForm = {
+    kind: "ticket",
+    entry: String(d.ticket.id),
+    fields: [
+      { name: "note", label: "Note", type: "text", max: 2000 },
+      ...(open
+        ? [
+            { name: "closed_as", label: "How it ended", type: "choice" as const, choices: CLOSED_AS.map((c) => ({ value: c.value, label: c.label })) },
+            { name: "summary", label: "Summary", type: "text" as const, max: 2000 },
+          ]
+        : []),
+    ],
+  };
+  const writer = usePageForm(
+    form,
+    { note, closed_as: as, summary },
+    (next) => {
+      setNote(next.note ?? "");
+      setAs((next.closed_as ?? as) as ClosedAs);
+      setSummary(next.summary ?? "");
+    },
+    undefined,
+    d.actions,
+  );
   if (!d.actions) return <ActionsOff />;
   // `sent` empties the field that was sent, and no other: a summary being written outlives a note
   const run = async (work: () => Promise<unknown>, done: string, sent: () => void) => {
@@ -208,6 +236,9 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
   };
   return (
     <div className="grid gap-3 md:grid-cols-2">
+      <div className="md:col-span-2">
+        <PageFormLines form={form} writer={writer} />
+      </div>
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Add a note</CardTitle>

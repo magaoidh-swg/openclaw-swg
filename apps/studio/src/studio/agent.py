@@ -384,7 +384,7 @@ class StrandsRunner:
                 await asyncio.to_thread(self.connect)
         if self._client is None and not self._given:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
-        # Only a turn of the Studio page holds a tool that saves (#481); a form's turn (#433) holds the form tools
+        # Only a turn of the Studio page holds a tool that saves (#481); a turn with page tools holds them (#433, #481)
         saves = seen is not None and seen.drafts
         agent = Agent(
             model=self._model or build_model(choice),
@@ -401,6 +401,9 @@ class StrandsRunner:
             ),
             callback_handler=None,
         )
+        if page is not None:
+            # the page's tools are swapped here when the person is taken to another page in the turn (#481)
+            page.bind(agent.tool_registry)
         # What the model was sent and gave back is counted by the agent as it runs. It is told once the turn
         # is over, and when it broke: a turn that failed has still been paid for.
         try:

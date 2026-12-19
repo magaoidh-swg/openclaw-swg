@@ -12,6 +12,8 @@ import { api, type ScheduleView } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { act } from "@/pages/operate";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import type { PlainForm } from "@/lib/page-form";
 
 /** Release the schedule held by Stop everything: the arc tool's `release`, as the operator. */
 async function release(done: () => void): Promise<void> {
@@ -25,8 +27,25 @@ export function ScheduleSettings() {
   const [many, setMany] = useState("");
   const [busy, setBusy] = useState(false);
   const v = view.data;
+  // the Writer can type how many arcs run at once; the switch is saved as it is changed, so it is only proposed (#481)
+  const form: PlainForm = {
+    kind: "arc_schedule",
+    fields: [
+      { name: "on", label: "Arcs start and end by their schedules", type: "switch", loosens: () => true },
+      { name: "at_once", label: "Arcs at once", type: "number", min: 1, max: 20 },
+    ],
+  };
+  const writer = usePageForm(
+    form,
+    { on: v?.on ? "on" : "off", at_once: many },
+    (next) => setMany(next.at_once ?? ""),
+    (field, value) => {
+      if (field === "on") void save({ on: value === "on" }, value === "on" ? "Arcs start and end by their schedules again" : "No arc starts, ends or is missed by its schedule until this is on again");
+    },
+    Boolean(v?.actions),
+  );
   if (!v) return view.error ? <p className="text-sm text-muted-foreground">The schedule's settings cannot be read: {view.error}</p> : null;
-  const save = async (change: { on?: boolean; atOnce?: number }, done: string) => {
+  async function save(change: { on?: boolean; atOnce?: number }, done: string) {
     setBusy(true);
     try {
       await api.saveSchedule(change);
@@ -37,7 +56,7 @@ export function ScheduleSettings() {
       toast.error(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
-  };
+  }
   const n = Number(many);
   return (
     <Card>
@@ -50,6 +69,7 @@ export function ScheduleSettings() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
         {v.held ? <HeldLine view={v} onReleased={() => view.reload()} /> : null}
+        <PageFormLines form={form} writer={writer} />
         <label className="flex items-start gap-2">
           <input
             className="mt-1"

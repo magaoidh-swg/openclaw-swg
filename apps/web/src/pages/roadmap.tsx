@@ -21,6 +21,8 @@ import { useLoad } from "@/lib/live";
 import { at, datesProblem, dayWords, fieldToIso, isoToField, KIND_WORDS, MONTHS, placeOn, spanWords } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { act } from "@/pages/operate";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import type { PlainForm } from "@/lib/page-form";
 
 const KIND_STYLE: Readonly<Record<RoadmapBar["kind"], string>> = {
   ran: "bg-muted-foreground/60",
@@ -243,6 +245,22 @@ function DatesForm({ arc, onClose, onSaved }: { arc: Content; onClose: () => voi
   const [endBy, setEndBy] = useState(isoToField(arc.ends));
   const [busy, setBusy] = useState(false);
   const problem = datesProblem(notBefore, startBy, endBy);
+  // the Writer can set the dates while the dialog is open; the person saves them (#481)
+  const together = (_: string, f: Readonly<Record<string, string>>) => datesProblem(f.not_before ?? "", f.start_by ?? "", f.end_by ?? "") ?? undefined;
+  const form: PlainForm = {
+    kind: "arc_dates",
+    entry: arc.id,
+    fields: [
+      { name: "not_before", label: "Not before", type: "date", problem: together },
+      { name: "start_by", label: "Start by", type: "date", problem: together },
+      { name: "end_by", label: "End by", type: "date", problem: together },
+    ],
+  };
+  const writer = usePageForm(form, { not_before: notBefore, start_by: startBy, end_by: endBy }, (next) => {
+    setNotBefore(next.not_before ?? "");
+    setStartBy(next.start_by ?? "");
+    setEndBy(next.end_by ?? "");
+  });
   const save = async () => {
     setBusy(true);
     try {
@@ -277,6 +295,7 @@ function DatesForm({ arc, onClose, onSaved }: { arc: Content; onClose: () => voi
         </div>
       ))}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
+      <PageFormLines form={form} writer={writer} />
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           Cancel
