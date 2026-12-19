@@ -526,6 +526,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           ? ` scene=${planet} x=${more.stands ? -4890 : (more.privateHouse ? 1998 : 3470)} y=12 z=${more.stands ? 4100 : (more.privateHouse ? 2000 : -4850)} indoors=${more.stands === "indoors"}` : "";
         // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
         if (m[1] === "grant" && params.kind === "loot" && more.lootGrant) {
+          if (typeof more.onLootGrant === "function") await more.onLootGrant();
           const refusal = typeof more.lootFailure === "string" ? more.lootFailure : undefined;
           const outcomes = refusal ? [] : (more.lootMakes as string[] | undefined ?? ["item_medpack"]);
           const made = (more.lootDrops as Array<[string, string, number]> | undefined) ??
@@ -9166,18 +9167,17 @@ describe("direct loot grants (#392)", () => {
   it("waits for stacking and records every drop, including shared and missing ids", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
     const consumable = "item_consumable_drop_agi_lvl70_01_02";
+    const store = await sharedStore({ file }, {});
+    let promised: Awaited<ReturnType<typeof store.gifts>> | undefined;
     const { server, calls, world } = await boot(file, ["kira"], true, {
       ...LOOT_GAME, lootDelay: 3100,
+      onLootGrant: async () => { promised = await store.gifts({ player: "kira", states: ["promised"] }); },
       lootDrops: [["8000", consumable, 3], ["8000", consumable, 3], ["0", consumable, 3], ["9001", "item_medpack", 1], ["9002", consumable, 3]],
       lootFiles: { ...LOOT_FILES, "loot_items/consumables/field_supplies.tab": LOOT_FILES["loot_items/consumables/field_supplies.tab"] + consumable + "\n" },
     });
     world.inventory.set("kira", [consumable]);
-    const store = await sharedStore({ file }, {});
-    const grant = asPerson("operator", () => server.gm.grant({ ...LOOT_ARGS, count: 5 }));
-    await expect.poll(() => store.gifts({ player: "kira", states: ["promised"] })).toEqual([
-      expect.objectContaining({ amount: 5, value: 39150 }),
-    ]);
-    const out = await grant;
+    const out = await asPerson("operator", () => server.gm.grant({ ...LOOT_ARGS, count: 5 }));
+    expect(promised).toEqual([expect.objectContaining({ amount: 5, value: 39150 })]);
     const roll = calls.find((call) => call.method === "grant")!;
     const pairs = `8000=${consumable}:3 8000=${consumable}:3 0=${consumable}:3 9001=item_medpack:1 9002=${consumable}:3`;
     expect(out).toContain(`rolled loot ${LOOT_NAME} L34 x5 of 5: ${pairs}`);
