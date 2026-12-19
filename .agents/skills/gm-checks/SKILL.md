@@ -123,7 +123,8 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   cannot say; unset, `situation` has no CHARACTER part and `inspect` says `faction=neutral`), where a character
   stands (`world.where`, tatooine unless said),
   the names its tables do not have (`UNKNOWN`), its quest items (`QUEST_ITEMS`), where nobody can
-  stand (`BAD_PLACES`), two planets that run (`game enumerate`, from `world.zones`: delete a zone to take it down, give
+  stand (`BAD_PLACES`), how many quests a character has in its journal (`world.journal`, 0 unless said, as
+  `chronicle action=status` answers `active=N of 4`), two planets that run (`game enumerate`, from `world.zones`: delete a zone to take it down, give
   it a new number to bring it back as another process), what bridge 1 keeps (the places on the map `world.map`, the
   login message `world.motd`, the datapad's waypoints `world.waypoints`), and switches a test can flip
   (`world.silent`, `world.tablesDown`, `world.manyQuests` for a quest id of its own each time, and `more.bridge0` for a

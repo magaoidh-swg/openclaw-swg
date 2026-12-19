@@ -1400,6 +1400,9 @@ export const api = {
   setLogin: (text: string) => post<LoginView>("/api/news/login", { text }),
   clearLogin: () => post<LoginView>("/api/news/login", { clear: true }),
   setLoginArc: (on: boolean) => post<LoginView>("/api/news/login/arc", { on }),
+  /** The switch "Characters that offer stories" (#500): whether a phase's character offers its story to whoever says its word. */
+  offers: () => request<{ on: boolean }>("/api/offers"),
+  setOffers: (on: boolean) => post<{ on: boolean }>("/api/offers", { on }),
   /** Which zones are up, and what waits for each. `fresh` asks the game again. */
   zones: (fresh = false) => request<Zones>(`/api/zones${fresh ? "?fresh=1" : ""}`),
   /** The switch "do not use": false makes the service treat the zone as absent. */

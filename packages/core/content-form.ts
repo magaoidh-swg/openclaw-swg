@@ -218,6 +218,13 @@ export function worldChangeSchema(): Json {
       listens: { type: "boolean", description: "npc: one an agent speaks through. Never with answers, attackable or a count above 1." },
       answers: { type: "boolean", description: "npc: one that answers players by itself. Needs cast or about." },
       about: { type: "string", maxLength: L.worldAbout, description: `npc: who it is, for one that answers by itself, up to ${L.worldAbout} characters.` },
+      offers: {
+        type: "object",
+        description: "npc: offers one of this phase's stories to whoever says the word near it, in the game's yes/no window, while the server lets characters offer stories. One character; never with listens or attackable.",
+        required: ["story", "word"],
+        additionalProperties: false,
+        properties: { story: name(S.contentId, "The id of a story this phase names (stories)."), word: name(S.attendanceWord, "One word a player says near the character, such as Bounty.") },
+      },
       mood: name(S.mood, "npc: its bearing, as the game names it."),
       yaw: whole(L.yawMin, L.yawMax, "npc, object: the way it faces, in degrees."),
       template: name(S.template, "object: the server object template, under object/static/ or object/tangible/."),

@@ -8,6 +8,10 @@ Study for [#554](https://github.com/magaoidh-swg/swg-gamemaster/issues/554) · 1
 
 **Keep the other four edits where their features are installed.** Reduce the number of future edits by choosing stories around facts the game already sends. Reduce the cost of removing the bridge by testing cleanup on existing characters. A smaller patch that needs a replacement script dispatcher would be harder to own.
 
+Two later studies check these limits against bridge 10. [Fishing](fishing.md) separates
+junk from a verified catch. [Gambling](gambling.md) follows the bank's reply back to
+one machine and explains why to omit the announcement.
+
 ## How to check the findings
 
 The [systems index](game-systems.md) and [game map](../game-map/model.c4) describe the available systems. This study follows a particular action to the object that learns its result. The difference matters even when two handlers have the same name.
@@ -145,7 +149,7 @@ stateDiagram-v2
 
 **Proposed implementation.** Load a bounded table of node IDs, text, permitted successors and approved offer IDs on `gm_actor` when the keeper creates it. Store the active node, offered slot mapping, actor ID, revision and deadline separately per player. Start with #397's four topics and goodbye. Its five candidate string IDs are a rendering experiment, not an engine limit. Verify plain and coloured substitutions, wrapping, echoed choice and a second page with two players. Use `npcSpeak` and `npcSetConversationResponses` immediately. Never wait for a model in the handler. Expire state on `OnEndNpcConversation` (`J/ScriptFunctionTable.cpp:90–95`), timeout, disconnect, replacement and despawn. Reject unknown or stale sessions. Test late clicks even when a slot is reused. A slot alone must never authorize a consequential choice.
 
-For a reliable fallback, follow `S/gm/gm_prop.java:43–65` for a radial menu, then use the existing `ask` list or yes/no window. The [#500 decision](https://github.com/magaoidh-swg/swg-gamemaster/issues/500) permits a word near the actor to **offer** a story with the setting initially off. Reuse the same service admission check for either route. Confirm the speaker is still there, bind Yes to player, actor and offer instance, check the running phase, audience, protected characters, current story and reward budgets again, and claim the start once. A server-initiated call must meet the same checks (`packages/core/gifts.ts`, `drivers/swg-source/gm.ts`). No generic conversation sniffer or free-form script actions.
+For a reliable fallback, follow `S/gm/gm_prop.java:43–65` for a radial menu, then use the existing `ask` list or yes/no window. The [#500 decision](https://github.com/magaoidh-swg/swg-gamemaster/issues/500) permits a word near the actor to **offer** a story with the setting initially off. Reuse the same service admission check for either route. Confirm the speaker is still there, bind Yes to player, actor and offer instance, check the running phase, audience, protected characters, current story and reward budgets again, and claim the start once. A server-initiated call must meet the same checks (`packages/core/gifts.ts`, `drivers/swg-source/gm.ts`). No generic conversation sniffer or free-form script actions. The word route is built (#500): `createOffers` in `drivers/swg-source/offers.ts` is that one admission check, and a conversation topic would be its second caller ([design](../design/game-master.md#a-character-that-offers-a-phases-story-500)).
 
 ## How the service can learn what fits
 

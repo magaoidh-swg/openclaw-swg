@@ -567,6 +567,21 @@ export function everyQuest(plan: Plan): PlanQuest[] {
   return plan.quests.flatMap((quest) => [quest, ...(choiceOf(quest)?.options ?? []).flatMap((option, i) => (option.steps.length ? [branchQuest(quest, i) as PlanQuest] : []))]);
 }
 
+/** Where the plan's quest `quest` (from 0), or its branch `branch`, stands in `everyQuest` (#500: what was reserved for it); -1 when it is not there. */
+export function pathIndex(plan: Plan, quest: number, branch?: number): number {
+  let k = 0;
+  for (const [i, q] of plan.quests.entries()) {
+    if (i === quest && branch === undefined) return k;
+    k += 1;
+    for (const [j, option] of (choiceOf(q)?.options ?? []).entries()) {
+      if (!option.steps.length) continue;
+      if (i === quest && j === branch) return k;
+      k += 1;
+    }
+  }
+  return -1;
+}
+
 export function planRefs(plan: Plan): PlanRefs {
   const sets = { planets: new Set<string>(), creatures: new Set<string>(), items: new Set<string>(), buffs: new Set<string>(), relics: new Set<string>(), templates: new Set<string>() };
   for (const quest of everyQuest(plan)) {

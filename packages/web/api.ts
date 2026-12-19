@@ -10,6 +10,7 @@
  * (`SWG_MCP_WEB=private`, #386), the controls an open one refuses go on, sent as JSON.
  */
 import { giftsWithRequests } from "../core/gifts.js";
+import { OFFERS_SWITCH_KEY } from "../core/offers.js";
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
@@ -1537,6 +1538,16 @@ export function createWeb(o: WebOptions): WebHandler {
         if (e instanceof AgentProblem) return json(res, e.status, { error: e.message });
         throw e;
       }
+    }
+    // The switch "Characters that offer stories" (#500): a setting of this server, kept in the store, off until a person turns it on.
+    if (path === "/api/offers") {
+      if (req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+        if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true to let the characters of an arc's phases offer its stories, false to stop" });
+        await store.kvSet(OFFERS_SWITCH_KEY, body.on ? "on" : "off");
+        return json(res, 200, { on: body.on });
+      }
+      return json(res, 200, { on: (await store.kvGet(OFFERS_SWITCH_KEY)) === "on" });
     }
     // A zone's switch "do not use": a setting of this server, kept in the store.
     if (path === "/api/zones/use" && req.method === "POST") {

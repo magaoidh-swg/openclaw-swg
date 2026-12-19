@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { asCaller, asPerson, asService } from "../../packages/core/approvals.ts";
-import { givenTotals } from "../../packages/core/budget.ts";
+import { creditValue, givenTotals, rewardTable } from "../../packages/core/budget.ts";
 import { openStore, sharedStore, type Store } from "../../packages/core/store.ts";
 import { setNewsModel } from "../../packages/core/news.ts";
 import { checkContent } from "../../packages/core/content.ts";
@@ -32,7 +32,7 @@ import { rulesetNow } from "../../packages/core/ruleset-now.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
-import { NEWS_CLEAR_WAIT_MS, NEWS_RESEND_MS, NEWS_TTL_S } from "./gm.ts";
+import { GAME_QUEST_XP, NEWS_CLEAR_WAIT_MS, NEWS_RESEND_MS, NEWS_TTL_S } from "./gm.ts";
 import { gracefulStop, STOP_GRACE_MS } from "./stop.ts";
 import { UNASKED } from "./held.ts";
 import { createTellIntake } from "./tells.ts";
@@ -181,7 +181,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -518,7 +518,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
-        const detail = m[1] === "inspect" ? `${world.sides.get(params.player ?? "") === "" ? "" : `level=${levels[params.player ?? ""] ?? 34} `}profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"}${inspectFaction(params.player ?? "")}${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
+        // world.journal: the quests in a character's journal, as chronicle action=status counts them (gm_bridge_player.java: active=N of 4)
+        const detail = m[1] === "chronicle" && params.action === "status" ? `active=${world.journal.get(params.player ?? "") ?? 0} of 4` : m[1] === "inspect" ? `${world.sides.get(params.player ?? "") === "" ? "" : `level=${levels[params.player ?? ""] ?? 34} `}profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"}${inspectFaction(params.player ?? "")}${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
         // world.noWindow: the player cannot be shown a window or a message now (they are on their way out)
         // world.grantFails: the game refuses every grant (its inventory is full, say)
         // world.abandonFails: the game cannot take a quest out of a journal now (the player is not in the world)
@@ -627,7 +628,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 });
   const server = createServer(settings, docker, clock);
-  return { server, calls, cluster, world, levels, settings, docker, clock, db };
+  // a line the game writes into its events file by itself (a word heard, a walk away, an answer): the intake reads it
+  const emit = (ev: Record<string, unknown>) => void (file = Buffer.concat([file, Buffer.from(`${JSON.stringify(ev)}\n`)]));
+  return { server, calls, cluster, world, levels, settings, docker, clock, db, emit, online };
 }
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley, contested. Premise: a farmer is being bled by raiders.";
@@ -8974,5 +8977,395 @@ describe("what was made, read back, and a grant that never goes twice (#557)", (
     const { server } = await boot();
     const text = await server.gm.fitLines("object/tangible/terminal/terminal_bank.iff", "place", { planet: "tatooine", x: 3470, z: -4850 });
     expect(text.split("\n")[0]).toBe(`[fit] ${BANK_TEMPLATE}: refused (use: it is a bank terminal (script terminal.bank): a working object, which would work for anyone who reaches it. Only scenery, containers and signs are placed outside the developer's mode)`);
+  });
+});
+
+describe("a character of a phase offers its story to whoever says its word (#500)", () => {
+  /** The made-up game's object id of each test character: a `heard` event's who_oid, and an answer's oid. */
+  const OID: Record<string, string> = { kira: "2", tobin: "3", vess: "4", orla: "5" };
+  const go = { kind: "go", title: "To the starport", text: "Look at the starport.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" };
+  const fight = { kind: "hunt", title: "The thieves", text: "Drive off whoever took the crate.", planet: "tatooine", x: 60, z: -5100, place: "The thieves' camp", creature: "criminal", count: 3, spawn: true };
+  const crate = (rewards: unknown[] = [], steps: unknown[] = [go]) => ({
+    kind: "story",
+    title: "The Lost Crate",
+    summary: "Dravis lost a crate at the starport.",
+    text: "Dravis wants his crate found.",
+    data: { by: "Dravis", quests: [{ title: "A Crate Gone Missing", text: "Dravis lost a crate at the starport.", steps, rewards }] },
+  });
+  const dravis = (story: string, more: Record<string, unknown> = {}) => ({ kind: "npc", mobile: "noble", name: "Dravis", planet: "naboo", x: -4895, z: 4106, offers: { story, word: "Crate" }, ...more });
+  const crates = (story: string, world: unknown[] = [dravis(story)]) => ({
+    kind: "arc",
+    title: "The Missing Crates",
+    summary: "Crates go missing at the starport.",
+    text: "Somebody takes the crates.",
+    data: { phases: [{ title: "The crates", text: "Dravis asks for help.", count: 3, counts: "characters who found a crate", countBy: "story", stories: [story], world }, { title: "After", text: "It is quiet.", days: 3 }] },
+  });
+  const quest = (player: string, oid: string, kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player, oid, kind, title: "A Crate Gone Missing", tasks: 1, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) } as never;
+  };
+  const pause = () => new Promise((r) => setTimeout(r, 5));
+  /** Wait for what the intake hands on without waiting for it (gameEvents is not awaited by the reader). */
+  const until = async (ok: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 200 && !(await ok()); i++) await pause();
+  };
+
+  /** A running arc whose first phase places Dravis, who offers its story; the switch on unless a test says off. */
+  async function offering(o: { more?: Record<string, unknown>; rewards?: unknown[]; steps?: unknown[]; off?: boolean; world?: (story: string) => unknown[]; file?: string } = {}) {
+    const file = o.file ?? join(mkdtempSync(join(tmpdir(), "swg-offer-")), "stories.db");
+    const online = ["kira", "tobin", "vess", "orla"];
+    const game = await boot(file, online, true, { protectedCharacters: ["vess"], ...o.more });
+    game.world.manyQuests = true;
+    const store = await sharedStore({ file }, {});
+    const story = /draft (\S+) saved/.exec(await game.server.gm.draft(crate(o.rewards, o.steps)))?.[1] ?? "";
+    await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    if (!o.off) await game.server.gm.setOffers(true);
+    const arc = /draft (\S+) saved/.exec(await game.server.gm.draft(crates(story, o.world?.(story))))?.[1] ?? "";
+    await store.setContentState(arc, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => game.server.gm.arc({ action: "start", arc }));
+    await game.server.gm.syncWorld();
+    const changes = await store.worldChanges({ arc });
+    const change = changes.find((c) => c.id.startsWith("wo-")) ?? changes[0];
+    const keeper = (JSON.parse(change?.objects ?? "[]") as string[])[0] ?? "";
+    const actor = /actors (\d+)/.exec(change?.result ?? "")?.[1] ?? "";
+    const heard = (who: string, text: string, x: { at?: number; kind?: string; actor?: string; whoOid?: string | null } = {}) =>
+      ({ ts: new Date(x.at ?? tick).toISOString(), type: "scene", scene: change?.id, actor: x.actor ?? actor, kind: x.kind ?? "heard", who, ...(x.whoOid === null ? {} : { whoOid: x.whoOid ?? OID[who.toLowerCase()] }), text, raw: "{}" }) as never;
+    const answer = (id: string, said: string, who = "kira", extra: Record<string, unknown> = {}) => answerEvent(id, said, { kind: "yesno", player: who, oid: OID[who], ts: new Date(tick).toISOString(), ...extra });
+    const yes = (id: string, who = "kira", extra: Record<string, unknown> = {}) => answer(id, "yes", who, extra);
+    const asks = () => game.calls.filter((c) => c.method === "ask" && c.params.ask?.startsWith("qo-")).map((c) => c.params);
+    const starts = () => game.calls.filter((c) => c.method === "chronicle" && c.params.action === "start").map((c) => c.params.player);
+    const log = async () => (await store.arcLog(arc, 200)).filter((l) => l.kind === "offer").map((l) => l.text);
+    const question = async (id: string) => JSON.parse((await store.kvGet(`ask:${id}`)) ?? "null") as { state: string; offer?: { stage: string; run?: string; speaker: string; actor: string } } | null;
+    return { ...game, file, store, story, arc, change, keeper, actor, heard, answer, yes, asks, starts, log, question };
+  }
+
+  it("is a phase's character only, listens only while characters offer stories, and wakes nobody", async () => {
+    const o = await offering({ off: true, more: { voiceUrl: "http://127.0.0.1:9/voice" }, world: (story) => [dravis(story), dravis(story, { name: "Mira", x: -4890, z: 4110, answers: true, about: "A dock worker who knows the crates.", offers: { story, word: "Cargo" } })] });
+    const placed = () => o.calls.filter((c) => c.method === "world" && c.params.action === "place").map((c) => `${c.params.change?.slice(0, 3)} ${c.params.listens ?? "-"}`);
+    expect(o.change?.id).toMatch(/^wo-[a-z0-9]{8}$/);
+    // the switch off: the character that only offers hears nothing; the one that also answers by itself still listens
+    expect(placed().sort()).toEqual(["wo- -", "wv- 1"]);
+    // on: the one that only offers is placed again, listening; off again: again, deaf
+    await o.server.gm.setOffers(true);
+    expect(placed().slice(2)).toEqual(["wo- 1"]);
+    await o.server.gm.setOffers(false);
+    expect(placed().slice(3)).toEqual(["wo- -"]);
+    await o.server.gm.syncWorld();
+    expect(placed()).toHaveLength(4);
+
+    await expect(asPerson("operator", () => o.server.gm.world({ action: "place", ...dravis(o.story) }))).rejects.toThrow(/offers is for a character of an arc's phase/);
+    const other = crates(o.story);
+    const first = other.data.phases[0] as Record<string, unknown>;
+    const { countBy: _, ...rest } = first;
+    await expect(o.server.gm.draft({ ...other, data: { phases: [{ ...rest, stories: [] }, other.data.phases[1]] } })).rejects.toThrow(/world 1 offers the story .*, which the phase does not name/);
+    // what is said to it and the answer to its window wake no agent
+    expect(await wakesOf([{ ts: "t", type: "scene", scene: o.change?.id, actor: o.actor, kind: "heard", who: "kira", text: "crate", raw: "{}" }, { ts: "t", type: "answer", id: "qo-abc", player: "kira", answer: "yes", raw: "{}" }], { chronicle: async () => undefined, prop: async () => undefined, question: async () => ({ turn: 1, purpose: "offer:x" }), turn: async () => undefined })).toEqual([]);
+  });
+
+  it("does nothing at all while the switch is off", async () => {
+    const o = await offering({ off: true });
+    expect(await o.server.gm.offersOn()).toBe(false);
+    await o.server.gm.gameEvents([o.heard("kira", "Any crate work?")]);
+    expect(o.asks()).toEqual([]);
+    expect(await o.log()).toEqual([]);
+    // switched off while a window is open: its Yes starts nothing
+    await o.server.gm.setOffers(true);
+    const actor = /actors (\d+)/.exec((await o.store.getWorldChange(o.change?.id ?? ""))?.result ?? "")?.[1] ?? "";
+    await o.server.gm.gameEvents([o.heard("kira", "crate", { actor })]);
+    await o.server.gm.setOffers(false);
+    await o.server.gm.gameEvents([o.yes(o.asks()[0]?.ask ?? "")]);
+    expect(o.starts()).toEqual([]);
+    expect((await o.log()).at(-1)).toMatch(/characters do not offer stories on this server now/);
+  });
+
+  it("offers once, starts once on the player's own Yes, and offers nothing to a stale word, a running story, a finished one, a full journal or after a No", async () => {
+    const o = await offering();
+    // a word said while the service was down is not answered when it reads the event file again
+    await o.server.gm.gameEvents([o.heard("kira", "crate", { at: tick - 60_000 })]);
+    // nor a line without the word
+    await o.server.gm.gameEvents([o.heard("kira", "Crates? Hello there")]);
+    expect(o.asks()).toEqual([]);
+
+    // the word: one window, made of the story's approved words, its binding kept with the question
+    await o.server.gm.gameEvents([o.heard("Kira", "Any CRATE work?")]);
+    expect(o.asks()).toHaveLength(1);
+    const window = o.asks()[0] ?? {};
+    expect(window).toMatchObject({ player: "kira", kind: "yesno", title: "The Lost Crate" });
+    expect(window.text).toBe("A Crate Gone Missing: Dravis lost a crate at the starport. It goes in your journal (you have 0 of 4 quests there). Will you take it?");
+    const id = window.ask ?? "";
+    expect(id).toMatch(/^qo-/);
+    expect(await o.question(id)).toMatchObject({ state: "open", offer: { stage: "open", speaker: "2", actor: o.actor } });
+    expect(o.server.gm.journalEntries().some((e) => e.tool === "ask" && e.player === "kira")).toBe(true);
+    expect(await o.log()).toEqual([expect.stringMatching(/^offered "The Lost Crate" to kira, who said "Crate" near Dravis/)]);
+    // an agent is told that Dravis offers it, so that it does not start it for them as well
+    expect(await o.server.gm.situation({ player: "tobin" })).toContain('Dravis offers "The Lost Crate" to whoever says "Crate" near it, and the server starts it on their Yes');
+    // a second word while the window is open: no second window; nothing is in the journal before the Yes
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toHaveLength(1);
+    expect(o.starts()).toEqual([]);
+
+    // another character's Yes to kira's window starts nothing
+    await o.server.gm.gameEvents([o.yes(id, "tobin")]);
+    expect(o.starts()).toEqual([]);
+    // kira's Yes: the story starts for her, once
+    await o.server.gm.gameEvents([o.yes(id)]);
+    await o.server.gm.gameEvents([o.yes(id)]);
+    expect(o.starts()).toEqual(["kira"]);
+    expect(await o.question(id)).toMatchObject({ state: "answered", offer: { stage: "started" } });
+    expect(o.server.gm.journalEntries().some((e) => e.tool === "chronicle" && e.player === "kira")).toBe(true);
+    expect((await o.log()).at(-1)).toMatch(/^kira said yes to the offer of "The Lost Crate" \(question qo-.*\): "The Lost Crate" started for kira as story/);
+    // while it runs: nothing more is offered to her (a "not offered" line is written once a minute for a character)
+    tick += 61_000;
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toHaveLength(1);
+    expect((await o.log()).at(-1)).toMatch(/kira said "Crate" near Dravis and was not offered "The Lost Crate": kira is playing a story the server runs/);
+    // she finishes it: the phase counts her by rule, and the same story is not offered again in the phase
+    await o.server.gm.gameEvents([quest("kira", "700", "task", { task: 1 }), quest("kira", "700", "complete")]);
+    expect(await o.store.getArcRun(o.arc)).toMatchObject({ phase: 0, count: 1 });
+    tick += 61_000;
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toHaveLength(1);
+
+    // a full journal: no window
+    o.world.journal.set("orla", 4);
+    await o.server.gm.gameEvents([o.heard("orla", "crate")]);
+    expect(o.asks()).toHaveLength(1);
+    expect((await o.log()).at(-1)).toMatch(/orla has 4 of the game's 4 quests in their journal/);
+
+    // No: nothing is written, and no window again for a while
+    await o.server.gm.gameEvents([o.heard("tobin", "crate")]);
+    const second = o.asks()[1]?.ask ?? "";
+    await o.server.gm.gameEvents([o.answer(second, "no", "tobin")]);
+    await o.server.gm.gameEvents([o.heard("tobin", "crate")]);
+    expect(o.asks()).toHaveLength(2);
+    expect(o.starts()).toEqual(["kira"]);
+    expect((await o.log()).at(-1)).toMatch(/tobin rests from offers/);
+  });
+
+  it("keeps a walk away read from the game's event file against the open offer (S1)", async () => {
+    const o = await offering();
+    const line = (ev: Record<string, unknown>) => o.emit({ ts: new Date(tick).toISOString(), ...ev });
+    // the game writes the word, the walk away and the Yes into its event file; the intake reads them
+    line({ type: "scene", scene: o.change?.id, actor: o.actor, kind: "heard", who: "Kira", who_oid: 2, text: "crate" });
+    await o.server.waitForResult("nothing", 0);
+    await until(() => o.asks().length === 1);
+    const id = o.asks()[0]?.ask ?? "";
+    expect(id).toMatch(/^qo-/);
+    line({ type: "scene", scene: o.change?.id, actor: o.actor, kind: "left", who: "Kira", who_oid: 2 });
+    await o.server.waitForResult("nothing", 0);
+    await until(async () => (await o.store.kvGet(`offer:left:${id}`)) !== undefined);
+    line({ type: "answer", id, player: "Kira", oid: "2", kind: "yesno", answer: "yes" });
+    await o.server.waitForResult("nothing", 0);
+    await until(async () => (await o.question(id))?.offer?.stage === "refused" || o.starts().length > 0);
+    expect(o.starts()).toEqual([]);
+    expect((await o.log()).at(-1)).toMatch(/kira said yes .* and it was not started: kira walked away from Dravis/);
+  });
+
+  it("counts an answer only from the speaker's own character, to the yes/no window, within the question's life (S2)", async () => {
+    const o = await offering();
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    const id = o.asks()[0]?.ask ?? "";
+    // no player named; another object id under kira's name; another kind of window; after the window's end
+    await o.server.gm.gameEvents([o.yes(id, "kira", { player: undefined })]);
+    await o.server.gm.gameEvents([o.yes(id, "kira", { oid: "99" })]);
+    await o.server.gm.gameEvents([o.yes(id, "kira", { kind: "list" })]);
+    await o.server.gm.gameEvents([o.yes(id, "kira", { ts: new Date(tick + 4 * 60_000).toISOString() })]);
+    expect(o.starts()).toEqual([]);
+    expect(await o.question(id)).toMatchObject({ state: "open", offer: { stage: "open" } });
+    // a heard line that does not say who spoke offers nothing
+    await o.server.gm.gameEvents([o.heard("tobin", "crate", { whoOid: null })]);
+    expect(o.asks()).toHaveLength(1);
+    expect((await o.log()).at(-1)).toMatch(/tobin said "Crate" near Dravis and was not offered "The Lost Crate": the game did not say which character spoke/);
+    // kira's own
+    await o.server.gm.gameEvents([o.yes(id)]);
+    expect(o.starts()).toEqual(["kira"]);
+  });
+
+  it("starts once for answers read at once, and resumes a start a restart cut short by its question's id (S3)", async () => {
+    const o = await offering();
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    const id = o.asks()[0]?.ask ?? "";
+    // two reads of the event file handed on at once, each with the Yes
+    await Promise.all([o.server.gm.gameEvents([o.yes(id)]), o.server.gm.gameEvents([o.yes(id)]), o.server.gm.sweepAsks()]);
+    expect(o.starts()).toEqual(["kira"]);
+
+    // the Yes was recorded and the service stopped before the start: the next one starts it, once
+    await o.server.gm.gameEvents([o.heard("tobin", "crate")]);
+    const second = o.asks()[1]?.ask ?? "";
+    const open = await o.store.kvGet(`ask:${second}`);
+    const q = JSON.parse(open ?? "{}") as Record<string, unknown> & { offer: Record<string, unknown> };
+    const at = new Date(tick).toISOString();
+    await o.store.kvSet(`ask:${second}`, JSON.stringify({ ...q, state: "answered", answer: "yes", ended: at, offer: { ...q.offer, stage: "accepted", accepted: at } }));
+    const b = await boot(o.file, ["kira", "tobin", "vess", "orla"], true, { protectedCharacters: ["vess"] });
+    b.world.manyQuests = true;
+    await b.server.gm.sweepAsks();
+    await b.server.gm.sweepAsks();
+    const started = () => b.calls.filter((c) => c.method === "chronicle" && c.params.action === "start").map((c) => c.params.player);
+    expect(started()).toEqual(["tobin"]);
+    expect(await o.question(second)).toMatchObject({ offer: { stage: "started" } });
+    const run = (await o.question(second))?.offer?.run ?? "";
+    expect(run).not.toBe("");
+
+    // the start was made and the service stopped before it was recorded: found by the question's id, not made again
+    const made = JSON.parse((await o.store.kvGet(`ask:${second}`)) ?? "{}") as Record<string, unknown> & { offer: Record<string, unknown> };
+    await o.store.kvSet(`ask:${second}`, JSON.stringify({ ...made, offer: { ...made.offer, stage: "starting", run: undefined } }));
+    await o.store.kvSet("asks:open", JSON.stringify([{ id: second, player: "tobin", expires: new Date(tick + 60_000).toISOString() }]));
+    const c = await boot(o.file, ["kira", "tobin", "vess", "orla"], true, { protectedCharacters: ["vess"] });
+    await c.server.gm.sweepAsks();
+    expect(c.calls.filter((x) => x.method === "chronicle" && x.params.action === "start")).toEqual([]);
+    expect(await o.question(second)).toMatchObject({ offer: { stage: "started", run } });
+  }, 30_000);
+
+  it("asks the keeper which character is there: a character it put back offers and starts, an old window of one that is gone does not (S4)", async () => {
+    const o = await offering();
+    // orla's window is opened by the character placed first
+    await o.server.gm.gameEvents([o.heard("orla", "crate")]);
+    const old = o.asks()[0]?.ask ?? "";
+    // that character is gone, and the keeper put back another, with an id of its own
+    o.world.gone.add(o.actor);
+    const back = "9555";
+    await o.server.gm.gameEvents([o.heard("tobin", "crate", { actor: back })]);
+    const fresh = o.asks()[1]?.ask ?? "";
+    expect(fresh).toMatch(/^qo-/);
+    await o.server.gm.gameEvents([o.yes(fresh, "tobin")]);
+    expect(o.starts()).toEqual(["tobin"]);
+    await o.server.gm.gameEvents([o.yes(old, "orla")]);
+    expect(o.starts()).toEqual(["tobin"]);
+    expect((await o.log()).at(-1)).toMatch(/orla said yes .* and it was not started: the character that offered it is not the one in the game now/);
+    // a word to the character that is gone opens nothing
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toHaveLength(2);
+    expect((await o.log()).at(-1)).toMatch(/kira said "Crate" near Dravis and was not offered "The Lost Crate": the character that heard is not the one in the game now/);
+  });
+
+  it("starts nothing when the speaker walked away or the phase ended; a protected character's own Yes starts it", async () => {
+    const o = await offering();
+    // a protected character is guarded against others only: its own word and Yes start the story
+    await o.server.gm.gameEvents([o.heard("vess", "crate")]);
+    await o.server.gm.gameEvents([o.yes(o.asks()[0]?.ask ?? "", "vess")]);
+    expect(o.starts()).toEqual(["vess"]);
+
+    // kira walks away from Dravis before she answers
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    await o.server.gm.gameEvents([o.heard("kira", "", { kind: "left" })]);
+    await o.server.gm.gameEvents([o.yes(o.asks()[1]?.ask ?? "")]);
+    expect(o.starts()).toEqual(["vess"]);
+    expect((await o.log()).at(-1)).toMatch(/kira said yes .* and it was not started: kira walked away from Dravis/);
+
+    // the phase ends while orla's window is open: Dravis is taken out, and her Yes starts nothing
+    await o.server.gm.gameEvents([o.heard("orla", "crate")]);
+    await asPerson("operator", () => o.server.gm.arc({ action: "advance", arc: o.arc, text: "The crates were found." }));
+    await o.server.gm.syncWorld();
+    expect((await o.store.getWorldChange(o.change?.id ?? ""))?.state).toBe("removed");
+    const objects = JSON.parse(o.change?.objects ?? "[]") as string[];
+    expect(objects.length).toBe(1);
+    expect(o.calls.some((c) => c.method === "world" && c.params.action === "remove" && c.params.oids === objects.join(","))).toBe(true);
+    await o.server.gm.gameEvents([o.yes(o.asks()[2]?.ask ?? "", "orla")]);
+    expect(o.starts()).toEqual(["vess"]);
+    expect((await o.log()).at(-1)).toMatch(/orla said yes .* and it was not started: the phase that offered it is over/);
+  });
+
+  it("does not queue the start of a player who logs out while their Yes is checked (S5)", async () => {
+    const o = await offering();
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    const id = o.asks()[0]?.ask ?? "";
+    // kira is in the game when her Yes is first looked at, and gone by the next look
+    const inner = o.cluster.onExec?.bind(o.cluster);
+    let seen = 0;
+    o.cluster.onExec = (cmd, input) => {
+      const out = inner?.(cmd, input);
+      const last = o.calls.at(-1);
+      if (last?.method === "whois" && last.params.player === "kira" && ++seen === 1) o.online.splice(o.online.indexOf("kira"), 1);
+      return out;
+    };
+    await o.server.gm.gameEvents([o.yes(id)]);
+    expect(o.starts()).toEqual([]);
+    expect(await o.store.kvGet("runqueue:kira")).toBeUndefined();
+    expect((await o.log()).at(-1)).toMatch(/kira said yes .* and it was not started: kira (left the game while it was checked|is not in the game)/);
+  });
+
+  it("carries the arc through the run: the offered story's quest promises and pays as the arc's (S6)", async () => {
+    // the story's whole path: its credits and the game's own experience for completing its quest, at level 34
+    const one = 100 + creditValue("xp", rewardTable(34).xp, GAME_QUEST_XP);
+    const o = await offering({ rewards: [{ kind: "credits", count: 100 }] });
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    await o.server.gm.gameEvents([o.yes(o.asks()[0]?.ask ?? "")]);
+    expect(o.starts()).toEqual(["kira"]);
+    // what the quest promises carries the arc; what the Yes reserved was let go as the quest promised its own
+    expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
+    expect(await o.store.giftSum({ player: "kira" })).toBe(one);
+    // finished: its credits are paid as the arc's
+    await o.server.gm.gameEvents([quest("kira", "700", "complete")]);
+    expect(await o.store.giftSum({ arc: o.arc, states: ["given"] })).toBeGreaterThanOrEqual(100);
+  });
+
+  it("checks and promises an acceptance against its arc's budget one at a time: two Yeses at once do not both fit (S7)", async () => {
+    const one = 100 + creditValue("xp", rewardTable(34).xp, GAME_QUEST_XP);
+    const o = await offering({ rewards: [{ kind: "credits", count: 100 }], more: { budgetArc: Math.floor(one * 1.5) } });
+    await o.server.gm.gameEvents([o.heard("kira", "crate"), o.heard("tobin", "crate")]);
+    expect(o.asks()).toHaveLength(2);
+    const [k, t] = [o.asks()[0]?.ask ?? "", o.asks()[1]?.ask ?? ""];
+    // both say yes at once: the arc has room for one
+    await Promise.all([o.server.gm.gameEvents([o.yes(k)]), o.server.gm.gameEvents([o.yes(t, "tobin")])]);
+    expect(o.starts()).toHaveLength(1);
+    expect((await o.log()).some((l) => /and it was not started: its rewards are over for (kira|tobin): .*arc/.test(l))).toBe(true);
+    expect(await o.store.giftSum({ arc: o.arc })).toBe(one);
+  });
+
+  it("finds a window that is open however many questions were asked since, and sweeps it at its end (S9)", async () => {
+    const o = await offering();
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    const id = o.asks()[0]?.ask ?? "";
+    // sixty questions asked of others since, two of them at once
+    await Promise.all([o.server.gm.ask({ player: "tobin", text: "One?" }), o.server.gm.ask({ player: "orla", text: "Two?" })]);
+    const list = await o.server.gm.ask({ action: "list" });
+    expect(list).toContain("(tobin, yes or no)");
+    expect(list).toContain("(orla, yes or no)");
+    for (let i = 0; i < 58; i++) await o.server.gm.ask({ player: "vess", text: `Question ${i}?` });
+    // kira's window is still open: a second word opens none
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toHaveLength(1);
+    expect((await o.log()).at(-1)).toMatch(/a window of this server is open for kira already/);
+    // at its end the sweep records no answer, and she rests
+    tick += 4 * 60_000;
+    await o.server.gm.sweepAsks();
+    expect(await o.question(id)).toMatchObject({ state: "no_answer" });
+    expect((await o.log()).at(-1)).toMatch(/kira did not answer the offer/);
+  }, 30_000);
+
+  it("refuses a word cheaply: a rest asks the game nothing, and a refusal is not looked at again for a minute (S10)", async () => {
+    const o = await offering();
+    await o.server.gm.gameEvents([o.heard("tobin", "crate")]);
+    await o.server.gm.gameEvents([o.answer(o.asks()[0]?.ask ?? "", "no", "tobin")]);
+    const before = o.calls.length;
+    await o.server.gm.gameEvents([o.heard("tobin", "crate")]);
+    expect(o.calls.slice(before).map((c) => c.method)).toEqual([]);
+    const lines = (await o.log()).length;
+    expect((await o.log()).at(-1)).toMatch(/tobin rests from offers/);
+    await o.server.gm.gameEvents([o.heard("tobin", "crate")]);
+    expect((await o.log()).length).toBe(lines);
+  });
+
+  it("holds a story that stages a fight to what a player may ask for themselves; one with no fight is offered under every rule (S11)", async () => {
+    const strict = { ruleset: "custom", rules: { ...CUSTOM_BASE, forSelf: "nobody" } };
+    const o = await offering({ steps: [fight], more: strict });
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toEqual([]);
+    expect((await o.log()).at(-1)).toMatch(/kira said "Crate" near Dravis and was not offered "The Lost Crate": it stages a fight that others nearby can join, and .* lets nobody ask for it/);
+    const p = await offering({ more: strict });
+    await p.server.gm.gameEvents([p.heard("kira", "crate")]);
+    expect(p.asks()).toHaveLength(1);
+    // under a rule that lets everyone ask for themselves, the fight is offered and starts
+    const q = await offering({ steps: [fight], more: { ruleset: "custom", rules: { ...CUSTOM_BASE, forSelf: "everyone" } } });
+    await q.server.gm.gameEvents([q.heard("kira", "crate")]);
+    await q.server.gm.gameEvents([q.yes(q.asks()[0]?.ask ?? "")]);
+    expect(q.starts()).toEqual(["kira"]);
+  }, 30_000);
+
+  it("offers nothing over a budget", async () => {
+    const o = await offering({ more: { budgetCharacterDay: 10 }, rewards: [{ kind: "credits", count: 100 }] });
+    await o.server.gm.gameEvents([o.heard("kira", "crate")]);
+    expect(o.asks()).toEqual([]);
+    expect((await o.log()).at(-1)).toMatch(/kira said "Crate" near Dravis and was not offered "The Lost Crate": its rewards are over for kira: /);
   });
 });
