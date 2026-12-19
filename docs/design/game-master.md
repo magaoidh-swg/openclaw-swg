@@ -669,6 +669,7 @@ stateDiagram-v2
 | An event's attendance: its run (open, closed, why it waits, the reward and rule fixed when it opened), and each character's time within reach of the herald, whether they said its word, and its account as a keyed hash (never the game's station id) | The store (tables `event_run`, `attendance`, migration 41; the hash's key in the key-value row `attendance:key`) | Yes: presences open when the game stopped are closed at the minute the game was last seen up, and counting goes on from the herald's next `near` | Yes | Yes: what they are owed waits as a payout until their next login |
 | An event's herald | Game memory only; not saved (a world change `wh-…`) | **No**: placed again within a minute of the game being up, like any world change | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
+| A reward with a choice not made yet: where it stands (waiting, open, closed, paying), when the quest completed, when its window was last opened, the pick being paid, the promise that holds it | The store (the key-value rows `chronicle:<id>`, and one row `reward-choice:<id>` for each choice not settled) | Yes: the window, which is in the game's memory only, opens again at the next login | Yes | Yes: it waits for their login, and lapses after 14 days |
 | The lore: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
@@ -836,6 +837,78 @@ sequenceDiagram
 | What if the service is down when the quest completes? | The event waits in the game's events file. The service reads on from where it stopped, and pays then, if the player is still online |
 | What if the player has logged off by then? | The grant is refused and the story's log says so. Paying a player at their next login is not built |
 | Can it pay twice? | No. The quest is marked ended before the first grant is sent |
+
+### A reward with a choice
+
+A chronicle (and a playable story's quest, or a branch with steps, which is written as one) may
+offer `choose`: 2 to 8 rewards, each with the label the player picks it by. The game's own quest
+reward window cannot show them: it opens only for a ground quest of the game's quest tables
+(`PlayerObject.cpp:5629-5638`), whose exclusive rewards are columns of that quest's own table, which
+the client must have too, and a Chronicles quest is not one. So the choice is asked in the game's
+list window, the one the bridge's `ask` verb opens with `kind=list` and a story's choice already
+uses. Nothing is added to the game, the client or the bridge (`drivers/swg-source/reward-choice.ts`).
+
+**The service decides what it may pay.** Each option is a reward of the game, looked up when the
+quest is written (or the story saved), and held to the reward table for the character's level with
+the quest's own `rewards`: an option above it is parked for a person like any reward above it, and
+a story's is refused at save. The budgets count the quest's rewards and the most valuable option,
+promised when the quest is written, so a pick never goes over what was held.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Promised: the quest is written (the most valuable option promised)
+    Promised --> Dropped: the quest is abandoned (the promise is dropped)
+    Promised --> Waiting: the quest completes, its rewards are paid
+    Waiting --> Open: the window is opened
+    Waiting --> Waiting: offline, or another window of theirs is up
+    Open --> Waiting: the game cannot open it
+    Open --> Closed: the player closes it
+    Open --> Open: a logout or a restart of the game, then their next login
+    Closed --> Open: they speak near a character of this server, a minute after
+    Waiting --> Open: their next login, or a word a minute after
+    Open --> Paying: a pick, claimed in one store step (one claim wins)
+    Closed --> Paying: a pick in a window opened before
+    Paying --> Waiting: the game refused the grant (the promise still holds)
+    Paying --> Answered: the grant was sent (paid, or its result not seen)
+    Waiting --> Lapsed: 14 days with no pick (nothing paid)
+    Closed --> Lapsed: 14 days with no pick
+    Open --> Lapsed: 14 days with no pick
+    Answered --> [*]
+    Lapsed --> [*]
+    Dropped --> [*]
+```
+
+```mermaid
+sequenceDiagram
+    participant G as Game
+    participant S as Game master service
+    participant D as Its database
+    G->>S: chronicle event, complete
+    S->>D: mark it ended
+    S->>G: grant each of its rewards
+    S->>D: its row reward-choice:(quest id), then the choice waits
+    S->>G: ask kind=list, id rc-(quest id), one line for each option
+    G-->>S: answer event, rc-(quest id), the line picked, the player
+    S->>D: claim the pick, written only if the record is as read (one claim wins)
+    S->>G: grant the option picked
+    S->>D: answered, the pick recorded as given, the promise let go, its row deleted
+```
+
+| Question | Answer |
+|---|---|
+| Who picks? | The player, always. Nothing is ever picked for them, and no default is paid |
+| When does the window open? | When the game reports the quest complete, after its own rewards. Again at each login while no pick was made, and when the player speaks near one of this server's characters, a minute or more after the window was last opened, if they closed it or it could not be opened. One still open is not stacked |
+| What if another window of theirs is up? | An agent's question still open, or a story's choice or message (at a login: one the story opens again): the list window would cover it and its answer would be lost. The choice waits, and opens at their next login or the next time they speak after that window has ended. One window at a time: other choices wait with it |
+| What if they never answer? | After 14 days (`REWARD_CHOICE_DAYS`) the minute's clock lets it lapse: nothing is paid, the promise is dropped, the story's log says so |
+| Can it pay twice? | No. Every move of a choice is a move of a small table (`reward-choice-state.ts`: nothing leaves answered or lapsed) written in one store step that fails when the record changed since it was read (`kvSwap`, an `update … where v = ?` on both stores). Events are read by more than one pump at once, so two answers, or an answer and a login's window, can be handled together: only one claims the pick, and every other answer, now or later, pays nothing. A window opened again while the pick is paid cannot put the choice back to open |
+| Who may answer? | Only the character the quest was for (the answer event's player, case aside). Any other answer is refused and written in the story's log |
+| What if the grant fails? | The game refused it, or it could not be sent: nothing was given. The claim is let go and the choice waits again, its promise still held; the player sees nothing at once, and the window opens again at their next login, or when they speak a minute after. The story's log says it was NOT paid and why. No answer in time: it was sent, and counts as paid (as a grant does). A grant of a quest's reward is the service's, and never waits for a person's approval |
+| What if the service stops mid-way? | A pick claimed and never finished (the service stopped during the grant) is settled as sent after 10 minutes, never sent again: the player keeps what the game gave, or asks a person. A promise left held after the pick was marked (a stop between the two steps) is let go by the minute's sweep |
+| What is recorded? | The pick as a given gift (`source` quest, `ref` the quest's), journalled and undoable as any grant of its kind; the promise of the most valuable option as dropped. `history` lists a choice not made yet |
+| What survives a restart of the service? | Everything: the choice (on the record `chronicle:<id>`) and a row for each choice not settled (`reward-choice:<id>`, written and deleted on its own, so overlapping events never lose one) are in the store. An answer that arrives after the restart is paid; a window opened before it is still answered by its id |
+| What survives a restart of the game? | The window does not: it is in the game's memory only (script variables). The choice waits in the store, and the window opens again at the player's next login |
+| The game master off? | No window opens and nothing is paid. The choice waits in the store until it is back and the player logs in, or lapses |
+| A rehearsal? | Offers no choice: its quests are written with no rewards |
 
 ### A scene actor
 

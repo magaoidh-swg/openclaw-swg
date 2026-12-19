@@ -49,7 +49,7 @@ describe("which fields show", () => {
   });
 
   it("names one entry of a list", () => {
-    expect([oneOf("tasks"), oneOf("beats"), oneOf("quests"), oneOf("types"), oneOf("cast"), oneOf("entries")]).toEqual(["task", "beat", "quest", "type", "cast", "entry"]);
+    expect([oneOf("tasks"), oneOf("beats"), oneOf("quests"), oneOf("types"), oneOf("cast"), oneOf("entries"), oneOf("choose")]).toEqual(["task", "beat", "quest", "type", "cast", "entry", "reward to choose"]);
   });
 });
 
@@ -102,7 +102,7 @@ describe("the forms the verbs of bridge 1 added", () => {
     expect(fieldsShown(step.properties, step.required, { kind: "go" })).not.toContain("question");
     expect(fieldsShown(step.properties, step.required, { kind: "go" })).not.toContain("options");
     const option = (step.properties.options as unknown as { items: { properties: Record<string, FieldSpec> } }).items;
-    expect(names(option)).toEqual(["label", "title", "text", "ends", "steps", "rewards"]);
+    expect(names(option)).toEqual(["label", "title", "text", "ends", "steps", "rewards", "choose"]);
     const branch = (option.properties.steps as unknown as { items: { required: string[]; properties: Record<string, FieldSpec> } }).items;
     expect(branch.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene"]);
     expect(fieldsShown(branch.properties, branch.required, { kind: "hunt" })).toEqual(fieldsShown(step.properties, step.required, { kind: "hunt" }));

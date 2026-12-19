@@ -1,7 +1,7 @@
 // A playable story: what a plan may say, how it reads, which names it carries, and how its steps map to journal tasks.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";
-import { branchQuest, checkPlan, choiceOf, everyQuest, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep, unlevelledRewardProblems } from "./plan.ts";
+import { branchQuest, checkPlan, choiceOf, everyQuest, pickOptions, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep, unlevelledRewardProblems } from "./plan.ts";
 
 /** A debt collected in Mos Eisley: a call, a journey, a talk that turns into an ambush, a letter, a call. */
 export const PLAN = {
@@ -105,7 +105,7 @@ describe("a field a plan does not have (#314)", () => {
     const scene = steps[1] as { cast: Array<Record<string, unknown>>; beats: Array<Record<string, unknown>> };
     const cases: Array<[unknown, string]> = [
       [{ ...PLAN, budget: 10 }, `the story's data has "budget", which it does not take (it takes for, by, level, quests)`],
-      [{ quests: [{ ...quest, reward: [] }] }, `quest 1 has "reward", which it does not take (it takes title, text, steps, rewards)`],
+      [{ quests: [{ ...quest, reward: [] }] }, `quest 1 has "reward", which it does not take (it takes title, text, steps, rewards, choose)`],
       [{ quests: [{ ...quest, rewards: [{ kind: "credits", count: 10, amount: 10 }] }] }, `quest 1 reward 1 has "amount"`],
       [{ quests: [{ ...quest, steps: [{ ...steps[0]!, delay: 5 }] }] }, `quest 1 step 1 has "delay", which it does not take (it takes kind, title, text, message, speaker)`],
       [{ quests: [{ ...quest, steps: [{ ...steps[4]!, creature: "thug" }] }] }, `quest 1 step 1 has "creature"`],
@@ -113,6 +113,7 @@ describe("a field a plan does not have (#314)", () => {
       [{ quests: [{ ...quest, steps: [{ ...steps[1]!, beats: [{ ...scene.beats[0], mood: "angry" }] }] }] }, `quest 1 step 1 beat 1 has "mood"`],
       [{ quests: [{ ...quest, steps: [{ ...steps[2]!, thing: { name: "A note", text: "x", value: 5 } }] }] }, `quest 1 step 1 thing has "value"`],
       [{ quests: [{ ...quest, steps: [{ kind: "choice", title: "C", text: "x", question: "Which?", options: [{ label: "A", pays: 5 }, { label: "B" }] }] }] }, `quest 1 step 1 option 1 has "pays"`],
+      [{ quests: [{ ...quest, choose: [{ label: "A", kind: "credits", count: 5, amount: 5 }, { label: "B", kind: "credits", count: 6 }] }] }, `quest 1 choose 1 has "amount", which it does not take (it takes label, kind, name, count)`],
     ];
     for (const [data, says] of cases) expect(refused(data)).toContain(says);
     // nothing in it: nothing is lost by leaving it out
@@ -319,5 +320,64 @@ describe("a choice in a playable story", () => {
     expect(text).toContain("1. [go] To Bestine: Travel at There (tatooine 10, 20).");
     expect(text).toContain("Pays: item_crate_key");
     expect(text).toContain('b) "Walk away": the story ends at once');
+  });
+});
+
+describe("a reward with a choice in a playable story (#402)", () => {
+  const go = { kind: "go", title: "To the starport", text: "Go.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" };
+  const choose = [
+    { label: "A medical stimpack", kind: "static_item", name: "item_stimpack_a_02_01" },
+    { label: "Three hundred credits", kind: "credits", count: 300 },
+    { label: "Combat experience", kind: "xp", name: "quest_combat", count: 2000 },
+  ];
+  const problems = (data: unknown): string[] => {
+    try {
+      checkPlan(data);
+      return [];
+    } catch (e) {
+      return e instanceof PlanProblem ? e.problems : [String(e)];
+    }
+  };
+
+  it("a quest, and a branch with steps, may offer 2 to 8 labelled rewards, each checked as a reward is", () => {
+    const plan = checkPlan({ quests: [{ title: "The Crate", text: "x", steps: [go], rewards: [{ kind: "credits", count: 100 }], choose }] });
+    expect(plan.quests[0]!.choose).toEqual([
+      { label: "A medical stimpack", kind: "static_item", name: "item_stimpack_a_02_01" },
+      { label: "Three hundred credits", kind: "credits", count: 300 },
+      { label: "Combat experience", kind: "xp", name: "quest_combat", count: 2000 },
+    ]);
+    // what the game must have, and what the budgets read
+    expect(planRefs(plan).items).toEqual(["item_stimpack_a_02_01"]);
+    expect(pickOptions(plan.quests[0]!.choose)).toEqual([
+      { label: "A medical stimpack", gifts: [{ kind: "static_item", name: "item_stimpack_a_02_01", amount: 1 }] },
+      { label: "Three hundred credits", gifts: [{ kind: "credits", amount: 300 }] },
+      { label: "Combat experience", gifts: [{ kind: "xp", name: "quest_combat", amount: 2000 }] },
+    ]);
+    expect(checkPlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
+    expect(planOutline(plan)).toContain('  Pays: 100 credits\n  And one reward the player picks in a list window when it is done: a) "A medical stimpack" (item_stimpack_a_02_01); b) "Three hundred credits" (300 credits); c) "Combat experience" (2000 quest_combat xp)');
+    // a branch's: carried into the quest the branch is written as
+    const branched = checkPlan({ quests: [{ title: "The Offer", text: "x", steps: [{ kind: "choice", title: "C", text: "x", question: "Which?", options: [{ label: "Go", steps: [go], choose }, { label: "Stay" }] }] }] });
+    expect(branchQuest(branched.quests[0]!, 0)?.choose).toHaveLength(3);
+    expect(everyQuest(branched).map((q) => q.choose?.length ?? 0)).toEqual([0, 3]);
+
+    expect(problems({ quests: [{ title: "Q", text: "x", steps: [go], choose: [choose[0]] }] })).toEqual(["quest 1 choose: a list of 2 to 8 rewards the player picks one of, each {label, kind, name, count}"]);
+    expect(problems({ quests: [{ title: "Q", text: "x", steps: [go], choose: [{ ...choose[0], label: "A|B" }, { ...choose[1], label: "a medical stimpack" }, { label: "", kind: "gold" }] }] })).toEqual([
+      "quest 1 choose 1 label: it cannot hold the character | (the game separates the answers with it)",
+      "quest 1 choose 3 label (the line the player picks in the window): one line of 1 to 80 characters",
+      "quest 1 choose 3 kind must be one of static_item, credits, xp, buff",
+    ]);
+    expect(problems({ quests: [{ title: "Q", text: "x", steps: [go], choose: [choose[0], { ...choose[1], label: "A MEDICAL STIMPACK" }] }] })).toEqual(['quest 1 choose 2 label: "A MEDICAL STIMPACK" is there twice']);
+    // a branch with no steps pays nothing, and so offers no choice either
+    expect(problems({ quests: [{ title: "Q", text: "x", steps: [{ kind: "choice", title: "C", text: "x", question: "Which?", options: [{ label: "Go", choose }, { label: "Stay" }] }] }] })).toEqual([
+      "quest 1 step 1 option 1: rewards are paid when the branch's steps are done, and it has none. Put the reward on the quest, or give the branch a step",
+    ]);
+  });
+
+  it("each option is held to the reward table with the quest's rewards, and named by its label", () => {
+    const pays = (level: number | undefined, credits: number) => checkPlan({ ...(level ? { level } : {}), quests: [{ title: "The Crate", text: "x", steps: [go], rewards: [{ kind: "credits", count: 900 }], choose: [choose[0], { label: "A fortune", kind: "credits", count: credits }] }] });
+    // level 5 pays at most 1,335 credits: 900 and 300 fit, 900 and 600 do not
+    expect(planRewardProblems(pays(5, 300))).toEqual([]);
+    expect(planRewardProblems(pays(5, 600))).toEqual(['quest 1 ("The Crate") with the reward "A fortune" pays 1,500 credits to a character (level 5): the game\'s own quests pay at most 1,335 there: lower the reward, or the story\'s level if it is written for higher']);
+    expect(unlevelledRewardProblems(pays(undefined, 100))).toEqual([expect.stringMatching(/^quest 1 \("The Crate"\) with the reward "A fortune" pays 1,000 credits to a character \(level 1\): the game's own quests pay at most 960 there\. The story names no level/)]);
   });
 });

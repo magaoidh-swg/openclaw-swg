@@ -152,6 +152,22 @@ export function rewardGifts(rewards: ReadonlyArray<{ kind: string; name?: string
 
 export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + creditValue(g.kind, g.amount, g.name), 0);
 
+/** One answer of a reward with a choice (#402): the line the player picks, and what it pays. */
+export interface GiftOption {
+  label: string;
+  gifts: GiftItem[];
+}
+
+/**
+ * The option of a reward with a choice that is worth the most: what the budgets count until the player has picked,
+ * since any of them may be the one paid. The first of equals; undefined for no options.
+ */
+export function mostValuable<T extends { gifts: readonly GiftItem[] }>(options: readonly T[] | undefined): T | undefined {
+  let best: T | undefined;
+  for (const o of options ?? []) if (!best || totalValue(o.gifts) > totalValue(best.gifts)) best = o;
+  return best;
+}
+
 const sumOf = (gifts: readonly GiftItem[], kind: string) => gifts.filter((g) => g.kind === kind).reduce((sum, g) => sum + g.amount, 0);
 
 /** A number as a person reads it: 12,000. */

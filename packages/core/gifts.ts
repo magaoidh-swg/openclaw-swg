@@ -7,7 +7,7 @@
 import { callerNow, isService, NeedsApproval, needsPerson } from "./approvals.js";
 import { DEVELOPER_NAME, OPERATOR_ROLE } from "./roles.js";
 import { capsHeld, rulesetNamed, type RulesetNow } from "./ruleset.js";
-import { aboveTable, creditValue, dayStart, insideFloor, overBudget, rewardTable, totalValue, type Budgets, type GiftItem } from "./budget.js";
+import { aboveTable, creditValue, dayStart, insideFloor, mostValuable, overBudget, rewardTable, totalValue, type Budgets, type GiftItem, type GiftOption } from "./budget.js";
 import type { Gift, GiftSource, Store } from "./store.js";
 
 /** Who gave: the role, the client, the agent, and the person who stood behind it. */
@@ -33,6 +33,20 @@ export interface GiftFrom {
   giver?: Giver;
 }
 
+/**
+ * What one quest (or one grant) pays: its gifts, and, for a reward with a choice (#402), the options of which the
+ * player is paid one. The table holds each option with the gifts; the budgets count the gifts and the most valuable
+ * option.
+ */
+export interface QuestGifts {
+  what: string;
+  gifts: GiftItem[];
+  options?: GiftOption[];
+}
+
+/** What a quest may pay at most: its gifts and the option worth the most. */
+export const worstCase = (q: QuestGifts): GiftItem[] => [...q.gifts, ...(mostValuable(q.options)?.gifts ?? [])];
+
 export interface GiftKeeperDeps {
   store: () => Promise<Store>;
   budgets: Budgets;
@@ -57,7 +71,7 @@ export interface GiftKeeper {
    * QA's `none`, a person's own call goes on with the reasons kept. The service's own work was
    * approved before it began and is not asked about here.
    */
-  holdToBudget(player: string, quests: ReadonlyArray<{ what: string; gifts: GiftItem[] }>, arc: string | undefined, signal?: AbortSignal): Promise<void>;
+  holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal): Promise<void>;
   /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
   recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<void>;
 }
@@ -72,12 +86,14 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
    * Why this gift is over the reward table or a budget; none when it is inside them. `withAgent`: an agent's
    * call is held to the agent's day too; a grant by hand is not an agent's.
    */
-  async function reasonsFor(player: string, quests: ReadonlyArray<{ what: string; gifts: GiftItem[] }>, arc: string | undefined, withAgent: boolean, signal?: AbortSignal): Promise<string[]> {
-    const all = quests.flatMap((q) => q.gifts);
+  async function reasonsFor(player: string, quests: readonly QuestGifts[], arc: string | undefined, withAgent: boolean, signal?: AbortSignal): Promise<string[]> {
+    const all = quests.flatMap(worstCase);
     const reasons: string[] = [];
-    if (!quests.every((q) => insideFloor(q.gifts))) {
+    // a reward with a choice: the quest pays its rewards and one option, so each option is held to the table with them
+    const each = quests.flatMap((q) => (q.options?.length ? q.options.map((o) => ({ what: `${q.what} with the reward "${o.label}"`, gifts: [...q.gifts, ...o.gifts] })) : [q]));
+    if (!each.every((q) => insideFloor(q.gifts))) {
       const limit = rewardTable(await d.levelOf(player, signal));
-      for (const q of quests) reasons.push(...aboveTable(q.what, player, q.gifts, limit));
+      for (const q of each) reasons.push(...aboveTable(q.what, player, q.gifts, limit));
     }
     const store = await d.store();
     const since = dayStart(Date.parse(d.iso()));
@@ -108,7 +124,7 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
     giver,
 
     async holdToBudget(player, quests, arc, signal) {
-      const all = quests.flatMap((q) => q.gifts);
+      const all = quests.flatMap(worstCase);
       if (!all.length || isService()) return;
       const c = callerNow();
       // The ruleset's switch "Reward caps and budgets" (#426): off, nothing is over anything. A grant by hand that the
