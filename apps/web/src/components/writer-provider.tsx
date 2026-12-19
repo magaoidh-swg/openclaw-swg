@@ -19,7 +19,7 @@ import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
 import { toThread, type StoredMessage } from "@/lib/stored-thread";
 import { WriterContext, type FormAt, type OwnTurn, type WriterForm, type Writing } from "@/lib/writer";
-import { KEPT_KEY, askLine, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, type Kept } from "@/lib/writer-panel";
+import { KEPT_KEY, askLine, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, writerOwner, type Kept } from "@/lib/writer-panel";
 import { SeasonForm } from "@/pages/season-form";
 
 /** What this browser kept of the panel. A browser that keeps nothing (a private window) starts closed, every time. */
@@ -50,8 +50,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const atStudio = !panelOn(pathname);
-  // This runtime survives navigation but a second tab creates its own owner.
-  const [owner] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""));
+  const [owner] = useState(() => writerOwner(() => window.sessionStorage));
   const [first] = useState(kept);
   const [open, setOpenState] = useState(first.open);
   const [focus, setFocus] = useState(false);

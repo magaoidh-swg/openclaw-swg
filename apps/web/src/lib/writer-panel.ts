@@ -11,6 +11,26 @@ import type { PageShown } from "./page-context";
 /** Where a browser keeps what it remembers of the panel. */
 export const KEPT_KEY = "gm.writer-panel";
 
+const OWNER_KEY = "gm.writer-owner";
+
+/** Keep the active turn's owner through a reload of this tab. */
+export function writerOwner(storage: () => Pick<Storage, "getItem" | "setItem">): string {
+  try {
+    const session = storage();
+    const saved = session.getItem(OWNER_KEY);
+    if (saved && /^[0-9a-f]{32}$/.test(saved)) return saved;
+  } catch {
+    // Storage can be blocked. The mounted provider can still own its turns.
+  }
+  const owner = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  try {
+    storage().setItem(OWNER_KEY, owner);
+  } catch {
+    // This tab keeps its owner until the next reload.
+  }
+  return owner;
+}
+
 /** What a browser remembers of the panel: whether it is open, and the conversation it talks in. */
 export interface Kept {
   open: boolean;

@@ -14,7 +14,7 @@ import pytest
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from pydantic import SecretStr
-from test_app import PAGE, WEB_PASSWORD, ScriptedRunner, core_service, signed_in
+from test_app import PAGE, WEB_PASSWORD, WRITER_OWNER, ScriptedRunner, core_service, signed_in
 
 from studio.app import create_app
 from studio.config import Settings
@@ -65,7 +65,12 @@ FROM_A_FORM: dict[str, object] = {
 async def asks(
     client: httpx.AsyncClient, conversation: str, text: str, *, form: bool = False, choice: dict[str, str] | None = None
 ) -> None:
-    body = {"conversation": conversation, "messages": [{"role": "user", "content": text}], "tools": {}}
+    body = {
+        "owner": WRITER_OWNER,
+        "conversation": conversation,
+        "messages": [{"role": "user", "content": text}],
+        "tools": {},
+    }
     chosen = {"choice": choice} if choice else {}
     response = await client.post("/studio/chat", json=body | (FROM_A_FORM if form else {}) | chosen)
     assert response.status_code == 200, response.text

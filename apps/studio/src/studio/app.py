@@ -211,7 +211,7 @@ class ChatRequest(BaseModel):
         default=None,
         description="The model chosen in the chat for this conversation. Without it, the job's model from Settings.",
     )
-    owner: UUID | None = Field(default=None, description="The browser runtime that owns a waiting turn.")
+    owner: UUID = Field(description="The browser tab that owns the active turn.")
     # assistant-ui includes the tool specifications. Only their names are used.
     tools: dict[Annotated[str, Field(pattern=TOOL_NAME)], JsonValue] = Field(default_factory=dict, max_length=TOOLS_MAX)
     form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
@@ -1206,7 +1206,7 @@ async def serve_form_turn(controller: RunController, turn: FormTurn) -> None:  #
 
 @dataclass
 class ActiveTurn:
-    owner: UUID | None
+    owner: UUID
     form: FormTurn | None = None
 
 
@@ -1324,7 +1324,7 @@ async def writer_reply(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such conversation")
     active: dict[str, ActiveTurn] = request.app.state.writer_turns
     previous = active.get(conversation.id)
-    if previous is not None and (body.owner is None or previous.owner != body.owner):
+    if previous is not None and previous.owner != body.owner:
         raise HTTPException(status.HTTP_409_CONFLICT, OTHER_TAB)
     page_tools = request_page_tools(body)
     waiting = previous.form if previous else None
@@ -1420,6 +1420,11 @@ async def refused_unread(_: Request, error: Exception) -> JSONResponse:
     the response and in a log, and half of a character in it would fail to be written at all.
     """
     errors = error.errors() if isinstance(error, RequestValidationError) else []
+    if any(e.get("type") == "missing" and tuple(e.get("loc", ())) == ("body", "owner") for e in errors):
+        return JSONResponse(
+            {"detail": "The Writer needs a tab ID. Reload this page and try again."},
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
     said = [
         {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))} for e in errors
     ]

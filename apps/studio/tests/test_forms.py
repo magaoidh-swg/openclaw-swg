@@ -15,7 +15,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from strands import tool
-from test_app import GOOD_COOKIE, PAGE, core_service
+from test_app import GOOD_COOKIE, PAGE, WRITER_OWNER, core_service
 from test_runner import ScriptedToolModel, Step
 
 from studio.agent import StrandsRunner
@@ -79,7 +79,7 @@ class Page:
     async def ask(self, text: str = ASKED, **more: Any) -> httpx.Response:
         body = {
             "conversation": self.conversation,
-            "owner": "08cd2aa0-6c9b-4672-8095-84203f39f247",
+            "owner": WRITER_OWNER,
             "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}],
             "tools": {"set_fields": SET_FIELDS},
             "form": FORM,
@@ -94,7 +94,7 @@ class Page:
         """The page ran the tool: the conversation again, ending with the tool's answer."""
         body: dict[str, Any] = {
             "conversation": self.conversation,
-            "owner": "08cd2aa0-6c9b-4672-8095-84203f39f247",
+            "owner": WRITER_OWNER,
             "messages": [
                 {"role": "user", "content": [{"type": "text", "text": ASKED}]},
                 {
@@ -533,7 +533,11 @@ async def test_drafting_requires_the_authorized_write_action(page: Page) -> None
     assert "draft" not in {spec["name"] for spec in page.model.prompts[-1]["specs"]}
     explicit = await page.client.post(
         "/studio/write",
-        json={"conversation": page.conversation, "messages": [{"role": "user", "content": "Draft a theme."}]},
+        json={
+            "owner": WRITER_OWNER,
+            "conversation": page.conversation,
+            "messages": [{"role": "user", "content": "Draft a theme."}],
+        },
     )
     assert explicit.status_code == 200
     assert "draft" in {spec["name"] for spec in page.model.prompts[-1]["specs"]}

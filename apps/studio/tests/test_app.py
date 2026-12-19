@@ -14,7 +14,9 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from pydantic import JsonValue, SecretStr
+from starlette.requests import Request
 
+from studio import app as studio_app
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, Thought, ToolFinished, ToolStarted, Turn, builtin_prompt
 from studio.app import (
     ChatMessage,
@@ -27,13 +29,14 @@ from studio.app import (
     remembered,
 )
 from studio.config import Settings
-from studio.db import Database
+from studio.db import Conversation, Database
 from studio.models import ModelChoice
 from studio.page import PageState
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
 
+WRITER_OWNER = "08cd2aa0-6c9b-4672-8095-84203f39f247"
 GOOD_COOKIE = "a-valid-session"
 # What the pages send with every request that changes something: JSON (#415).
 PAGE = {"content-type": "application/json"}
@@ -154,8 +157,61 @@ async def test_everything_else_needs_a_session(stack: tuple[httpx.AsyncClient, S
         assert (await client.request(method, path, json={})).status_code == 401, path
     client.cookies.set("gm_session", "forged")
     assert (await client.get("/studio/conversations")).status_code == 401
-    chat = await client.post("/studio/chat", json={"messages": [], "conversation": "x"})
+    chat = await client.post("/studio/chat", json={"owner": WRITER_OWNER, "messages": [], "conversation": "x"})
     assert chat.status_code == 401
+
+
+@pytest.mark.parametrize("action", ["chat", "write"])
+async def test_a_writer_turn_requires_a_tab_owner(stack: tuple[httpx.AsyncClient, ScriptedRunner], action: str) -> None:
+    client, runner = stack
+    signed_in(client)
+    conversation = (await client.post("/studio/conversations", json={})).json()["id"]
+    try:
+        response = await client.post(
+            f"/studio/{action}",
+            json={"conversation": conversation, "messages": [{"role": "user", "content": "Hello."}]},
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "The Writer needs a tab ID. Reload this page and try again."
+        assert not runner.seen
+    finally:
+        await client.delete(f"/studio/conversations/{conversation}")
+
+
+async def test_only_one_tab_can_start_the_first_turn(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, runner = stack
+    signed_in(client)
+    conversation = (await client.post("/studio/conversations", json={})).json()["id"]
+    choosing = asyncio.Event()
+    release = asyncio.Event()
+    model = studio_app.chat_model
+
+    async def pause_choice(
+        request: Request, settings: Settings, body: studio_app.ChatRequest, entry: Conversation
+    ) -> ModelChoice:
+        if str(body.owner) == WRITER_OWNER:
+            choosing.set()
+            await release.wait()
+        return await model(request, settings, body, entry)
+
+    monkeypatch.setattr(studio_app, "chat_model", pause_choice)
+    body = {"conversation": conversation, "messages": [{"role": "user", "content": "First message."}]}
+    first = asyncio.create_task(client.post("/studio/chat", json=body | {"owner": WRITER_OWNER}))
+    try:
+        await asyncio.wait_for(choosing.wait(), timeout=3)
+        second = await client.post("/studio/write", json=body | {"owner": "7b29ccf2-e60d-4cc2-9819-a4a2a62b177e"})
+        assert second.status_code == 409
+        assert (
+            second.json()["detail"] == "Wait for the Writer to finish in the other tab before sending a message here."
+        )
+    finally:
+        release.set()
+        answer = await first
+        await client.delete(f"/studio/conversations/{conversation}")
+    assert answer.status_code == 200
+    assert len(runner.seen) == 1
 
 
 async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx.AsyncClient, ScriptedRunner]) -> None:
@@ -167,6 +223,7 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
 
     body = {
         "conversation": conversation["id"],
+        "owner": WRITER_OWNER,
         "messages": [{"role": "user", "content": [{"type": "text", "text": "Draft a theme about a spice shortage."}]}],
         "tools": {},
         "runConfig": {},
@@ -221,7 +278,12 @@ async def test_a_run_uses_the_live_version_of_its_jobs_prompt_and_records_it(
     conversation = (await client.post("/studio/conversations", json={"title": "Prompts"})).json()
 
     async def ask(job: str) -> None:
-        body = {"conversation": conversation["id"], "job": job, "messages": [{"role": "user", "content": "Go."}]}
+        body = {
+            "owner": WRITER_OWNER,
+            "conversation": conversation["id"],
+            "job": job,
+            "messages": [{"role": "user", "content": "Go."}],
+        }
         assert (await client.post("/studio/chat", json=body)).status_code == 200
 
     # nothing live: the built-in one, and the run's row says so
@@ -258,7 +320,12 @@ async def test_a_run_is_given_the_lessons_of_its_job_and_records_them(
     conversation = (await client.post("/studio/conversations", json={"title": "Lessons"})).json()
     LESSONS["story"] = [(1, "Players here are new: say where the shuttleport is."), (4, "Keep scenes short.")]
     try:
-        body = {"conversation": conversation["id"], "job": "story", "messages": [{"role": "user", "content": "Go."}]}
+        body = {
+            "owner": WRITER_OWNER,
+            "conversation": conversation["id"],
+            "job": "story",
+            "messages": [{"role": "user", "content": "Go."}],
+        }
         assert (await client.post("/studio/chat", json=body)).status_code == 200
         assert runner.lessons[-1] == ["Players here are new: say where the shuttleport is.", "Keep scenes short."]
         # a lesson retired is no longer given: the next run has none
@@ -278,7 +345,7 @@ async def test_a_failing_agent_is_reported_and_the_turn_is_still_stored(
     signed_in(client)
     runner.fail = True
     conversation = (await client.post("/studio/conversations", json={"title": "Failing"})).json()
-    body = {"conversation": conversation["id"], "messages": [{"role": "user", "content": "Go."}]}
+    body = {"owner": WRITER_OWNER, "conversation": conversation["id"], "messages": [{"role": "user", "content": "Go."}]}
     response = await client.post("/studio/chat", json=body)
     assert response.status_code == 200
     assert "the model went away" in response.text
@@ -299,7 +366,12 @@ async def test_the_page_a_person_has_open_reaches_the_turn_as_data(
         "shows": [{"part": "list", "name": "list", "value": "rows 1-3 of 3, page 1 of 1"}],
         "tools": [],
     }
-    body = {"conversation": conversation["id"], "messages": [{"role": "user", "content": "Where am I?"}], "page": page}
+    body = {
+        "owner": WRITER_OWNER,
+        "conversation": conversation["id"],
+        "messages": [{"role": "user", "content": "Where am I?"}],
+        "page": page,
+    }
     assert (await client.post("/studio/chat", json=body)).status_code == 200
     got = runner.pages[-1]
     assert isinstance(got, PageState)
@@ -333,7 +405,11 @@ async def test_a_refused_request_says_where_and_why_never_what_was_sent(
     secret = "a-made-up-password-0000 " + "y" * 400
     for value in (secret, "half an emoji \\ud83d"):
         raw = (
-            '{"conversation": "' + conversation["id"] + '", "messages": [{"role": "user", "content": "Hi"}],'
+            '{"owner": "'
+            + WRITER_OWNER
+            + '", "conversation": "'
+            + conversation["id"]
+            + '", "messages": [{"role": "user", "content": "Hi"}],'
             ' "page": {"route": "/stories", "shows": [{"part": "list", "name": "list", "value": "' + value + '"}]}}'
         )
         refused = await client.post("/studio/chat", content=raw, headers={"content-type": "application/json"})
@@ -352,11 +428,16 @@ async def test_chat_refuses_an_unknown_conversation_and_an_empty_message(
 ) -> None:
     client, _ = stack
     signed_in(client)
-    missing = await client.post("/studio/chat", json={"conversation": "nope", "messages": []})
+    missing = await client.post("/studio/chat", json={"owner": WRITER_OWNER, "conversation": "nope", "messages": []})
     assert missing.status_code == 404
     conversation = (await client.post("/studio/conversations", json={})).json()
     empty = await client.post(
-        "/studio/chat", json={"conversation": conversation["id"], "messages": [{"role": "user", "content": "  "}]}
+        "/studio/chat",
+        json={
+            "owner": WRITER_OWNER,
+            "conversation": conversation["id"],
+            "messages": [{"role": "user", "content": "  "}],
+        },
     )
     assert empty.status_code == 422
     await client.delete(f"/studio/conversations/{conversation['id']}")
@@ -424,8 +505,10 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     # a turn is run with the model of what the person is making
     conversation = (await client.post("/studio/conversations", json={})).json()["id"]
     message = [{"role": "user", "content": [{"type": "text", "text": "A story about Pell's debt."}]}]
-    await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "job": "story"})
-    await client.post("/studio/chat", json={"conversation": conversation, "messages": message})
+    await client.post(
+        "/studio/chat", json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "job": "story"}
+    )
+    await client.post("/studio/chat", json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message})
     assert runner.models[-2] == ("story", "anthropic", "claude-sonnet-5-5", "high")
     # with no model named in the server's variables, a job runs its recommended Claude model at low effort
     assert runner.models[-1] == ("chat", "anthropic", "claude-sonnet-5-5", "low")
@@ -557,7 +640,8 @@ async def test_the_chat_chooses_the_model_for_its_conversation(
     message = [{"role": "user", "content": "A story about a debt."}]
     choice = {"job": "story", "provider": "anthropic", "model": "claude-opus-5-5", "effort": "max", "thinking": "on"}
     response = await client.post(
-        "/studio/chat", json={"conversation": conversation, "messages": message, "choice": choice}
+        "/studio/chat",
+        json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "choice": choice},
     )
     assert response.status_code == 200
     assert runner.models[-1] == ("story", "anthropic", "claude-opus-5-5", "max")
@@ -576,7 +660,8 @@ async def test_the_chat_chooses_the_model_for_its_conversation(
         ({**choice, "provider": "ollama", "effort": "default", "thinking": "default"}, "has no address"),
     ]:
         refused = await client.post(
-            "/studio/chat", json={"conversation": conversation, "messages": message, "choice": bad}
+            "/studio/chat",
+            json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "choice": bad},
         )
         assert refused.status_code == 422, bad
         assert words in refused.json()["detail"]
@@ -612,13 +697,20 @@ async def test_one_conversation_switches_provider_model_effort_and_thinking(
     # a new conversation holds no choice: its first turn runs on the chat job's model from Settings
     conversation = (await client.post("/studio/conversations", json={})).json()["id"]
     assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] is None
-    assert (await client.post("/studio/chat", json={"conversation": conversation, "messages": message})).is_success
+    assert (
+        await client.post(
+            "/studio/chat", json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message}
+        )
+    ).is_success
     assert runner.models[-1] == ("chat", "anthropic", "claude-sonnet-5-5", "low")
     assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] is None
 
     # the person changes the model, the effort and thinking in the chat
     claude = {"job": "chat", "provider": "anthropic", "model": "claude-haiku-5-5", "effort": "medium", "thinking": "on"}
-    sent = await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "choice": claude})
+    sent = await client.post(
+        "/studio/chat",
+        json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "choice": claude},
+    )
     assert sent.is_success
     assert (runner.models[-1], runner.thinking[-1]) == (("chat", "anthropic", "claude-haiku-5-5", "medium"), "on")
 
@@ -630,7 +722,9 @@ async def test_one_conversation_switches_provider_model_effort_and_thinking(
         "effort": "high",
         "thinking": "default",
     }
-    sent = await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "choice": other})
+    sent = await client.post(
+        "/studio/chat", json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "choice": other}
+    )
     assert sent.is_success
     assert (runner.models[-1], runner.thinking[-1]) == (("chat", "compatible", "made-up-model", "high"), "default")
 
@@ -657,11 +751,14 @@ async def test_one_conversation_switches_provider_model_effort_and_thinking(
         other | {"job": "review"},
     ]:
         refused = await client.post(
-            "/studio/chat", json={"conversation": conversation, "messages": message, "choice": bad}
+            "/studio/chat",
+            json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "choice": bad},
         )
         assert refused.status_code == 422, bad
         assert isinstance(refused.json()["detail"], str), refused.json()
-    no_job = await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "job": "voice"})
+    no_job = await client.post(
+        "/studio/chat", json={"owner": WRITER_OWNER, "conversation": conversation, "messages": message, "job": "voice"}
+    )
     assert no_job.status_code == 422
     assert "no other job" in no_job.json()["detail"]
     assert len(runner.models) == runs

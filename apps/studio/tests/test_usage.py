@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from strands import Agent
 from strands.models import Model
 from strands.types.content import SystemContentBlock
+from test_app import WRITER_OWNER
 
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, Turn, Used
 from studio.app import create_app
@@ -377,7 +378,12 @@ async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, CountingRunner, Dat
 
 async def chat(client: httpx.AsyncClient, text: str, job: str = "chat") -> None:
     conversation = (await client.post("/studio/conversations", json={"title": "t"})).json()["id"]
-    body = {"conversation": conversation, "job": job, "messages": [{"role": "user", "content": text}]}
+    body = {
+        "owner": WRITER_OWNER,
+        "conversation": conversation,
+        "job": job,
+        "messages": [{"role": "user", "content": text}],
+    }
     async with client.stream("POST", "/studio/chat", json=body) as response:
         assert response.status_code == 200
         async for _ in response.aiter_bytes():

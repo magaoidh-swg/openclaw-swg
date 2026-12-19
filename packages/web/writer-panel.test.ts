@@ -3,7 +3,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ChatChoice, JobLike, ProviderLike } from "../../apps/web/src/lib/chat-choice.ts";
-import { DOCKED_FROM, askLine, atForm, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf } from "../../apps/web/src/lib/writer-panel.ts";
+import { DOCKED_FROM, askLine, atForm, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, writerOwner } from "../../apps/web/src/lib/writer-panel.ts";
+
+it("reuses a Writer owner after reload and gives a fresh tab its own owner", () => {
+  const tab = () => {
+    const saved = new Map<string, string>();
+    return { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value); } };
+  };
+  const first = tab();
+  const owner = writerOwner(() => first);
+  expect(owner).toMatch(/^[0-9a-f]{32}$/);
+  expect(writerOwner(() => first)).toBe(owner);
+  expect(writerOwner(tab)).not.toBe(owner);
+  expect(writerOwner(() => { throw new Error("Storage blocked"); })).toMatch(/^[0-9a-f]{32}$/);
+});
 
 const provider = (id: string): ProviderLike => ({ id, label: id, needs_key: true, needs_url: false, has_key: true, base_url: null, default_url: null, efforts: ["default", "low", "high"], thinking: id === "anthropic" });
 const PROVIDERS = [provider("anthropic"), provider("openai")];
