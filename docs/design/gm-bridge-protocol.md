@@ -86,7 +86,7 @@ voice chat details are never written. The service opens a ticket for it
 | `whois` | `player` | `oid=<n> online=<0/1>` |
 | `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed= god= admin=` (`admin`: the account is in the server's admin table; `adminLevel=<n>`, its `AdminLevel` there, is issue #200 and is read when present) |
 | `quest` | `player`, `action`; see below (bridge 9: `signal`) | event |
-| `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count`. Direct loot rolls require the extension below | event with `objects` |
+| `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count` | event with `objects` |
 | `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`, `kill`, `freeze`, `unfreeze`, `invulnerable`, `vulnerable`) | event |
 | `faction` | `player`, `action` = `get`; `set` with `faction` (Rebel, Imperial, neutral) and `status` (covert, declared, onleave); `standing` with `faction` and `value` (-5000 to 5000) | event |
 | `badge` | `player`, `action` (`has`, `grant`, `revoke`), `name` (collection slot) | event |
@@ -257,35 +257,6 @@ when the player is looking at the actor), `reacted` (`text`: the line said and t
 and no `left`. Only players are reported, except in `held` and in the threshold events
 (`attacked`, `half`, `low`, `defeated`), whose `who` is whoever dealt the hit, a pet or an NPC
 included.
-
-### Direct loot grants (#392)
-
-Bridge 10 does not implement this extension. A bridge that does advertises `lootGrant=1`
-in `hello`. The service then sends the existing asynchronous `grant` verb:
-
-```text
-game any runScript gm.gm_bridge grant id=g8&player=Testa&kind=loot&name=creature%2Fpeko_peko_albatross_high&count=2&level=80&allow=object%2Ftangible%2Fcomponent%2Farmor%2Ffeather_peko_albatross.iff
-```
-
-The service sends every checked outcome name in `allow`, separated by commas. It includes
-`resource` if a roll can produce nothing. Validate the table and optional column against
-the bridge's reviewed list before opening it. Use reviewed item table paths and columns in
-the compiled tree, reject required items, and refuse unless every reachable outcome is in
-`allow`. Check count (1–50), level (1–90) and inventory room for the full count before rolling.
-
-On console acceptance, answer `OK g8 accepted`. Use `loot.makeLootInContainer` once and report
-the inventory difference, including after a partial failure. Take the after-snapshot in a
-`finally` block. Once rolling starts, return `ok:true` with the exact count and the same object
-IDs in both `detail` and `objects`, even when the roll made nothing:
-
-```json
-{"ts":"2026-12-15T12:00:00Z","type":"result","id":"g8","ok":true,"player":"Testa","detail":"rolled loot creature/peko_peko_albatross_high L80 x1 of 2: 123=object/tangible/component/armor/feather_peko_albatross.iff","objects":["123"]}
-```
-
-A refusal before rolling uses `ok:false`, `objects:[]` and `detail:"loot grant refused: <reason>"`.
-A successful empty roll uses `detail:"rolled loot creature/peko_peko_albatross_high L80 x0 of 2:"`
-and `objects:[]`. A malformed or missing result leaves the claim and its budget reservation in
-place.
 
 ### `chronicle` (Chronicles quests)
 

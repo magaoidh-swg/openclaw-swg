@@ -103,6 +103,7 @@ const BANK_TEMPLATE = "object/tangible/terminal/terminal_bank.iff";
 const STIM_TEMPLATE = "object/tangible/medicine/instant_stimpack/stimpack_generic_a.iff";
 const HOUSE_TEMPLATE = "player/player_house_tatooine_small_style_01";
 const ITEM_TEMPLATES: Record<string, string> = {
+  weapon_rifle_drop_lvl70_02_01: "object/tangible/npe/npe_generic_uniform_box.iff",
   item_stimpack_a_02_01: STIM_TEMPLATE,
   item_stimpack_a: STIM_TEMPLATE,
   item_medpack: STIM_TEMPLATE,
@@ -117,6 +118,7 @@ const ITEM_TEMPLATES: Record<string, string> = {
   weapon_rifle_02_01: "object/weapon/ranged/rifle/rifle_e11.iff",
 };
 const INERT_TPF = new Set([
+  "object/tangible/component/armor/bone_fragment_woolamander_harrower",
   "object/intangible/vendor/generic_vendor_control_device",
   "object/static/structure/general/camp_fire",
   "object/static/structure/general/camp_tent_s01",
@@ -521,11 +523,12 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           ? ` scene=${planet} x=${more.stands ? -4890 : (more.privateHouse ? 1998 : 3470)} y=12 z=${more.stands ? 4100 : (more.privateHouse ? 2000 : -4850)} indoors=${more.stands === "indoors"}` : "";
         // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
         if (m[1] === "grant" && params.kind === "loot" && more.lootGrant) {
-          const outcomes = more.lootMakes as string[] | undefined ?? ["item_medpack"];
+          const refusal = typeof more.lootFailure === "string" ? more.lootFailure : undefined;
+          const outcomes = refusal ? [] : (more.lootMakes as string[] | undefined ?? ["item_medpack"]);
           const made = outcomes.slice(0, Number(params.count)).map((name): [string, string] => [String(++world.next), name]);
           world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...made]);
-          const detail = `rolled loot ${params.name} L${params.level} x${made.length} of ${params.count}:${made.map(([id, name]) => ` ${id}=${name}`).join("")}`;
-          const result = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects: made.map(([id]) => id) })}\n`;
+          const detail = refusal ?? `rolled loot ${params.name} L${params.level} x${made.length} of ${params.count}:${made.map(([id, name]) => ` ${id}=${name}`).join("")}`;
+          const result = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: !refusal, detail, objects: made.map(([id]) => id) })}\n`;
           if (world.grantLost) world.lostResults.push(result);
           else file = Buffer.concat([file, Buffer.from(result)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
@@ -602,7 +605,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const name = cmd.find((arg) => arg.startsWith("n="))?.slice(2);
         const key = cmd.includes("c=1") ? name : Object.keys(ITEM_TEMPLATES).find((key) => ITEM_TEMPLATES[key] === name);
         const object = key ? ITEM_TEMPLATES[key] : undefined;
-        return { code: world.tablesDown ? 2 : 0, stdout: object ? `${key}\t${object}\t\t0\t0\t\n` : "" };
+        const value = key === "weapon_rifle_drop_lvl70_02_01" ? "8700" : "";
+        return { code: world.tablesDown ? 2 : 0, stdout: object ? [key, object, "", "0", "0", "", "", "", "", value].join("\t") + "\n" : "" };
       }
       // a folder of the game's listed whole (#432): its lair types; no other folder holds anything in this game
       if (cmd[0] === "find") return world.tablesDown ? { code: 2, stdout: "", stderr: "find: no such directory" } : { code: 0, stdout: cmd[1]?.endsWith("/npc_lair") ? `${cmd[1]}/bantha_herd.tab\n${cmd[1]}/bandit_camp.tab\n` : "" };
@@ -9061,7 +9065,7 @@ const LOOT_FILES = {
   [`loot_types/${LOOT_NAME}.tab`]: "strItems\tstrRequiredItems\r\ns\ts\r\nconsumables/field_supplies\t\r\n",
   "loot_items/consumables/field_supplies.tab": "strItemType\r\ns\r\nresource\r\nitem_medpack\r\n",
 };
-const LOOT_GAME = { lootFiles: LOOT_FILES, lootGrant: true, helloBridge: 11 };
+const LOOT_GAME = { lootFiles: LOOT_FILES, lootGrant: true, helloBridge: 10 };
 
 describe("direct loot grants (#392)", () => {
   it("lists a checked table and refuses the roll on Bridge 10", async () => {
@@ -9087,6 +9091,51 @@ describe("direct loot grants (#392)", () => {
     ]);
     await server.gm.undo(roll.params.id);
     expect(calls.find((c) => c.method === "destroy")?.params.oids).toBe("9001");
+  });
+
+  it("reserves the rifle's game value and refuses counts above the table's answer bound", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const name = "creature/ris_armor_components:woolamander";
+    const rifle = "weapon_rifle_drop_lvl70_02_01";
+    const { server, calls, world } = await boot(file, ["kira"], true, {
+      ...LOOT_GAME, lootMakes: [rifle], resultWaitMs: 30,
+      lootFiles: {
+        "loot_types/creature/ris_armor_components.tab": "woolamander\ns\nweapons/ris\n",
+        "loot_items/weapons/ris.tab": "strItemType\ns\n" + rifle + "\nobject/tangible/component/armor/bone_fragment_woolamander_harrower.iff\n",
+      },
+    });
+    const args = { ...LOOT_ARGS, name, level: 90 };
+    const store = await sharedStore({ file }, {});
+    await expect(server.gm.grant({ ...args, level: 91 })).rejects.toThrow(/loot level.*1 to 90/);
+    await expect(server.gm.grant({ ...args, count: 33 })).rejects.toThrow("at most 32 rolls of " + name + " fit in one answer");
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+    expect(await store.gifts({ player: "kira" })).toEqual([]);
+    const roll = () => asPerson("operator", () => server.gm.grant(args));
+    world.grantLost = true;
+    expect(await roll()).toContain("counted against the budgets");
+    expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "promised", value: 17400 })]);
+    world.release();
+    expect(await roll()).toContain("recorded as given: 1 of 2, worth 8,700 credits");
+    expect(await store.gifts({ player: "kira" })).toEqual([expect.objectContaining({ state: "given", value: 8700 })]);
+  });
+
+  it.each([
+    ["loot grant refused: player offline: no longer connected", true],
+    ["loot grant refused: count: at most 1 rolls of " + LOOT_NAME + " fit in one answer", true],
+    ["exception: roll interrupted", false],
+  ])("settles only an explicit pre-roll refusal (%s)", async (lootFailure, settled) => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-loot-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { ...LOOT_GAME, lootFailure });
+    const roll = () => asPerson("operator", () => server.gm.grant(LOOT_ARGS));
+    const out = await roll();
+    expect(out).toContain(lootFailure);
+    expect(out).toContain(settled ? "the game gave nothing" : "counted against the budgets");
+    const store = await sharedStore({ file }, {});
+    expect(await store.gifts({ player: "kira" })).toEqual(settled ? [] : [expect.objectContaining({ state: "promised", value: 2000 })]);
+    if (!settled) {
+      expect(await roll()).toContain("not sent again");
+      expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    }
   });
 
   it("settles a late roll without resending and drops an empty roll", async () => {

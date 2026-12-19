@@ -679,7 +679,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Give a character something, like the blue frog or QA tool would. Kinds:",
           "- static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).",
           "- template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.",
-          "- loot: roll count times on a reviewed table (catalog kind=loot). Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.",
+          "- loot: roll count times on a reviewed table (catalog kind=loot). The maximum is 50 rolls or fewer if the table cannot fit that many drops in one answer. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.",
           "- credits: count = the amount (to the bank). name not used.",
           "- skill: name = skill name (catalog kind=skill).",
           "- xp: name = the xp type (catalog kind=xp); count = the amount.",

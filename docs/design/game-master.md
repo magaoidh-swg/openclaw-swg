@@ -1587,12 +1587,14 @@ The initial loot catalog reads reviewed creature tables and named columns from t
 game's source files, then follows their item tables and nested columns. Every possible object
 must pass the same give check as a direct grant. Tables that add required drops, reach
 unreviewed item tables, or can produce quest, collection, dynamic or unread items are refused.
-For one roll, the budget holds the highest value among reachable outcomes under the ordinary
-gift valuation. The grant reserves that value for every requested roll, then settles only the
-number and value of the objects the game reported and reads those IDs back from inventory.
-An identical pending grant is settled from its result without sending another roll.
+For each roll, the budget reserves the highest reachable value. A static item counts at the
+greater of its ordinary gift value and the game's master item value. An unreadable value
+refuses the grant. The service checks the bridge's answer-size limit before sending, up to
+50 rolls per request. It settles the number and value of the objects the game reports and
+reads those IDs back from inventory. A pre-roll refusal releases the reservation. An
+uncertain result keeps it, and an identical retry checks for the result before doing anything.
 
-Bridge 10 can serve the catalog. Rolling requires a bridge that advertises
+Rolling requires a bridge that advertises
 [`lootGrant=1`](gm-bridge-protocol.md#direct-loot-grants-392) and checks the compiled tables
 against the service's reviewed outcomes. Treasure maps still give players the game's treasure
 hunt. Chronicle, arc and story payouts can adopt direct rolls after the dev-stack proof.

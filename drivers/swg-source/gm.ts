@@ -132,7 +132,7 @@ import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, unsaidWhy, type AskVoice } from "./voice.js";
 import { createLookup } from "./lookup.js";
-import { createLoot, LOOT_NAME, lootDelivery } from "./loot.js";
+import { createLoot, LOOT_COUNT_MAX, LOOT_NAME, lootCountMax, lootDelivery } from "./loot.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
@@ -531,6 +531,7 @@ export function createGm(d: GmDeps) {
       const result = await d.exec(["cat", "--", d.mainPath(relative)], { allowFail: true }, signal).catch(() => undefined);
       return result?.code === 0 ? result.stdout : undefined;
     },
+    staticItemValue: fit.staticItemValue,
     refusal: (name, signal) => fit.objectRefusal(name, "give", signal),
   });
   /** The game's names as rows a form picks from (lookup.ts, #432). */
@@ -1479,7 +1480,7 @@ export function createGm(d: GmDeps) {
       const visible = /inventory (\d+) item\(s\):(.*)/.exec(inventory);
       if (!visible) throw new Refusal(`the game's inventory reply for ${player} could not be read; grant ${id} still stands`);
       const items = [...(visible[2] ?? "").matchAll(/ (\d+)=(\S+)/g)];
-      const matching = items.filter((item) => was.loot ? was.loot.outcomes.includes(item[2] ?? "") : item[2] === was.item.name).map((item) => item[1]);
+      const matching = items.filter((item) => was.loot ? Object.hasOwn(was.loot.outcomes, item[2] ?? "") : item[2] === was.item.name).map((item) => item[1]);
       const read = `read back: ${player}'s inventory reports ${visible[1]} item(s), ${items.length} listed${was.item.name ? `; ${matching.length} match ${was.loot ? "the table’s possible outcomes" : was.item.name}${matching.length ? ` (ids ${matching.join(", ")})` : ""}` : ""}. Delivery remains unknown from this inventory.`;
       const result = await grantResult(id, signal);
       if (result && (!was.loot || lootDelivery(was.item.name!, was.item.amount, was.loot, result.ok, result.detail, result.objects))) return `${read}\n${await finishLateGrant(store, row, was, player, result, signal)}`;
@@ -2678,7 +2679,7 @@ export function createGm(d: GmDeps) {
       } else if (k === "xp") {
         count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
       } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
-        count = wholeIn(p.count, "count", 1, GRANT_ITEM_MAX, 1);
+        count = wholeIn(p.count, "count", 1, k === "loot" ? LOOT_COUNT_MAX : GRANT_ITEM_MAX, 1);
       }
       const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
       const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
@@ -2704,7 +2705,9 @@ export function createGm(d: GmDeps) {
               const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
               throw new Refusal(`a loot grant needs a game bridge that reports lootGrant=1 (${installed}). Nothing was given.`, 4);
             }
-            const level = lootLevel ?? Math.min(LEVEL_MAX, (await levelOf(player, signal)) ?? 1);
+            const level = lootLevel ?? wholeIn(await levelOf(player, signal), "loot level", 1, LEVEL_MAX, 1);
+            const max = lootCountMax(name!, level, Object.keys(checked.bound.outcomes));
+            if (item.amount > max) throw new Refusal("count: at most " + max + " rolls of " + name + " fit in one answer");
             item.value = checked.bound.worth * item.amount;
             was.loot = { level, outcomes: checked.bound.outcomes };
           }
@@ -2725,7 +2728,7 @@ export function createGm(d: GmDeps) {
           if (reserved !== raw && !(await store.kvSwap(key, raw, reserved))) throw new Refusal("the grant claim changed, so nothing was sent");
           raw = reserved;
           const method = k === "badge" ? "badge" : "grant";
-          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count, level: was.loot?.level, allow: was.loot?.outcomes.join(",") };
+          const params = k === "badge" ? { id: was.id, player, action: "grant", name } : { id: was.id, player, kind: k, name, count, level: was.loot?.level, allow: was.loot && Object.keys(was.loot.outcomes).join(",") };
           const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
           sending = true;
           const reply = await d.bridge(method, params, signal);

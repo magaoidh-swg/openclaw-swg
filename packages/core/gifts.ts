@@ -18,7 +18,7 @@ export interface UnsettledGrant {
   detail: string;
   item: GiftItem;
   promise?: number;
-  loot?: { level: number; outcomes: readonly string[] };
+  loot?: { level: number; outcomes: Readonly<Record<string, number>> };
 }
 
 /** The web gift lists show which promises are awaiting a grant result and give the request id. */

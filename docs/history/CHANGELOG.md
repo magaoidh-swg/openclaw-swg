@@ -8,7 +8,8 @@ a release gives that heading its version and starts an empty one.
 
 - **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
   value of one roll. When a game bridge advertises `lootGrant=1`, direct grants reserve
-  that maximum for every roll and account for the items the result actually reports.
+  the higher of the game and service values for the most valuable drop on each roll. The
+  service enforces each table’s roll limit and accounts for the drops the game reports.
 
 - **The Agents page's names, prompts and lessons use the shared table** (#489). Each agent's names in game, the names kept from before, a name's prompt versions, its latest runs, and its lessons are the shared list or table inside the agent's tab: just their rows while they fit on one page, and a text filter, selects, a sort and pages once they do not. The Writer's job prompts and lesson scopes are the same. Read whole: names, versions and lessons are written by people, not by the game's traffic. No store migration. Nothing in the game.
 

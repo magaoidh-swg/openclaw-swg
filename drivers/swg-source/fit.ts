@@ -38,6 +38,13 @@ import { chainMoveFlags, chainScripts, TEMPLATE_ROOTS, tpfChain } from "./templa
 const SERVER_DATA = "data/sku.0/sys.server/compiled/game";
 const TABLES = "dsrc/sku.0/sys.server/compiled/game/datatables";
 export const MASTER_ITEM_TABLE = `${TABLES}/item/master_item/master_item.tab`;
+/** The stock value column is i[0]. An empty cell uses its zero default. */
+export function masterItemValue(cells: readonly string[]): number | undefined {
+  const cell = cells[9]?.trim();
+  if (cell === undefined || (cell !== "" && !/^-?\d+$/.test(cell))) return undefined;
+  const value = Number(cell);
+  return Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647 ? value : undefined;
+}
 export const NO_TRADE_TABLES = [`${TABLES}/no_trade/no_trade_shared.tab`, `${TABLES}/no_trade/no_trade_removable.tab`] as const;
 export const REGION_TABLE = (planet: string) => `${TABLES}/region/region_${planet}.tab`;
 export const CITY_RANK_TABLE = `${TABLES}/city/city_rank.tab`;
@@ -67,6 +74,8 @@ export interface Fit {
   read(name: string, signal?: AbortSignal): Promise<NameRead>;
   /** What is known of a place, reading its map on demand. */
   site(planet: string, x: number, z: number, signal?: AbortSignal): Promise<SiteFacts>;
+  /** The value of a static item in master_item.tab. */
+  staticItemValue(name: string, signal?: AbortSignal): Promise<number | undefined>;
   /** The whole answer for one name and one use, and the place when one is given. */
   answer(name: string, use: FitUse, at?: { planet: string; x: number; z: number }, signal?: AbortSignal): Promise<FitVerdict>;
   /** The first step that refuses an object for this use, in the catalog's words. */
@@ -214,6 +223,10 @@ export function createFit(d: FitDeps): Fit {
   const fit: Fit = {
     read,
     site,
+    async staticItemValue(name, signal) {
+      const cells = await row(MASTER_ITEM_TABLE, 1, name, signal);
+      return cells ? masterItemValue(cells) : undefined;
+    },
     async answer(name, use, at, signal) {
       let r = await read(name, signal);
       // a bare template that a static item makes: the catalog says to give the item instead

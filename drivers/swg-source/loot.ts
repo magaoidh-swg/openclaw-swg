@@ -18,6 +18,16 @@ const ITEM_TABLE = /^(?:cash_loot|consumables|crafting_loot|weapons)\/[a-z0-9_]+
 const ITEM_TEMPLATE = /^object\/tangible\/(?:component|loot|weapon)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.iff$/;
 const UNSAFE_ITEM = /(?:^|[\/_])(?:quest|collection|collectible|col|token|static_quest|treasure_map)(?:[\/_]|$)|^st_cn_|^dynamic_/;
 const EMPTY = "resource";
+export const LOOT_COUNT_MAX = 50;
+const DETAIL_MAX = 3000;
+const OID_CHARS = 19;
+
+export function lootCountMax(name: string, level: number, outcomes: readonly string[]): number {
+  const header = "rolled loot " + name + " L" + level + " x";
+  const longest = Math.max(...outcomes.map((outcome) => outcome.length));
+  const fits = Math.floor((DETAIL_MAX - header.length - " of 50:".length - 2) / (OID_CHARS + 2 + longest));
+  return Math.min(LOOT_COUNT_MAX, fits);
+}
 
 function column(text: string, key: string): string[] | undefined {
   const [head, type, ...rows] = text.replace(/\r/g, "").split("\n");
@@ -36,11 +46,12 @@ export function lootItem(name: string): { kind: "static_item" | "template"; name
 
 interface LootDeps {
   read: (relative: string, signal?: AbortSignal) => Promise<string | undefined>;
+  staticItemValue: (name: string, signal?: AbortSignal) => Promise<number | undefined>;
   refusal: (name: string, signal?: AbortSignal) => Promise<string | undefined>;
 }
 
 interface LootBound {
-  outcomes: string[];
+  outcomes: Record<string, number>;
   worth: number;
 }
 
@@ -89,18 +100,26 @@ export function createLoot(d: LootDeps) {
     } catch (e) {
       return { why: e instanceof Error ? e.message : String(e) };
     }
-    const outcomes = [...all].sort();
+    const names = [...all].sort();
+    const outcomes: Record<string, number> = {};
     let worth = 0;
-    for (const name of outcomes) {
-      if (name === EMPTY) continue;
+    for (const name of names) {
+      if (name === EMPTY) {
+        outcomes[name] = 0;
+        continue;
+      }
       const item = lootItem(name);
       if (!item) return { why: `the table can roll an unreviewed or unsupported item: ${name}` };
       const refusal = await d.refusal(name, signal);
       if (refusal) return { why: `the table can roll ${name}, which cannot be given: ${refusal}` };
-      worth = Math.max(worth, creditValue(item.kind, 1, item.name));
+      // A raw template has the service's object value. A static item also has a game value.
+      const gameValue = item.kind === "static_item" ? await d.staticItemValue(name, signal) : 0;
+      if (gameValue === undefined) return { why: "the value of " + name + " could not be read from master_item.tab" };
+      outcomes[name] = Math.max(creditValue(item.kind, 1, item.name), gameValue);
+      worth = Math.max(worth, outcomes[name]);
     }
     // Reserve space for the player, request id, level, count and table name.
-    if (encodeQuery({ allow: outcomes.join(",") }).length + 300 > QUERY_MAX_BYTES) return { why: "the checked rows do not fit in one bridge request" };
+    if (encodeQuery({ allow: names.join(",") }).length + 300 > QUERY_MAX_BYTES) return { why: "the checked rows do not fit in one bridge request" };
     return { bound: { outcomes, worth } };
   }
 
@@ -133,7 +152,7 @@ export function createLoot(d: LootDeps) {
 
 interface RollClaim {
   level: number;
-  outcomes: readonly string[];
+  outcomes: Readonly<Record<string, number>>;
 }
 
 export function lootDelivery(
@@ -149,15 +168,14 @@ export function lootDelivery(
   }
   const prefix = `rolled loot ${name} L${roll.level} x${objects.length} of ${count}:`;
   if (!detail?.startsWith(prefix) || objects.length > count || new Set(objects).size !== objects.length) return undefined;
-  const pairs = detail.slice(prefix.length).trim().split(" ").filter(Boolean);
+  const tail = detail.slice(prefix.length);
+  const pairs = tail === "" ? [] : tail.startsWith(" ") ? tail.slice(1).split(" ") : [""];
   if (pairs.length !== objects.length) return undefined;
   let value = 0;
   for (const [i, pair] of pairs.entries()) {
     const [id, name, extra] = pair.split("=");
-    if (!id || !name || extra !== undefined || !OBJECT_ID.test(id) || id !== objects[i] || !roll.outcomes.includes(name)) return undefined;
-    const item = lootItem(name);
-    if (!item) return undefined;
-    value += creditValue(item.kind, 1, item.name);
+    if (!id || !name || name === EMPTY || extra !== undefined || !OBJECT_ID.test(id) || id !== objects[i] || !Object.hasOwn(roll.outcomes, name)) return undefined;
+    value += roll.outcomes[name]!;
   }
   return { made: objects.length, value };
 }
