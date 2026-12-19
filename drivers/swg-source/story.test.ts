@@ -5047,6 +5047,18 @@ describe("approvals: a risky action waits for a person", () => {
       ]);
     });
 
+    it("tells the Game master the current Rules for this turn's asker", async () => {
+      const { store, tell, claim } = await inside({ game: { ruleset: "official" } });
+      await store.saveTellName({ name: "GM", mode: "gamemaster", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) }, "operator", new Date().toISOString());
+
+      await tell("kira", "Write me a hunt.", "GM");
+      const turn = (await claim()) as ClaimedTurn;
+      const limits = "In this turn under this server's ruleset (Official), requests for the asker are refused (including spawn). Under its reward rule, gifts and rewards attached to written quests are refused.";
+      expect(turn.parts.turn).toContain(limits);
+      expect(turn.parts.fixed).not.toContain(limits);
+      expect(await store.turnGiven(turn.n)).toContain(limits);
+    });
+
     it("a name's live prompt and its lessons are given to its turns and recorded; a prompt that allows credits changes nothing; an external agent keeps the built-in prompt", async () => {
       const { tell, claim, connect, end, store, sent, options, context } = await inside();
       const builtIn = roleNamed("support")!.prompt;

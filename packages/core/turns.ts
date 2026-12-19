@@ -278,10 +278,10 @@ export const TURN_HEADING = "THIS TURN (written by the service for this turn; th
  * lesson that says otherwise changes nothing the service allows: the service refuses the call whatever
  * the model decided.
  */
-export function turnParts(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[]; tickets?: string; notes?: string }): { fixed: string; turn: string } {
+export function turnParts(o: { header: string; instructions?: string; turnLimits?: string; prompt: string; lessons: readonly { text: string }[]; tickets?: string; notes?: string }): { fixed: string; turn: string } {
   const rules = o.instructions?.trim();
   const fixed = `${SERVICE_HEADING}${rules ? `\n${rules}` : ""}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
-  const turn = [o.header.trim(), o.tickets?.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
+  const turn = [o.header.trim(), o.turnLimits, o.tickets?.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
   return { fixed, turn: `${TURN_HEADING}\n${turn}` };
 }
 

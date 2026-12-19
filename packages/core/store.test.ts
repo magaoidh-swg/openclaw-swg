@@ -14,12 +14,12 @@ import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
-it("waits for PostgreSQL to accept connections and fails immediately on a permanent error", async () => {
+it.each(["57P03", "ENOTFOUND"])("retries PostgreSQL startup error %s and fails immediately on permanent errors", async (code) => {
   const store = await openStore({});
   try {
     let attempts = 0;
     const opened = waitForStore(async () => {
-      if (++attempts === 1) throw Object.assign(new Error("database is starting up"), { code: "57P03" });
+      if (++attempts === 1) throw Object.assign(new Error("database is starting up"), { code });
       return store;
     });
     expect(attempts).toBe(1);

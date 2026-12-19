@@ -22,6 +22,7 @@ import {
 import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 import { TURN_TOKEN_PREFIX } from "./turns.js";
+import type { TurnOf } from "./roles.js";
 import { REVIEW_TOKEN_PREFIX, REVIEWER } from "./review.js";
 import { crossSite, keyedPath } from "./same-origin.js";
 import { NOT_A_PROXY, NOT_SERVED, seenFrom, type Reach } from "./reach.js";
@@ -57,18 +58,20 @@ export interface McpOptions {
    * or answering undefined: `tools` and `instructions` as they are. `tools` still holds every tool of the view, so a
    * call to one that is not offered reaches `limits` and is refused with its sentence.
    */
-  offered?: () => Promise<Offered | undefined>;
+  offered?: (turn?: TurnOf) => Promise<Offered | undefined>;
 }
 
 /** What a client is told of a view: the tools it lists, and its instructions. */
 export interface Offered {
   tools: readonly ToolDefinition[];
   instructions: string;
+  /** The rules for this asker, included in the turn's own part of the instructions. */
+  turnLimits?: string;
 }
 
 /** What a view offers now: `offered` when it says something, else the view's own tools and instructions. */
-export async function offeredNow(o: McpOptions): Promise<Offered> {
-  return (await o.offered?.()) ?? { tools: o.tools, instructions: o.instructions };
+export async function offeredNow(o: McpOptions, turn?: TurnOf): Promise<Offered> {
+  return (await o.offered?.(turn)) ?? { tools: o.tools, instructions: o.instructions };
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
