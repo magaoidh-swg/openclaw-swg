@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- A retry that Official refuses for stock loot closes the waiting approval of that same call with the refusal.
+- The schedule clock does not start an arc Official would refuse for stock loot: it stays on the roadmap with the reason.
 - Official refuses stock loot on creature placement before an approval can be requested.
 - The Writer remembers which values it proposed on other forms and whether the person used or dismissed them.
 - Handback reports the read for each game server process and describes the bridge's clean, handback mode and resume.

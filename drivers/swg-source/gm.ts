@@ -653,8 +653,9 @@ export function createGm(given: GmDeps) {
 
   /**
    * An arc whose world changes place creatures that drop their own loot, under a ruleset that refuses them (#566): the
-   * sentence naming each row, or undefined. Asked when it is put on the roadmap and when it is started (its approval asks
-   * the same on the web, packages/web/api.ts), and its placements are checked again each time (stockLootBlock).
+   * sentence naming each row, or undefined. Asked when it is put on the roadmap, when it is started, and when the clock
+   * would start it (its approval asks the same on the web, packages/web/api.ts), and its placements are checked again
+   * each time (stockLootBlock).
    */
   async function arcStockLootRefusal(title: string, phases: readonly ArcPhase[]): Promise<string | undefined> {
     const rows = stockLootRows(phases);
@@ -4097,6 +4098,7 @@ export function createGm(given: GmDeps) {
         },
         // who is online, for an arc that needs players or has a hold rule (#191): unknown when the game does not say
         ...(d.onlineCount ? { online: () => (d.onlineCount as () => Promise<number | undefined>)() } : {}),
+        cannotStart: (arc) => arcStockLootRefusal(arc.title, phasesOf(arc)),
       });
       if (done.schedule.some((m) => m.what === "expired")) {
         void api.payPending();
