@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A story's quests and steps, and an arc's phases, fold to one line each** (#590). The story form (its
+  quests, their steps, a choice's answers, a scene's cast and beats, rewards), a story's outline "What happens,
+  step by step", the arc form's phases and an arc's page show each part as a line that opens with a button: its
+  number, kind and title, and folded, what plays out (who, where, what the player must do, what it pays). A list
+  of four or more opens folded with its first part open (an arc's page: the phase that runs); a shorter one opens
+  whole. Each list has Collapse all and Expand all. What is wrong inside a folded part is counted on its line
+  ("1 to fix", "2 to fill in"), and a refused save, a problem of the Writer's, a change the Writer made and a line
+  of "Still needed" that names a part open it. Kept while you stay on the page; nothing is stored.
+  A refused save opens every part around the one it is about and marks its line ("1 refused"): the service
+  sends beside each problem of a story or an arc the path to its part (checkPlan, the reward table, a scene's
+  cast entry, the game's names and places, an arc's phase). A failed Run on the Tools page opens the row its
+  refusal names, or every list when it names none. A row moved or taken out keeps what is open inside it.
+
 - Official refuses stock loot on creature placement before an approval can be requested.
 - The Writer remembers which values it proposed on other forms and whether the person used or dismissed them.
 - Handback reports the read for each game server process and describes the bridge's clean, handback mode and resume.

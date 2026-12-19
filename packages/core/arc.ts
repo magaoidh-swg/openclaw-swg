@@ -10,6 +10,7 @@ import { arcPlanet, headlineFrom, newsPeople, postNews, type NewsFact, type News
 import { CONTENT_ID, type ArcRun, type Content, type Store } from "./store.js";
 import { checkWorld, worldText, type WorldSpec } from "./world.js";
 import { check, RESOURCE_DAYS_MAX, sentence, WAR_SHARE_MIN, WAR_SIDES, warNow, type Condition, type Facts } from "./conditions.js";
+import { phaseAt, type PartPath } from "./located.js";
 
 /** A phase's `until` (and a theme's): a fact of the game. A resource type is gone or has N days left, or a side holds a war region (packages/core/conditions.ts). */
 export type UntilCondition = Extract<Condition, { kind: "resource" | "war" }>;
@@ -167,7 +168,7 @@ export function checkOutcomes(data: unknown, phases: readonly ArcPhase[]): ArcOu
     if (twice) throw new ArcProblem(`outcome ${twice} is named twice: each outcome needs its own id`);
   }
   const ids = outcomes.map((o) => o.id);
-  phases.forEach((ph, i) => {
+  phases.forEach((ph, i) => inPhase(i, () => {
     const last = i === phases.length - 1;
     for (const key of ["onTime", "onCount", "onFact"] as const) {
       const v = ph[key];
@@ -179,7 +180,7 @@ export function checkOutcomes(data: unknown, phases: readonly ArcPhase[]): ArcOu
     if (ph.onCount !== undefined && ph.count === undefined) throw new ArcProblem(`phase ${i + 1} onCount: the phase counts nothing, so it cannot end on its count`);
     if (ph.onTime !== undefined && ph.days === undefined) throw new ArcProblem(`phase ${i + 1} onTime: the phase has no days, so it cannot end on time`);
     if (ph.onFact !== undefined && ph.until === undefined) throw new ArcProblem(`phase ${i + 1} onFact: the phase has no until, so it cannot end on a fact of the game`);
-  });
+  }));
   return outcomes;
 }
 
@@ -216,7 +217,20 @@ function checkRewards(value: unknown, n: number): ArcReward[] {
   });
 }
 
-export class ArcProblem extends Error {}
+export class ArcProblem extends Error {
+  /** The parts of the arc it is about (#590): the phase. None: the arc as a whole. */
+  at: PartPath[] = [];
+}
+
+/** Within one phase: what it throws is about that phase. */
+function inPhase<T>(i: number, check: () => T): T {
+  try {
+    return check();
+  } catch (e) {
+    if (e instanceof ArcProblem && !e.at.length) e.at = [phaseAt(i)];
+    throw e;
+  }
+}
 
 /** A phase's stories as sent: up to ARC_PHASE_STORIES_MAX ids of the lore, each once. Whether each is an approved story is asked of the store (arc-stories.ts). */
 function checkStories(value: unknown, n: number): string[] {
@@ -238,7 +252,7 @@ export function checkPhases(data: unknown): ArcPhase[] {
   if (!Array.isArray(phases) || phases.length < 1 || phases.length > ARC_PHASES_MAX) {
     throw new ArcProblem(`an arc needs data.phases: a list of 1 to ${ARC_PHASES_MAX} phases, each {title, text, days?, count?, counts?}`);
   }
-  return phases.map((raw, i) => {
+  return phases.map((raw, i) => inPhase(i, () => {
     const n = i + 1;
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`phase ${n}: an object with title and text`);
     const p = { ...(raw as Record<string, unknown>) };
@@ -302,7 +316,7 @@ export function checkPhases(data: unknown): ArcPhase[] {
       if (world.length) phase.world = world;
     }
     return phase;
-  });
+  }));
 }
 
 /** Longest "who it is for" of an arc. */
