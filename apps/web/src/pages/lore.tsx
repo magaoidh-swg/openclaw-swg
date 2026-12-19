@@ -1141,7 +1141,7 @@ function RehearseStory({ content }: { content: Content }) {
             ))}
           </div>
         ) : null}
-        <p className="text-xs text-muted-foreground">In game, the character steers it by a tell to a Sandbox name: again, next, back or end.</p>
+        <p className="text-xs text-muted-foreground">In game, the character steers it by a tell to a Game Master name: again, next, back or end.</p>
       </CardContent>
     </Card>
   );

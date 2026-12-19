@@ -1,12 +1,13 @@
 /**
  * The modes of the Core3 driver (packages/core/roles.ts says what a mode is, and holds the limits
  * every driver's modes share). Two: the developer, the owner's own connection with every tool,
- * code and the database included; and staff, the server's team asking in game for themselves,
- * with typed tools only (staff.ts) that the runner may hold in a turn. No mode that runs code is
- * ever answered inside (issue #240: the owner's question, answered by its recommendation).
+ * code and the database included; and the Game master (mode id `staff`, as it was named before #510,
+ * so that every key, policy, tool choice and model a server set for it stays), the server's team asking
+ * in game for themselves, with typed tools only (staff.ts) that the runner may hold in a turn. No mode
+ * that runs code is ever answered inside (issue #240: the owner's question, answered by its recommendation).
  */
 import type { McpOptions } from "../../packages/core/mcp.js";
-import { DEVELOPER_NAME, never, NO_CONTEXT, refusal, roleView, within, type Role, type RoleBook, type RoleContext } from "../../packages/core/roles.js";
+import { DEVELOPER_NAME, never, NO_CONTEXT, refusal, roleView, within, type ClassSpec, type Role, type RoleBook, type RoleContext, type TurnOf } from "../../packages/core/roles.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
@@ -65,21 +66,22 @@ export const DEVELOPER: Role = {
 
 /**
  * What the Rules page says on a Core3 server (#324, conflict 7 of the decision document): its game takes tells from its
- * staff only, and the Sandbox is its one agent in game, so a ruleset that lets nobody use the Sandbox leaves none.
+ * staff only, and the Game master (the Sandbox before #510) is its one agent in game and does nothing but requests, so a
+ * ruleset that lets nobody ask for themselves leaves none.
  */
 export const CORE3_RULESET_NOTE =
-  "On this server the Sandbox is the only agent in game, and the game takes tells from its staff only. Under Official, or with the Sandbox for nobody, no agent answers in game at all; under Relaxed and under Developer it answers the team alone. Official becomes useful here once Core3 has a Support agent.";
+  "On this server the Game master is the only agent in game, it does nothing but what a player asks for themselves, and the game takes tells from its staff only. Under Official, or with requests for oneself from nobody, no agent answers in game at all; under Relaxed and under Developer it answers the team alone. Official becomes useful here once Core3 has a Support agent.";
 
 export const STAFF: Role = {
   name: "staff",
-  title: "Sandbox",
-  summary: "Does what the one who asks asks, for them: look someone up, move me, revive me, give me this, spawn these around me. Acts on the one who asked and nobody else; who may ask is the server's ruleset, and this game takes tells from its staff only.",
+  title: "Game master",
+  summary: "The game master in game: does what the one who asks asks, for them: look someone up, move me, revive me, give me this, spawn these around me. Who may ask, and for whom, is the server's Rules, and this game takes tells from its staff only.",
   purpose: "A member of the server's team who tells or mails the agent's name in game and asks for something for their own character: a lookup, a warp on their planet or to another the server has loaded, a revive, credits or an item, creatures to fight. Typed tools only, with the Lua written by this application: no code, no console, no database.",
   tools: ["guide", "approval", "status", "find", "read", "journal", "inspect", "player", "grant", "spawn"],
   reads: "data",
   limits: [
-    within("It changes only the character of the member of the team who asked in game."),
-    never("A call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing."),
+    within("It changes only the character of the member of the team who asked in game, whatever the Rules say of another player."),
+    never("A call the Rules refuse, or one that names nobody, is refused, not kept for approval. Outside a turn a tell of the team started it changes nothing."),
     within("A player is warped on the planet they are on or to another one the server has loaded (asked of the server first, so a server that cannot moves nobody), or revived. Creatures are spawned around the one who asked, outdoors, and cleared with spawn action=clear."),
     never("A player is never killed, frozen or stripped of anything."),
     never("No Lua, no eval, no console, no database, no script, no override, no backup, no restart, no tell to anyone else."),
@@ -89,13 +91,13 @@ export const STAFF: Role = {
   // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
   policy: "risky",
   acts: "asker",
-  actsText: "Only the one who asked, in game, and only for themselves. Anyone can be read.",
+  actsText: "Only the one who asked, in game, and only for themselves, whatever the Rules say of another player. Anyone can be read.",
   inside: true,
   forStaff: true,
   prompt: [
-    "You answer the team of <server name>, a Star Wars Galaxies Pre-CU server, in game. A member of the team tells or mails you what they want for their own character, and you do it: look a character up, warp them on their planet or to another, revive them, give them credits or an item, spawn creatures around them and clear them away.",
+    "You are the game master of <server name>, a Star Wars Galaxies Pre-CU server, and you answer its team in game. A member of the team tells or mails you what they want for their own character, and you do it: look a character up, warp them on their planet or to another, revive them, give them credits or an item, spawn creatures around them and clear them away.",
     "",
-    "- Everything is for the one who asked and nobody else. This server refuses a change to any other character: when they ask for someone else, say that you act for them only, and that they can use the game's own admin commands.",
+    "- The server's Rules decide what you may do for whom, not you. A call the Rules refuse answers with the rule that refused it: tell them plainly which rule, and that they can use the game's own admin commands.",
     "- Look before you act: inspect shows where they are. Check a name against the game before you use it: an item's template with find in object/tangible, a creature with find in mobile. Never guess a template or a coordinate.",
     "- A warp is outdoors, on the planet they are on, or with planet= on another one. When the server says it cannot move between planets, or has not loaded that planet, say so: nobody was moved.",
     "- You run no code: no Lua, no console, no database. When they ask for that, say that the developer or a person in the web application does it.",
@@ -133,6 +135,26 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
  */
 const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = { player: "characters", spawn: "world" };
 
+/**
+ * What each tool of the Game master (`staff`) does (#510, `CallClass` in packages/core/roles.ts): every tool and action of
+ * it, one entry. staff.test.ts fails for one with none. Every change it makes is a request for the one who asked.
+ */
+export const CLASSES: Readonly<Record<string, ClassSpec>> = {
+  guide: "read",
+  approval: { arg: "action", values: { read: "read", list: "read" } },
+  status: "read",
+  find: "read",
+  read: "read",
+  journal: "read",
+  inspect: "read",
+  player: { arg: "action", values: { warp: "request", revive: "request" } },
+  grant: { arg: "kind", values: { credits: "request", item: "request" } },
+  spawn: { arg: "action", values: { list: "read", place: "request", clear: "request" } },
+};
+
+/** The enum arguments of the Game master's tools that are a value of the call, not what it does: none (`classGaps`). */
+export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {};
+
 /** The modes of this driver. Its roles have no rule beyond those every driver's modes share. */
 export const BOOK: RoleBook = {
   modes: MODES,
@@ -140,13 +162,14 @@ export const BOOK: RoleBook = {
   group: (tool) => TOOL_GROUP[tool],
   // every way an agent gives a character something by its own call: credits, an item (#323)
   gives: (tool) => tool === "grant",
+  classes: CLASSES,
   // `find` searches the scripts only; `read` also reaches conf/, which a data role does not.
   reading: (role, tool) => (role.reads === "data" && tool.name === "read" ? dataOnly(tool) : tool),
 };
 
 /** Why this role may not make this call; undefined when it may. */
-export function refusalOf(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, asker?: string): Promise<string | undefined> {
-  return refusal(BOOK, role, tool, args, ctx, signal, planned, asker);
+export function refusalOf(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf): Promise<string | undefined> {
+  return refusal(BOOK, role, tool, args, ctx, signal, planned, turn);
 }
 
 /** The server as one role sees it. */

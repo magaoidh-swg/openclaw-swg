@@ -1,25 +1,29 @@
 // The Agents page's rules (apps/web/src/lib/team.ts, #328, #425): which agents it shows, which tab an
 // address opens, each agent's names and model, the ruleset's part of each, when each last answered,
-// which limit is a refusal, the Model use page's lines by agent, and where the old Team, Modes and
-// Names addresses open.
+// which limit is a refusal, and the Model use page's lines by agent.
 import { describe, expect, it } from "vitest";
-import { AGENTS_PAGE, agentElsewhere, byAgent, byAgentAndModel, lastAnswered, limitMarks, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, tabOf, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
-import { movedTo } from "../../apps/web/src/lib/nav.ts";
+import { AGENTS_PAGE, agentAddress, byAgent, EXTERNAL_PAGE, groupOf, byAgentAndModel, lastAnswered, limitMarks, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
 import { MODES as CORE3_MODES } from "../../drivers/core3/roles.ts";
 import { MODES as SWG_SOURCE_MODES } from "../../drivers/swg-source/roles.ts";
 import { SWITCHES } from "../core/ruleset.ts";
 
-const agent = (defined: string | undefined, runs: "here" | "outside" | undefined, more: { revoked?: string } = {}) => ({ id: `a-${defined ?? "hand"}`, name: defined ?? "Holocron", ...(defined ? { defined } : {}), ...(runs ? { runs } : {}), ...more });
+const agent = (defined: string | undefined, runs: "here" | "outside" | undefined, more: { revoked?: string; inGame?: boolean } = {}) => ({ id: `a-${defined ?? "hand"}`, name: defined ?? "Holocron", ...(defined ? { defined } : {}), ...(runs ? { runs } : {}), ...more });
 
 describe("the Agents page", () => {
   it("shows the agents that run here, Support first, and never the keys, the hidden ones or one made by hand", () => {
     // as /api/agents lists them: the defined ones in the product's order, then one made by hand
-    const all = [agent("gamemaster", "here"), agent("support", "here"), agent("staff", "here"), agent("author", "here"), agent("qa", "outside"), agent("developer", "outside"), agent(undefined, undefined)];
+    const inGame = { inGame: true };
+    const all = [agent("gamemaster", "here", inGame), agent("support", "here", inGame), agent("staff", "here", inGame), agent("author", "here"), agent("qa", "outside"), agent("developer", "outside"), agent(undefined, undefined)];
     expect(teamAgents(all).map((a) => a.defined)).toEqual(["support", "gamemaster", "staff", "author"]);
-    // a Core3 server has the Sandbox alone
-    expect(teamAgents([agent("developer", "outside"), agent("staff", "here")]).map((a) => a.defined)).toEqual(["staff"]);
+    // two pages (#510): the agents players reach in game, and the ones that work outside it
+    expect(teamAgents(all, "in-game").map((a) => a.defined)).toEqual(["support", "gamemaster", "staff"]);
+    expect(teamAgents(all, "external").map((a) => a.defined)).toEqual(["author"]);
+    // the service's word decides where it says one: an agent it says is in game is on the In-game agents page
+    expect(teamAgents([agent("kiosk", "here", { inGame: true }), agent("scribe", "here")], "in-game").map((a) => a.defined)).toEqual(["kiosk"]);
+    // a Core3 server's Game Master has the id staff, which was the Sandbox's
+    expect(teamAgents([agent("developer", "outside"), agent("staff", "here", inGame)], "in-game").map((a) => a.defined)).toEqual(["staff"]);
     expect(teamTitle("gamemaster", "Game master")).toBe("Game Master");
-    expect(teamTitle("staff")).toBe("Sandbox");
+    expect(teamTitle("staff")).toBe("Game Master");
     expect(teamTitle("kiosk", "Kiosk")).toBe("Kiosk");
   });
 
@@ -68,12 +72,13 @@ describe("the Agents page", () => {
     expect(modelOf("gamemaster", undefined, undefined)).toBeUndefined();
   });
 
-  it("shows the ruleset's part of each agent from the switches as they stand, and none for the Writer", () => {
+  it("shows the ruleset's part of each agent from the switches as they stand, the Game Master's by who a request touches, and none for the Writer", () => {
     const view = {
       switches: SWITCHES.map((s) => ({ id: s.id, title: s.title, value: s.values[0]?.value ?? "", values: s.values.map((v) => ({ value: v.value, label: v.label, means: v.means })) })),
     };
-    expect(rulesFor("staff", view).map((r) => r.id)).toEqual(["sandbox", "askedGifts", "agentGives", "rehearsals"]);
-    expect(rulesFor("staff", view)[0]?.label).toBe(SWITCHES.find((s) => s.id === "sandbox")?.values.find((v) => v.value === "nobody")?.label);
+    expect(rulesFor("gamemaster", view).map((r) => r.id)).toEqual(["forSelf", "forOthers", "forWorld", "askedGifts", "agentGives", "adminLevel", "rehearsals"]);
+    expect(rulesFor("staff", view).map((r) => r.id)).toEqual(["forSelf", "forOthers", "askedGifts", "agentGives"]);
+    expect(rulesFor("staff", view)[0]?.label).toBe(SWITCHES.find((s) => s.id === "forSelf")?.values.find((v) => v.value === "nobody")?.label);
     expect(rulesFor("support", view).map((r) => r.id)).toEqual(["askedGifts", "agentGives", "adminLevel"]);
     expect(rulesFor("author", view)).toEqual([]);
     expect(rulesFor("gamemaster", undefined)).toEqual([]);
@@ -118,26 +123,16 @@ describe("the Agents page", () => {
     expect(new Set(by.map((l) => l.key)).size).toBe(by.length);
   });
 
-  it("opens each old address at its new place", () => {
-    expect(AGENTS_PAGE).toBe("/agents");
-    expect(teamAddress("modes", "")).toBe("/agents");
-    expect(teamAddress("modes", "#support")).toBe("/agents#support");
-    // the Tester's and the Developer's settings are on Connect a coding agent, the reviewer's beside Review feedback
-    expect(teamAddress("modes", "#qa")).toBe("/connect#qa");
-    expect(teamAddress("modes", "developer")).toBe("/connect#developer");
-    expect(teamAddress("modes", "#reviewer")).toBe("/feedback");
-    // /agents#qa was a card of the page with every agent on it: the page itself sends it on, and keeps its own
-    expect(agentElsewhere("#qa")).toBe("/connect#qa");
-    expect(agentElsewhere("#developer")).toBe("/connect#developer");
-    expect(agentElsewhere("#reviewer")).toBe("/feedback");
-    for (const own of ["", "#", "#support", "#gamemaster", "#staff", "#author", "#name-holocron", "#%"]) expect(agentElsewhere(own), own).toBeUndefined();
-    // a name of the Names page lands on its row
-    expect(teamAddress("names", "#holocron")).toBe(`/agents#${nameAnchor("Holocron")}`);
-    expect(teamAddress("names", "")).toBe("/agents");
-    // the page's address before (#425): the same agent, the same name
-    expect(movedTo("/team", "")).toBe("/agents");
-    expect(movedTo("/team", "#support")).toBe("/agents#support");
-    expect(movedTo("/team", "#name-holocron")).toBe("/agents#name-holocron");
+  it("keeps no old address and no grouping of its own (#510): the service says which page an agent is on", () => {
+    expect([AGENTS_PAGE, EXTERNAL_PAGE]).toEqual(["/agents", "/agents/external"]);
+    // an agent the service does not say is in game is external, whatever its role
+    expect([groupOf({}), groupOf({ inGame: true }), groupOf({ inGame: false })]).toEqual(["external", "in-game", "external"]);
+    expect(teamAgents([agent("gamemaster", "here"), agent("author", "here")], "in-game")).toEqual([]);
+    // a link to a mode's settings goes where they are now, never through an old address
+    expect([agentAddress("support", true), agentAddress("author", false), agentAddress("qa", false), agentAddress("developer", undefined), agentAddress("reviewer", false)]).toEqual(["/agents#support", "/agents/external#author", "/connect#qa", "/connect#developer", "/feedback"]);
+    // the modes the service says are in game: the runner answers a name bound to them, on both drivers
+    expect(SWG_SOURCE_MODES.filter((m) => m.inside).map((m) => m.name)).toEqual(["support", "gamemaster", "narrator"]);
+    expect(CORE3_MODES.filter((m) => m.inside).map((m) => m.name)).toEqual(["staff"]);
   });
 
   it("opens the tab an address names: an agent, or the agent of a name; else the first (#425)", () => {
@@ -160,7 +155,7 @@ describe("the Agents page", () => {
     expect(tabOf("#name-gone", roles, names)).toBe("support");
     expect(tabOf("#name-old", roles, names)).toBe("support");
     expect(tabOf("#%", roles, names)).toBe("support");
-    // a Core3 server has the Sandbox alone; a server with no agent has no tab
+    // a Core3 server has its Game Master (staff) alone; a server with no agent has no tab
     expect(tabOf("#support", ["staff"], [])).toBe("staff");
     expect(tabOf("#support", [], names)).toBeUndefined();
   });
@@ -188,7 +183,7 @@ describe("the Agents page", () => {
   });
 
   it("names every role id in the words of the pages, never the id (#330)", () => {
-    expect(roleWord("staff")).toBe("Sandbox");
+    expect(roleWord("staff")).toBe("Game Master");
     expect(roleWord("gamemaster")).toBe("Game Master");
     expect(roleWord("narrator")).toBe("Game Master (words only)");
     expect(roleWord("author")).toBe("Writer");

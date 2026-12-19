@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, forwardedLine, forwardedOf, FORWARDING_UNKNOWN, offeredName, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -180,5 +180,25 @@ describe("a name kept for the Writer (#327)", () => {
     expect(keptNote({ name: "Support", mode: "support" }, modes)).toBeUndefined();
     // a mode the page does not know is not guessed at
     expect(keptNote({ name: "Old", mode: "wizard" }, modes)).toBeUndefined();
+  });
+});
+
+describe("which names the game hands over (#510)", () => {
+  it("is seen when a tell for it came, listed when chatNames alone says so, and unlisted otherwise", () => {
+    const chat = ["Holocron", "Support"];
+    expect([forwardedOf("support", chat), forwardedOf("GM", chat), forwardedOf("gm", chat, { gm: "2026-12-16T12:00:00.000Z" })]).toEqual(["listed", "unlisted", "seen"]);
+    expect(forwardedLine(["Support", "gm"], chat, {})).toBe("Support: chatNames lists it, and no tell for it has come yet. gm: not in chatNames: the game may not hand over a tell for it. List it in the game's chat configuration and in chatNames.");
+    // the service says plainly what it cannot know
+    expect(FORWARDING_UNKNOWN).toMatch(/^This service cannot read the game's chat configuration/);
+  });
+
+  it("offers gm or support only when chatNames lists it, else a name the game hands over, and says why", () => {
+    expect(offeredName("gm", ["GM", "Support"], [])).toEqual({ name: "gm" });
+    // a new server whose game lists Holocron alone: Holocron is offered, and the page says how to have gm
+    const holo = offeredName("gm", ["Holocron"], []);
+    expect(holo.name).toBe("Holocron");
+    expect(holo.note).toBe("gm is not among the names chatNames says the game hands over (Holocron), so Holocron is offered. To use gm, list it in the game's chat configuration (on SWG Source [ChatServer] agentChatName) and in this service's chatNames.");
+    // every listed name is taken: gm is still offered, with the warning
+    expect(offeredName("support", ["Holocron"], ["holocron"])).toMatchObject({ name: "support", note: expect.stringMatching(/^support is not among the names chatNames says the game hands over \(Holocron\): a tell to it may never arrive\./) });
   });
 });

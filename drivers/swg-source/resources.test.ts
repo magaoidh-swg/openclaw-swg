@@ -400,14 +400,14 @@ describe("who holds the tool, and the crate that nobody but the developer is giv
     const options: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools: createTools(settings, docker, clock) };
     const context = { testCharacters: () => ["testa"], questItem: async () => true };
     const crate = { player: "testa", kind: "template", name: "object/resource_container/energy_gas.iff" };
-    for (const role of ["qa", "support"]) {
+    // the Game Master holds grant since #510: a crate is refused to it as to every role but the developer
+    for (const role of ["qa", "support", "gamemaster"]) {
       const out = await runTool(roleOptions(options, roleNamed(role)!, context), "grant", crate, { id: "1", client: "test" });
       expect(out.text).toBe(`error: ${CRATE_REFUSAL}: a template under object/resource_container/ is a crate of a resource, and no approval changes that`);
     }
     expect(state.bridge).toEqual([]);
-    // the game master reads the report through the same service, and holds no grant at all
+    // the game master reads the report through the same service
     const gm = roleOptions(options, roleNamed("gamemaster")!, context);
-    expect((await runTool(gm, "grant", crate, { id: "2", client: "test" })).text).toBe("error: unknown tool grant");
     await runTool(options, "resources", { action: "refresh" }, { id: "3", client: "test" });
     expect((await runTool(gm, "resources", { planet: "naboo" }, { id: "4", client: "test" })).text).toContain("Resources on naboo: 3 live type(s).");
     expect(gm.tools.find((t) => t.name === "resources")?.description).toContain("name nobody");

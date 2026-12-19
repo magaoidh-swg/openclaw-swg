@@ -1678,7 +1678,7 @@ describe("names and tells in the data API", () => {
 
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
-    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, words: {}, names: [] });
+    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], heard: {}, modes: MODES, words: {}, names: [] });
     expect((await get("tools")).features).toEqual(["tells", "names", "turns", "usage"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
@@ -1718,6 +1718,17 @@ describe("names and tells in the data API", () => {
     // words only is a Game Master name's setting; nothing is bound to the narrator
     expect(((await (await post("names", { name: "Help", mode: "support", access: "everyone", starts: "words" })).json()) as { error: string }).error).toMatch(/the support mode has no words-only part/);
     expect(((await (await post("names", { name: "Chronicler", mode: "narrator", access: "everyone" })).json()) as { error: string }).error).toMatch(/Choose the mode Chronicler is bound to: gamemaster, support/);
+  });
+
+  it("says which names a tell from the game has come for: the game hands those over, which the service cannot read otherwise (#510)", async () => {
+    const { store, get, post } = await startWith(true);
+    for (const name of ["Support", "GM"]) expect((await post("names", { name, mode: "support", access: "everyone" })).status).toBe(200);
+    expect((await get("names")).heard).toEqual({});
+    const tell = { from: "kira", to: "support", text: "my quest item is gone", name: "Support", mode: "support", decision: "routed" as const, reason: "" as const, note: "" };
+    await store.addTell({ ...tell, ts: "2026-12-16T12:00:00.000Z", key: "a" });
+    await store.addTell({ ...tell, ts: "2026-12-16T12:05:00.000Z", key: "b" });
+    // GM has had no tell: the page says chatNames alone speaks for it
+    expect((await get("names")).heard).toEqual({ support: "2026-12-16T12:05:00.000Z" });
   });
 
   it("refuses the developer mode for a name everyone may use, with a sentence, and saves nothing", async () => {
