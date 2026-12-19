@@ -141,8 +141,18 @@ export function checkDataTablePaths(code: string, what: "code" | "undo" = "code"
 }
 
 /** Refuses code the mode does not allow; says which token and which mode would. */
+/**
+ * Handback (GM bridge 10, #566) is the operator's, never an eval's: code that names it in any way (the verb, its
+ * handlers gmHandbackClean and gmHandbackStep, its script variables, its system properties), in code, a string or a
+ * comment, is refused in every mode. The game refuses it too: handback's clean, mode and resume are accepted only on the
+ * console's own path, and its jobs do nothing with an eval's class on the stack. Neither is an isolation boundary: an
+ * eval runs Java in the game server and could reach anything in it; this keeps the plain ways shut.
+ */
+export const EVAL_HANDBACK = /handback|gm\.bridge\.process/i;
+
 export function checkEvalCode(code: string, mode: EvalMode, what: "code" | "undo" = "code"): void {
   checkDataTablePaths(code, what);
+  if (EVAL_HANDBACK.test(code)) throw new Refusal(`${what} names handback: cleaning what the bridge left, and handback mode, are the operator's (the Setup page), never an eval's, in any mode`);
   const bare = stripJava(code);
   const danger = DANGEROUS.exec(bare);
   if (danger && mode !== "dangerous" && mode !== "destructive") {

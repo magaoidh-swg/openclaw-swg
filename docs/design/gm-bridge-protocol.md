@@ -62,7 +62,8 @@ an answer too.
 
 A `survey` event (bridge 2) is written when a player's survey tool finishes a survey: `resource` is
 the type the player picked (kept in a script variable from the survey tool, since
-`OnSurveyDataReceived` carries none; `""` for a survey started any other way), `x`, `z` and
+`OnSurveyDataReceived` carries none, and from bridge 10 only while the game server holds the lease;
+`""` for a survey started any other way), `x`, `z` and
 `density` are the richest point of the survey's own grid, where the game also puts its "Resource
 Survey" waypoint, and `points` is how many points the grid read. Nothing is sent back. The service
 keeps it in its game log.
@@ -121,7 +122,7 @@ voice chat details are never written. The service opens a ticket for it
 | `lease` | Bridge 10. `action` (`renew` with `ttl`, `off`, `get`). No player; on each game server; see [below](#lease-the-services-lease-on-a-game-server-bridge-10) | reply: `lease= left= scene=` |
 | `interest` | Bridge 10. `player`, `action` (`add`, `list`, `clear`); `add` takes `key`, `run`, `ttl`, `kind` (`task`, `group`, `collection`) and its subject; see [below](#interest-notice-one-fact-about-a-player-once-bridge-10) | event; what is noticed is a later `interest` event |
 | `effect` | Bridge 10. `name` (an immediate effect of the game's storyteller table), `range`; at a place `scene`, `x`, `z` (no player), or at `player`; see [below](#effect-a-visual-effect-from-the-games-own-files-bridge-10) | reply `played= file= scene= x= z= players=`, or event |
-| `handback` | Bridge 10. `action` (`read`, the default, or `clean`; without a player also `resume`). Optional `player`, and with it, for a read only, `from` (a page); see [below](#handback-what-outlives-the-bridge-bridge-10) | reply `motd= mode= scene=`, `mode=1 queued= scene=` or `mode=0 scene=` (no player), or event (for a player's `clean`, one result when its job ends); handback mode's jobs write `handback` events |
+| `handback` | Bridge 10. `action` (`read`, the default, or `clean`; without a player also `resume`). Optional `player`, and with it, for a read only, `from` (a page); see [below](#handback-what-outlives-the-bridge-bridge-10) | reply `motd= mode= scene=`, `mode=1 lease=0 queued= scene=` or `mode=0 scene=` (no player), or event (for a player's `clean`, one result when its job ends); handback mode's jobs write `handback` events |
 
 The verbs marked "Bridge 1" are merged in the game's scripts and were compiled there; they have
 not been tried in a running game yet. What was not seen in a client is said with each verb below.
@@ -590,7 +591,8 @@ handler that made it goes on; nothing is marked by distance:
 `loot=<none|stock> xp=<none|stock>` (in the reply of `world` and `lair`, after `; ` in the detail
 of `spawn` and `scene`). With `loot=stock` it adds `stock=` and, for each creature placed at once
 (not for `lair`, whose creatures come later), what the game will give at its death, read from the
-creature as the game reads it then:
+creature as the game reads it then; `stock=none` when none was placed at once (`spawn`, `scene` and
+`world kind=npc` alike):
 
 ```text
 <oid>(table=<loot.lootTable|none> items=<loot.numItems> level=<intCombatDifficulty> cash=<lo>-<hi>)
@@ -791,8 +793,9 @@ a NewsNet terminal there shows it; without one the terminal shows the game's own
   stamps heard are kept on the player (script variable `gm_news.heard`, comma-joined): from issue
   #566 it **remembers the last eight distinct stamps**, the oldest dropped first, so a stamp heard
   on one planet is not called out again on another while it is current; "Read Headline" adds the
-  stamp too, so a player who read the headline is not called. The lease is checked before anything
-  else. An edition without a `stamp` is never
+  stamp too, so a player who read the headline is not called, and only while the game server holds
+  the lease: without it, reading the headline writes nothing on the player. The lease is checked
+  before anything else. An edition without a `stamp` is never
   called out. No client change: it is the system line the game already writes in the chat box.
   Fly text over the terminal and a line spoken by the terminal are not used: fly text needs a
   client string not proven in this client, and a terminal has no command queue, so its spatial
@@ -1162,7 +1165,12 @@ game <pid> runScript gm.gm_bridge lease id=<id>&action=get
 ```
 
 - Refusals: `ERROR <id> ttl: 60 to 3600 seconds` (`ttl` is digits only); `ERROR <id> action: renew,
-  off or get`.
+  off or get`; and for `renew` on a game server in handback mode, `ERROR <id> handback: this game
+  server is in handback mode (handback action=resume first)`.
+- **Handback mode ends the lease** (issue #566). `handback action=clean` without a player ends the
+  lease on that game server exactly as `action=off` does, and while the mode is on a `renew` is
+  refused as above (`off` and `get` answer as always). `handback action=resume` ends the mode and
+  takes no lease: the lease comes back only with the service's next `renew`.
 - **One lease for each game server.** The lease is the time until which the service has said it is
   there, kept in the memory of the game server the line reached (a property of its Java VM,
   `gm.bridge.lease`, holding the end on that game server's own clock and the lease's id), so every
@@ -1188,7 +1196,7 @@ lease** on it:
 |---|---|
 | Player observations | No `login`, `logout`, `survey`, `report`, `chronicle`, `prop`, `scene` or `interest` event ([section 2](#2-reply-and-events)). The Chronicle watcher marks nothing as told, so it reports what changed at its first look with a lease |
 | The observers' own work (issue #566) | Returns before reading, allocating, logging or queueing anything: the interest triggers (`OnSomeTaskCompleted`, `OnAddedToGroup`, `OnGroupFormed`, `OnGroupMembersChanged`, `OnCollectionSlotModified`), `OnSurveyDataReceived` (the survey's script variable stays for the next survey to set again), and on a Chronicle holocron `ChroniclesMessageBoxCompleted` (no log line) and the watcher's look (none is queued). The game's own handling goes on. What is not observation is not gated: the logout's cleanup of interests, and on a Chronicle holocron the **activation** (`handleQuestHolocronActivated`: the quest marked active, its first phase's tasks shown open by `gmChronicleShowOpen`) and the **timing and completion of perform tasks** (`startPerform`, `CheckPerformanceComplete`). They are active quest behaviour for a player who is playing the quest, and run without a lease |
-| `handback` | Answers, and `action=clean` cleans, whatever the lease; the `handback` events are written whatever the lease too (they record a removal, not an observation). Whoever can reach the game's console can call it ([who](#handback-what-outlives-the-bridge-bridge-10)) |
+| `handback` | Answers, and `action=clean` cleans, whatever the lease; the `handback` events are written whatever the lease too (they record a removal, not an observation). Only the game's console calls it, never an eval or another script ([who](#handback-what-outlives-the-bridge-bridge-10)) |
 | `world action=place` (both kinds), `lair action=place` | `ERROR <id> the bridge is not leased on this game server (lease action=renew first); nothing placed`, checked after the arguments and before anything is created |
 | `scene`, `prop`, `spawn` | A failed result, `the bridge is not leased on this game server (lease action=renew first); nothing placed`. The lease checked is that of the player's own game server |
 | `interest action=add` | A failed result, `the bridge is not leased on this game server (lease action=renew first); no interest kept`. Interests already kept notice nothing |
@@ -1364,24 +1372,35 @@ game any runScript gm.gm_bridge effect id=<id>&player=<name>&name=<st_ie_…>[&r
 
 Not in a game yet (issues #540, #566). It says which of the changes the bridge made the game keeps,
 so that taking the bridge away can be checked, and from issue #566 removes them (`action=clean`).
-It needs no lease: it answers, cleans and writes its events whatever the lease. **Who can call
-it**: whoever can send a line to the game's console, that is run `ServerConsole` against
-CentralServer's console port. In the game master's stacks that is whoever can run a command in the
-game's container (the service does it with `docker exec`); no player and no in-game command
-reaches the console. Like every verb, `handback` trusts that caller: the lease gates what the
-bridge observes and places, not who may call it.
+It needs no lease: it answers, cleans and writes its events whatever the lease.
+
+**Who can call it: the game's console only.** A line reaches it from whoever can send a line to the
+game's console, that is run `ServerConsole` against CentralServer's console port; in the game
+master's stacks that is whoever can run a command in the game's container (the service does it with
+`docker exec`). No player and no in-game command reaches the console. The verb answers only when
+the outermost Java frame is the engine's console entry (`script.script_entry.runConsoleHandler`)
+and no class an eval compiled (`script.gm.eval.*`) is on the stack; otherwise every action, the
+read included, is refused with `ERROR <id> handback: only the game's console calls it (not an eval,
+not another script)`. A player's clean, `gmHandbackClean` and `gmHandbackStep` do nothing with an
+eval's class on the stack, and turning handback mode on or off is private to `gm.gm_bridge`.
+**Eval is not an isolation boundary**: an eval runs in the game server's Java VM and can reach what
+that can (system properties, any class, a delayed message to any object). These checks keep the
+plain ways shut, and the service refuses an eval whose code names handback in any way; whoever may
+run an eval (`[GameServer] gmBridgeEval=true`) is trusted like an operator.
 
 ```text
 game <pid> runScript gm.gm_bridge handback id=<id>[&action=read]
   OK <id> motd=<0|1> mode=<0|1> scene=<planet>
 game <pid> runScript gm.gm_bridge handback id=<id>&action=clean
-  OK <id> mode=1 queued=<n> scene=<planet>
+  OK <id> mode=1 lease=0 queued=<n> scene=<planet>
 game <pid> runScript gm.gm_bridge handback id=<id>&action=resume
   OK <id> mode=0 scene=<planet>
 game any runScript gm.gm_bridge handback id=<id>&player=<name>[&action=read][&from=<n>]
   result detail: handback <Name>: scripts=<script+…|none> objvars=<invulnerable|none> items=<oid>(scripts=<…> objvars=<…>),…|none from=<n> looked=<n> more=<0|1>
 game any runScript gm.gm_bridge handback id=<id>&player=<name>&action=clean
   result detail (once, when the clean ends): handback <Name> cleaned: items=<n> looked=<n> checked=<n> kept=<invulnerable|none> left=none|<oid>(scripts=<…> objvars=<…>),…[ (+<n> more)] observer=<detached|stays>
+                                         or: handback <Name> stopped: <why>
+                                         or: handback <Name> failed: <why>
 ```
 
 **What it reads.**
@@ -1410,38 +1429,64 @@ game any runScript gm.gm_bridge handback id=<id>&player=<name>&action=clean
   player)` (with a player), `from: not with action=clean (a clean starts at the first object and
   keeps its own place)`.
 
-**`action=clean` with a player** (issue #566) is one call and one result. The caller cannot page
-it: a clean always starts at the first object and keeps its place itself, on the game server, as a
-**clean job** on the character (script variables `gm_handback.job` and `gm_handback.items`, memory
-only). The job works one step a message to the character itself, at most 200 objects a step, never
-inside the call that starts it:
+**The clean job.** Every clean of one character, whoever asked for it, is a **clean job** on the
+character: `action=clean` with a player (`how=request`), handback mode's job for each character of
+a game server (`how=planet`), and the job a login or an arrival queues on a game server in handback
+mode (`how=login`). The caller cannot page it: a job always starts at the first object and keeps its
+place itself, on the game server, in script variables of the character (memory only:
+`gm_handback.job`, `gm_handback.todo`, `gm_handback.items`, and `gm_handback.ended`, the last few
+jobs that answered). It is a chain of messages to the character itself, each **at least a second**
+after the last (a delayed message, never a zero-delay one, which the game would run inside the
+sender), so no step runs inside the call or the handler that started it.
 
-1. **Clean.** It takes the list of the inventory's and datapad's objects once, and from each that
-   carries something of the bridge's it detaches the bridge's scripts and removes the bridge's
-   objvar roots; the holocron, the item, stays the game's. After the last object it cleans the
-   character itself: its scripts of the bridge other than the observer, its objvar roots of the
+1. **Clean.** It walks the inventory and the datapad **one container's listing at a time**: the
+   containers still to list and the listing in hand are kept between steps, and a container found
+   inside is listed in a later step, so the whole tree is never listed at once. From each object
+   that carries something of the bridge's it detaches the bridge's scripts and removes the
+   bridge's objvar roots; the holocron, the item, stays the game's. After the last object it cleans
+   the character itself: its scripts of the bridge other than the observer, its objvar roots of the
    bridge, and its script variables of the bridge (the interests `gm_interest.*`, a Chronicle draft
    `gm_chronicle.*`, a survey's type, the NewsNet stamps heard).
-2. **Read again.** It takes the list again, fresh, and reads every object and the character once
-   more, so an object that moved, or came into the inventory, while the job ran is seen. It
+2. **Read again.** It walks again from the top, fresh, and reads every object and the character
+   once more, so an object that moved, or came into the inventory, while the job ran is seen. It
    changes nothing in this pass.
 3. **Only when that read finds nothing** it detaches the observer `gm.gm_bridge_player`, checks
-   that the game says it went, and only then writes the result with `ok: true` and
-   `observer=detached`. When the read finds something, the result is `ok: false`, `left=` names
-   each object still carrying something (at most 2,000 characters, the rest counted as `(+<n>
-   more)`), and `observer=stays`: the caller cleans again. When the game refuses the detach, the
-   result is `ok: false` with `left=none observer=stays`.
+   that the game says it went, and only then answers `ok: true` and `observer=detached`. When the
+   read finds something, the answer is `ok: false`, `left=` names each object still carrying
+   something (at most 2,000 characters, the rest counted as `(+<n> more)`), and `observer=stays`:
+   the caller cleans again. When the game refuses the detach, the answer is `ok: false` with
+   `left=none observer=stays`.
+
+**The work is bounded on each game server**, whatever the number of jobs:
+
+- a step spends at most **50 units**, a unit being one object looked at or one container listed;
+- all the clean jobs of one game server process together spend at most **400 units a second** (a
+  property of its Java VM, `gm.bridge.handback.rate`); a step that finds the second's budget spent
+  does nothing and looks again a second later, so a running job costs at most one message a second;
+- handback mode starts at most **10 characters' jobs a second**, the first a second after the call.
+
+A character of 1,000 objects (two walks, about 2,000 units) so takes at least 40 seconds alone and
+at most five seconds of its game server's budget; 500 such characters on one game server take about
+40 minutes together.
 
 `items` is how many objects the clean took something from, `looked` how many it looked at in the
-first pass, `checked` how many the second pass read. The objvar `invulnerable` is **kept** and
-named in `kept=`, since the game's own GM command sets it too: `act action=vulnerable` removes it,
-before the clean. A second clean of the same character takes over from the first: the first writes
-`ok: false` with `handback <Name> stopped: a newer clean of this character took over after <n>
-objects cleaned; the newer one answers`. When the character is no longer connected, in the world
-and authoritative there at a step, the job stops and writes `ok: false` with `handback <Name>
-stopped: the player is no longer connected and in the world here, after <n> objects cleaned; the
-observer stays`; a character that has already left the game server may get no result at all (the
-job's message is lost with it), so the caller asks again after a timeout.
+first walk, `checked` how many the second walk read. The objvar `invulnerable` is **kept** and named
+in `kept=`, since the game's own GM command sets it too: `act action=vulnerable` removes it, before
+the clean.
+
+**Every job ends in exactly one answer** (a request's `result`, or a `handback` event for the jobs of
+handback mode), and the answer is one of three:
+
+| Answer | When |
+|---|---|
+| `handback <Name> cleaned: …` | The job ran to its end (`ok` as above) |
+| `handback <Name> stopped: <why>` (`ok: false`) | `a newer clean of this character took over; the newer one answers`; `moved to another game server` (the character's authority moved to another game server process: each job carries the token of the process it began on, `gm.bridge.process`); `handback mode was resumed on this game server, after <n> objects cleaned; the observer stays`; `a newer handback clean of this game server began, after <n> objects cleaned; the observer stays`; `the player is no longer connected and in the world here, after <n> objects cleaned; the observer stays`; `the player logged out; the observer stays, and a login on a game server in handback mode cleans them`. A job of handback mode that ends before it began says so: `moved to another game server before the clean began; the observer stays`, `the player logged out before the clean began; …`, `a newer handback clean of this game server began before the clean began; …` |
+| `handback <Name> failed: <why>, after <n> objects cleaned; the observer stays` (`ok: false`) | A step's error, caught (and logged by the game server): the observer stays, so the next login on a game server in handback mode cleans the character |
+
+**A character who moves** to another game server process while a job runs is answered by the source
+(`stopped: moved to another game server`), and cleaned by the destination when that process is in
+handback mode: the game runs `OnLogin` at every scene's ready, a login or an arrival, and there the
+destination queues its own `how=login` job.
 
 After a clean **the character has no observer** until its next login, when the game's
 `base_player.OnLogin` attaches `gm.gm_bridge_player` again (outside handback mode it then stays).
@@ -1453,36 +1498,34 @@ whose perform task is open leaves that task to the game's own handlers, which ne
 **`action=clean` without a player** is for taking the bridge out. It is sent to each game server
 (each pid of `game enumerate`), and reaches **only the game server the line was sent to**:
 
-- It turns **handback mode** on there, with a new id (a property of that game server's Java VM,
-  `gm.bridge.handback`, in memory only, like the lease; no other game server sees it, and a
-  restart of that game server ends it).
-- It queues one clean job, as above, for each character that game server is authoritative for
-  (the players of its world, each one connected, in the world and authoritative there; a character
-  whose own game server is another is left to that game server's clean). At most **10 a second**:
-  the n-th character's job is sent n/10 seconds later, so a clean of 500 characters starts over 50
-  seconds, and each job then works 200 objects a message. It answers at once with
-  `mode=1 queued=<n> scene=<planet>`, `queued` being how many jobs were sent.
-- Every job carries the mode's id and does nothing when it runs once that is not the live mode's id:
-  after `action=resume`, or after a newer `action=clean` (which queues its own).
-- While the mode is on, **each character who logs in on that game server is cleaned the same way**:
-  the login queues the job a second later, as a message to the character, so it runs once the login
-  and the observer's attachment (`base_player.OnLogin`) have finished, never inside `OnAttach` or
-  `OnLogin`; no `login` event is written then.
-- `action=resume` turns the mode off (`mode=0 scene=<planet>`); the jobs still queued then do
-  nothing.
-
-Each job of handback mode writes one **`handback` event** when it ends, whatever the lease (it
-records a removal, not an observation), with the same detail as a request's result. A job that a
-newer clean of the same character took over writes nothing (only a request's job answers
-`stopped: a newer clean …`): the newer job's event is the one that counts.
+- It turns **handback mode** on there, with a new id (`<request id>.<millis>`, a property of that
+  game server's Java VM, `gm.bridge.handback`, in memory only, like the lease; no other game server
+  sees it, and a restart of that game server ends it).
+- It **ends the lease there**, exactly as `lease action=off` does: what the bridge placed removes
+  itself within 30 seconds and no observer writes an event; while the mode is on a `renew` is
+  refused ([`lease`](#lease-the-services-lease-on-a-game-server-bridge-10)).
+- It queues one job for each character that game server is authoritative for (the players of its
+  world, each one connected, in the world and authoritative there; a character whose own game
+  server is another is left to that game server's clean), ten a second, and answers at once with
+  `mode=1 lease=0 queued=<n> scene=<planet>`, `queued` being how many jobs it queued. **Each queued
+  job ends in exactly one `handback` event** with `how=planet` and this call's `id`, so the caller
+  counts the events against `queued`.
+- While the mode is on, **each character who logs in or arrives on that game server is cleaned the
+  same way**: the login queues a job a second later, as a message to the character, so it runs once
+  the login and the observer's attachment (`base_player.OnLogin`) have finished, never inside
+  `OnAttach` or `OnLogin`; no `login` event is written then. Its event has `how=login` and the id
+  of the call that set the mode.
+- `action=resume` turns the mode off (`mode=0 scene=<planet>`), **and only that**: it takes no lease
+  and attaches nothing again. The jobs still queued or running end `stopped: handback mode was
+  resumed …`. The observer comes back at each character's next login, and the lease when the
+  service renews it.
 
 ```json
-{"ts":"…","type":"handback","id":"<id of the clean, or ->","player":"<Name>","oid":"<oid>","how":"planet|login","ok":true,"detail":"handback <Name> cleaned: items=… looked=… checked=… kept=… left=none observer=detached"}
+{"ts":"…","type":"handback","id":"<id of the clean that set the mode>","player":"<Name>","oid":"<oid>","how":"planet|login","ok":true,"detail":"handback <Name> cleaned: items=… looked=… checked=… kept=… left=none observer=detached"}
 ```
 
-`id` is the clean's request id for `how=planet` and `-` at a login; `ok` is the result's `ok`. **A
-character who never logs in** on that game server while the mode is on and the scripts are
-installed is not cleaned: `gm.gm_bridge_player` stays in its saved script list
+`ok` is the answer's `ok`. **A character who never logs in** on a game server in handback mode while
+the scripts are installed is not cleaned: `gm.gm_bridge_player` stays in its saved script list
 (`OBJECTS.SCRIPT_LIST`) and the objects of its inventory keep what they carry. Either it logs in
 once before the scripts are taken out, or the game's database is reset; what the game does at a
 login with a saved script whose class is gone is not verified. *Unverified*: that the world's list
@@ -1513,10 +1556,10 @@ its next login while the mode is on.
    give back, in the answer and on the Setup page, and sets them again only when it is switched on.
 3. For each character the service touched: `act action=vulnerable`, `chronicle action=abandon` for
    an open chronicle, `waypoint action=remove` from its journal. Then `handback action=clean`
-   without a player on every game server (each pid of `game enumerate`): each cleans the
-   characters it is authoritative for, ten a second, each writing a `handback` event when its job
-   ends, and every character who logs in there while the mode is on is cleaned after its login.
-   `handback` with no player shows the login message and the mode.
+   without a player on every game server (each pid of `game enumerate`), which ends the lease there
+   too: each cleans the characters it is authoritative for, ten a second, each job ending in exactly
+   one `handback` event, and every character who logs in or arrives there while the mode is on is
+   cleaned after its login. `handback` with no player shows the login message and the mode.
 4. Then the bridge can be taken out of the game ([bridge/README.md](../../bridge/README.md#take-it-out)).
 
 ### What the service promises (bridge 10)
@@ -1560,28 +1603,64 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
   what it read, and that the rest is not read. After a clean that detached the observer, a read of
   that character is answered from the clean's own result until the character's next login, since
   the character has no observer to answer it.
-- **A clean is the operator's.** The agents' `handback` tool only reads. A clean of a character,
-  handback mode (`action=clean` without a player, sent to each game server that holds a planet)
-  and `action=resume` are sent only from the web application's Setup page, where the bridge's
-  other operator acts are, with the web application's actions turned on. A clean's result is
-  waited for once (at least a minute); a lost result is never sent again by time: the operator
-  reads, then cleans again. After a mode change the service reads `hello` again, so the overview
-  shows the mode the game answered.
-- **What a placed creature pays is held like a gift.** `loot=stock` is a gift (refused where the
-  rule profile refuses gifts, as under Official); while the ruleset holds caps, a `spawn` or
-  `scene` counts each creature's experience at the bound of the game's table (`stat_balance`, the
-  higher of the creature's and the player's level, the server's experience rate) and its stock
-  loot at the table's top (3 items, 160,000 credits) against the budgets, and stock loot waits for
-  a person, since what the game adds at a death has no bound. What the result's `stock=` says was
-  attached is recorded as given. A `world kind=npc` or `lair` with `loot=stock` waits for a
-  person: its creatures come back after every kill.
+- **A clean is the operator's.** The agents' `handback` tool only reads, and an `eval` whose code
+  names handback in any way (`handback`, `gmHandbackClean`, a `gm_handback.*` variable, the
+  properties `gm.bridge.handback` and `gm.bridge.process`), in code, a string or a comment, is
+  refused in every mode. This is no isolation boundary (an eval runs Java in the game server); it
+  keeps the plain ways shut, as the game's own console check does. A clean of a character, handback
+  mode (`action=clean` without a player, sent to each game server that holds a planet) and
+  `action=resume` are sent only from the web application's Setup page, where the bridge's other
+  operator acts are, with the web application's actions turned on. A clean's result is waited for
+  once (at least a minute); a lost result is never sent again by time: the operator reads, then
+  cleans again. After a mode change the service reads `hello` again, so the overview shows the mode
+  the game answered.
+- **Handback mode is the game master switched off first.** Before any game server is put in
+  handback mode the service does what the Setup page's switch does: the latch, the setting, `lease
+  action=off` to every game server, and the weather, war score and login message it set given back.
+  It never sends a `renew` to a game server it knows is in handback mode (one whose `clean` answered
+  `mode=1`, or that refused a renewal with the handback refusal); the Setup page shows each such
+  game server as in handback mode with no lease. `resume` only ends the mode: nothing is leased or
+  attached again by it. Observers come back at each character's next login, and the lease when a
+  person switches the game master on.
+- **Each handback mode is accounted for.** For each game server the service keeps what its `clean`
+  queued and counts the `handback` events of that call's `id` with `how=planet` as the intake reads
+  them (never an HTTP request waiting): cleaned, not clean, stopped, failed, and logins or arrivals
+  cleaned since. After two minutes and five seconds for each character it queued, what has not ended
+  is named as unaccounted for (the game does not say whose: the operator reads each character
+  online). The Setup page and `handback` without a player show it. In memory: a restart of the
+  service forgets it.
+- **What a placed creature pays is held like a gift.** `loot` and `xp` are read once, before the
+  ruleset, the approvals or the tool see them: trimmed and lower-cased, and refused in the
+  bridge's words when they are neither value, so ` STOCK ` is `stock` everywhere. `loot=stock` is a
+  gift: refused where the ruleset gives only what was earned (Official), and while the ruleset
+  holds caps it **waits for a person for every role**, the developer's and QA's policy `none`
+  included, since what the game adds at a death has no bound. While caps are held a `spawn` or
+  `scene` also counts each creature's experience at the bound of the game's table (`stat_balance`,
+  the higher of the creature's and the player's level, the server's experience rate) and its stock
+  loot at the table's top (3 items, 160,000 credits) against the budgets. The experience bound is
+  recorded for the creatures the game says it placed (`x<placed> of <asked>`), and what the
+  result's `stock=` says was attached is recorded as given. A spawn's `radius` is at most 100 m, the
+  game's own range.
+- **World changes with stock loot obey the ruleset in force, every time.** A `world kind=npc` or
+  `lair` with `loot=stock` is refused under a ruleset that refuses the gift, and otherwise waits for
+  a person while caps are held (its creatures come back after every kill); the person is kept with
+  the change. An arc whose world change has `loot=stock` is refused, naming each such row, when it
+  is approved on the web, put on the roadmap or started under a ruleset that refuses the gift. And
+  at **every placement and put-back** the rule is asked again under the ruleset in force then: a
+  change it now refuses is **not placed** (its state `failed` with the reason, and on an arc's log
+  `NOT placed: …`), as a template that now carries scripts of its own is not placed; while caps are
+  held, a change by hand is placed only if a person stood behind it when it was made.
 - **The NewsNet edition is sent again when its `stamp` changes**, even with the same words.
 
 ### `eval`
 
 Runs `public static String run(obj_id self, dictionary args)` of a freshly compiled class
 `script.gm.eval.<class>`. Refused unless the server sets `[GameServer] gmBridgeEval=true`. It can
-stop a game server: see the rules below, which exist so that it is not needed.
+stop a game server: see the rules below, which exist so that it is not needed. **It is not an
+isolation boundary**: the code runs in the game server's Java VM and can reach what that can. The
+game keeps `handback` out of its plain reach ([who may call it](#handback-what-outlives-the-bridge-bridge-10)),
+and the service refuses code that names handback; whoever may run an eval is trusted like an
+operator.
 
 ## 4. Tells to the bridge
 

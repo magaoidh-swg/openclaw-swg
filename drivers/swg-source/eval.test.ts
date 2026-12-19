@@ -39,6 +39,22 @@ describe("eval checks", () => {
     expect(stripJava('a("setObjVar(") // destroyObject(\n/* grant( */ b(\'(\') """\nkill(\n"""')).toBe('a("")  \n  b(\'\') ""');
   });
 
+  it("refuses code that names handback in any way, in every mode: the operator's acts are never an eval's (#566)", () => {
+    const tries = [
+      'messageTo(getPlayerCreatureById(1), "gmHandbackClean", new dictionary(), 1, false); return "";',
+      'System.setProperty("gm.bridge.handback", "x.1"); return "";',
+      "script.gm.gm_bridge.handback(\"id=1&action=clean\"); return \"\";",
+      '// handback\nreturn "";',
+      'utils.removeScriptVar(self, "gm.HANDBACK_JOB"); return "";',
+      'System.setProperty("gm.bridge.process", "x"); return "";',
+    ];
+    for (const code of tries) for (const mode of ["read", "change", "dangerous", "destructive"] as const) {
+      expect(() => checkEvalCode(code, mode), `${mode}: ${code}`).toThrow("code names handback: cleaning what the bridge left, and handback mode, are the operator's (the Setup page), never an eval's, in any mode");
+    }
+    expect(() => checkEvalCode('return "handBack";', "read", "undo")).toThrow(/^undo names handback/);
+    expect(() => checkEvalCode('return "back at hand";', "read")).not.toThrow();
+  });
+
   it("refuses a datatable call next to a file that is not a datatable, in every mode", () => {
     // the eval that stopped a game server: a string table opened as a datatable, through an array
     const crashed = [

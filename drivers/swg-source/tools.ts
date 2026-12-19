@@ -53,6 +53,7 @@ import {
   RELIC_GOTO_ANYWHERE,
   TOUGHNESS,
   SPAWN_MAX,
+  SPAWN_RADIUS_MAX,
   TELL_MAX,
   ASK_ACTIONS,
   ASK_KINDS,
@@ -64,6 +65,7 @@ import {
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { EFFECT_RANGE } from "./bridge10.js";
+import { preparePayout } from "./payout.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
@@ -1088,6 +1090,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "spawn",
+        // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
+        prepare: preparePayout,
         label: "Spawn creatures",
         description: [
           `Spawn 1-${SPAWN_MAX} creatures (creatures.tab names: catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.`,
@@ -1102,7 +1106,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             player: PLAYER,
             mobile: { type: "string", description: "Creature name from creatures.tab (catalog kind=creature)." },
             count: { type: "integer", minimum: 1, maximum: SPAWN_MAX, description: "Default 1." },
-            radius: { type: "integer", minimum: 1, maximum: 200, description: "Metres. Default 15." },
+            radius: { type: "integer", minimum: 1, maximum: SPAWN_RADIUS_MAX, description: `Metres, up to ${SPAWN_RADIUS_MAX} (the game's own range). Default 15.` },
             level: { type: "integer", minimum: 1, maximum: 90 },
             loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
             xp: { type: "string", enum: ["stock", "none"], description: "The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience." },
@@ -1487,6 +1491,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "world",
+        // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
+        prepare: preparePayout,
         label: "Change the world for everyone",
         description: [
           "What this game master has put into the world for every player, not for one player's scene: characters who stand or walk at a place, objects, and pushes on a region's war score. The game keeps none of the characters and objects over a restart: this server remembers each change, puts it back when the game is up again, and puts a keeper's defeated characters back by itself.",
@@ -1666,6 +1672,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "scene",
+        // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
+        prepare: preparePayout,
         label: "Start a scene",
         description: [
           `Spawn 1-${SCENE_ACTORS_MAX} actors next to a character: NPCs you direct with actor and that report what happens around them (read with scene_events). All actors and events of one encounter share the scene id you choose.`,

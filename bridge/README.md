@@ -124,24 +124,37 @@ The game keeps some of what the bridge did, so take it out in two steps.
    the service's journal says it made (a waypoint carries no mark of the bridge's); and set the
    weather back.
 
-   Then **clean**: send `handback action=clean` to every game server, each pid of `game
-   enumerate` (`game <pid> runScript gm.gm_bridge handback id=<id>&action=clean`, answered
-   `mode=1 queued=<n> scene=<planet>`). It reaches only that game server: each character it is
-   authoritative for gets a clean job, ten characters a second. A job removes the bridge's scripts
-   and objvars from the objects of the character's inventory and datapad (holocrons active,
-   completed or returned) and then from the character, with its script variables of the bridge;
-   reads everything again; and only when that read finds nothing detaches the player script
-   `gm.gm_bridge_player`. Each job writes one `handback` event to the events file, `ok` true when
-   the character came out clean (`left=none observer=detached`). The game server stays in
-   **handback mode** (in memory, until `handback action=resume` or its restart): every character
-   who logs in there is cleaned the same way, just after its login. One character at a time:
-   `handback action=clean&player=<name>`, one call (it takes no `from`); its single result comes
-   when the clean ends, `left=none observer=detached` meaning nothing is left. Grants, quests and war
-   score are the game's own and stay, as any player's would.
+   Then **clean**: on the Setup page, "Handback mode on, clean everyone". The service switches the
+   game master off in the game first (as above), then sends `handback action=clean` to every game
+   server, each pid of `game enumerate` (`game <pid> runScript gm.gm_bridge handback
+   id=<id>&action=clean`, answered `mode=1 lease=0 queued=<n> scene=<planet>`). Handback mode
+   **ends the lease** on that game server, as `lease action=off` does, and refuses a renewal while it
+   lasts. It reaches only that game server: each character it is authoritative for gets a clean job,
+   ten characters a second. A job removes the bridge's scripts and objvars from the objects of the
+   character's inventory and datapad (holocrons active, completed or returned) and then from the
+   character, with its script variables of the bridge; reads everything again; and only when that
+   read finds nothing detaches the player script `gm.gm_bridge_player`. A job works a little at a
+   time: one game server spends at most 400 objects or containers a second on all its jobs together.
+   **Each job ends in exactly one `handback` event**: `cleaned` (`ok` true when the character came out
+   clean, `left=none observer=detached`), `stopped: <why>` (moved to another game server, logged
+   out, handback mode resumed, a newer clean), or `failed: <why>` (an error, caught: the observer
+   stays). The Setup page counts the events against each game server's `queued` and names what has
+   not ended after the wait. The game server stays in **handback mode** (in memory, until `handback
+   action=resume` or its restart): every character who logs in or arrives there is cleaned the same
+   way, just after its login. One character at a time: `handback action=clean&player=<name>`, one
+   call (it takes no `from`); its single result comes when the clean ends, `left=none
+   observer=detached` meaning nothing is left. Grants, quests and war score are the game's own and
+   stay, as any player's would.
 
-   `handback`, like every verb, can be sent by whoever can run `ServerConsole` against
-   CentralServer's console port, with or without a lease: in the game master's stacks, whoever can
-   run a command in the game's container. No player and no in-game command reaches it.
+   **End handback mode** (`handback action=resume`) only ends the mode: it leases nothing and
+   attaches nothing again. The observer comes back at each character's next login, and the lease
+   when a person switches the game master on (the Setup page).
+
+   `handback` answers only the game's console: whoever can run `ServerConsole` against
+   CentralServer's console port, with or without a lease (in the game master's stacks, whoever can
+   run a command in the game's container). No player, no in-game command, no eval and no other
+   script reaches it. An eval is no isolation boundary, though: whoever may run one is trusted like
+   an operator.
 2. **Remove the files.** Use the unpacked release that was installed. From its directory,
    set the absolute checkout and release paths:
 

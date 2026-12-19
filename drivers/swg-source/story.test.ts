@@ -221,7 +221,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, scriptsRan: [] as string[], gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
+  const world = { next: 9000, scriptsRan: [] as string[], gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, spawnMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -253,7 +253,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // bridge 10 (more.bridge10): each game server process's lease, until world.clock passes its end (a new process starts
   // with none); the interests each character keeps (at most 8, by key); the baseline the game reads of a quest's step
   // (quest=active task=active unless a test says), the collection slots' values; effects played and what handback finds
-  const ten = { leased: new Map<string, number>(), interests: new Map<string, Map<string, Record<string, string>>>(), baselines: new Map<string, string>(), slots: new Map<string, number>(), refuseRenew: false, motd: false, left: new Map<string, string>(), mode: false, cleans: [] as Array<{ pid: string; action: string; player?: string }>, cleanLost: false, stays: new Map<string, string>() };
+  const ten = { leased: new Map<string, number>(), interests: new Map<string, Map<string, Record<string, string>>>(), baselines: new Map<string, string>(), slots: new Map<string, number>(), refuseRenew: false, motd: false, left: new Map<string, string>(), modes: new Set<string>(), cleans: [] as Array<{ pid: string; action: string; player?: string }>, cleanLost: false, stays: new Map<string, string>() };
   const leasedAt = (target: string | undefined) => (ten.leased.get(target === "any" || target === undefined ? (world.zones.tatooine ?? "13") : target) ?? 0) > world.clock;
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -294,7 +294,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const pid = line[1] === "any" ? (world.zones.tatooine ?? "13") : (line[1] ?? "");
           const left = more.bridge10 === true ? Math.max(0, (ten.leased.get(pid) ?? 0) - world.clock) : 900;
           const evalOn = more.eval ?? (["bridge10", "bridge9", "bridge8", "detaching", "placeSight", "placeVerb"].some((k) => more[k] === true) ? 0 : 1);
-          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine scripted=refuse builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}${more.finalTen === false ? "" : ` payout=loot:none,xp:stock handbackClean=1 handbackMode=${ten.mode ? 1 : 0}`}\n` };
+          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine scripted=refuse builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}${more.finalTen === false ? "" : ` payout=loot:none,xp:stock handbackClean=1 handbackMode=${ten.modes.size ? 1 : 0}`}\n` };
         }
         if (m[1] === "weather") {
           // as the game answers it (issue #213): kept in the planet object's script variable, so a new process of the planet starts clear
@@ -338,6 +338,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
               const ttl = Number(params.ttl ?? 900);
               if (!Number.isInteger(ttl) || ttl < 60 || ttl > 3600) return { code: 0, stdout: `ERROR ${params.id} ttl: 60 to 3600 seconds\n` };
               if (ten.refuseRenew) return { code: 0, stdout: `ERROR ${params.id} the lease cannot be renewed now\n` };
+              // a game server in handback mode refuses a renewal (#566)
+              if (ten.modes.has(pid)) return { code: 0, stdout: `ERROR ${params.id} handback: this game server is in handback mode (handback action=resume first)\n` };
               ten.leased.set(pid, world.clock + ttl);
             } else if (params.action === "off") ten.leased.delete(pid);
             else if (params.action !== "get") return { code: 0, stdout: `ERROR ${params.id} action: renew, off or get\n` };
@@ -412,12 +414,15 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
             const cap = (p: string) => p[0]?.toUpperCase() + p.slice(1);
             if (!params.player) {
               if (action === "resume") {
-                ten.mode = false;
+                // only the mode ends: no lease is taken again here (#566)
+                ten.modes.delete(pid);
                 ten.cleans.push({ pid, action });
                 return { code: 0, stdout: `OK ${params.id} mode=0 scene=${planetOf(pid)}\n` };
               }
               if (action === "clean") {
-                ten.mode = true;
+                // handback mode ends the lease on this game server, as lease action=off does (#566)
+                ten.modes.add(pid);
+                ten.leased.delete(pid);
                 ten.cleans.push({ pid, action });
                 const here = online.filter((p) => (world.where.get(p) ?? "tatooine") === planetOf(pid));
                 for (const p of here) {
@@ -425,10 +430,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
                   const detail = `handback ${cap(p)} cleaned: items=1 looked=37 checked=37 kept=none left=${left ?? "none"} observer=${left ? "stays" : "detached"}`;
                   file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "handback", id: params.id, player: cap(p), oid: "8100", how: "planet", ok: !left, detail })}\n`)]);
                 }
-                return { code: 0, stdout: `OK ${params.id} mode=1 queued=${here.length} scene=${planetOf(pid)}\n` };
+                return { code: 0, stdout: `OK ${params.id} mode=1 lease=0 queued=${here.length} scene=${planetOf(pid)}\n` };
               }
               if (action !== "" && action !== "read") return { code: 0, stdout: `ERROR ${params.id} action: read, clean or resume\n` };
-              return { code: 0, stdout: `OK ${params.id} motd=${ten.motd ? 1 : 0} mode=${ten.mode ? 1 : 0} scene=${planetOf(pid)}\n` };
+              return { code: 0, stdout: `OK ${params.id} motd=${ten.motd ? 1 : 0} mode=${ten.modes.has(pid) ? 1 : 0} scene=${planetOf(pid)}\n` };
             }
             if (!online.includes(params.player)) return { code: 0, stdout: `ERROR ${params.id} player offline\n` };
             const name = cap(params.player);
@@ -722,8 +727,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const madeIds = grantsObjects ? Array.from({ length: Math.min(asked, world.grantMakes ?? 0) }, () => String(++world.next)) : undefined;
         if (madeIds) world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...madeIds.map((id): [string, string] => [id, params.name ?? ""])]);
         const performTask = m[1] === "chronicle" && params.action === "task" && params.what !== undefined;
-        const placed = m[1] === "spawn" ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
-        const said = performTask ? `task 1 added: perform ${params.relic}` : m[1] === "spawn" ? `spawned ${params.mobile} x${placed?.length}${params.level ? ` level ${params.level}` : ""};${paidTail(params, placed ?? [])}` : m[1] === "scene" ? `scene ${params.scene}: ${params.mobile} x${(objects ?? []).length};${paidTail(params, objects ?? [])}` : madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
+        // world.spawnMakes: the game makes at most that many of a spawn, and says "x<made> of <asked>" (gm_bridge_player.java doSpawn)
+        const placed = m[1] === "spawn" ? Array.from({ length: Math.min(Number(params.count ?? 1), world.spawnMakes ?? Infinity) }, () => String(++world.next)) : undefined;
+        const short = placed && placed.length < Number(params.count ?? 1) ? ` of ${params.count} (unknown mobile or create failed)` : "";
+        const said = performTask ? `task 1 added: perform ${params.relic}` : m[1] === "spawn" ? `spawned ${params.mobile} x${placed?.length}${short}${params.level ? ` level ${params.level}` : ""};${paidTail(params, placed ?? [])}` : m[1] === "scene" ? `scene ${params.scene}: ${params.mobile} x${(objects ?? []).length};${paidTail(params, objects ?? [])}` : madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
         const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? placed ?? objects })}\n`;
         // world.grantLost: the game did the grant, and its result is not in the events file until the test puts it there
         if (m[1] === "grant" && world.grantLost) world.lostResults.push(resultLine);
@@ -1264,6 +1271,59 @@ describe("arc", () => {
     ].sort());
     // nothing of it runs or is on the roadmap until a person approves and arms it
     for (const id of [winter, reprisal, port]) expect(await store.getArcSchedule(id)).toBeUndefined();
+  });
+
+  it("an arc's creatures that drop their own loot obey the ruleset in force: refused on the roadmap and at its start naming the row, and not put back once the ruleset refuses them (#566)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-loot-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true, { ruleset: "personal" });
+    const store = await sharedStore({ file }, {});
+    const at = "2026-12-19T12:00:00.000Z";
+    const row = { kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: " Stock " };
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raiders' Hoard", summary: "S", text: "x", data: { phases: [{ title: "The hoard", text: "x", world: [row] }] } }))?.[1] ?? "";
+    expect(id).not.toBe("");
+    await store.setContentState(id, "approved", "operator", at);
+    // under Official the arc is refused on the roadmap and at its start, with the row named
+    await store.setSetting("ruleset", "official", "operator", at);
+    const named = 'places creatures that drop their own loot, and Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: phase 1 "The hoard", world change 1: thug on naboo at -4800 4100';
+    await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).rejects.toThrow(named);
+    await expect(asPerson("operator", () => server.gm.arc({ action: "schedule", arc: id }))).rejects.toThrow(named);
+    expect(await store.getArcSchedule(id)).toBeUndefined();
+    // under Personal it starts, and its change is placed with the creatures' own loot
+    await store.setSetting("ruleset", "personal", "operator", at);
+    expect(await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).toContain("started: phase 1 of 1");
+    await server.gm.syncWorld();
+    const [change] = (await store.worldChanges()).filter((c) => c.arc === id);
+    expect(change?.state).toBe("applied");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ loot: "stock" });
+    const placedBefore = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
+    // the ruleset turns to Official and naboo is started again: the change is not put back, and it says why
+    await store.setSetting("ruleset", "official", "operator", at);
+    world.zones.naboo = "21";
+    const lines = (await server.gm.syncWorld()).join("\n");
+    expect(lines).toContain("not placed: Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift. Take the loot off (loot=none), or a person changes the ruleset on the Rules page");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place")).toHaveLength(placedBefore);
+    const after = await store.getWorldChange(change?.id ?? "");
+    expect(after).toMatchObject({ state: "failed" });
+    expect((await store.arcLog(id, 20)).map((l) => l.text).join("\n")).toContain("NOT placed: thug on naboo at -4800 4100");
+  });
+
+  it("a world change by hand whose creatures drop their own loot is put back only with a person behind it, under the ruleset in force (#566)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-hand-loot-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: "stock" }));
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(JSON.parse((await store.getWorldChange(id))?.spec ?? "{}")).toMatchObject({ loot: "stock", lootBy: "operator" });
+    // a change kept from before, with nobody named behind its loot: not put back while the caps are held
+    await store.addWorldChange({ id: "w-noperson", key: "w-noperson", kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4700, z: 4000, loot: "stock" }) }, "2026-12-19T12:00:00.000Z");
+    world.zones.naboo = "21";
+    const lines = (await server.gm.syncWorld()).join("\n");
+    expect(lines).toContain("could not place w-noperson");
+    // the operator's change, with a person behind its loot, is put back on naboo's new process
+    expect(calls.some((c) => c.target === "21" && c.method === "world" && c.params.action === "place" && c.params.change === id)).toBe(true);
+    expect((await store.getWorldChange(id))?.state).toBe("applied");
+    expect((await store.getWorldChange("w-noperson"))?.result).toContain("not placed: while the ruleset holds caps, creatures that drop their own loot wait for a person, and nobody stood behind this change when it was made");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place" && c.params.change === "w-noperson")).toEqual([]);
   });
 
   it("an approved arc starts with the owner's yes, counts, advances on an outcome and ends; every agent reads its phase", async () => {
@@ -4129,6 +4189,70 @@ describe("approvals: a risky action waits for a person", () => {
       expect(world.text).toMatch(/^waiting for approval \d+/);
       // a world change waits for a person anyway; its reason names the loot
       expect((await s.store.approvals({})).find((a) => a.tool === "world")?.reason).toContain("thug on tatooine at 3470 -4850 (can be fought, back 300 s after a defeat, standing, drops its own loot)");
+    });
+
+    it.each(["stock", " stock ", "STOCK", "\tStock\n"])("loot %j is read once, before the ruleset: refused as a gift on spawn, scene, world npc and lair under a ruleset that gives only what was earned (#566)", async (loot) => {
+      const s = await service(undefined, { ruleset: "official", lairVerb: true });
+      // a player's turn: spawn and scene with their own loot are a gift, refused, not kept for approval
+      expect((await asTurn(s, "gamemaster", "kira", "spawn", { player: "kira", mobile: "thug", loot })).text).toContain("gives nothing because it was asked");
+      expect((await asTurn(s, "gamemaster", "kira", "scene", { player: "kira", scene: "duel", mobile: "thug", hold: false, loot })).text).toContain("gives nothing because it was asked");
+      // a person's world change: refused under the ruleset, before anything is kept, whatever the spelling
+      const refusal = "Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: nothing was placed";
+      const npc = await s.operator("world", { action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot });
+      expect(npc.text).toContain(refusal);
+      const lair = await s.operator("world", { action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000, loot });
+      expect(lair.text).toContain(refusal);
+      expect([...s.sent("spawn"), ...s.sent("scene"), ...s.sent("world"), ...s.sent("lair")]).toEqual([]);
+      expect(await s.store.worldChanges()).toEqual([]);
+      // refused, never kept for a person: nothing waits
+      expect((await s.store.approvals({})).filter((a) => a.state === "waiting")).toEqual([]);
+    });
+
+    it("while caps are held, creatures that drop their own loot wait for a person for every role, the developer's and QA's policy none included (#566)", async () => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE, testList: "free" }, testCharacters: ["Testa"], approvalPolicy: { developer: "none", qa: "none" } });
+      // the developer, whom nothing else waits for: a spawn without their own loot runs
+      expect((await s.agent("spawn", { player: "testa", mobile: "thug" })).text).not.toMatch(/waiting for approval/);
+      const ids: number[] = [];
+      for (const loot of ["stock", " Stock "]) {
+        const dev = await s.agent("spawn", { player: "testa", mobile: "thug", loot });
+        expect(dev.text).toMatch(/^waiting for approval \d+/);
+        const qa = await s.agent("spawn", { player: "testa", mobile: "thug", loot }, "qa");
+        expect(qa.text).toMatch(/^waiting for approval \d+/);
+        ids.push(s.id(dev.text), s.id(qa.text));
+      }
+      // " Stock " is the same call as "stock": it joins the one already waiting, for each role
+      expect(ids.slice(2)).toEqual(ids.slice(0, 2));
+      expect(s.sent("spawn")).toHaveLength(1);
+      // the stored call keeps the value as it was read, and the reason names the loot: a person approves what runs
+      const waiting = (await s.store.approvals({})).filter((a) => a.tool === "spawn");
+      expect(waiting.map((a) => `${a.role} ${JSON.parse(a.args).loot}`).sort()).toEqual(["developer stock", "qa stock"]);
+      expect(waiting.every((a) => a.reason.includes("drop their own loot"))).toBe(true);
+      // a world change by the developer waits too; approved, the change keeps who stood behind it
+      const world = await s.agent("world", { action: "place", kind: "npc", mobile: "thug", planet: "naboo", x: -4800, z: 4100, attackable: true, loot: "STOCK" });
+      expect(world.text).toMatch(/^waiting for approval \d+/);
+      expect(await s.approvals.approve(s.id(world.text), "operator")).toMatchObject({ state: "done" });
+      const [change] = await s.store.worldChanges();
+      expect(change?.state).toBe("applied");
+      expect(JSON.parse(change?.spec ?? "{}")).toMatchObject({ loot: "stock", lootBy: "operator" });
+    });
+
+    it("a spawn's radius is the game's own range, and a partial spawn records the experience bound of the creatures the game placed (#566)", async () => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE } });
+      await expect(s.server.gm.spawn({ player: "kira", mobile: "thug", radius: 150 })).rejects.toThrow("radius (m) must be a whole number from 1 to 100");
+      expect((await s.agent("spawn", { player: "kira", mobile: "thug", radius: 100 })).isError).toBe(false);
+      // asked for four, the game placed one: one creature's bound is recorded, not four
+      s.world.spawnMakes = 1;
+      const one = await s.agent("spawn", { player: "kira", mobile: "thug", count: 4, level: 20 });
+      expect(one.isError, one.text).toBe(false);
+      const id = s.sent("spawn").at(-1)?.params.id;
+      const xp = (await s.store.gifts({ player: "kira" })).filter((g) => g.ref === `spawn:${id}`);
+      expect(xp).toHaveLength(1);
+      s.world.spawnMakes = undefined;
+      const four = await s.agent("spawn", { player: "kira", mobile: "thug", count: 4, level: 20 });
+      expect(four.isError, four.text).toBe(false);
+      const all = (await s.store.gifts({ player: "kira" })).filter((g) => g.ref === `spawn:${s.sent("spawn").at(-1)?.params.id}`);
+      expect(xp[0]?.amount).toBe(Math.ceil((all[0]?.amount ?? 0) / 4));
+      expect(xp[0]?.name).toContain("for 1 x thug");
     });
 
     it.each(["official", "personal", "testing", "custom"])("writes a perform Chronicle as earned story work under %s", async (ruleset) => {
@@ -10621,28 +10745,50 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
     expect(lost.text).toMatch(/did not end within 60 s\. It goes on in the game and is not sent again/);
     ten.cleanLost = false;
     expect(sentHandback().filter((l) => l === "any clean kira")).toHaveLength(2);
-    // handback mode: sent to each game server, each answers for itself
+    // handback mode: the game master is switched off in the game first (the lease given up on every game server, the
+    // setting written), then sent to each game server, each answering for itself that its lease ended (#566)
+    await server.lease.round();
+    expect(ten.leased.size).toBe(2);
     const before = sentHandback().length;
+    const leaseAt = calls.length;
     const on = await server.gm.handbackAct({ action: "clean" });
     expect(sentHandback().slice(before)).toEqual(["10 clean", "13 clean"]);
+    const after = calls.slice(leaseAt).map((c) => `${c.target} ${c.method} ${c.params.action ?? ""}`).filter((l) => / (lease|handback) /.test(l));
+    expect(after).toEqual(["10 lease off", "13 lease off", "10 handback clean", "13 handback clean"]);
+    expect((await server.gm.leaseView())?.on).toBe(false);
     expect(on.ok).toBe(true);
     expect(on.modes).toEqual([{ pid: "10", scene: "naboo", mode: true, queued: 0 }, { pid: "13", scene: "tatooine", mode: true, queued: 2 }]);
-    expect(on.text.split("\n").slice(1)).toEqual([
-      "naboo: in handback mode; the clean of 0 character(s) there queued, and every login after is cleaned",
-      "tatooine: in handback mode; the clean of 2 character(s) there queued, and every login after is cleaned",
+    expect(on.text.split("\n").slice(-2)).toEqual([
+      "naboo: in handback mode, which ended the lease there (lease=0); the clean of 0 character(s) there queued, and every login or arrival after is cleaned",
+      "tatooine: in handback mode, which ended the lease there (lease=0); the clean of 2 character(s) there queued, and every login or arrival after is cleaned",
     ]);
+    // switched on again while handback mode lasts: no renewal is sent to a game server in handback mode
+    await server.gm.setLease(true, undefined, "operator");
+    await server.lease.round(undefined, true);
+    expect(calls.slice(leaseAt).filter((c) => c.method === "lease" && c.params.action === "renew")).toEqual([]);
+    expect((await server.gm.leaseView())?.processes.map((p) => `${p.pid} ${p.state}`)).toEqual(["10 handback", "13 handback"]);
+    await server.gm.setLease(false, "handback goes on", "operator");
     // each job ends in a handback event, read by the intake: what the Setup page lists, and what a read of them says
     await server.waitForResult("nothing", 0);
     expect(server.gm.handbackCleans().map((c) => `${c.player} ${c.how} ${c.clean.how === "cleaned" && c.clean.ok}`).sort()).toEqual(["kira planet true", "testa planet false"]);
     expect(await server.gm.bridgeView()).toMatchObject({ handbackMode: true });
-    expect(await server.gm.handback({})).toContain("tatooine is in handback mode: the game master's work stops there");
+    expect(await server.gm.handback({})).toContain("tatooine is in handback mode: it holds no lease, the game master's work stops there");
     // a login clears what was said of a character: the next read asks the game again
     await server.gm.gameEvents([{ ts: "t", type: "login", player: "Kira", raw: "{}" }]);
     expect(server.gm.handbackCleans().map((c) => c.player)).toEqual(["testa"]);
-    // resume ends it on every game server
+    // the jobs counted against what each game server queued, on the Setup page's read
+    expect(server.gm.handbackSweeps().find((w) => w.pid === "13")).toMatchObject({ queued: 2, cleaned: 1, notClean: 1, missing: 0 });
+    // resume ends it on every game server, and only that: nothing is leased again (the game master is still off)
+    const resumeAt = calls.length;
     const off = await server.gm.handbackAct({ action: "resume" });
     expect(off).toMatchObject({ ok: true, modes: [{ pid: "10", mode: false }, { pid: "13", mode: false }] });
     expect(sentHandback().slice(-2)).toEqual(["10 resume", "13 resume"]);
+    await server.lease.round();
+    expect(calls.slice(resumeAt).filter((c) => c.method === "lease" && c.params.action === "renew")).toEqual([]);
+    expect(ten.leased.size).toBe(0);
+    // the lease comes back when a person switches the game master on
+    await server.gm.setLease(true, undefined, "operator");
+    expect(ten.leased.size).toBe(2);
     expect(online).toContain("kira");
   });
 

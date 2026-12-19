@@ -15,6 +15,11 @@ export type ToolDefinition = {
   description: string;
   /** JSON Schema for the arguments. */
   parameters: Record<string, unknown>;
+  /**
+   * Normalises and validates the arguments once, before any limit, approval or the tool itself reads them (#566): what it
+   * returns is what every check sees, what a parked call keeps and what the tool runs with. Throws a sentence to refuse.
+   */
+  prepare?(params: Record<string, unknown>): Record<string, unknown>;
   /** Returns the text the agent reads. A refusal is text starting with `error: `, not a throw. */
   execute(id: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult> | ToolResult;
 };

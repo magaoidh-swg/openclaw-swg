@@ -270,6 +270,21 @@ export const TESTING: Switches = { forSelf: "everyone", forOthers: "team", forWo
 export const capsHeld = (now: Pick<RulesetNow, "switches"> | undefined): boolean => now?.switches.caps !== "off";
 
 /**
+ * What the ruleset says of creatures that drop their own loot (`loot=stock`, GM bridge 10, #566), asked when a call places
+ * them, when an arc that names them is approved, put on the roadmap or started, and again at every placement and
+ * put-back: `refused` where an agent gives only what was earned (they are a gift, never earned; unknown switches read
+ * as Official), `person` while the caps are held (what they pay has no bound: only with a person behind them, every role
+ * included), `free` otherwise.
+ */
+export function stockLootRule(switches: Pick<Switches, "agentGives" | "caps"> | undefined): "refused" | "person" | "free" {
+  if (!switches || switches.agentGives !== "anything") return "refused";
+  return switches.caps === "off" ? "free" : "person";
+}
+
+/** The sentence of `stockLootRule`'s `refused`, naming the ruleset in force. */
+export const stockLootRefusal = (label: string): string => `${label} gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift`;
+
+/**
  * Does the game's character builder fit these switches (#511)? It hands any player items and skills for themselves, so
  * it fits a server where every player may ask for themselves and gifts are given when asked: Personal and Testing, and a
  * Custom that sets both. Home warns about a builder that is on only where it does not fit.

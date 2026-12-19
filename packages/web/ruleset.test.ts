@@ -186,6 +186,25 @@ describe("the arc form and the reward caps (#426)", () => {
   });
 });
 
+describe("an arc's creatures that drop their own loot (#566)", () => {
+  it.each([
+    ["official", 400],
+    ["personal", 200],
+    ["testing", 200],
+  ] as const)("under %s an arc whose world change places them is approved exactly when the ruleset gives them", async (ruleset, status) => {
+    const { base, cookie } = await start({ password: PASSWORD, settings: { ruleset } });
+    const headers = { cookie, "content-type": "application/json" };
+    const world = [{ kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: "STOCK" }];
+    const made = await json(await fetch(`${base}/api/content`, { method: "POST", headers, body: JSON.stringify({ kind: "arc", title: "The Hoard", summary: "S", text: "X", data: { phases: [{ title: "Raid", text: "Raid.", world }] } }) }));
+    const approved = await fetch(`${base}/api/content/${made.id}/state`, { method: "POST", headers, body: JSON.stringify({ state: "approved" }) });
+    expect(approved.status).toBe(status);
+    if (status === 400)
+      expect((await json(approved)).error).toBe(
+        'It was not approved: it places creatures that drop their own loot, and Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift. 1. phase 1 "Raid", world change 1: thug on naboo at -4800 4100 (can be fought, back 300 s after a defeat, standing, drops its own loot) Set loot to none on these rows, or change the ruleset on the Rules page.',
+      );
+  });
+});
+
 describe("the Rules page's rules", () => {
   const rows = (ruleset: string, switches: Record<string, string> = {}) => ({ ruleset: { value: ruleset, by: "upgrade", updated: "t" }, ...Object.fromEntries(Object.entries(switches).map(([id, value]) => [`ruleset.${id}`, { value, by: "upgrade", updated: "t" }])) });
   // what the service answers, read as the page reads it

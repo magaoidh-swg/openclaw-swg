@@ -34,13 +34,39 @@ export const XP_REFUSAL = "xp: stock (the default) or none";
 
 const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
 
+/** A `loot` or `xp` value as the service reads it everywhere (#566): trimmed and lower-cased; "" for one not given or not text. */
+export const payoutValue = (v: unknown): string => (given(v) ? (typeof v === "string" ? v.trim().toLowerCase() : "?") : "");
+
 /** A call's `loot` and `xp`, each left out for its default; anything else is refused in the bridge's words. */
 export function payoutArgs(p: { loot?: unknown; xp?: unknown }): Payout {
-  const loot = given(p.loot) ? (typeof p.loot === "string" ? p.loot.trim() : "") : "none";
+  const loot = payoutValue(p.loot) || "none";
   if (!(LOOT_VALUES as readonly string[]).includes(loot)) throw new Refusal(LOOT_REFUSAL);
-  const xp = given(p.xp) ? (typeof p.xp === "string" ? p.xp.trim() : "") : "stock";
+  const xp = payoutValue(p.xp) || "stock";
   if (!(XP_VALUES as readonly string[]).includes(xp)) throw new Refusal(XP_REFUSAL);
   return { loot: loot as Loot, xp: xp as Xp };
+}
+
+/**
+ * The `prepare` of every tool that places creatures (`spawn`, `scene`, `world`; tools.ts): `loot` and `xp` normalised
+ * (payoutValue) and checked ONCE, before the ruleset, the approvals or the tool read them, so that ` STOCK ` is the gift
+ * `stock` everywhere and a value the bridge does not take is refused in its words before anything else. A value not given
+ * is left out (its default).
+ */
+export function preparePayout(p: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...p };
+  for (const [key, values, refusal] of [
+    ["loot", LOOT_VALUES, LOOT_REFUSAL],
+    ["xp", XP_VALUES, XP_REFUSAL],
+  ] as const) {
+    const v = payoutValue(p[key]);
+    if (!v) {
+      delete out[key];
+      continue;
+    }
+    if (!(values as readonly string[]).includes(v)) throw new Refusal(refusal);
+    out[key] = v;
+  }
+  return out;
 }
 
 /** The parameters sent to the bridge: both, always, so the game's log and the journal say what was asked. */
@@ -193,6 +219,16 @@ export function creatureGifts(count: number, p: Payout, xpPerKill: number, mobil
   return out;
 }
 
+/**
+ * The experience bound held for `asked` creatures, recorded for the `placed` the game says it made (#566): a partial spawn
+ * records what its creatures can pay, not what the call asked for.
+ */
+export function xpForPlaced(xp: readonly GiftItem[], asked: number, placed: number, mobile: string): GiftItem[] {
+  if (placed >= asked || asked <= 0) return [...xp];
+  if (placed <= 0) return [];
+  return xp.map((g) => ({ ...g, name: `combat experience for ${placed} x ${mobile} (the game's own)`, amount: Math.ceil((g.amount / asked) * placed) }));
+}
+
 /** What the game said it attached, as gifts to record: each creature's items and the top of its cash. */
 export function stockGifts(stock: readonly StockLoot[], mobile: string): GiftItem[] {
   const items = stock.reduce((n, s) => n + s.items, 0);
@@ -217,4 +253,14 @@ export function paidNote(asked: Payout, paid: PaidTail | undefined): string {
   const off = paidMismatch(asked, paid);
   if (off) return off;
   return paid?.stock ? stockWords(paid.stock) : "";
+}
+
+/**
+ * How many creatures a spawn or scene result's head says the game placed: `spawned bantha x1 of 2: …` and
+ * `scene raid: bantha x1 of 2: …` are 1. Undefined when it does not say.
+ */
+export function placedCount(head: string, mobile: string): number | undefined {
+  const at = head.indexOf(`${mobile} x`);
+  const m = at < 0 ? null : /^x(\d+)\b/.exec(head.slice(at + mobile.length + 1));
+  return m ? Number(m[1]) : undefined;
 }

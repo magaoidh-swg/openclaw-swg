@@ -577,7 +577,7 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `mobile` | string | yes | Creature name from creatures.tab (catalog kind=creature). |
 | `count` | integer |  | Default 1. |
-| `radius` | integer |  | Metres. Default 15. |
+| `radius` | integer |  | Metres, up to 100 (the game's own range). Default 15. |
 | `level` | integer |  |  |
 | `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
 | `xp` | `stock` / `none` |  | The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience. |

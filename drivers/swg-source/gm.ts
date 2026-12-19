@@ -7,7 +7,7 @@
 // (server.ts) carries the calls.
 
 import { rulesetNow } from "../../packages/core/ruleset-now.js";
-import { capsHeld } from "../../packages/core/ruleset.js";
+import { capsHeld, stockLootRefusal, stockLootRule } from "../../packages/core/ruleset.js";
 import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import { testCharactersNow } from "../../packages/core/modes.js";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -88,6 +88,7 @@ import {
   OBJECT_ID,
   SKILL_PREFIX,
   SPAWN_MAX,
+  SPAWN_RADIUS_MAX,
   splitTell,
   forGameChat,
   whereLines,
@@ -117,7 +118,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
+import { asCaller, asService, callerNow, isService, NeedsApproval, needsApproval, needsAPerson, needsPerson, ownRequest, type Approvals, type Caller } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME, ruleNamed, type CallFacts } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, creditValue, dayStart, fmt, left, LEVEL_MAX, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
@@ -144,7 +145,7 @@ import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapP
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
 import { everyQuest, pickOptions, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
-import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type GameFacts } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, checkPhases, stockLootRows, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type GameFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, roadmapWindow, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
@@ -213,7 +214,7 @@ import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
 import { createOffers } from "./offers.js";
-import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockWords, type Payout } from "./payout.js";
+import { combatXpBound, creatureGifts, paidMismatch, paidNote, parseLairPlaced, parseWorldNpc, payoutArgs, payoutWords, placedCount, splitPaid, STOCK_LOOT_UNKNOWN, stockGifts, stockWords, xpForPlaced, type Payout } from "./payout.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
@@ -324,6 +325,8 @@ export interface GmDeps {
     switchOff: (signal?: AbortSignal, deadline?: number) => Promise<OffReport>;
     /** The latch lifted, and every process leased at once. */
     switchOn: (signal?: AbortSignal) => Promise<string[]>;
+    /** A game server process in handback mode, or no longer (#566): no renewal is sent to one that is. */
+    setHandback?: (pid: string, on: boolean) => void;
   };
   /** Look the `result` event with this id up in the whole events file (late results). */
   findResult: (id: string, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
@@ -628,6 +631,53 @@ export function createGm(given: GmDeps) {
   const developerPlacement = (c: WorldChange): boolean =>
     c.arc === undefined && c.key === c.id && (JSON.parse(c.spec) as { developer?: boolean }).developer === true;
 
+  /** The ruleset's word on creatures that drop their own loot, now, and its label (#566). */
+  async function stockLootNow(): Promise<{ rule: ReturnType<typeof stockLootRule>; label: string }> {
+    const rules = await rulesetNow(s);
+    return { rule: stockLootRule(rules.switches), label: RULESET_WORDS[rules.ruleset].label };
+  }
+
+  /**
+   * A call that places creatures dropping their own loot into the world (#566): refused where the ruleset gives only what
+   * was earned; while it holds caps, held for a person whatever the role's policy (needsAPerson). Returns who stood behind
+   * it, kept with the change ("service" for the service's own run), or undefined with the caps off.
+   */
+  async function stockLootPerson(what: string): Promise<string | undefined> {
+    const { rule, label } = await stockLootNow();
+    if (rule === "refused") throw new Refusal(`${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`);
+    if (rule === "free") return undefined;
+    needsAPerson(`creatures that drop their own loot come back after every kill, so what they pay has no bound: ${what}`);
+    return isService() ? "service" : (callerNow()?.person ?? "service");
+  }
+
+  /**
+   * An arc whose world changes place creatures that drop their own loot, under a ruleset that refuses them (#566): the
+   * sentence naming each row, or undefined. Asked when it is put on the roadmap and when it is started (its approval asks
+   * the same on the web, packages/web/api.ts), and its placements are checked again each time (stockLootBlock).
+   */
+  async function arcStockLootRefusal(title: string, phases: readonly ArcPhase[]): Promise<string | undefined> {
+    const rows = stockLootRows(phases);
+    if (!rows.length) return undefined;
+    const { rule, label } = await stockLootNow();
+    if (rule !== "refused") return undefined;
+    return `the arc "${title}" places creatures that drop their own loot, and ${stockLootRefusal(label)}: ${rows.join("; ")}. Set loot=none on these rows, or a person changes the ruleset on the Rules page`;
+  }
+
+  /**
+   * Every placement and put-back of a change whose creatures drop their own loot, under the rules in force THEN (#566): a
+   * now-refused change is not placed (as a template that now carries scripts is not), and says why. While the caps are
+   * held, a change by hand is placed only if a person stood behind it when it was made (`lootBy`); an arc's change was
+   * approved by a person with its arc, and is checked again when the arc is approved, put on the roadmap and started.
+   */
+  async function stockLootBlock(c: WorldChange, spec: WorldSpec): Promise<void> {
+    if (spec.loot !== "stock") return;
+    const { rule, label } = await stockLootNow();
+    if (rule === "refused") throw new Refusal(`not placed: ${stockLootRefusal(label)}. Take the loot off (loot=none), or a person changes the ruleset on the Rules page`);
+    if (rule === "person" && c.arc === undefined && !(JSON.parse(c.spec) as { lootBy?: string }).lootBy) {
+      throw new Refusal("not placed: while the ruleset holds caps, creatures that drop their own loot wait for a person, and nobody stood behind this change when it was made. Remove it and place it again (it waits for a person), or with loot=none");
+    }
+  }
+
   async function needObjectFit(template: string, use: FitUse, signal?: AbortSignal): Promise<void> {
     const why = await fit.objectRefusal(template, use, signal);
     if (why) throw new Refusal(why);
@@ -816,6 +866,8 @@ export function createGm(given: GmDeps) {
     try {
       if (spec.kind === "weather") return await weatherIn(store, c, spec, boot, signal);
       if (spec.kind === "lair") return await lairIn(store, c, spec, boot, signal);
+      // the stock-loot rule under the rules in force now, at every placement and put-back (#566)
+      if (spec.kind === "npc") await stockLootBlock(c, spec);
       let reply: BridgeReply;
       if (spec.kind === "gcw") {
         reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side, points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
@@ -976,6 +1028,8 @@ export function createGm(given: GmDeps) {
     const planet = spec.planet ?? "";
     const now = d.iso();
     await verbs.need("lair", signal);
+    // the stock-loot rule under the rules in force now, at every placement and put-back (#566)
+    await stockLootBlock(c, spec);
     await names.need(worldRefs({ lair: spec.lair }), signal);
     let at = await placeFor(planet, spec.x ?? 0, spec.z ?? 0, signal);
     if (at.action === "refused") throw new Refusal(`not placed: ${at.text}`);
@@ -1777,12 +1831,13 @@ export function createGm(given: GmDeps) {
     if (pay.xp === "none" && pay.loot === "none") return [];
     // with the ruleset's caps off (or a story's own scene) nothing is held, and nothing is asked of the game for it
     if (isService() || !(await capsNow())) return [];
+    // stock loot first: it is the reason a person is asked, whatever the budgets say, and for EVERY role (the developer's
+    // and QA's policy none included): what it pays has no bound (#566)
+    if (pay.loot === "stock") needsAPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
     const playerLevel = await levelOf(player, signal);
     // "player": placed at the character's own level; unknown (or a toughness above it): the table's top row
     const creature = level === "player" ? playerLevel : level;
     const xpPerKill = pay.xp === "stock" ? combatXpBound(creature, playerLevel, await nativeXpRates(player, signal)) : 0;
-    // stock loot first: it is the reason a person is asked, whatever the budgets say
-    if (pay.loot === "stock") needsPerson(`${count} x ${mobile} for ${player} drop their own loot: ${STOCK_LOOT_UNKNOWN}`);
     const gifts = creatureGifts(count, pay, xpPerKill, mobile);
     await holdToBudget(player, [{ what: `what ${count} x ${mobile} pay ${player} when killed (${payoutWords(pay)})`, gifts, budgetOnly: true }], undefined, signal);
     return gifts.filter((g) => g.kind === "xp");
@@ -1793,9 +1848,11 @@ export function createGm(given: GmDeps) {
    * into the record as given, since the game reports no kill. A note for the answer: a payout the game did not answer as
    * asked, or what stock loot it attached.
    */
-  async function recordCreaturePay(player: string, mobile: string, pay: Payout, xp: readonly GiftItem[], sent: { ok?: boolean; detail?: string; id?: string }, what: string, method: "spawn" | "scene"): Promise<string> {
+  async function recordCreaturePay(player: string, mobile: string, pay: Payout, held: readonly GiftItem[], asked: number, sent: { ok?: boolean; detail?: string; id?: string }, what: string, method: "spawn" | "scene"): Promise<string> {
     if (sent.ok !== true) return "";
-    const paid = splitPaid(sent.detail ?? "").paid;
+    const { head, paid } = splitPaid(sent.detail ?? "");
+    // a partial spawn records the bound of the creatures the game placed, not of those asked for (#566)
+    const xp = xpForPlaced(held, asked, placedCount(head, mobile) ?? asked, mobile);
     const loot = paid?.stock ? stockGifts(paid.stock, mobile) : [];
     for (const item of [...xp, ...loot]) await recordGift(player, item, "given", { source: "tool", text: `${what} (at most, if every one is killed)`, ...(sent.id ? { ref: `${method}:${sent.id}` } : {}) });
     const off = paidMismatch(pay, paid);
@@ -2395,6 +2452,9 @@ export function createGm(given: GmDeps) {
     // the game servers that run a planet: the database process answers no bridge call (as the lease, lease.ts)
     processes: d.zoneRows ? async (signal) => ((await d.zoneRows?.(signal)) ?? []).filter((r) => r.scene && r.scene !== "database").map((r) => ({ pid: String(r.pid), scene: r.scene })) : undefined,
     bridgeOn: d.bridgeOn,
+    // handback mode is the game master switched off first, as the Setup page's switch does (#566)
+    switchOff: (why, signal) => switchOffInGame(why, "the operator (handback mode)", signal),
+    setHandback: (pid, on) => d.lease?.setHandback?.(pid, on),
   });
 
   /** A chronicle's reward with a choice: its window, its answer, opened again, and its lapse (reward-choice.ts, #402). */
@@ -3328,14 +3388,14 @@ export function createGm(given: GmDeps) {
       }
       const mobile = p.mobile.trim();
       const count = wholeIn(p.count, "count", 1, SPAWN_MAX, 1);
-      const radius = wholeIn(p.radius, "radius (m)", 1, 200, 15);
+      const radius = wholeIn(p.radius, "radius (m)", 1, SPAWN_RADIUS_MAX, 15);
       const level = p.level === undefined || p.level === null ? undefined : wholeIn(p.level, "level", 1, 90);
       const pay = payoutArgs(p);
       guardProtected(player, `a spawn at ${player}`);
       const detail = `${count} x ${mobile} within ${radius} m of ${player}${level ? ` at level ${level}` : ""}${pay.loot !== "none" || pay.xp !== "stock" ? `, ${payoutWords(pay)}` : ""}`;
       const xp = await holdCreaturePay(player, count, mobile, level, pay, signal);
       const sent = await sentVerb("spawn", { player, mobile, count, radius, level, loot: pay.loot, xp: pay.xp }, { tool: "spawn", player, detail, undoable: true }, signal);
-      const note = await recordCreaturePay(player, mobile, pay, xp, sent, `${count} x ${mobile} spawned for ${player}`, "spawn");
+      const note = await recordCreaturePay(player, mobile, pay, xp, count, sent, `${count} x ${mobile} spawned for ${player}`, "spawn");
       return note ? `${sent.text}\n${note}` : sent.text;
     },
 
@@ -3817,6 +3877,8 @@ export function createGm(given: GmDeps) {
         if (refused) throw new Refusal(refused);
         const problems = await scheduleProblemsIn(store, arc, true);
         if (problems.length) throw new Refusal(scheduleRefusal(arc.title, problems));
+        const loot = await arcStockLootRefusal(arc.title, phasesOf(arc));
+        if (loot) throw new Refusal(loot);
         needsPerson(`putting the arc "${arc.title}" on the roadmap lets the service start it by itself, for the whole server, when its schedule allows`);
         await armArc(store, arc, by, nowIso);
         const problem = await startProblem(store, arc, await arcBudgetNow());
@@ -3880,6 +3942,8 @@ export function createGm(given: GmDeps) {
         // character all it promises. The same checks the schedule makes (packages/core/arc-clock.ts).
         const problem = await startProblem(store, arc, await arcBudgetNow());
         if (problem) throw new Refusal(problem);
+        const loot = await arcStockLootRefusal(arc.title, phases);
+        if (loot) throw new Refusal(loot);
         needsPerson(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
         const pays = await startArc(store, arc, { now: nowIso, by: "agent", budgetArc: await arcBudgetNow() });
         const row = await store.getArcSchedule(id);
@@ -4651,19 +4715,26 @@ export function createGm(given: GmDeps) {
           throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Server lore page`);
         }
       }
+      // creatures that drop their own loot under a ruleset that refuses them: refused here, before anything is kept or asked (#566)
+      if (spec.loot === "stock") {
+        const { rule, label } = await stockLootNow();
+        if (rule === "refused") throw new Refusal(`${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`);
+      }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
       // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.
       const phase = await phaseThatPlaces(store, spec);
       if (phase) needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)} (inside phase ${phase.n} "${phase.title}" of the running arc "${phase.arc}", which places ${spec.kind === "npc" ? "characters" : "objects"} on ${spec.planet})`);
       else needsPerson(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
-      // creatures that drop their own loot come back after every kill: what they pay has no bound (GM bridge 10, #566)
-      if (spec.loot === "stock" && (await capsNow())) needsPerson(`creatures that drop their own loot come back after every kill, so what they pay has no bound: ${worldText(spec)}`);
+      // creatures that drop their own loot come back after every kill: what they pay has no bound (GM bridge 10, #566).
+      // Refused where the ruleset gives only what was earned; while it holds caps, only with a person behind it, every role
+      // included; the person is kept with the change, so that a put-back after a restart knows one stood behind it.
+      const lootBy = spec.loot === "stock" ? await stockLootPerson(worldText(spec)) : undefined;
       const id = worldId(Math.random, spec.answers === true);
       // the developer's working object keeps its template's scripts, now and when it is placed again after a restart
       const developer = spec.kind === "object" && callerNow()?.role === DEVELOPER_NAME;
       // a template with scripts of its own is refused here, before anything is kept, unless this caller may keep them
       const keep = spec.kind === "object" && spec.template ? (await scriptsOf(spec.template, developer, signal)) === "keep" && developer : false;
-      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify({ ...spec, ...(developer ? { developer: true } : {}) }) }, d.iso());
+      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify({ ...spec, ...(developer ? { developer: true } : {}), ...(lootBy ? { lootBy } : {}) }) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
       if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}${keep ? ", with its template's scripts kept (the developer's mode): it works as its template says" : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
@@ -4843,7 +4914,7 @@ export function createGm(given: GmDeps) {
       const xp = await holdCreaturePay(player, count, mobile, level ?? (toughness && toughness !== "normal" ? undefined : "player"), pay, signal);
       const placedAt = d.iso();
       const sent = await sentVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold, loot: pay.loot, xp: pay.xp }, { tool: "scene", player, detail, undoable: true }, signal);
-      const note = await recordCreaturePay(player, mobile, pay, xp, sent, `scene ${scene}: ${count} x ${mobile} for ${player}`, "scene");
+      const note = await recordCreaturePay(player, mobile, pay, xp, count, sent, `scene ${scene}: ${count} x ${mobile} for ${player}`, "scene");
       const cast = note ? { ...sent, text: `${sent.text}\n${note}` } : sent;
       await logToStory(story, "scene", `cast ${detail}; ${cast.text.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
       // whom each actor was placed for, and the story it serves (#543): read when an actor is directed and when a turn its
@@ -5430,6 +5501,8 @@ export function createGm(given: GmDeps) {
     },
     /** The last clean of each character since this service started (#566), for the Setup page. */
     handbackCleans: () => tens.cleans(),
+    /** Each game server's handback mode: its jobs counted against what it queued, and what is unaccounted for (#566). */
+    handbackSweeps: () => tens.sweeps(),
 
     /** The lease of the bridge on each game server process (#539), and what the last switch-off gave back: the Setup page and the overview. */
     leaseView: async (): Promise<LeaseView | undefined> => {

@@ -14,12 +14,12 @@ import { OFFERS_SWITCH_KEY } from "../core/offers.js";
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
-import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
+import { RulesetProblem, stockLootRefusal, stockLootRule, SWITCHES, type RulesetChange, type RulesetPlan, type Switches } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
 import { AgentToolsProblem, type ToolsChange, type ToolsPlan } from "../core/agent-tools.js";
 import type { WebAgentTools } from "../core/agent-tools-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
+import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, stockLootRows, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
 import { archivable, bars, chainOf, conflicts, draftOverlaps, inYear } from "../core/roadmap.js";
 import { draftWarnings, roadmapArcs } from "../core/roadmap-read.js";
@@ -1007,6 +1007,17 @@ export function createWeb(o: WebOptions): WebHandler {
       if (held.kind === "arc" && body.state === "approved") {
         const problems = await scheduleProblemsIn(store, held, true);
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
+      }
+      // Creatures that drop their own loot (#566): an arc that places them is not approved under a ruleset that refuses them,
+      // and the rows are named. Its placements are checked again under the rules in force each time (the driver).
+      if (held.kind === "arc" && body.state === "approved") {
+        const rows = stockLootRows(phasesOf(held));
+        const v = rows.length ? await o.ruleset?.view() : undefined;
+        const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
+        if (rows.length && stockLootRule({ agentGives: of("agentGives") as Switches["agentGives"], caps: of("caps") as Switches["caps"] }) === "refused") {
+          const label = v?.rulesets.find((r) => r.id === v.ruleset)?.label ?? "This server's ruleset";
+          return json(res, 400, { error: `It was not approved: it places creatures that drop their own loot, and ${stockLootRefusal(label)}. ${rows.map((r, i) => `${i + 1}. ${r}`).join(" ")} Set loot to none on these rows, or change the ruleset on the Rules page.` });
+        }
       }
       // A theme's time names an event and arcs that exist (#486): one that named nothing real would never be in force.
       if (held.kind === "theme" && body.state === "approved" && o.verifyTheme) {

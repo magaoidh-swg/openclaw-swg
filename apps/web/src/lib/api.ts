@@ -452,7 +452,7 @@ export interface LeaseView {
   note?: string;
   /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
   unreadable?: string;
-  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
+  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "handback"; at: string; left?: number; why?: string }>;
   /** What the last switch-off gave back that the lease does not (the weather, the war score, the login message), and what it could not. */
   giveBack?: { at: string; done: string[]; notDone: string[] };
 }
@@ -467,12 +467,32 @@ export interface HandbackView {
   at?: string;
   /** Without a player: the last clean of each character since this service started. */
   cleans?: Array<{ player: string; at: string; how: string; clean: HandbackClean }>;
+  /** Without a player: each game server's handback mode, its jobs counted against what it queued (#566). */
+  sweeps?: HandbackSweep[];
+}
+
+/** One game server's handback mode: the clean jobs it queued, how many ended and how, and what is unaccounted for after the wait (#566). */
+export interface HandbackSweep {
+  id: string;
+  pid: string;
+  scene: string;
+  queued: number;
+  at: string;
+  waitS: number;
+  cleaned: number;
+  notClean: number;
+  stopped: number;
+  failed: number;
+  missing: number;
+  late: boolean;
+  logins: number;
+  lines: string[];
 }
 
 /** How a clean of one character ended (GM bridge 10, #566). */
 export type HandbackClean =
   | { how: "cleaned"; player: string; items: number; looked: number; checked: number; kept: string[]; left: Array<{ oid: string; scripts: string[]; objvars: string[] }>; more: number; observer: "detached" | "stays"; ok: boolean }
-  | { how: "stopped"; player: string; why: string };
+  | { how: "stopped" | "failed"; player: string; why: string };
 
 /** What an operator's handback act answered (POST /api/handback, #566). */
 export interface HandbackActed {

@@ -6,10 +6,10 @@ import { leaseWords } from "../../apps/web/src/lib/login.ts";
 import { checkPlan, noticeLine, type PlanNotice } from "../../packages/core/plan.ts";
 import { openStore } from "../../packages/core/store.ts";
 import { parseEventLine, type AgentEvent, type BridgeMethod, type BridgeReply, type JournalEntry } from "./bridge.ts";
-import { createBridgeTen, EFFECT_RANGE, handbackCleanLines, handbackModeLine, handbackPlayerLines, parseEffectTable, parseHandbackClean, parseHandbackHere, parseHandbackMode, parseHandbackPlayer, parsePlayedAt, parsePlayedHere } from "./bridge10.ts";
+import { createBridgeTen, EFFECT_RANGE, handbackCleanLines, handbackModeLine, handbackWaitMs, sweepView, handbackPlayerLines, parseEffectTable, parseHandbackClean, parseHandbackHere, parseHandbackMode, parseHandbackPlayer, parsePlayedAt, parsePlayedHere } from "./bridge10.ts";
 import { BRIDGE_REQUIRED, bridgeCheck, interestCap, parseHello, requiredSentence, reservedWarnings, speaksRequired } from "./hello.ts";
 import { addParams, createInterests, holdsAlready, type InterestNotice, noticeKey, noticeRun, noticeSaid, parseAdded, parseNotice } from "./interests.ts";
-import { createLease, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseLine, leaseRefused, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS } from "./lease.ts";
+import { createLease, HANDBACK_REFUSAL, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseLine, leaseRefused, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS } from "./lease.ts";
 import type { GameServerRow } from "./parse.ts";
 import { gracefulStop } from "./stop.ts";
 
@@ -67,6 +67,8 @@ function cluster(start: Array<[string, string, string]> = [["4", "280", "databas
   const silent = new Set<string>();
   const slow = new Map<string, number>();
   const refuseOff = new Set<string>();
+  /** Processes in handback mode (#566): the game refuses a renewal there, in its exact words. */
+  const inHandback = new Set<string>();
   /** A renewal held on its way, until the test lets it go: it lands in the game then. */
   const held = new Map<string, Promise<void>>();
   /** Listing the processes takes this long (ms, real time), or fails. */
@@ -93,6 +95,7 @@ function cluster(start: Array<[string, string, string]> = [["4", "280", "databas
       if (action === "renew") {
         const ttl = Number(params.ttl);
         if (!Number.isInteger(ttl) || ttl < 60 || ttl > 3600) return { ok: false, id, text: "ttl: 60 to 3600 seconds" };
+        if (inHandback.has(pid)) return { ok: false, id, text: HANDBACK_REFUSAL };
         leases.set(key(g), clock + ttl * 1000);
       } else if (action === "off") {
         if (refuseOff.has(pid)) return { ok: false, id, text: "the lease cannot be given up now" };
@@ -120,6 +123,7 @@ function cluster(start: Array<[string, string, string]> = [["4", "280", "databas
     silent,
     slow,
     refuseOff,
+    inHandback,
     /** Hold the next renewal of a process on its way; the function lets it go. */
     hold: (pid: string) => {
       let go = () => undefined as void;
@@ -157,6 +161,47 @@ describe("the lease on each game server process (#539)", () => {
       ["tatooine", "13", "leased", 900],
     ]);
     expect(LEASE_TTL_S).toBe(900);
+  });
+
+  it("never renews a game server in handback mode, and ending handback mode leases nothing by itself (#566)", async () => {
+    const c = cluster();
+    await c.lease.round();
+    // handback mode was set through the service: no renewal is sent there, and its row says so
+    c.lease.setHandback("13", true);
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(c.renewals()).toEqual(["10", "13", "10"]);
+    expect((await c.lease.view()).processes.find((p) => p.pid === "13")).toMatchObject({ state: "handback", left: 0 });
+    expect(await c.lease.recover(undefined, "13")).toBe(false);
+    expect(c.renewals()).toEqual(["10", "13", "10"]);
+    // set by the console instead: the game's refusal of a renewal marks it, and it is not asked again
+    c.inHandback.add("10");
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(c.sent.at(-1)).toEqual({ pid: "10", params: { action: "renew", ttl: 900 } });
+    const row = (await c.lease.view()).processes.find((p) => p.pid === "10");
+    expect(row).toMatchObject({ state: "handback" });
+    expect(leaseLine(row!, c.now())).toBe("naboo (process 10): no lease: in handback mode, which ended the lease there; nothing is renewed there until handback mode ends (End handback mode on the Setup page) and the game master is switched on");
+    expect(c.lease.handbackPids().sort()).toEqual(["10", "13"]);
+    const before = c.sent.length;
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(c.sent.length).toBe(before);
+    expect(leaseWords(await c.lease.view(), c.now())?.head).toBe("2 of 2 game servers are in handback mode, which ended the lease there: no lease is renewed there until a person ends handback mode, and the game master is switched on");
+    // ending handback mode sends nothing; the clock's next round renews, the game master being switched on
+    c.inHandback.clear();
+    c.lease.setHandback("10", false);
+    c.lease.setHandback("13", false);
+    expect(c.sent.length).toBe(before);
+    await c.lease.round();
+    expect(c.renewals().slice(-2)).toEqual(["10", "13"]);
+    // a planet started again is a new process: not in handback mode
+    c.lease.setHandback("13", true);
+    c.games[2] = { ...c.games[2]!, ospid: "999" };
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(c.renewals().slice(-2)).toEqual(["10", "13"]);
+    expect(HANDBACK_REFUSAL).toBe("handback: this game server is in handback mode (handback action=resume first)");
   });
 
   it("renews every five minutes, well inside the ttl, and not before", async () => {
@@ -856,12 +901,18 @@ describe("what the bridge left (#540)", () => {
   });
 
   it("reads the answers of handback mode and of a clean, in the final scripts' words (#566)", () => {
-    expect(parseHandbackMode("mode=1 queued=4 scene=tatooine")).toEqual({ mode: true, queued: 4, scene: "tatooine" });
+    // handback mode ends the lease on that game server: its answer says lease=0 (#566)
+    expect(parseHandbackMode("mode=1 lease=0 queued=4 scene=tatooine")).toEqual({ mode: true, queued: 4, scene: "tatooine" });
     expect(parseHandbackMode("mode=0 scene=tatooine")).toEqual({ mode: false, scene: "tatooine" });
+    // the earlier words, which left the lease in place, are not read any more
+    expect(parseHandbackMode("mode=1 queued=4 scene=tatooine")).toBeUndefined();
     expect(parseHandbackMode("mode=1 scene=tatooine")).toBeUndefined();
     expect(parseHandbackMode("motd=0 mode=0 scene=tatooine")).toBeUndefined();
-    expect(handbackModeLine("13", parseHandbackMode("mode=1 queued=4 scene=tatooine"))).toBe("tatooine: in handback mode; the clean of 4 character(s) there queued, and every login after is cleaned");
-    expect(handbackModeLine("13", parseHandbackMode("mode=0 scene=tatooine"))).toBe("tatooine: out of handback mode; the cleans still queued there do nothing");
+    expect(handbackModeLine("13", parseHandbackMode("mode=1 lease=0 queued=4 scene=tatooine"))).toBe("tatooine: in handback mode, which ended the lease there (lease=0); the clean of 4 character(s) there queued, and every login or arrival after is cleaned");
+    // resume only ends handback mode: the answer says nothing came back
+    expect(handbackModeLine("13", parseHandbackMode("mode=0 scene=tatooine"))).toBe(
+      "tatooine: out of handback mode; the cleans still queued there stop. Nothing was leased or attached again: observers come back at each character's next login, and the lease when a person switches the game master on",
+    );
     expect(handbackModeLine("13", undefined, "action: read, clean or resume")).toBe("game server 13: refused: action: read, clean or resume");
     expect(handbackModeLine("13", undefined)).toBe("game server 13: answered in words this service does not read");
     // a clean that ended: ok only with nothing left and the observer off
@@ -885,6 +936,12 @@ describe("what the bridge left (#540)", () => {
     expect(stopped).toEqual({ how: "stopped", player: "Tester", why: "the player is no longer connected and in the world here, after 12 objects cleaned; the observer stays" });
     expect(handbackCleanLines(stopped!)[0]).toMatch(/^The clean of Tester stopped: the player is no longer connected/);
     expect(parseHandbackClean("handback Tester stopped: a newer clean of this character took over after 3 objects cleaned; the newer one answers")).toMatchObject({ how: "stopped" });
+    // a step's error is caught in the game and ends the job in one answer: the observer stays
+    const failed = parseHandbackClean("handback Tester failed: java.lang.NullPointerException: no inventory, after 4 objects cleaned; the observer stays");
+    expect(failed).toEqual({ how: "failed", player: "Tester", why: "java.lang.NullPointerException: no inventory, after 4 objects cleaned; the observer stays" });
+    expect(handbackCleanLines(failed!)).toEqual([
+      "The clean of Tester FAILED in the game: java.lang.NullPointerException: no inventory, after 4 objects cleaned; the observer stays. The observer stays, so their next login on a game server in handback mode cleans them; or clean them again while they are online.",
+    ]);
     // words this service does not read
     expect(parseHandbackClean("handback Tester: scripts=none objvars=none items=none from=0 looked=1 more=0")).toBeUndefined();
     expect(parseHandbackClean("handback Tester cleaned: items=1 looked=37 checked=37 kept=none left=junk observer=stays")).toBeUndefined();
@@ -903,6 +960,96 @@ describe("what the bridge left (#540)", () => {
     // without each game server's own call, handback mode cannot be set
     await expect(g.ten.handbackAct({ action: "clean" })).rejects.toThrow("this server cannot send a call to each game server, so handback mode cannot be set");
     expect(g.sent).toEqual([]);
+  });
+
+  /** A cluster of two game servers answering handback mode as gm_bridge does, and the service's switch-off and lease marks. */
+  function modeGame(queued: Record<string, number>, withOff = true) {
+    const order: string[] = [];
+    const marks: string[] = [];
+    let clock = Date.parse("2026-12-19T10:00:00.000Z");
+    const ten = createBridgeTen({
+      bridge: async () => ({ ok: true, id: "x", text: "motd=0 mode=1 scene=tatooine" }),
+      waitResult: async () => undefined,
+      resultWaitMs: 2000,
+      need: async () => undefined,
+      guardProtected: () => undefined,
+      record: (e) => e,
+      iso: () => new Date(clock).toISOString(),
+      now: () => clock,
+      readTable: async () => TABLE,
+      processes: async () => [{ pid: "10", scene: "naboo" }, { pid: "13", scene: "tatooine" }],
+      bridgeOn: async (pid, _method, params) => {
+        order.push(`${pid} handback ${params.action}`);
+        const scene = pid === "10" ? "naboo" : "tatooine";
+        return { ok: true, id: `h${pid}`, text: params.action === "clean" ? `mode=1 lease=0 queued=${queued[pid] ?? 0} scene=${scene}` : `mode=0 scene=${scene}` };
+      },
+      ...(withOff
+        ? {
+            switchOff: async (why: string) => {
+              order.push(`switch off: ${why}`);
+              return ["switched the game master off in the game"];
+            },
+          }
+        : {}),
+      setHandback: (pid, on) => void marks.push(`${pid} ${on ? "on" : "off"}`),
+    });
+    const ev = (o: Record<string, unknown>) => ten.heard(parseEventLine(JSON.stringify({ ts: new Date(clock).toISOString(), type: "handback", oid: "8100", ...o })) as AgentEvent);
+    return { ten, order, marks, ev, advance: (ms: number) => void (clock += ms) };
+  }
+
+  it("handback mode switches the game master off first, marks each game server's lease, and resume brings nothing back (#566)", async () => {
+    const g = modeGame({ "10": 0, "13": 3 });
+    const on = await g.ten.handbackAct({ action: "clean" });
+    // the switch-off comes before any game server is put in handback mode
+    expect(g.order).toEqual(["switch off: handback mode: the bridge's scripts are being cleaned off the characters", "10 handback clean", "13 handback clean"]);
+    expect(g.marks).toEqual(["10 on", "13 on"]);
+    expect(on.ok).toBe(true);
+    expect(on.text).toContain("the game master is switched off in the game first (no lease is renewed, and what it placed in the world is given back), and handback mode ends the lease on each game server that took it.");
+    expect(on.text).toContain("switched the game master off in the game");
+    expect(on.text).toContain("(3 queued)");
+    // resume only ends handback mode: it re-leases and re-attaches nothing, and says when each comes back
+    const off = await g.ten.handbackAct({ action: "resume" });
+    expect(g.order.slice(3)).toEqual(["10 handback resume", "13 handback resume"]);
+    expect(g.marks.slice(2)).toEqual(["10 off", "13 off"]);
+    expect(off.text.split("\n")[0]).toBe("Handback mode ended on each game server that took it. Nothing is leased or attached again by this: observers come back at each character's next login, and the lease when a person switches the game master on (the Setup page).");
+    // a server that cannot switch the game master off is refused handback mode, before any game server is asked
+    const none = modeGame({}, false);
+    await expect(none.ten.handbackAct({ action: "clean" })).rejects.toThrow("this server cannot switch the game master off in the game, so handback mode cannot be set");
+    expect(none.order).toEqual([]);
+  });
+
+  it("counts each game server's handback events against what it queued, from the intake alone, and names what is unaccounted for after the wait (#566)", async () => {
+    const g = modeGame({ "10": 0, "13": 4 });
+    await g.ten.handbackAct({ action: "clean" });
+    // one job each: a clean, a stop (the character moved), a failure; one has not ended; a login is counted apart
+    g.ev({ id: "h13", player: "Kira", how: "planet", ok: true, detail: "handback Kira cleaned: items=1 looked=37 checked=37 kept=none left=none observer=detached" });
+    g.ev({ id: "h13", player: "Tobin", how: "planet", ok: false, detail: "handback Tobin stopped: moved to another game server before the clean began; the observer stays" });
+    g.ev({ id: "h13", player: "Testa", how: "planet", ok: false, detail: "handback Testa failed: java.lang.IllegalStateException: boom, after 2 objects cleaned; the observer stays" });
+    g.ev({ id: "h13", player: "Vel", how: "login", ok: true, detail: "handback Vel cleaned: items=0 looked=3 checked=3 kept=none left=none observer=detached" });
+    // an event of another clean is not counted here
+    g.ev({ id: "other", player: "Mara", how: "planet", ok: true, detail: "handback Mara cleaned: items=0 looked=3 checked=3 kept=none left=none observer=detached" });
+    const [tatooine] = g.ten.sweeps().filter((w) => w.pid === "13");
+    expect(tatooine).toMatchObject({ id: "h13", queued: 4, cleaned: 1, stopped: 1, failed: 1, missing: 1, late: false, logins: 1, waitS: handbackWaitMs(4) / 1000 });
+    expect(tatooine?.lines).toEqual([
+      "tatooine (game server 13, handback h13): 3 of the 4 queued clean(s) ended: 1 clean, 0 not clean, 1 stopped, 1 failed; and 1 login(s) or arrival(s) cleaned since.",
+      "  Tobin: stopped: moved to another game server before the clean began; the observer stays",
+      "  Testa: failed: java.lang.IllegalStateException: boom, after 2 objects cleaned; the observer stays",
+      `  1 still running; what has not ended by ${handbackWaitMs(4) / 1000} s after 2026-12-19T10:00:00.000Z is named here as unaccounted for.`,
+    ]);
+    // after the stated wait, what has not ended is named as unaccounted for
+    g.advance(handbackWaitMs(4));
+    const late = g.ten.sweeps().find((w) => w.pid === "13");
+    expect(late).toMatchObject({ missing: 1, late: true });
+    expect(late?.lines.at(-1)).toBe(`  UNACCOUNTED FOR: 1 queued clean(s) gave no handback event within ${handbackWaitMs(4) / 1000} s of 2026-12-19T10:00:00.000Z. The game does not say whose; read each character online on tatooine (handback player=<name>) to see what is left.`);
+    // the server-wide read says it too
+    const read = (await g.ten.handback({})).text;
+    expect(read).toContain("\nHandback mode's cleans:\nnaboo (game server 10, handback h10): 0 of the 0 queued clean(s) ended");
+    expect(read).toContain("\ntatooine (game server 13, handback h13): 3 of the 4 queued clean(s) ended");
+    expect(read).toContain("UNACCOUNTED FOR: 1 queued clean(s)");
+    // a game server that queued nothing has nothing missing
+    expect(g.ten.sweeps().find((w) => w.pid === "10")).toMatchObject({ queued: 0, missing: 0 });
+    expect(handbackWaitMs(0)).toBe(120_000);
+    expect(sweepView({ id: "a", pid: "1", scene: "", queued: 0, at: "2026-12-19T10:00:00.000Z", waitMs: 1, ends: new Map(), logins: new Map() }, 0).lines[0]).toBe("game server 1 (game server 1, handback a): 0 of the 0 queued clean(s) ended: 0 clean, 0 not clean, 0 stopped, 0 failed.");
   });
 
   it("reads one character a page at a time, and names the next page", async () => {

@@ -158,6 +158,22 @@ export function needsPerson(reason: string, keys?: readonly string[]): void {
 }
 
 /**
+ * Held for a person under EVERY policy (#566), the developer's and QA's `none` included: it goes on only with a person
+ * behind it (the operator acting, or whoever approved the parked call), or in the service's own run. For what no mode
+ * may do alone whatever its policy: creatures that drop their own loot while the ruleset holds caps.
+ */
+export function needsAPerson(reason: string, keys?: readonly string[]): void {
+  const c = current.getStore();
+  if (c === "service") return;
+  if (c && c.person !== undefined) {
+    c.passed.push(reason);
+    if (keys) (c.reasonKeys ??= {})[reason] = keys;
+    return;
+  }
+  throw new NeedsApproval(reason);
+}
+
+/**
  * Is the running call a character's request for itself (#511): made in a turn that character's own tell started (or an
  * answer that continues one), on that character? The guard of protected characters asks it. A protected character is
  * guarded against others, another player's request or an agent acting with nobody asking; what it asks for itself is

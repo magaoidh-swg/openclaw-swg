@@ -71,7 +71,7 @@ export interface LeaseWordsIn {
   note?: string;
   /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
   unreadable?: string;
-  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
+  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "handback"; at: string; left?: number; why?: string }>;
 }
 
 /**
@@ -85,6 +85,8 @@ export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.no
     if (p.state === "leased") return `${p.scene} (process ${p.pid}): leased, ${Math.max(0, (p.left ?? 0) - age)} s left`;
     if (p.state === "off") return `${p.scene} (process ${p.pid}): no lease, switched off`;
     if (p.state === "refused") return `${p.scene} (process ${p.pid}): not leased, the game refused: ${p.why ?? "no reason given"}`;
+    // handback mode ended the lease there (#566): nothing is renewed until it ends and the game master is switched on
+    if (p.state === "handback") return `${p.scene} (process ${p.pid}): no lease, in handback mode: nothing is renewed there until handback mode ends (End handback mode) and the game master is switched on`;
     return `${p.scene} (process ${p.pid}): not leased, no answer (${p.why ?? "it may be starting"}); tried again within a minute`;
   });
   if (lease.unreadable) return { level: "off", head: lease.unreadable, lines };
@@ -99,6 +101,8 @@ export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.no
   if (lease.note) return { level: "none", head: lease.note, lines };
   if (!lease.processes.length) return { level: "none", head: "No game server has been leased yet: it is tried every minute", lines };
   const without = lease.processes.filter((p) => p.state !== "leased").length;
+  const handback = lease.processes.filter((p) => p.state === "handback").length;
+  if (handback) return { level: "partial", head: `${handback} of ${lease.processes.length} game servers are in handback mode, which ended the lease there: no lease is renewed there until a person ends handback mode, and the game master is switched on`, lines };
   if (!without) return { level: "on", head: `The game master holds its lease on every game server (${lease.processes.length}): renewed every 5 minutes for 15`, lines };
   return {
     level: "partial",

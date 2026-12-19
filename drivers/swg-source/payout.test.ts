@@ -2,6 +2,9 @@
 // budgets count. The answers are written as gm_bridge.java and gm_bridge_player.java write them (swgsource-dsrc).
 import { describe, expect, it } from "vitest";
 import {
+  placedCount,
+  preparePayout,
+  xpForPlaced,
   COMBAT_XP_TABLE_MAX,
   combatXpBound,
   creatureGifts,
@@ -117,5 +120,26 @@ describe("what it is counted at, against the budgets", () => {
       { kind: "item", name: "the stock loot of 1 x thug: items rolled", amount: 2 },
     ]);
     expect(stockGifts([], "thug")).toEqual([]);
+  });
+});
+
+describe("one reading of loot and xp, and what a partial spawn records (#566)", () => {
+  it("normalises loot and xp once, before any check, and refuses what the bridge does not take in its words", () => {
+    expect(preparePayout({ player: "kira", loot: " STOCK ", xp: "None\t" })).toEqual({ player: "kira", loot: "stock", xp: "none" });
+    expect(preparePayout({ player: "kira", loot: "", xp: null })).toEqual({ player: "kira" });
+    expect(() => preparePayout({ loot: "st ock" })).toThrow(LOOT_REFUSAL);
+    expect(() => preparePayout({ loot: 1 })).toThrow(LOOT_REFUSAL);
+    expect(() => preparePayout({ xp: "double" })).toThrow("xp: stock (the default) or none");
+  });
+
+  it("reads how many creatures the game placed, and records the bound of those", () => {
+    expect(placedCount("spawned thug x1 of 4 (unknown mobile or create failed) level 20", "thug")).toBe(1);
+    expect(placedCount("spawned thug x4 level 20", "thug")).toBe(4);
+    expect(placedCount("scene x1: thug x2 of 3: the bridge is not leased", "thug")).toBe(2);
+    expect(placedCount("spawned thug", "thug")).toBeUndefined();
+    const xp = [{ kind: "xp" as const, name: "combat experience for 4 x thug (the game's own)", amount: 1000 }];
+    expect(xpForPlaced(xp, 4, 1, "thug")).toEqual([{ kind: "xp", name: "combat experience for 1 x thug (the game's own)", amount: 250 }]);
+    expect(xpForPlaced(xp, 4, 4, "thug")).toEqual(xp);
+    expect(xpForPlaced(xp, 4, 0, "thug")).toEqual([]);
   });
 });

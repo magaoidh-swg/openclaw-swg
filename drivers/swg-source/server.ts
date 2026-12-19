@@ -702,6 +702,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         isOff: () => lease.isOff(),
         switchOff: (signal, deadline) => lease.switchOff(signal, deadline),
         switchOn: (signal) => lease.switchOn(signal),
+        setHandback: (pid, on) => lease.setHandback(pid, on),
       },
       actorGone: (oid) => goneActors.get(oid),
       findResult,

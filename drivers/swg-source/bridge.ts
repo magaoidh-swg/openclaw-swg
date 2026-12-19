@@ -370,6 +370,8 @@ export const RELIC_GOTO_ANYWHERE = "relic_goto_global_generic";
 
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
+/** The farthest a spawn's creatures are placed from the character, in metres: the game's own range (gm_bridge_player clamps to it). */
+export const SPAWN_RADIUS_MAX = 100;
 /** Most objects one grant may make, whatever the confirmation (Java caps too). */
 export const GRANT_ITEM_MAX = 100;
 /** §2: a tell is at most 512 characters. */

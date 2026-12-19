@@ -319,13 +319,17 @@ const flag = (value: unknown, what: string): boolean => {
 
 /** npc, lair: `loot` and `xp`, in the bridge's own refusal words (GM bridge 10). Kept only when not the default. */
 function payoutOf(r: Record<string, unknown>, what: string, spec: WorldSpec): void {
-  if (r.loot !== undefined && r.loot !== null && r.loot !== "") {
-    if (r.loot !== "none" && r.loot !== "stock") throw new WorldProblem(`${what} loot: none (the default) or stock`);
-    if (r.loot === "stock") spec.loot = "stock";
+  // read as the service reads them everywhere (#566): trimmed and lower-cased, so " STOCK " is stock, never a way past the gift rule
+  const value = (v: unknown): string => (v === undefined || v === null || v === "" ? "" : typeof v === "string" ? v.trim().toLowerCase() : "?");
+  const loot = value(r.loot);
+  if (loot) {
+    if (loot !== "none" && loot !== "stock") throw new WorldProblem(`${what} loot: none (the default) or stock`);
+    if (loot === "stock") spec.loot = "stock";
   }
-  if (r.xp !== undefined && r.xp !== null && r.xp !== "") {
-    if (r.xp !== "stock" && r.xp !== "none") throw new WorldProblem(`${what} xp: stock (the default) or none`);
-    if (r.xp === "none") spec.xp = "none";
+  const xp = value(r.xp);
+  if (xp) {
+    if (xp !== "stock" && xp !== "none") throw new WorldProblem(`${what} xp: stock (the default) or none`);
+    if (xp === "none") spec.xp = "none";
   }
 }
 

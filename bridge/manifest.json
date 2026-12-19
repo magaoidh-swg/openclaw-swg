@@ -22,7 +22,7 @@
     "patched": [
       { "path": "sku.0/sys.server/compiled/game/script/player/base/base_player.java", "why": "attaches gm.gm_bridge_player at login (the login and logout events, the player verbs)" },
       { "path": "sku.0/sys.server/compiled/game/script/base_class.java", "why": "lets a console handler send a tell from any chat name" },
-      { "path": "sku.0/sys.server/compiled/game/script/item/survey_tool/survey_tool_script.java", "why": "notes the surveyed resource type for the survey event" },
+      { "path": "sku.0/sys.server/compiled/game/script/item/survey_tool/survey_tool_script.java", "why": "notes the surveyed resource type for the survey event, while the game server holds the lease" },
       { "path": "sku.0/sys.server/compiled/game/object/tangible/terminal/terminal_newsnet.tpf", "why": "attaches gm.gm_news to NewsNet terminals (the news)" },
       { "path": "sku.0/sys.server/compiled/game/datatables/name/reserved.tab", "why": "reserves the two names players tell, gm and support, so no character takes one" }
     ]

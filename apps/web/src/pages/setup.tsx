@@ -142,7 +142,7 @@ function BridgeInGame() {
   // the operator's handback acts (#566): handback mode on every game server, its end, or one character's clean
   const act = async (action: "clean" | "resume") => {
     const who = player.trim().toLowerCase();
-    if (action === "clean" && !who && !window.confirm("Handback mode on every game server: the game master's work stops there, and every character in the world, and every one who logs in after, is cleaned of what the bridge left. Go on?")) return;
+    if (action === "clean" && !who && !window.confirm("Handback mode on every game server: the game master is switched off in the game first (its lease given up, what it placed given back), handback mode ends the lease on each game server, and every character in the world, and every one who logs in or arrives after, is cleaned of what the bridge left. Go on?")) return;
     setActing(true);
     try {
       const out = await api.handback(action, action === "clean" && who ? who : undefined);
@@ -233,16 +233,31 @@ function BridgeInGame() {
         <ul className="list-disc pl-5 text-xs text-muted-foreground">
           {left.cleans.map((c) => (
             <li key={c.player}>
-              {c.player}, {c.at.slice(0, 16).replace("T", " ")} ({c.how === "request" ? "by a person" : c.how === "login" ? "at their login" : "handback mode"}): {c.clean.how === "stopped" ? `stopped: ${c.clean.why}` : c.clean.ok ? "clean" : "NOT clean"}
+              {c.player}, {c.at.slice(0, 16).replace("T", " ")} ({c.how === "request" ? "by a person" : c.how === "login" ? "at their login" : "handback mode"}): {c.clean.how !== "cleaned" ? `${c.clean.how}: ${c.clean.why}` : c.clean.ok ? "clean" : "NOT clean"}
             </li>
           ))}
         </ul>
+      ) : null}
+      {left?.sweeps?.length ? (
+        <div className="text-xs">
+          <p className="font-medium">Handback mode&apos;s cleans, counted against what each game server queued</p>
+          {left.sweeps.map((w) => (
+            <ul key={w.id} className={`list-disc pl-5 ${w.missing && w.late ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`} role={w.missing && w.late ? "alert" : undefined}>
+              {w.lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          ))}
+        </div>
       ) : null}
       {lease.data.actions ? (
         <>
           <p className="font-medium">Handback mode</p>
           <p className="text-muted-foreground">
-            The step before the bridge is taken out of the game. On every game server the game master&apos;s work stops, each character in the world is cleaned of what the bridge left, and so is every character who logs in after; each clean ends in a handback event. With a character&apos;s name above, only that online character is cleaned, and the answer comes when the clean ends. Ended with End handback mode.
+            The step before the bridge is taken out of the game. It switches the game master off in the game first (as the switch above does), and handback mode then ends the lease on every game server: no lease is renewed there while it lasts. Each character in the world is cleaned of what the bridge left, and so is every character who logs in or arrives after; each clean ends in exactly one handback event, counted here against what each game server queued, and what has not ended after the wait is named. With a character&apos;s name above, only that online character is cleaned, and the answer comes when the clean ends.
+          </p>
+          <p className="text-muted-foreground">
+            End handback mode only ends it: it leases nothing and attaches nothing again. Observers come back at each character&apos;s next login, and the lease when you switch the game master on (above).
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" disabled={acting} onClick={() => void act("clean")}>
