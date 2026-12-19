@@ -513,6 +513,8 @@ async function main(): Promise<void> {
         void game?.gm.rewriteNews();
         // A question nobody answered in its time is recorded as "no answer": the game says nothing when a player logs out.
         void game?.gm.sweepAsks();
+        // A reward with a choice that nobody picked in its days lapses: nothing is paid, and its promise stops counting.
+        void game?.gm.sweepChoices();
         // The login message follows the running arc's phase when the owner switched that on.
         void game?.gm.syncLogin();
       })

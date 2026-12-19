@@ -14,7 +14,10 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { noteTellSent } from "../../packages/core/notices.js";
 import { createGiftKeeper, type GiftFrom, type Giver } from "../../packages/core/gifts.js";
+import { createRewardChoices, type ChronicleChoice, type RewardChoice } from "./reward-choice.js";
 import {
+  ASK_CHOICE_MAX,
+  ASK_CHOICES_MAX,
   formatEvent,
   formatJournalEntry,
   GRANT_ITEM_MAX,
@@ -111,7 +114,7 @@ import {
 import { Refusal } from "./parse.js";
 import { asService, callerNow, isService, needsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME } from "../../packages/core/roles.js";
-import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
+import { arcBudgetLine, arcCost, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift } from "../../packages/core/store.js";
 import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
@@ -127,7 +130,7 @@ import { phaseRefs, rewardRefs, worldRefs, type NameRef } from "../../packages/c
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
-import { everyQuest, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
+import { everyQuest, pickOptions, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
@@ -356,6 +359,8 @@ interface ChronicleSpec {
   by: string;
   tasks: Array<Record<string, string | number | undefined>>;
   rewards: ChronicleReward[];
+  /** And one of these, which the player picks in the game's list window when the quest completes (#402). */
+  choose?: ChronicleChoice[];
   then?: ChronicleSpec;
 }
 
@@ -363,7 +368,9 @@ interface ChronicleSpec {
 interface ChronicleRecord {
   player: string;
   story?: string;
-  spec: Pick<ChronicleSpec, "title" | "rewards" | "then">;
+  spec: Pick<ChronicleSpec, "title" | "rewards" | "choose" | "then">;
+  /** Its reward with a choice, once promised: where it stands (reward-choice.ts). */
+  choice?: RewardChoice;
   /** The arc it was written for: completing it puts the player in that arc's ledger. */
   arc?: string;
   /** Who wrote it: what it pays, and what the quests after it pay, is counted against that agent. */
@@ -371,6 +378,9 @@ interface ChronicleRecord {
   ended?: "complete" | "abandoned";
 }
 
+
+/** The options of a reward with a choice as the budgets read them. */
+const chooseGifts = (choose: readonly ChronicleChoice[] | undefined) => choose?.map((c) => ({ label: c.label, gifts: rewardGifts([c]) }));
 
 const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
@@ -520,7 +530,7 @@ export function createGm(d: GmDeps) {
     problems.push(
       ...(await names.problems([
         ...creatures.map((name) => ({ kind: "creature" as const, name })),
-        ...rewardRefs(everyQuest(plan).flatMap((quest) => quest.rewards)),
+        ...rewardRefs(everyQuest(plan).flatMap((quest) => [...quest.rewards, ...(quest.choose ?? [])])),
         ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
         ...refs.templates.map((name) => ({ kind: "template" as const, name })),
       ])),
@@ -1067,6 +1077,27 @@ export function createGm(d: GmDeps) {
     });
   }
 
+  /**
+   * A chronicle's reward with a choice (#402): 2 to 8 rewards, each with the line the player picks it by in the
+   * game's list window, and each checked as a reward is.
+   */
+  function chronicleChoose(value: unknown, where: string, capped: boolean): ChronicleChoice[] | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (!Array.isArray(value) || value.length < 2 || value.length > ASK_CHOICES_MAX) throw new Refusal(`${where}choose: a list of 2 to ${ASK_CHOICES_MAX} rewards the player picks one of, each {label, kind, name, count}`);
+    const labels = new Set<string>();
+    return value.map((raw, i) => {
+      const n = `${where}choose ${i + 1}`;
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`${n}: an object with label, kind, and name or count`);
+      const { label: rawLabel, ...reward } = raw as Record<string, unknown>;
+      const label = oneLine(rawLabel, `${n} label (the line the player picks in the window)`, ASK_CHOICE_MAX);
+      if (label.includes("|")) throw new Refusal(`${n} label: it cannot hold the character | (the game separates the answers with it)`);
+      if (labels.has(label.toLowerCase())) throw new Refusal(`${n} label: "${label}" is there twice`);
+      labels.add(label.toLowerCase());
+      const [r] = chronicleRewards([reward], `${n}: `, capped);
+      return { label, ...(r as ChronicleReward) };
+    });
+  }
+
   /** One chronicle of a chain, checked: its texts and tasks, what it pays, and the quest that follows it. */
   function chronicleSpec(p: Record<string, unknown>, depth: number, capped: boolean): ChronicleSpec {
     const where = depth ? `quest ${depth + 1} of the chain: ` : "";
@@ -1129,13 +1160,14 @@ export function createGm(d: GmDeps) {
       if (journeys > 1) throw new Refusal(`${where}task ${i + 1}: only one travel task among tasks that are open together (two would complete on the same arrival)`);
     });
     const rewards = chronicleRewards(p.rewards, where, capped);
+    const choose = chronicleChoose(p.choose, where, capped);
     let then: ChronicleSpec | undefined;
     if (p.then !== undefined && p.then !== null) {
       if (typeof p.then !== "object" || Array.isArray(p.then)) throw new Refusal(`${where}then: the quest that follows, with the same fields as this one`);
       if (depth + 2 > CHRONICLE_CHAIN_MAX) throw new Refusal(`a chain is at most ${CHRONICLE_CHAIN_MAX} quests`);
       then = chronicleSpec(p.then as Record<string, unknown>, depth + 1, capped);
     }
-    return { title, text, by, tasks, rewards, ...(then ? { then } : {}) };
+    return { title, text, by, tasks, rewards, ...(choose ? { choose } : {}), ...(then ? { then } : {}) };
   }
 
   /** Write the journal whole (at most JOURNAL_MAX entries); a failure is logged, never thrown at the agent. */
@@ -1580,6 +1612,28 @@ export function createGm(d: GmDeps) {
     asyncVerb,
     readVerb,
     guardProtected,
+  });
+
+  /** A chronicle's reward with a choice: its window, its answer, opened again, and its lapse (reward-choice.ts, #402). */
+  const choices = createRewardChoices({
+    store: () => stories(),
+    iso: d.iso,
+    ask: (player, id, title, text, list, signal) => verbs.sendAsk(player, id, "list", title, text, list, signal),
+    // An agent's question still open, or a story's window up (at a login: one the runner opens again, after this): a
+    // list window opened now would cover it and lose its answer.
+    busy: async (player, why) => {
+      const who = player.toLowerCase();
+      for (const run of await runner.runs()) {
+        const ask = run.state === "running" && run.player.toLowerCase() === who ? run.staged?.ask : undefined;
+        if (ask && (ask.state === "open" || (why === "login" && ask.state === "closed"))) return true;
+      }
+      // the game closes every window at a logout: at a login no question of an agent's is up
+      return why !== "login" && (await verbs.askOpenFor(player));
+    },
+    // what a quest pays was held to the table and the budgets when it was written; the pick is recorded as given by grant
+    pay: (player, r, from, signal) => asService(() => api.grant({ player, kind: r.kind, name: r.name, count: r.count }, signal, from)),
+    log: (story, text) => logToStory(story, "chronicle", text),
+    journal: (player, id, detail) => void record({ t: d.iso(), id, tool: "ask", player, detail, ok: true, undoable: false }),
   });
 
   /** The game's shipped holidays, run from the lore's events (holidays.ts). */
@@ -2425,7 +2479,7 @@ export function createGm(d: GmDeps) {
         // a story a running phase names is held to who its arc is for (#496, #497): it would put the character in the ledger
         if (whom) for (const named of await arcsNaming(store, plan)) await heldToWho(named.arc, whom, `starting "${content?.title ?? plan}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
         if (content && whom && Array.isArray(written?.quests)) {
-          await holdToBudget(whom, everyQuest(written as Plan).map((q) => ({ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards) })), undefined, signal);
+          await holdToBudget(whom, everyQuest(written as Plan).map((q) => ({ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) })), undefined, signal);
         }
         return runner.start(plan, player);
       }
@@ -3447,6 +3501,8 @@ export function createGm(d: GmDeps) {
         "GIVEN (newest first; promised = the reward of a quest still in their journal)",
         ...(given.length ? given.map((g) => `${g.ts.slice(0, 16)}Z ${g.state}: ${what(g)}, worth ${fmt(g.value)}, from ${whence(g)}${g.approval !== undefined ? `, approval ${g.approval}` : ""}`) : ["(nothing)"]),
       );
+      const toChoose = await choices.pending(player);
+      if (toChoose.length) out.push("REWARDS TO CHOOSE (promised at the worth of the most valuable option until they pick)", ...toChoose);
       const today = await store.giftSum({ player, since: dayStart(Date.parse(d.iso())) });
       out.push(
         (await capsNow())
@@ -3650,7 +3706,7 @@ export function createGm(d: GmDeps) {
       // What the quest pays, and what the quests after it pay: each inside the table, all of it inside the budgets.
       const chain: ChronicleSpec[] = [];
       for (let q: ChronicleSpec | undefined = spec; q; q = q.then) chain.push(q);
-      await holdToBudget(player, chain.map((q) => ({ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards) })), forArc, signal);
+      await holdToBudget(player, chain.map((q) => ({ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) })), forArc, signal);
       const asker = as ?? giver();
       // Something is put, or a scene is played, at the waypoint of a find task and of a scene's task:
       // a bad one is moved to the good point nearby (with every task that shares it), or the quest is refused.
@@ -3680,16 +3736,27 @@ export function createGm(d: GmDeps) {
       await logToStory(story, "chronicle", `${detail}: ${tasks.map((t, i) => `${i + 1}. ${t.title}`).join("; ")}; ${started.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
       // Remember it by the quest's object id: the game's events about it are matched to this.
       const oid = /objects=(\d+)/.exec(started)?.[1];
-      const promised = spec.rewards.length || spec.then ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed` : "";
+      const promised =
+        spec.rewards.length || spec.choose || spec.then
+          ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.choose ? `asks ${player} in a list window to choose one of ${spec.choose.map((c) => `"${c.label}" (${rewardText(c)})`).join(", ")}, and pays the one chosen` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed`
+          : "";
       if (!oid) return `${started}${movedText}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
       try {
-        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), asker, spec: { title: spec.title, rewards: spec.rewards, ...(spec.then ? { then: spec.then } : {}) } };
+        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), asker, spec: { title: spec.title, rewards: spec.rewards, ...(spec.choose ? { choose: spec.choose } : {}), ...(spec.then ? { then: spec.then } : {}) } };
         const store = await stories();
         // A quest with this object id before (an id is reused in a test, never in the game) has nothing more to pay.
         await store.dropPromises(`chronicle:${oid}`, d.iso());
         await store.kvSet(`chronicle:${oid}`, JSON.stringify(record));
         // Promised now, so that the budgets count it: ten quests in ten journals are ten rewards.
         for (const item of rewardGifts(spec.rewards)) await recordGift(player, item, "promised", { source: "quest", ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), ref: `chronicle:${oid}`, text: spec.title, giver: asker });
+        // A reward with a choice is promised at the worth of its most valuable option, after the rewards (#402), and
+        // that promise is kept by number: the pick is recorded as given when it is paid, and this promise let go.
+        const worst = mostValuable(chooseGifts(spec.choose));
+        if (worst?.gifts[0]) {
+          await recordGift(player, worst.gifts[0], "promised", { source: "quest", ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), ref: `chronicle:${oid}`, text: `${spec.title}: the reward to choose`, giver: asker });
+          const promise = (await store.gifts({ ref: `chronicle:${oid}`, states: ["promised"], limit: 1 }))[0]?.n;
+          if (promise !== undefined) await store.kvSet(`chronicle:${oid}`, JSON.stringify({ ...record, choice: { promise } }));
+        }
       } catch (e) {
         return `${started}${movedText}\nit could not be remembered (${e instanceof Error ? e.message : String(e)}): its progress will not reach the story${promised ? ", and its rewards and the quest that follows are NOT set up" : ""}`;
       }
@@ -3765,6 +3832,8 @@ export function createGm(d: GmDeps) {
       await eventsOf.seen(events);
       for (const ev of events) {
         if (ev.type === "answer") {
+          // a chronicle's reward with a choice (rc-<oid>) is answered here and nowhere else
+          if (await choices.answered(ev, signal)) continue;
           await verbs.answered(ev); // an agent's question or a ticket's; a story's choice is the runner's, below
           continue;
         }
@@ -3776,11 +3845,15 @@ export function createGm(d: GmDeps) {
           // not waited for: a model takes seconds, and the events behind this one are not held up by it.
           // A placed character's is answered here; a story's scene is the runner's, below.
           if (voice && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
+          // a reward's window they closed is opened again when they speak near one of this server's characters
+          if (ev.who) await choices.reopen(ev.who, "spoke", signal);
           continue;
         }
         if (ev.type === "login" && ev.player) {
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
           await api.wakeFor(ev.player.toLowerCase(), signal);
+          // the windows to choose a reward that the logout closed, or that were never opened
+          await choices.reopen(ev.player.toLowerCase(), "login", signal);
           continue;
         }
         if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
@@ -3825,7 +3898,8 @@ export function createGm(d: GmDeps) {
           }
           const paid: string[] = [];
           // Oldest first, as the rewards were written: each grant keeps its promise.
-          const promised = (await store.gifts({ ref: key, states: ["promised"], limit: 20 })).reverse();
+          // The promise of a reward with a choice is kept apart: it is let go when the player picks (reward-choice.ts).
+          const promised = (await store.gifts({ ref: key, states: ["promised"], limit: 20 })).reverse().filter((g) => g.n !== record.choice?.promise);
           for (const [i, r] of record.spec.rewards.entries()) {
             try {
               // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
@@ -3836,6 +3910,8 @@ export function createGm(d: GmDeps) {
               paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
             }
           }
+          // a reward with a choice: the window, once the fixed rewards are paid
+          const chose = record.spec.choose?.length ? await choices.due(ev.oid, signal) : "";
           let next = "";
           if (record.spec.then) {
             try {
@@ -3846,7 +3922,7 @@ export function createGm(d: GmDeps) {
               next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;
             }
           }
-          await logToStory(record.story, "chronicle", `"${title}" complete${paid.length ? `; rewards: ${paid.join(", ")}` : ""}${next}`);
+          await logToStory(record.story, "chronicle", `"${title}" complete${paid.length ? `; rewards: ${paid.join(", ")}` : ""}${chose}${next}`);
         } catch (e) {
           console.error(`[swg-gamemaster] a chronicle event was not handled: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -3863,6 +3939,8 @@ export function createGm(d: GmDeps) {
     bridgeView: verbs.bridgeView,
     /** The clock's part: questions nobody answered, and the login message of a running arc. */
     sweepAsks: verbs.sweepAsks,
+    /** The clock's part of a reward with a choice: one not made in time lapses (reward-choice.ts). */
+    sweepChoices: () => choices.sweep(),
     syncLogin: verbs.syncLogin,
     /** The login message for the News page, and its switch. */
     loginView: verbs.loginView,

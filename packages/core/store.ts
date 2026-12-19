@@ -1146,6 +1146,14 @@ export interface Store {
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   /**
+   * Write `to` only if the value is still `from`, in one statement: true when it wrote. Two callers that read the same
+   * value and both swap it: one writes, the other is told it did not (a reward choice's claim, #402).
+   */
+  kvSwap(key: string, from: string, to: string): Promise<boolean>;
+  kvDelete(key: string): Promise<void>;
+  /** Every key that starts with `prefix`, with its value, in the order of the keys. */
+  kvPrefix(prefix: string): Promise<Array<{ k: string; v: string }>>;
+  /**
    * Keep a reading of the game's resources with the prices and the changes found in it. The reading
    * before it gives up its data, and what is older than `keepSince` is deleted.
    */
@@ -4239,6 +4247,19 @@ function build(db: Db, kind: string, where: string): Store {
     async kvSet(key, value) {
       // Portable upsert: both SQLite and PostgreSQL take this form.
       await db.run("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v", [key, value]);
+    },
+
+    async kvSwap(key, from, to) {
+      return (await db.all("update kv set v = ? where k = ? and v = ? returning k", [to, key, from])).length === 1;
+    },
+
+    async kvDelete(key) {
+      await db.run("delete from kv where k = ?", [key]);
+    },
+
+    async kvPrefix(prefix) {
+      // substr, not like: a prefix may hold _ or %, and both backends count characters from 1
+      return db.all<{ k: string; v: string }>("select k, v from kv where substr(k, 1, ?) = ? order by k", [prefix.length, prefix]);
     },
 
     async characters() {

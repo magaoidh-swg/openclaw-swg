@@ -503,7 +503,10 @@ Takes no `planets`: its planets are those its own fields name. A save refuses a 
 2. **Fields.** `data` is the plan, checked whole and stored as checked (`checkPlan`,
    `packages/core/plan.ts`): up to 5 quests, up to 10 steps a quest, 12 journal tasks, a choice
    only as a quest's last step. `level` holds its rewards to the reward table for that level
-   (`planRewardProblems`); with none they are held to level 1.
+   (`planRewardProblems`); with none they are held to level 1. A quest, and a branch with steps,
+   may also offer `choose` (part `pick`): 2 to 8 rewards the player picks one of when it is done,
+   each held to the table with the quest's `rewards` (#402). It is a reward with a choice, not a
+   new kind or record: the chronicle the quest is written as keeps where the choice stands.
 
 <!-- fields:story -->
 Takes no `planets`: its planets are those its own fields name.
@@ -513,8 +516,9 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 | Part | Its fields |
 |---|---|
 | story | `for`, `by`, `level`, `quests` |
-| quest | `title`, `text`, `steps`, `rewards` |
+| quest | `title`, `text`, `steps`, `rewards`, `choose` |
 | reward | `kind`, `name`, `count` |
+| pick | `label`, `kind`, `name`, `count` |
 | message | `kind`, `title`, `text`, `message`, `speaker` |
 | go | `kind`, `title`, `text`, `planet`, `x`, `z`, `place` |
 | hunt | `kind`, `title`, `text`, `planet`, `x`, `z`, `place`, `creature`, `count`, `spawn`, `name`, `level` |
@@ -524,7 +528,7 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 | cast | `id`, `creature`, `cast`, `name`, `count`, `level`, `toughness`, `fights`, `enters` |
 | beat | `actor`, `say`, `emote`, `narrate`, `wait`, `ambush` |
 | choice | `kind`, `title`, `text`, `question`, `options` |
-| option | `label`, `title`, `text`, `steps`, `rewards`, `ends` |
+| option | `label`, `title`, `text`, `steps`, `rewards`, `choose`, `ends` |
 <!-- /fields:story -->
 
 3. **Life.** The common one for the entry. Started, it is a story run (5.9) that holds its own copy
@@ -541,6 +545,7 @@ Every field `data` may hold, part by part. A field that is not listed is refused
    | `scene` | Actors (`gm.gm_actor`) who speak their beats | `scene`, `actor` | Characters who talk, emote and may attack |
    | `choice` | A list window | `ask` | A question; the answer picks the branch |
    | `rewards` | The service's `grant`, under the reward table and the budgets | `grant` | Credits, experience, an item. The game adds its own quest experience for every completed chronicle ([note](../knowledge/a-completed-chronicle-always-pays-experience.md)) |
+   | `choose` | A list window when the quest completes (not the game's quest reward window, which needs the game's own quest tables); the pick paid by the service's `grant` | `ask`, `grant` | A window "Choose one reward", and the one picked ([how it works](game-master.md#a-reward-with-a-choice)) |
 
    What remains when it ends: what was paid. With the game master off in the middle: the quest in
    the journal stays where it is, and nothing stages its next step until the service is back.

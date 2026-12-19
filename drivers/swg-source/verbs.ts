@@ -328,6 +328,21 @@ export function createVerbs(d: VerbDeps) {
     }
   }
 
+  /** Whether a question of this server is open for the player now (its window up, its time not over). Never throws. */
+  async function askOpenFor(player: string): Promise<boolean> {
+    try {
+      const who = player.toLowerCase();
+      const now = Date.parse(d.iso());
+      for (const id of await index()) {
+        const q = await loadQuestion(id);
+        if (q?.state === "open" && q.player.toLowerCase() === who && Date.parse(q.expires) > now) return true;
+      }
+    } catch {
+      // the store could not be read: nothing is known to be open
+    }
+    return false;
+  }
+
   /**
    * Record "no answer" for every question whose time is over: the game sends nothing when a player
    * logs out with the window open. Called by the clock and whenever an answer is read. Never throws.
@@ -668,6 +683,7 @@ export function createVerbs(d: VerbDeps) {
     has,
     ask,
     sendAsk,
+    askOpenFor,
     answered,
     sweepAsks,
     question: loadQuestion,
