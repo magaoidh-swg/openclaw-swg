@@ -170,6 +170,8 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 - **A timeline or a log inside a record** (a story's, a ticket's, an arc's log) is a table with `inner`, sorted by
   its place in time (`sort` on its index or number, not on a time two lines can share): just its rows while they fit
   on one page, the controls once they do not.
+- **A list inside an agent's tab** (its names, a prompt's versions, its latest runs, its lessons) is the same: `DataList`
+  for cards, `DataTable` for a log, with `inner`.
 - **Left on purpose, and why** (#465, #489), so the question is not asked again. A list is left as it is drawn when it
   is one of these, and the issue that decides it says so:
   - **a fixed reference, not records**: the Glossary's ten kinds of lore entry, its terms;

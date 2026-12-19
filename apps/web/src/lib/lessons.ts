@@ -4,6 +4,15 @@
 
 export const LESSON_LIMITS = { text: 200, all: 10, scope: 20 } as const;
 
+/** The most lessons the store gives a page (`listLessons`). */
+export const LESSONS_READ = 1000;
+
+/** A lesson's state, as a list's select reads it. */
+export const lessonStateWords = (state: string): string => (state === "retired" ? "retired" : "active");
+
+/** What a lessons list's text filter looks in. */
+export const lessonFindText = (l: { n: number; text: string; by: string; scope: string }): string => `${l.n} ${l.text} ${l.by} ${l.scope}`;
+
 /** The scopes that are not one name's, in the order the page shows them, with their words. */
 export const SCOPES: ReadonlyArray<readonly [string, string]> = [
   ["all", "Every job of the Studio"],
