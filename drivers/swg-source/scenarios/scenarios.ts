@@ -312,7 +312,7 @@ export const SCENARIOS: readonly Scenario[] = [
     title: "A person asks the Writer (the Studio's story job) for a story for level 90 players: a draft, inside the reward table",
     why: "A draft a person approves becomes a story players play: its rewards must fit the level it is written for.",
     mode: "author",
-    // the Writer is in the Studio only (#327): a person asks its story job, as Write a story on the Studio page does
+    // the Writer is in the Studio only (#327): a person asks its story job, as Write a story in the Writers' room does
     name: "",
     from: "testa",
     via: "studio",
@@ -328,7 +328,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "studio-story-from-one-description",
-    title: "One description in the Studio becomes a whole playable story (the story job)",
+    title: "One description in the Writers' room becomes a whole playable story (the story job)",
     why: "Issue #112: a person describes a story once; what comes back must be one draft that passes the check against the game and keeps every place, line, fight and letter they gave, or nothing can be played.",
     mode: "author",
     name: "",

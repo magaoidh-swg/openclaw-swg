@@ -1,7 +1,7 @@
 """What the page a person has open tells the Writer (#481 step 2).
 
 What the page IS comes from the service's own copy, by route, into the system prompt. What it SHOWS comes from the
-browser, so it goes beside the person's message as untrusted data, bounded, never a secret. And only the Studio page's
+browser, so it goes beside the person's message as untrusted data, bounded, never a secret. And only the Writers' room's
 turn holds a tool that saves.
 """
 
@@ -330,7 +330,7 @@ async def test_a_turn_from_the_panel_on_a_list_reads_the_link_as_data_and_holds_
     assert content[0]["text"].startswith(SHOWN_HEADING)
     assert INJECTION in content[0]["text"]
     assert content[1]["text"] == "What do you see?"
-    # on the Studio page the same agent holds draft
+    # in the Writers' room the same agent holds draft
     model.requests.clear()
     studio = page(route="/author", entry=None, shows=[], tools=[])
     _ = [event async for event in runner.run([], "Write a theme.", CHOICE, seen=studio)]

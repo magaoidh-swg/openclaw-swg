@@ -78,7 +78,7 @@ export function LorePage() {
   };
   return (
     <Page
-      title="Lore"
+      title="Server lore"
       hint={LORE_LINE}
       actions={
         <div className="flex flex-wrap items-center gap-2">
@@ -145,7 +145,7 @@ export function LorePage() {
               ]}
               text={(c) => `${c.title} ${c.summary} ${c.id}`}
               find="Title or summary, e.g. cantina"
-              empty="Nothing written yet. Write the first piece here, or ask the Writer in the Studio."
+              empty="Nothing written yet. Write the first piece here, or ask the Writer in the Writers' room."
             >
               {(shown) =>
                 STORED_KINDS.filter((k) => shown.some((c) => c.kind === k)).map((kind) => (

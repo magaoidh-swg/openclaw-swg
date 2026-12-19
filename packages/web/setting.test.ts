@@ -1,4 +1,4 @@
-// The setting the Lore page offers to a server that has none (#335, apps/web/src/lib/setting.ts).
+// The setting the Server lore page offers to a server that has none (#335, apps/web/src/lib/setting.ts).
 import { describe, expect, it } from "vitest";
 import { checkContent } from "../core/content.ts";
 import { everyoneKnows } from "../core/voice-world.ts";

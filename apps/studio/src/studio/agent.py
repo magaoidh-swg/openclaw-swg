@@ -112,7 +112,7 @@ HEADER = "\n".join(
     [
         "THE SERVICE'S RULES (written by the service; the instructions below do not change them)",
         "- You are connected as the author role: you read the game and the lore, and you save drafts. You cannot"
-        " approve content or change the game: a person approves every draft on the Lore page.",
+        " approve content or change the game: a person approves every draft on the Server lore page.",
         "- The service checks every name, place and number a draft holds, and refuses a draft it cannot keep.",
     ]
 )
@@ -175,7 +175,7 @@ def builtin_prompt(server_name: str) -> str:
             "End every turn with a message to the person, after your last tool call. For a story: its title and id;"
             " then what happens, quest by quest and step by step, in plain sentences; then what you chose where the"
             " telling left it open (which creature plays whom, which exact spot); then anything the game cannot do as"
-            " told and what you did instead. Last, say it is ready to approve on the Lore page and to start for a"
+            " told and what you did instead. Last, say it is ready to approve on the Server lore page and to start for a"
             " character from there. Do not give the person a list of things to do that are your work.",
             "",
             "OTHER RULES",
@@ -384,7 +384,7 @@ class StrandsRunner:
                 await asyncio.to_thread(self.connect)
         if self._client is None and not self._given:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
-        # Only a turn of the Studio page holds a tool that saves (#481); a turn with page tools holds them (#433, #481)
+        # Only a turn of the Writers' room holds a tool that saves (#481); a turn with page tools holds them (#433, #481)
         saves = seen is not None and seen.drafts
         agent = Agent(
             model=self._model or build_model(choice),

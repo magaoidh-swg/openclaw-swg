@@ -307,7 +307,7 @@ export function SetupPage() {
                 </div>
                 {view.data?.open ? (
                   <p className="text-muted-foreground">
-                    This web application has no password, so a key is not saved here: set <span className="font-mono text-xs">GM_MODEL_API_KEY</span> in the stack&apos;s <span className="font-mono text-xs">.env</span> and start the Studio again, or set a password for the web application.
+                    This web application has no password, so a key is not saved here: set <span className="font-mono text-xs">GM_MODEL_API_KEY</span> in the stack&apos;s <span className="font-mono text-xs">.env</span> and start the Studio service again, or set a password for the web application.
                   </p>
                 ) : null}
               </>

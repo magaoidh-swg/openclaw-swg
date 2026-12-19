@@ -7,7 +7,7 @@
  *                              and its time has come                       (inForce, when.ts: the one answer)
  *                              and there is room for it on its planets     (themesAtOnce: those that began first stay)
  *
- *   standings()  → every reader: `lore`, `situation`, a character that answers by itself, the Lore list, the Roadmap
+ *   standings()  → every reader: `lore`, `situation`, a character that answers by itself, the Server lore list, the Roadmap
  *   clockThemes() → every minute: each turn is one line in the activity (what turned it: its date, the event, the
  *                   arc, a fact of the game, a person) and, when the theme has one, a headline; a theme whose time
  *                   cannot come again is set to `ended`

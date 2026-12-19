@@ -186,7 +186,7 @@ describe("a name kept for the Writer (#327)", () => {
   ];
   it("says why it answers nothing and where the team writes now; nothing for a name answered in game", () => {
     expect(keptNote({ name: "Writer", mode: "author" }, modes)).toMatch(/^The Writer works in the web application only and is not reached from the game, so Writer was switched off and kept/);
-    expect(keptNote({ name: "Writer", mode: "author" }, modes)).toContain("in the Studio");
+    expect(keptNote({ name: "Writer", mode: "author" }, modes)).toContain("in the Writers' room");
     expect(keptNote({ name: "Support", mode: "support" }, modes)).toBeUndefined();
     // a mode the page does not know is not guessed at
     expect(keptNote({ name: "Old", mode: "wizard" }, modes)).toBeUndefined();

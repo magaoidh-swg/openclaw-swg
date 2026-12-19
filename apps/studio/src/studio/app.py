@@ -990,7 +990,7 @@ def closing_words(parts: Sequence[JsonValue]) -> str:
         return (
             "The authoring agent finished without describing its work. It saved: "
             + "; ".join(saved)
-            + ". Open it on the Lore page to read it."
+            + ". Open it on the Server lore page to read it."
         )
     last = next((p for p in reversed(parts) if isinstance(p, dict) and p.get("type") == "tool-result"), None)
     if isinstance(last, dict):
@@ -1073,7 +1073,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
 
 
 FORM_TURN_GONE = (
-    "The turn that was filling this form has ended: it waited too long for the page, or the Studio was restarted."
+    "The turn that was filling this form has ended: it waited too long for the page, or the Studio service was restarted."
     " Nothing was saved. Describe what you want again."
 )
 FORM_TURN_BUSY = "This form's turn is being answered already. Wait for it to end, then ask again."

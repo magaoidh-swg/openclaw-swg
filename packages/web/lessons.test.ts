@@ -10,7 +10,7 @@ describe("the Agents page", () => {
   });
 
   it("says how full a scope is, and who gets it", () => {
-    expect(scopeLine("all", 3)).toBe("3 of 10 active: the next run of every job of the Studio gets them, oldest first.");
+    expect(scopeLine("all", 3)).toBe("3 of 10 active: the next run of every job gets them, oldest first.");
     expect(scopeLine("job:story", 1)).toBe("1 of 20 active: the next run of the story job gets it, after those for every job, oldest first.");
     expect(scopeWords("names")).toBe("every name in game");
     expect(scopeWords("name:support")).toBe("the name support");

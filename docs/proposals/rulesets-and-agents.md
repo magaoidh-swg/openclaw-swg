@@ -55,7 +55,7 @@ to confirm are marked **(owner to confirm)**.
 | **Switch** | One rule of a ruleset, set by Official and Relaxed, chosen one by one under Custom | The Rules page |
 | **Agent** | A job, with its tools, its limits, what waits for a person and who it may act on | The Agents page |
 | **Name** | What a player types after `/tell` to reach an agent in game | The agent's tab on the Agents page |
-| **Lore** | What this server says is true in its own world: setting, themes, characters, places, stories, arcs. Approved lore is what agents are told; a draft is a draft | The Lore page and every page that cites it (#331) |
+| **Lore** | What this server says is true in its own world: setting, themes, characters, places, stories, arcs. Approved lore is what agents are told; a draft is a draft | The Server lore page and every page that cites it (#331) |
 | **Event** | Something run at a place for a time, without an arc, whose attendance is recorded (#325) | Events and arcs |
 | **Rehearsal** | A draft story played for one team or test character, with nothing paid and nothing kept (#334) | A draft's page |
 | **Tester key**, **Developer key** | The two keys a coding agent connects with (#332) | Connect a coding agent |
@@ -238,12 +238,12 @@ Under every ruleset a call that names another character than the asker is refuse
 | | **Support** | **Game Master** | **Sandbox** | **Writer** |
 |---|---|---|---|---|
 | Role id (tokens, log, approvals) | `support` | `gamemaster` (and `narrator`, section 5.2) | `staff` | `author` |
-| Who reaches it | Everyone, through its name | Everyone, through its name; the game's events | Nobody, the team or everyone: the ruleset (4.2) | Whoever uses the web application: the Studio chat, Write a story, an arc, a season |
+| Who reaches it | Everyone, through its name | Everyone, through its name; the game's events | Nobody, the team or everyone: the ruleset (4.2) | Whoever uses the web application: the Writers' room chat, Write a story, an arc, a season |
 | What starts a turn | A tell; a person's decision on its plan; a `/report` opens a ticket (no turn) | A tell; a scene's actor hearing a player; its quest finished or a prop found; a player with an open story back; an answer in a window; a decision (as built, `wake` in `packages/core/desk.ts`) | A tell (both engines), a mail (Core3), a decision | A message in the Studio; a click on Write a story, an arc, a season |
 | What it does alone | Reading; `tell`; under `autonomous`, a plan whose every call is on its list (as built, `SUPPORT_ALONE`) | Quests with a reward inside the table and the budgets, scenes, narration, waypoints; under `autonomous`, `world place` inside a running phase | Anything on the asker inside the caps and budgets, as the ruleset allows | Drafts |
 | What waits for a person | Every change, as a plan approved as a whole | A protected character, a reward over the table or a budget, an arc's start or cancel, a world change, a headline, the login message | A gift over the table, a cap or a budget; anything for a protected character | Everything: a draft reaches the game only once a person approves it |
 | Its tools (as built, SWG Source) | 20, unchanged | 26, unchanged; with "words only", the narrator's 15 | 22, unchanged; plus the rehearsal's actions where rehearsals are on (#334) | 14, unchanged; `canon` offered as `lore` (#331) |
-| Its model | Its own, else the job "Answering a player in game" | Its own, else the same job. Its card also shows "A character answering a player", the voice job, since an owner thinks of those characters as its voices | Its own, else the same job | The Studio's jobs: Studio chat, Writing a story, Writing an arc |
+| Its model | Its own, else the job "Answering a player in game" | Its own, else the same job. Its card also shows "A character answering a player", the voice job, since an owner thinks of those characters as its voices | Its own, else the same job | The Studio's jobs: Writers' room chat, Writing a story, Writing an arc |
 | Its prompt | Its name's prompt (slot `name:<name>`), versions on its card | The same | The same | The Studio's job prompts (`job:chat`, `job:story`, `job:arc`) |
 | Its lessons | Scope `name:<name>` and its tools' scopes | The same | The same | Scopes `job:chat`, `job:story`, `job:arc`, `all` |
 | Its memory | Kept conversations by name and player (`session_blob`), notes about players (`player_note`), tickets | The same, and stories, their notes and arcs | Kept conversations, notes | The Studio's conversations (`studio.conversation`) |
@@ -290,7 +290,7 @@ A narrator name on a running server is bound by the upgrade to the Game Master w
 - The `author` role loses `inside` in `drivers/swg-source/roles.ts`. `insideModes` then leaves it
   out, so `checkName` refuses to bind it to a name ("This application cannot answer Writer in the
   author mode"), and the runner never claims a turn for it.
-- The Studio chat and the writing jobs keep the author token of the configuration, as today: they
+- The Writers' room chat and the writing jobs keep the author token of the configuration, as today: they
   are not turns of the runner.
 - A name bound to it on a running server is switched off by the upgrade and kept, so its notes, its
   prompt versions and its kept conversations stay readable (section 11.3). A tell to it is then
@@ -319,7 +319,7 @@ flowchart TD
     agentrow -- yes --> use["That provider, model and effort"]
     agentrow -- no --> job{"Is one chosen for<br/>Answering a player in game?"}
     job -- yes --> use
-    job -- no --> chat{"Is one chosen<br/>for Studio chat?"}
+    job -- no --> chat{"Is one chosen<br/>for Writers' room chat?"}
     chat -- yes --> use
     chat -- no --> env["The server's variables"]
     use --> built["The model is built for this one turn"]
@@ -342,16 +342,16 @@ flowchart TD
 |---|---|---|---|
 | What | A playable story: one to five quests of up to ten steps (`message`, `go`, `hunt`, `find`, `scene`, `choice`); an arc's phases | One spoken line of a character placed with `answers`, or of a character of a server-run story's scene (id `sv-`) | A quest the Game Master writes for a player; a scene it directs; a character that `listens`; the actors of a live scene; an event it runs tonight |
 | Written by | The Writer with a person, at draft time; every line of a scene is written then | Nobody in advance: the voice job writes one line | The Game Master, in a turn, from the lore and the loose templates |
-| Approved by | A person, on the Lore page, before it can start | The lore it reads was approved; the line is not | The service's rules: the table, the budgets, what waits; a person for what is held |
+| Approved by | A person, on the Server lore page, before it can start | The lore it reads was approved; the line is not | The service's rules: the table, the budgets, what waits; a person for what is held |
 | Run by | The service, by rule, from the game's events (`storyrun.ts`). No model while it is played | The service asks the voice job (`voice.ts`, `apps/studio/src/studio/voice.py`) | A model, in a turn, with tools |
 | Model | None | "A character answering a player": no tools, one line | The Game Master's model |
 | Can change the game | Only what the approved plan says | No: no token, no tools | Through its tools, inside its role |
-| The page says | "Written and approved" on the Lore and Stories pages | "Answers by itself" on the World page and in a scene's cast | "Improvised" on the Turns page and a story's record |
+| The page says | "Written and approved" on the Server lore and Stories pages | "Answers by itself" on the World page and in a scene's cast | "Improvised" on the Turns page and a story's record |
 
 ```mermaid
 flowchart LR
     subgraph written["Written and approved"]
-        draft["A draft<br/>Writer and a person"] --> approve["A person approves<br/>on the Lore page"]
+        draft["A draft<br/>Writer and a person"] --> approve["A person approves<br/>on the Server lore page"]
         approve --> run["The service runs it by rule<br/>from the game's events"]
     end
     subgraph between["Between"]
@@ -462,7 +462,7 @@ What the design fixes: the report is read only, for the owner only, and says wha
 ## 9. An event's attendance and its token (#325)
 
 - **An event** is an event of the lore that asks for attendance (`data.attendance`): a person approves
-  it on the Lore page (an agent only drafts it), and it opens by itself when it begins: a place, a
+  it on the Server lore page (an agent only drafts it), and it opens by itself when it begins: a place, a
   start, an end, a rule of attendance, and its reward.
 - **Attendance by rule, from what the game already reports.** A scene's actors write `near` and
   `left` within 16 metres for each player, and `heard` when one speaks
@@ -572,7 +572,7 @@ keeps only the words a page uses.
 | Turns, tells, the activity log | Tables `turn`, `tell`, `tool_call` | The Records tabs | No |
 | Models for the jobs, providers' keys | Studio `studio.job`, `studio.provider` | Settings; an agent's own model is a new row, empty at first, so every agent keeps today's model | No |
 | Model use | Studio `studio.model_call` | The Model use tab | No |
-| The canon | Table `content` | The Lore page | No |
+| The canon | Table `content` | The Server lore page | No |
 | The ruleset | (none) | `setting` `ruleset` = `custom`, each switch as the server behaves today | Added |
 
 ### 11.2 The store's migrations, in outline

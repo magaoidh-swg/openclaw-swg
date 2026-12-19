@@ -51,7 +51,7 @@ describe("an arc's outcome on its pages", () => {
   });
 });
 
-describe("a phase's until and an arc pattern on the Lore page (#172)", () => {
+describe("a phase's until and an arc pattern on the Server lore page (#172)", () => {
   it("a phase's until is made from its fields, and passes the service's check", () => {
     // a war rule keeps the share as typed: one outside 51 to 100 is refused by the form (arc-form.test.ts), never moved into its range
     expect(warUntilFrom(" ", "rebel", 60)).toBeUndefined();

@@ -437,7 +437,7 @@ export { KIND_DATA_FIELDS } from "./kind-fields.js";
 export function formDefinition(): Json {
   return {
     ...CONTENT_FORM,
-    /** The fields each kind's `data` holds: the Lore page says which of an entry's fields its kind does not have. */
+    /** The fields each kind's `data` holds: the Server lore page says which of an entry's fields its kind does not have. */
     kindFields: KIND_DATA_FIELDS,
     schema: { common: commonFields(), placing: placingFields(), arc: arcFields(), other: otherFields(), theme: themeFields(), news: newsFields() },
   };

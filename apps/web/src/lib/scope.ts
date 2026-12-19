@@ -133,7 +133,7 @@ export function forEveryone(kind: Kind, data: string): string | undefined {
   return undefined;
 }
 
-/** The Lore page's choices of who: every entry, those for every side only, or what a side is told (its own and every side's). */
+/** The Server lore page's choices of who: every entry, those for every side only, or what a side is told (its own and every side's). */
 export function whoOptions(): Array<{ value: string; label: string }> {
   return [{ value: "all", label: "All sides" }, { value: "everyone", label: "Every side only" }, ...SIDES.map((s) => ({ value: s, label: `Told to ${sideName(s)}` }))];
 }
@@ -148,7 +148,7 @@ export function namesHoliday(data: string): boolean {
   }
 }
 
-/** The Lore page's choices of where: every entry, those for everywhere only, or a planet's (its own and everywhere). */
+/** The Server lore page's choices of where: every entry, those for everywhere only, or a planet's (its own and everywhere). */
 export function whereOptions(planets: readonly PlanetChoice[]): Array<{ value: string; label: string }> {
   return [{ value: "all", label: "All planets" }, { value: "everywhere", label: "Everywhere only" }, ...planets.map((p) => ({ value: p.planet, label: p.label }))];
 }

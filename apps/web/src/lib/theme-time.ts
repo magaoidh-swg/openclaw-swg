@@ -1,4 +1,4 @@
-// A theme's time on the Lore page (#486), without React: its two headlines, and what its time will do in one
+// A theme's time on the Server lore page (#486), without React: its two headlines, and what its time will do in one
 // sentence under it. The time itself is the schedule every timed kind shares (lib/schedule.ts reads and writes
 // it); a theme takes these words of it: every year, during an event, with an arc, after an arc, until a fact of
 // the game (packages/core/when.ts, WHEN_WORDS). The service decides on save; this says it while a person types.

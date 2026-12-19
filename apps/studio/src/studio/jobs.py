@@ -1,6 +1,6 @@
 """Which of the Studio's jobs this stack has, as the game master service says (issue #297).
 
-A service whose driver has no author mode (a Core3 server) offers no authoring agent: Studio chat, writing a
+A service whose driver has no author mode (a Core3 server) offers no authoring agent: Writers' room chat, writing a
 story and writing an arc are not on that stack, and this service does not connect its authoring agent there. The
 service answers ``GET /runner/jobs`` with the runner's key; a service from before that route, or one that is not
 up yet, says nothing, and then every job is shown and the agent connects as before.
@@ -43,7 +43,7 @@ def not_offered(jobs: frozenset[JobId]) -> str:
     absent = [JOBS[job].label for job in JOBS if job not in jobs]
     if not absent:
         return ""
-    has = f"these jobs: {', '.join(have)}" if have else "none of the Studio's jobs"
+    has = f"these jobs: {', '.join(have)}" if have else "none of the jobs"
     return (
         f"This server uses {has}."
         f" Not on this server: {', '.join(absent)}. They need what this kind of game server does not have here,"
@@ -52,6 +52,6 @@ def not_offered(jobs: frozenset[JobId]) -> str:
 
 
 NO_AUTHOR = (
-    "the authoring agent is not connected: this game master service has no author mode, so Studio chat, writing a"
+    "the authoring agent is not connected: this game master service has no author mode, so Writers' room chat, writing a"
     " story and writing an arc are not offered on this server"
 )

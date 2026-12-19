@@ -1,4 +1,4 @@
-// The rules behind the rehearsal card of the Lore page (#334): apps/web/src/lib/rehearsal.ts.
+// The rules behind the rehearsal card of the Server lore page (#334): apps/web/src/lib/rehearsal.ts.
 import { describe, expect, it } from "vitest";
 import { ENDED_SHOWN, endedLine, endedOf, planSteps, rehearsalLine, rehearsalsOn } from "../../apps/web/src/lib/rehearsal.ts";
 

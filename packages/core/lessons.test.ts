@@ -29,7 +29,7 @@ describe("a lesson", () => {
   it("fits in its scope: 10 for every job, 20 for one", () => {
     const active = (scope: string, n: number) => Array.from({ length: n }, () => ({ scope }));
     expect(roomFor("all", active("all", 9))).toBeUndefined();
-    expect(roomFor("all", active("all", 10))).toBe("every job of the Studio has 10 active lessons, the most it may have: retire one to make room");
+    expect(roomFor("all", active("all", 10))).toBe("every job has 10 active lessons, the most it may have: retire one to make room");
     expect(roomFor("job:story", [...active("job:story", 19), ...active("all", 10)])).toBeUndefined();
     expect(roomFor("job:story", active("job:story", 20))).toMatch(/^the story job has 20 active lessons/);
     expect(scopeWords("job:arc")).toBe("the arc job");

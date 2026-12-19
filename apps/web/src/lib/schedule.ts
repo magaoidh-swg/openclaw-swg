@@ -1,4 +1,4 @@
-// The "When it runs" fields of an arc on the Lore page, and the time of a theme (#486), without React:
+// The "When it runs" fields of an arc on the Server lore page, and the time of a theme (#486), without React:
 // reading the schedule out of an entry's structured fields and writing a change back, with nothing empty
 // kept. One schedule: each kind takes its own words of it (packages/core/when.ts). No imports, so it is
 // tested as it is (packages/web/schedule-form.test.ts).

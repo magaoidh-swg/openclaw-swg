@@ -72,7 +72,7 @@ describe("where a lore entry applies", () => {
     expect(inScope(theme, "naboo")).toBe(false);
     expect(inScope(old, "naboo")).toBe(true);
     expect(inScope(place, "rori")).toBe(false);
-    // the Lore page's filter: all, everywhere only, or a planet (its own and everywhere)
+    // the Server lore page's filter: all, everywhere only, or a planet (its own and everywhere)
     expect([theme, old, place, story].map((c) => matchesScope(c, "all"))).toEqual([true, true, true, true]);
     expect([theme, old, place, story].map((c) => matchesScope(c, "everywhere"))).toEqual([false, true, false, false]);
     expect([theme, old, place, story].map((c) => matchesScope(c, "rori"))).toEqual([true, true, false, false]);
@@ -268,7 +268,7 @@ describe("who a lore entry is for (#496)", () => {
     expect(inForceHead({})).toBe("IN FORCE (lore has the rest; the character's planet, side and level are not known, so nothing is left out by them and each line says who and where it is for)");
   });
 
-  it("filters the Lore list by side: every entry, those for every side, or what a side is told", () => {
+  it("filters the Server lore list by side: every entry, those for every side, or what a side is told", () => {
     const rebels = { kind: "arc" as const, data: "{}", scope: { planets: [], sides: ["rebel" as const] } };
     const everyone = { kind: "theme" as const, data: "{}", scope: { planets: ["rori"] } };
     expect([rebels, everyone].map((c) => matchesSide(c, "all"))).toEqual([true, true]);

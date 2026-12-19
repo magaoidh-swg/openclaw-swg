@@ -13,7 +13,7 @@ export function subjectWords(kind: string, subject: string): string {
     case "approval":
       return `call ${subject}`;
     case "studio_turn":
-      return "a reply of the Studio";
+      return "a reply of the Writer";
     case "turn":
       return `turn ${subject}`;
     default:
@@ -31,7 +31,7 @@ export function aboutWords(kind: string): string {
     case "approval":
       return "a call an agent made";
     case "studio_turn":
-      return "a reply of the Studio";
+      return "a reply of the Writer";
     case "turn":
       return "an answer an agent gave in game";
     default:

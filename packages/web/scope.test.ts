@@ -110,7 +110,7 @@ describe("who it is for, on the pages (#496)", () => {
     expect(() => checkContent({ kind: "event", title: "Life Day", summary: "s", text: "t", starts: "2026-12-20T00:00:00Z", ends: "2026-12-27T00:00:00Z", data: { holiday: "lifeday" }, scope: { planets: [], sides: ["rebel"] } }, "life-day", ["tatooine"])).toThrow(/for everyone/);
   });
 
-  it("filters the Lore list by side as the data API takes it", () => {
+  it("filters the Server lore list by side as the data API takes it", () => {
     expect(whoOptions().map((o) => o.value)).toEqual(["all", "everyone", "rebel", "imperial", "neutral"]);
   });
 });

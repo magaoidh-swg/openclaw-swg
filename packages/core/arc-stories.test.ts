@@ -63,7 +63,7 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect(problems, problems.join("\n")).toHaveLength(4);
       expect(problems[0]).toMatch(/phase 1 "The road" names the story .*, which is not in the lore/);
       expect(problems[1]).toMatch(/which is not a playable story but a place/);
-      expect(problems[2]).toMatch(/which is draft: a person approves it on the Lore page first/);
+      expect(problems[2]).toMatch(/which is draft: a person approves it on the Server lore page first/);
       expect(problems[3]).toMatch(/which is played on naboo, outside where the arc applies \(tatooine\)/);
       // an arc for everywhere takes a story on any planet; another kind is not asked
       expect(await storyProblemsIn(store, entry([far.id]))).toEqual([]);

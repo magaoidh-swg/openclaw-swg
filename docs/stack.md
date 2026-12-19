@@ -95,13 +95,13 @@ application uses, with an example for each. An old address is not kept (no backw
 | Resources | What the ground and the market hold, by planet: each live resource type with its class, about how many days it has left, its attributes (the ones in the top tenth of their class marked), whether it is rare, how many harvesters draw on it there, the listings with the lowest, median and highest asking price a unit, and a small trend of the lowest price from the readings kept. When it was read, and what changed in the last week. Nobody is named; a count that fewer than three owners stand behind is "a few". The page is there only on a server whose game database is set and has been read | Read again (at most once a minute); filter by planet, class, rare or leaving and text, sort by days left, harvesters or the lowest asking price |
 | Characters, and one character | Every player's character the game master has dealt with; for one character, what they were given and what is left of their budget for today | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote; and what the names answered here remember about every character (notes: find, read, change, delete) |
 
-**Write**: what is written for this server's world, by a person and by the Writer.
+**Story content**: the stories, arcs and lore this server plays out, written by a person and by the Writer.
 
 | Page | Shows | Can do |
 |---|---|---|
-| Studio | Your conversation with the Writer at full width, and the list of the others. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form; open another conversation, which the Writer's panel then goes on in |
-| Ask the Writer (the Writer's panel, on every other page) | The same conversation beside the page you are on, kept when you move to another page, close the panel or reload. On a page with a form of the Lore or the headline's form the composer reads This form | Talk; choose the model as on the Studio page; begin a new conversation; have the Writer fill in the form on the page, and change it with a follow-up. It saves nothing on a form and approves nothing |
-| Lore | The lore entries of this server, by kind and state. The form groups the seven kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. An arc pattern has its own card. An entry of the three retired template kinds is kept archived and opens read only, with its words and its history. The configuration's one line `setting`, when it has one, is shown as "Setting from the configuration", with whether agents are told it now (only while the lore has no approved setting for everywhere). Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
+| Writers' room | Your conversation with the Writer at full width, and the list of the others. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form; open another conversation, which the Writer's panel then goes on in |
+| Ask the Writer (the Writer's panel, on every other page) | The same conversation beside the page you are on, kept when you move to another page, close the panel or reload. On a page with a form of the Server lore or the headline's form the composer reads This form | Talk; choose the model as in the Writers' room; begin a new conversation; have the Writer fill in the form on the page, and change it with a follow-up. It saves nothing on a form and approves nothing |
+| Server lore | What this server adds to the Star Wars universe: the lore entries of this server, by kind and state. The form groups the seven kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. An arc pattern has its own card. An entry of the three retired template kinds is kept archived and opens read only, with its words and its history. The configuration's one line `setting`, when it has one, is shown as "Setting from the configuration", with whether agents are told it now (only while the lore has no approved setting for everywhere). Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
 
 **Team**: who works on this server, and what it allows at all.
 
@@ -119,7 +119,7 @@ application uses, with an example for each. An old address is not kept (no backw
 | Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens, and, collapsed, what the turn was given for itself (its own part of the prompt: the open tickets, the notes, where the player stood; #436) | Filter by name and by how it stands, or show only the turns that said they would act and made no call (#383); stop a turn that waits or runs |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
-| Feedback | What people said about tickets, stories, calls agents made and the Studio's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
+| Feedback | What people said about tickets, stories, calls agents made and the Writer's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
 | Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and effort, and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Audit | For the owner alone: behind a password it is asked for every time, declared private it is shown, and an open deployment refuses it with what to set instead (the tab's line and the Tools page's refusal of the tool `audit` say which): what was given and by whom, the calls that changed the game, the test list's changes, the team's characters by account (short labels, never an id) and their bazaar listings now, what the game's own customer service and god mode logs say the team did (admin commands with their targets and arguments, god mode, trades, credits; read from the files' newest end in the game's container, with names only), and "Not covered": which of the game's own logs are off (with the lines that turn them on), where their files start, what the game never records | Choose the last 7, 30 or 90 days; nothing is changed |
@@ -129,10 +129,10 @@ application uses, with an example for each. An old address is not kept (no backw
 | Page | Shows | Can do |
 |---|---|---|
 | Settings | Where models come from, which model does which job, and whether arcs start by their schedules; first, a warning when the game was started with the character builder switched on (bridge 8), or that it is not known | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio's jobs, what a new conversation starts with); try it. Switch the arcs' schedule off or on, set how many arcs it runs at once, release it after Stop everything |
-| Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Lore, and its key is set in the game's configuration |
+| Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the server lore, and its key is set in the game's configuration |
 | Connect a coding agent | The Tester key and the Developer key a coding agent or a test runner connects with: what each may do, what the ruleset makes of it, its approval policy, the test characters, its last use, the loop of an automated test; agents made by hand with a key of their own | Make a key (shown once, with the configuration for a harness; the Developer key after a warning), make a new one, take it away, switch it off or on, choose its approval policy; switch or withdraw an agent made by hand |
 | Tools, and one tool (under Connect a coding agent) | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Agents page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
-| Glossary | Every term, and the seven kinds of lore entry in the same four parts as the Lore page, with an arc said exactly | |
+| Glossary | Every term, and the seven kinds of lore entry in the same four parts as the Server lore page, with an arc said exactly | |
 
 No page asks a person to type JSON. Wherever a planet, an x and a z are asked for (a place in the
 lore, a step of a story, a world change, a tool's arguments), "Pick from the game's map" offers
@@ -162,7 +162,7 @@ set, each job shows its recommended model and a **Use it** button:
 | Job | Recommended with an Anthropic key | With only an xAI key (*unverified* in this product) |
 |---|---|---|
 | Answering a player in game, A character answering a player, Writing the news, Suggesting a value for one field | `claude-haiku-5-5`, effort low | `grok-4.3`, the provider's effort |
-| Studio chat, Writing a story, Writing an arc | `claude-sonnet-5-5`, effort low | `grok-4.7`, the provider's effort |
+| Writers' room chat, Writing a story, Writing an arc | `claude-sonnet-5-5`, effort low | `grok-4.7`, the provider's effort |
 
 The list is `RECOMMENDED` in `apps/studio/src/studio/models.py`. Their prices are on the **Model
 use** page, from the price list and the day it was written. A model on your own machine (Ollama, or
@@ -173,7 +173,7 @@ calls tools, and `gpt-oss:20b` for an arc ([what was seen](knowledge/small-local
 
 | Job | What the model does |
 |---|---|
-| Studio chat | Talks with you in the Studio: questions, themes, events, characters, places |
+| Writers' room chat | Talks with you in the Writers' room: questions, themes, events, characters, places |
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
 | Suggesting a value for one field | Suggests one value for one field of a lore entry's form, each time you press **Suggest** beside it. The value is shown beside the field and is not in the form until you press **Use**. Asked often while you wait: a fast, cheap model that calls tools well |
@@ -193,11 +193,11 @@ by rule in the Studio service, not by a model, so the same reply always gets the
 model that fails the questions it cannot answer will have characters make things up in the game:
 choose another, or a higher effort, and try again. Nothing of it is stored.
 
-In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
-A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
+In the Writers' room you say what you are making (anything, a story, an arc), and that chooses the job.
+A job with nothing chosen follows Writers' room chat. Each job also takes an effort where the provider
 has one: higher thinks longer and costs more.
 
-**The chat chooses its own model.** The composer of each conversation in the Studio holds two
+**The chat chooses its own model.** The composer of each conversation in the Writers' room holds two
 controls in its bottom row. Beside the attach button is what you are making, each choice with what
 it is for. Before the send button is the model, which reads as the model and its effort
 ("claude-sonnet-5-5 · Low"; the provider's own effort is not named) and opens the four choices: the
@@ -479,8 +479,8 @@ the Now page say so. Two things must be true for a turn to run:
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
 **The Writer's panel** (issue #481): **Ask the Writer**, at the top of the menu on a server that has
-the Studio, opens a person's conversation with the Writer beside the page they are on. It is one
-conversation: the Studio page shows the same one at full width, and the panel goes on in whichever
+the Writers' room, opens a person's conversation with the Writer beside the page they are on. It is one
+conversation: the Writers' room shows the same one at full width, and the panel goes on in whichever
 was opened last. Which one that is, and whether the panel is open, is kept by the browser alone; the
 Studio stores conversations as before and nothing new. From 1280 pixels of width the panel stands
 beside the page, below that it lies over it. It needs nothing set: no variable, no migration.
@@ -489,7 +489,7 @@ beside the page, below that it lies over it. It needs nothing set: no variable, 
 headline form, what is typed into the box **Describe what you want** or into the panel is a turn of
 that conversation with the form's tools. It runs with the model of the
 job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
-**Studio chat** on every other and on the News page. The turn waits for the page while it sets the
+**Writers' room chat** on every other and on the News page. The turn waits for the page while it sets the
 fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
 never answered. An arc is written in several calls (its words, each phase, each world change, what a
 phase pays, how it can end), each a request of its own in the one turn, so the model for **Writing
@@ -501,8 +501,8 @@ of entry the form holds and whatever model the conversation chose. The Writer's 
 model streams any, its thinking are read in the panel. A turn on a form is given the conversation
 so far (the newest `STUDIO_HISTORY_LIMIT` messages, 40 unless set): a long conversation makes each
 ask on a form cost more than a first one, and **New conversation** in the panel begins a short one.
-The conversations that a form's box kept to itself before the panel are still not among the Studio
-page's conversations, and the Studio removes each a day after its last ask; every ask stays counted
+The conversations that a form's box kept to itself before the panel are still not among the Writers'
+room's conversations, and the Studio removes each a day after its last ask; every ask stays counted
 on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
@@ -523,7 +523,7 @@ server, #510): what one asks for themselves (move me, give me this, spawn these 
 by the Rules' "What a player may ask for themselves", and a call for another player or for everyone
 by their own switches. A name for "The server's team" bound to the Game Master marks its senders as
 the team. The
-Writer is not reached from the game (#327): the team writes lore, stories and arcs in the Studio, and a
+Writer is not reached from the game (#327): the team writes lore, stories and arcs in the Writers' room, and a
 name kept for it from before is switched off. The game writes tells for one name until
 its chat server takes a list (issue #200); until then choose which one name the game's
 `agentChatName` is, and list the names in the service's setting `chatNames` when the game has
@@ -586,7 +586,7 @@ Which mode a message reaches:
 | A message from | Reaches | In mode |
 |---|---|---|
 | A character in game, with `/tell <name>` | This application's own agent, in a turn of that name | the name's mode (the Agents page); never developer or QA |
-| A person in the Studio | The authoring agent | author |
+| A person in the Writers' room | The authoring agent | author |
 | A person on a page of the web application | No agent: the tool runs for them | operator (a person; nothing waits) |
 | A player speaking to a placed character | A model with no tools | none |
 | Your coding agent or test runner, over MCP | Itself, with its key | developer or QA |

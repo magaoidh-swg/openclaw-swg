@@ -227,16 +227,16 @@ export const ROLES: readonly Role[] = [
     name: "author",
     title: "Writer",
     summary: "Writes content for the world with a person, as drafts. Reads the game; cannot change it or approve anything.",
-    purpose: "The people who write this server's world, in the Studio: themes, events, characters, places, playable stories and arcs, saved as drafts a person approves.",
+    purpose: "The people who write this server's world, in the Writers' room: themes, events, characters, places, playable stories and arcs, saved as drafts a person approves.",
     tools: [...READS, "lore", "draft", "story", "arc", "catalog", "find", "read", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT }, arc: { arg: "action", values: ["list", "read", "roadmap"] } },
     limits: [
-      within("It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Lore page."),
+      within("It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Server lore page."),
       never("It does not start a story for a character."),
       within("It reads the game's data, not the server's configuration."),
     ],
-    // The Writer works in the web application only (#327): the Studio chat and its writing jobs use the author key of the
+    // The Writer works in the web application only (#327): the Writers' room chat and its writing jobs use the author key of the
     // configuration. No name in game is bound to it, and the runner never runs a turn as it: it is not `inside`.
     policy: "risky",
     acts: "nobody",
@@ -256,7 +256,7 @@ export const ROLES: readonly Role[] = [
     name: "reviewer",
     title: "Reviewer",
     summary: "Reads the feedback people left on finished work and drafts lessons, prompt versions and issue texts. Changes nothing in the game; a person approves every draft.",
-    purpose: "The review job of the Studio, run when a person clicks Review on the Feedback page (or weekly, when a person switches that on): it finds what went wrong more than once and drafts what would fix it.",
+    purpose: "The review job of the Studio service, run when a person clicks Review on the Feedback page (or weekly, when a person switches that on): it finds what went wrong more than once and drafts what would fix it.",
     tools: ["guide", "news", "feedback", "proposal", "lore", "ticket", "story"],
     reads: "data",
     only: { ticket: { arg: "action", values: ["read", "list"] }, story: { arg: "action", values: ["read", "list"] } },
@@ -271,7 +271,7 @@ export const ROLES: readonly Role[] = [
     acts: "nobody",
     actsText: "Nobody: it changes no character.",
     prompt: [
-      "You review the feedback the people who run <server name>, a Star Wars Galaxies server, left on finished work: tickets, stories, calls, answers of the names in game, Studio replies.",
+      "You review the feedback the people who run <server name>, a Star Wars Galaxies server, left on finished work: tickets, stories, calls, answers of the names in game, the Writer's replies.",
       "",
       "- List the open feedback (feedback action=list) and read the rows that matter (action=read): what was said, and a copy of what it was about.",
       "- Find what went wrong more than once, or once badly. Draft the one proposal that answers it, resting on the rows that show it: a lesson (one behaviour, one line, no character's name), a new version of a prompt (read the live one first: proposal action=live), or the text of an issue when the product itself must change (a tool, a limit, a page).",

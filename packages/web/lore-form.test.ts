@@ -1,4 +1,4 @@
-// What the Lore form says is wrong while a person types (apps/web/src/lib/lore-form.ts, #430). The service decides
+// What the Server lore form says is wrong while a person types (apps/web/src/lib/lore-form.ts, #430). The service decides
 // on save: what the form asks for is never more than `checkContent` asks, and its limits are the service's.
 import { describe, expect, it } from "vitest";
 import { formProblems, LIMITS, problemOf, repeatsYearly, stillNeeded, strayDetails, strayWords, used, whenLine, type FormDraft } from "../../apps/web/src/lib/lore-form.ts";
@@ -11,7 +11,7 @@ import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX
 const draft = (more: Partial<FormDraft> = {}): FormDraft => ({ kind: "theme", title: "The Spice Shortage", summary: "Spice is scarce.", text: "A convoy was lost.", data: "", starts: "", ends: "", ...more });
 const fields = (d: FormDraft) => formProblems(d).map((p) => p.field);
 
-describe("the Lore form's problems", () => {
+describe("the Server lore form's problems", () => {
   it("has the service's limits", () => {
     expect(LIMITS).toEqual({ title: CONTENT_TITLE_MAX, summary: CONTENT_SUMMARY_MAX, text: CONTENT_TEXT_MAX });
   });

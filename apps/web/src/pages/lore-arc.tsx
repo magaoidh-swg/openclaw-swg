@@ -384,7 +384,7 @@ export function PatternEditor({ data, onChange, title = "", summary = "" }: { da
             </div>
             <Rules
               rules={[
-                [true, "After you approve it: each time a new type fits, a draft arc appears on the Lore page for you to approve."],
+                [true, "After you approve it: each time a new type fits, a draft arc appears on the Server lore page for you to approve."],
                 [false, "Nothing runs by itself, and it has no schedule: give each draft one when you approve it."],
               ]}
             />

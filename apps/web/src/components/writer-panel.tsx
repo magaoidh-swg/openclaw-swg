@@ -71,7 +71,7 @@ export function WriterPanel() {
       <div className="min-h-0 flex-1">{loading ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : <WriterThread autoFocus={focus} focusOnRunStart={false} />}</div>
       <footer className="border-t px-4 py-2 text-xs text-muted-foreground">
         <Link className="underline underline-offset-3 hover:text-foreground" to={conversation ? `/author/${conversation}` : "/author"}>
-          {conversation ? "Open in the Studio" : "The Studio"}
+          {conversation ? "Open in the Writers' room" : "The Writers' room"}
         </Link>
         : this conversation at full width, and your others.
       </footer>

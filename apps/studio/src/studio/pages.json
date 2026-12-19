@@ -148,21 +148,21 @@
     ]
   },
   "/author": {
-    "name": "Studio",
-    "group": "Write",
-    "about": "Tell the Writer what you want written. It saves drafts for you to approve.",
+    "name": "Writers' room",
+    "group": "Story content",
+    "about": "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve.",
     "tools": []
   },
   "/author/:conversation": {
-    "name": "Studio",
-    "group": "Write",
-    "about": "Tell the Writer what you want written. It saves drafts for you to approve.",
+    "name": "Writers' room",
+    "group": "Story content",
+    "about": "Where you sit down with the Writer: tell it what you want written, and it saves drafts for you to approve.",
     "tools": []
   },
   "/lore": {
-    "name": "Lore",
-    "group": "Write",
-    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+    "name": "Server lore",
+    "group": "Story content",
+    "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
     "tools": [
       "open_entry",
       "open_page",
@@ -170,9 +170,9 @@
     ]
   },
   "/lore/new": {
-    "name": "Lore",
-    "group": "Write",
-    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+    "name": "Server lore",
+    "group": "Story content",
+    "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
     "entry": "lore entry",
     "fresh": true,
     "tools": [
@@ -192,9 +192,9 @@
     ]
   },
   "/lore/:id": {
-    "name": "Lore",
-    "group": "Write",
-    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+    "name": "Server lore",
+    "group": "Story content",
+    "about": "What this server adds to the Star Wars universe, as lore entries: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
     "entry": "lore entry",
     "tools": [
       "add_phase",
@@ -215,7 +215,7 @@
   },
   "/roadmap": {
     "name": "Roadmap",
-    "group": "Write",
+    "group": "Story content",
     "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
     "tools": [
       "open_entry",
@@ -225,7 +225,7 @@
   },
   "/roadmap/:id": {
     "name": "Roadmap",
-    "group": "Write",
+    "group": "Story content",
     "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
     "entry": "arc",
     "tools": [
@@ -255,7 +255,7 @@
   "/agents/external": {
     "name": "External agents",
     "group": "Team",
-    "about": "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent.",
+    "about": "The agents that work outside the game, a tab each: the Writer in the Writers' room. Coding agents and test runners connect with a key on Connect a coding agent.",
     "tools": [
       "open_entry",
       "open_page",
@@ -333,7 +333,7 @@
   "/feedback": {
     "name": "Feedback",
     "group": "Records",
-    "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve.",
+    "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Writer's replies, each with a copy of what it was about. Where this server has the Studio service, Review feedback turns it into lessons and prompt versions for you to approve.",
     "tools": [
       "open_entry",
       "open_page",
