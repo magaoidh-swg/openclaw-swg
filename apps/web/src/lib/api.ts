@@ -9,6 +9,7 @@ import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
 import type { ZoneLine } from "@/lib/zones";
+import type { Located } from "@/lib/parts";
 import type { PromptScenarios } from "@/lib/scenarios";
 import type { AgentModel } from "@/lib/team";
 
@@ -1353,6 +1354,15 @@ export class SignedOut extends Error {}
 /** A control that asks for the web application's password again (#277): the message says what for. The page asks, and sends it again with `password`. */
 export class AskAgain extends Error {}
 
+/** A refusal that says, beside its sentence, the parts of a story or an arc each problem is about (#590, packages/core/located.ts). */
+export class Refused extends Error {
+  readonly located: Located[];
+  constructor(message: string, located: Located[]) {
+    super(message);
+    this.located = located;
+  }
+}
+
 /** The audit report as POST /api/audit answers it (drivers/swg-source/audit.ts). */
 /** One line of the game's own log about the team (packages/core/game-log.ts, GameLogAction). `on`: the command's target. */
 export interface GameLogRow {
@@ -1402,6 +1412,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const said = typeof detail === "object" && detail !== null ? detail : body;
     const message = typeof said === "object" && said !== null && "error" in said ? String((said as { error: unknown }).error) : detail !== undefined ? String(detail) : `request failed (${response.status})`;
     if (typeof said === "object" && said !== null && (said as { again?: unknown }).again === true) throw new AskAgain(message);
+    if (typeof said === "object" && said !== null && Array.isArray((said as { located?: unknown }).located)) throw new Refused(message, (said as { located: Located[] }).located);
     throw new Error(message);
   }
   return body as T;
@@ -1439,7 +1450,7 @@ export const api = {
   saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) => post<Content>("/api/content", content),
   /** What the service would refuse of an entry, and the game names it could not confirm. Saves nothing (#433). */
   checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) =>
-    post<{ ok: boolean; saved: false; problems: string[]; unconfirmed: Array<{ kind: string; name: string; why: string }> }>("/api/content/check", content),
+    post<{ ok: boolean; saved: false; problems: string[]; located?: Located[]; unconfirmed: Array<{ kind: string; name: string; why: string }> }>("/api/content/check", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
   /** A theme's switch (#486): Off takes it out of force at once and keeps its time and its text; On brings it back. */
   switchTheme: (id: string, on: boolean) => post<Content>(`/api/content/${id}/switch`, { on }),

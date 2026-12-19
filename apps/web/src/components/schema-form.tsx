@@ -121,7 +121,7 @@ function Rows({ id, name, spec, value, onChange, chosen, planet }: Omit<ControlP
         );
         return grouped ? (
           <Part
-            key={i}
+            key={parts.key(i)}
             parts={parts}
             i={i}
             name={Name}

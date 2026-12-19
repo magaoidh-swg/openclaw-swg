@@ -6,7 +6,14 @@ import { describe, expect, it } from "vitest";
 import { checkPlan, planOutline, PlanProblem } from "../core/plan.ts";
 import { storyFormFields } from "../../drivers/swg-source/tools.ts";
 import { arcProblems } from "../../apps/web/src/lib/arc-form.ts";
-import { allOpen, changedParts, firstOpen, firstWords, inside, MANY_PARTS, marksOf, marksOfWords, movedOpen, named, names, opened, outlineParts, partLine, partWhere, phaseLine, removedOpen, toggled, told } from "../../apps/web/src/lib/parts.ts";
+import { allOpen, changedParts, firstOpen, firstWords, inside, MANY_PARTS, marksOf, marksOfWords, marksWords, movedOpen, named, names, NOTHING_TOLD, opened, outlineParts, partLine, partWhere, pathWhere, phaseLine, refusedIn, removedOpen, toggled, told, toldOpens, wordsWhere } from "../../apps/web/src/lib/parts.ts";
+import { planRewardLocated, unlevelledRewardLocated } from "../core/plan.ts";
+import { storyCastProblems } from "../core/cast.ts";
+import { arcPhaseAt, planNameAt } from "../core/located.ts";
+import { unknownSentence } from "../core/names.ts";
+import { draftProblem } from "../core/placecheck.ts";
+import { ArcProblem, checkOutcomes, checkPhases } from "../core/arc.ts";
+import { storyProblemsAt } from "../core/arc-stories.ts";
 import type { FieldSpec } from "../../apps/web/src/lib/schema.ts";
 import { shapeProblems } from "../../apps/web/src/lib/story-tools.ts";
 
@@ -141,8 +148,160 @@ describe("which parts a text names", () => {
   });
 
   it("counts each telling, so the same words told again open again", () => {
-    const first = told({ texts: [], seq: 0 }, ["quest 1"]);
-    expect(told(first, ["quest 1"])).toEqual({ texts: ["quest 1"], seq: 2 });
+    const first = told(NOTHING_TOLD, [["quest 1"]]);
+    expect(told(first, [["quest 1"]])).toEqual({ wheres: [["quest 1"]], refused: false, seq: 2 });
+    // a refusal's parts open every part around them and mark each line once for each problem inside it
+    const refused = told(first, [["quest 2 step 3 option 1 step 2"], ["quest 2 reward to choose 2"], []], { refused: true });
+    for (const where of ["quest 2", "quest 2 step 3", "quest 2 step 3 option 1", "quest 2 step 3 option 1 step 2", "quest 2 reward to choose 2"]) expect(toldOpens(refused, where), where).toBe(true);
+    for (const where of ["quest 1", "quest 2 step 1", "quest 2 step 3 option 2", "quest 2 reward to choose 1"]) expect(toldOpens(refused, where), where).toBe(false);
+    expect(refusedIn(refused, "quest 2")).toBe(2);
+    expect(refusedIn(refused, "quest 2 step 3")).toBe(1);
+    expect(refusedIn(first, "quest 1")).toBe(0);
+    // what a screen reader hears beside the part's name: every mark
+    expect(marksWords({ wrong: 1, empty: 2, refused: 1 })).toBe("1 refused, 1 to fix, 2 to fill in");
+    expect(marksWords({ wrong: 0, empty: 0 })).toBe("");
+    // a refusal that names no part opens every list
+    expect(toldOpens(told(first, [], { all: true }), "phase 4")).toBe(true);
+  });
+});
+
+/** A plan the service has checked: what the drivers and the save read. */
+const PLAN = checkPlan(STORY);
+
+/** The path of the first problem the service gave, as the form names its part. */
+const firstWhere = (p: { at: ReadonlyArray<ReadonlyArray<string | number>> } | undefined): string[] => (p?.at ?? []).map(pathWhere);
+
+describe("where a refusal's part is (#590): the service's own paths, read as the form names its parts", () => {
+  /** What checkPlan refused a copy of the story for, changed by `change`. */
+  const refusedFor = (change: (s: typeof STORY) => void): PlanProblem => {
+    const broken = structuredClone(STORY);
+    change(broken);
+    try {
+      checkPlan(broken);
+    } catch (e) {
+      if (e instanceof PlanProblem) return e;
+      throw e;
+    }
+    throw new Error("checkPlan took it");
+  };
+
+  it("checkPlan: each problem with its innermost part, and a reward to choose as the form's list names it", () => {
+    const e = refusedFor((s) => {
+      ((s.quests[1]! as { choose: unknown[] }).choose[1] as Record<string, unknown>).kind = "gold";
+      ((s.quests[1]!.steps[2] as { options: Array<{ steps: Array<Record<string, unknown>> }> }).options[0]!.steps[0]!).title = "";
+      (s.quests[1]!.steps[1] as { beats: unknown[] }).beats[0] = { actor: "nobody", say: "Hello." };
+      (s.quests[0]!.steps[0] as Record<string, unknown>).x = 99999;
+    });
+    expect(e.located.map((p) => p.text)).toEqual(e.problems);
+    const where = (start: string) => firstWhere(e.located.find((p) => p.text.startsWith(start)));
+    expect(where("quest 2 choose 2")).toEqual(["quest 2 reward to choose 2"]);
+    expect(where("quest 2 step 3 option 1 step 1 title")).toEqual(["quest 2 step 3 option 1 step 1"]);
+    expect(where("quest 2 step 2 beat 1")).toEqual(["quest 2 step 2 beat 1"]);
+    expect(where("quest 1 step 1 x")).toEqual(["quest 1 step 1"]);
+    // and the words of each say the same, read against the form's data
+    for (const p of e.located) expect(wordsWhere(p.text, STORY), p.text).toEqual(firstWhere(p));
+  });
+
+  it("checkPlan: step 10 is not step 1, and a quest's own field is the quest", () => {
+    const long = { quests: [{ title: "Q", text: "x", steps: Array.from({ length: 10 }, (_, i) => step(i + 1)) }] };
+    long.quests[0]!.steps[9]!.title = "";
+    (long.quests[0] as Record<string, unknown>).title = "";
+    try {
+      checkPlan(long);
+      throw new Error("taken");
+    } catch (e) {
+      if (!(e instanceof PlanProblem)) throw e;
+      expect(e.located.map((p) => [p.text.split(":")[0], firstWhere(p)])).toEqual([
+        ["quest 1 title", ["quest 1"]],
+        ["quest 1 step 10 title", ["quest 1 step 10"]],
+      ]);
+    }
+  });
+
+  it("a reward above the table, on an answer of a choice: the answer, under its choice step", () => {
+    const rich = structuredClone(PLAN);
+    rich.level = 1;
+    const choice = rich.quests[1]!.steps[2] as Extract<(typeof rich.quests)[number]["steps"][number], { kind: "choice" }>;
+    choice.options[0]!.rewards = [{ kind: "credits", count: 9_000_000 }];
+    const said = planRewardLocated(rich);
+    const answer = said.find((p) => p.text.startsWith("quest 2's answer 1"));
+    expect(answer, said.map((p) => p.text).join("\n")).toBeDefined();
+    expect(firstWhere(answer)).toEqual(["quest 2 step 3 option 1"]);
+    expect(wordsWhere(answer?.text ?? "", rich)).toEqual(["quest 2 step 3 option 1"]);
+    // with no level, held to level 1: the same part
+    delete rich.level;
+    const unlevelled = unlevelledRewardLocated(rich).find((p) => p.text.startsWith("quest 2's answer 1"));
+    expect(firstWhere(unlevelled)).toEqual(["quest 2 step 3 option 1"]);
+  });
+
+  it("a cast entry of a scene inside an answer: the scene's cast group", async () => {
+    const plan = structuredClone(PLAN);
+    const choice = plan.quests[1]!.steps[2] as Extract<(typeof plan.quests)[number]["steps"][number], { kind: "choice" }>;
+    choice.options[0]!.steps.push({ ...(plan.quests[1]!.steps[1] as Extract<(typeof plan.quests)[number]["steps"][number], { kind: "scene" }>), title: "Meet", cast: [{ id: "vess", cast: "vess-gone", count: 1, fights: false, enters: "start" }] });
+    const { located: said } = await storyCastProblems(plan, async () => undefined);
+    expect(said).toHaveLength(1);
+    expect(said[0]?.text.startsWith('quest 2\'s answer 1 step 2 ("Meet"), cast 1:')).toBe(true);
+    expect(firstWhere(said[0])).toEqual(["quest 2 step 3 option 1 step 2 cast 1"]);
+    // its words open the step it names, the cast list being inside it
+    expect(wordsWhere(said[0]?.text ?? "", plan)).toEqual(["quest 2 step 3 option 1 step 2"]);
+  });
+
+  it("a name the game does not have: every part that holds it", () => {
+    const sentence = (kind: "creature" | "item", name: string) => unknownSentence({ kind, name }, { close: [] });
+    expect(planNameAt(PLAN, "creature", "thug").map(pathWhere)).toEqual(["quest 2 step 2 cast 2"]);
+    expect(planNameAt(PLAN, "creature", "tusken_raider").map(pathWhere)).toEqual(["quest 2 step 1"]);
+    expect(planNameAt(PLAN, "item", "item_stimpack").map(pathWhere)).toEqual(["quest 2 reward to choose 1"]);
+    // the five steps of quest 1, the hunt, the scene and the step of an answer: every step that has a planet
+    expect(planNameAt(PLAN, "planet", "tatooine").length).toBe(8);
+    // a name in quotes found in the form's data, read from the words
+    expect(wordsWhere(sentence("creature", "thug"), STORY)).toEqual(["quest 2 step 2 cast 2"]);
+    expect(wordsWhere(sentence("item", "item_stimpack"), STORY)).toEqual(["quest 2 reward to choose 1"]);
+    expect(wordsWhere(sentence("creature", "nothing_like_it"), STORY)).toEqual([]);
+  });
+
+  it("a tool's own list on the Tools page: its rows by the words of the tool's refusal", () => {
+    const args = { title: "Q", tasks: [{ text: "a" }, { text: "b", then: { steps: [{ x: 1 }] } }] };
+    expect(wordsWhere("task 2 text: up to 60 characters", args)).toEqual(["task 2"]);
+    expect(wordsWhere("task 2 step 1: no such place", args)).toEqual(["task 2 step 1"]);
+    // a sentence that names no row names nothing: the page then opens every list
+    expect(wordsWhere("the game is not answering", args)).toEqual([]);
+  });
+
+  it("a place where no player can stand, named by the scene's title", () => {
+    const text = draftProblem('the place of the scene "The meeting" (The well)', "tatooine", { state: "bad", x: 120, z: -60, reasons: ["inside a building"], searched: true } as never);
+    expect(text).toContain('"The meeting"');
+    expect(wordsWhere(text ?? "", STORY)).toEqual(["quest 2 step 2"]);
+  });
+
+  it("an arc: the phase of what checkPhases and checkOutcomes refuse, and of the stories it names", async () => {
+    const phases = [
+      { title: "One", text: "First.", days: 2 },
+      { title: "Two", text: "Second.", days: 2, rewards: [{ kind: "credits" }] },
+    ];
+    let problem: ArcProblem | undefined;
+    try {
+      checkPhases({ phases });
+    } catch (e) {
+      if (e instanceof ArcProblem) problem = e;
+    }
+    expect(problem?.message).toContain("phase 2 reward 1");
+    expect((problem?.at ?? []).map(pathWhere)).toEqual(["phase 2"]);
+    // its words name the reward inside the phase, which opens the phase
+    expect(wordsWhere(problem?.message ?? "")).toEqual(["phase 2 reward 1"]);
+    expect(toldOpens(told(NOTHING_TOLD, [wordsWhere(problem?.message ?? "")]), "phase 2")).toBe(true);
+    try {
+      checkOutcomes({}, [{ title: "a", text: "b" }, { title: "c", text: "d", onTime: "held" }]);
+    } catch (e) {
+      if (e instanceof ArcProblem) problem = e;
+    }
+    expect((problem?.at ?? []).map(pathWhere)).toEqual(["phase 2"]);
+    const store = { getContent: async () => undefined } as never;
+    const said = await storyProblemsAt(store, { id: "a", kind: "arc", data: JSON.stringify({ phases: [{ title: "One", text: "x" }, { title: "Two", text: "y", stories: ["gone-story-1"] }] }) });
+    expect(said.map((p) => p.at.map(pathWhere))).toEqual([["phase 2"]]);
+    expect(wordsWhere(said[0]?.text ?? "")).toEqual(["phase 2"]);
+    // a world change of a phase, as the driver's check words it
+    expect(wordsWhere('world change 1 of phase 3 "The fair" (a tent): inside a building')).toEqual(["phase 3"]);
+    expect(arcPhaseAt("phase 1 \"A\", world change 2 places the character vess on naboo").map(pathWhere)).toEqual(["phase 1"]);
   });
 });
 

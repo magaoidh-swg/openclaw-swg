@@ -233,7 +233,7 @@ function PhaseList({ a, live, regions }: { a: ArcView; live: boolean; regions: r
         const past = a.run !== undefined && (a.run.phase > i || a.run.state === "ended");
         return (
           <Part
-            key={i}
+            key={parts.key(i)}
             parts={parts}
             i={i}
             name="Phase"

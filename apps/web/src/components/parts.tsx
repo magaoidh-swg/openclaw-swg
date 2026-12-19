@@ -3,10 +3,10 @@
 // drawn from a schema), the story's outline, the arc form's phases and the arc page's phases. Which parts are
 // open is lib/parts-state.ts; the words and rules are lib/parts.ts.
 import { ChevronRightIcon } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useContext, useId, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NO_MARKS, PART_WORDS, type PartLine, type PartMarks, type PartsTold } from "@/lib/parts";
+import { marksWords, NO_MARKS, PART_WORDS, refusedIn, type PartLine, type PartMarks, type PartsTold } from "@/lib/parts";
 import { PartsToldContext, PartWhereContext, type Parts } from "@/lib/parts-state";
 import { cn } from "@/lib/utils";
 
@@ -31,10 +31,15 @@ export function PartsBar({ parts, label, className }: { parts: Parts; label: str
   );
 }
 
-/** The marks on a part's line: what is wrong inside it and what is still to fill in, counted. */
+/** The marks on a part's line: what the last save was refused for, what is wrong inside it and what is still to fill in, counted. */
 function Marks({ marks }: { marks: PartMarks }) {
   return (
     <>
+      {marks.refused ? (
+        <Badge variant="destructive" data-part-mark="refused">
+          {PART_WORDS.refused(marks.refused)}
+        </Badge>
+      ) : null}
       {marks.wrong ? (
         <Badge variant="destructive" data-part-mark="wrong">
           {PART_WORDS.wrong(marks.wrong)}
@@ -87,7 +92,11 @@ export function Part({
   const id = useId();
   const open = parts.isOpen(i);
   const where = parts.where(i);
-  const what = `${name.toLowerCase()} ${i + 1}${line.title ? `: ${line.title}` : ""}`;
+  // what the last save or the Writer's call was refused for, inside this part (#590)
+  const told = useContext(PartsToldContext);
+  const all: PartMarks = { ...marks, refused: refusedIn(told, where) };
+  const marked = marksWords(all);
+  const what = `${name.toLowerCase()} ${i + 1}${line.title ? `: ${line.title}` : ""}${marked ? `, ${marked}` : ""}`;
   return (
     <div data-part={where} className={cn("scroll-mt-4 rounded-md border", tone === "now" && "border-primary bg-primary/5", tone === "past" && "opacity-60", className)}>
       <div className="flex items-start gap-1 p-1.5">
@@ -110,7 +119,7 @@ export function Part({
             {line.kind ? <Badge variant="outline">{line.kind}</Badge> : null}
             <span className={cn("min-w-0 font-medium break-words", !line.title && "text-muted-foreground italic")}>{line.title || "(no title yet)"}</span>
             {extra}
-            <Marks marks={marks} />
+            <Marks marks={all} />
             {!open && line.facts.length ? <span className="w-full min-w-0 text-sm text-muted-foreground">{line.facts.join(" · ")}</span> : null}
           </span>
         </button>

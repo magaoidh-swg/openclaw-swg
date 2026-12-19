@@ -1055,12 +1055,13 @@ export function PhasesEditor({ data, onChange }: { data: string; onChange: (data
           const at = `data.phases.${i}`;
           return (
             <Part
-              key={i}
+              key={parts.key(i)}
               parts={parts}
               i={i}
               name="Phase"
               line={phaseLine(p)}
-              marks={marksOf(inside(form.problems, at))}
+              // what its fields show: a field still empty is marked once it was left, as the field itself says it (#590)
+              marks={marksOf(inside(form.problems, at).filter((x) => !x.missing || form.touched.has(x.path)))}
               extra={<WriterMark part={at} />}
               actions={
                 <Button

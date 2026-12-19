@@ -53,7 +53,7 @@ describe("a cast entry as a character (#498)", () => {
   it("a story's scene names the step and both planets", async () => {
     const lore = new Map<string, CastEntry>([["vess-tarkin-k3f9", entry()]]);
     const get = async (id: string) => lore.get(id);
-    expect(await storyCastProblems(scene("tatooine"), get)).toEqual({ problems: [], mobiles: ["noble"] });
+    expect(await storyCastProblems(scene("tatooine"), get)).toMatchObject({ problems: [], located: [], mobiles: ["noble"] });
     const problems = (await storyCastProblems(scene("naboo"), get)).problems;
     expect(problems).toEqual(['quest 1 step 1 ("At the well"), cast 1: the character vess-tarkin-k3f9 is for tatooine, not naboo']);
     expect(problems[0]).toContain("tatooine");

@@ -14,6 +14,10 @@ a release gives that heading its version and starts an empty one.
   whole. Each list has Collapse all and Expand all. What is wrong inside a folded part is counted on its line
   ("1 to fix", "2 to fill in"), and a refused save, a problem of the Writer's, a change the Writer made and a line
   of "Still needed" that names a part open it. Kept while you stay on the page; nothing is stored.
+  A refused save opens every part around the one it is about and marks its line ("1 refused"): the service
+  sends beside each problem of a story or an arc the path to its part (checkPlan, the reward table, a scene's
+  cast entry, the game's names and places, an arc's phase). A failed Run on the Tools page opens the row its
+  refusal names, or every list when it names none. A row moved or taken out keeps what is open inside it.
 
 - **Identical approval requests keep one number** (#566). Concurrent agent calls wait for the
   same call to finish checking and parking its approval. A rules change creates one replacement.

@@ -10,8 +10,8 @@ import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-pi
 import { forEveryone, levelsProblem, outsidePlanets, planetsBadge, takesWho, whereOptions, whoBadge, whoOptions } from "@/lib/scope";
 import { Group } from "@/components/schema-form";
 import { Part, PartsBar, PartsTelling } from "@/components/parts";
-import { changedParts, firstWords, outlineParts, told as toldAfter, type PartsTold } from "@/lib/parts";
-import { PartsToldContext, revealNamed, useParts } from "@/lib/parts-state";
+import { changedParts, firstWords, locatedWheres, NOTHING_TOLD, outlineParts, told as toldAfter, wordsWhere, type PartsTold } from "@/lib/parts";
+import { PartsToldContext, revealParts, useParts } from "@/lib/parts-state";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
@@ -41,7 +41,7 @@ import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays"
 import { WhenItRuns } from "@/components/when-it-runs";
 import { ThemeSwitch, ThemeTime } from "@/components/theme-time";
 import { PatternEditor, PhasesEditor, useArcLists, useArcNeeded } from "@/pages/lore-arc";
-import { api, CONTENT_KINDS, isRetired, STORED_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { api, CONTENT_KINDS, Refused, isRetired, STORED_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, type FieldSpec } from "@/lib/schema";
 import { useHas } from "@/lib/server";
@@ -632,8 +632,8 @@ function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: 
   const told = useContext(PartsToldContext);
   const [chosen, setChosenAt] = useState<{ open: boolean; seq: number }>();
   const setChosen = (next: boolean) => setChosenAt({ open: next, seq: told.seq });
-  const toldOpens = told.seq > (chosen?.seq ?? 0) && told.texts.some((t) => /quest \d/i.test(t));
-  const open = toldOpens || (chosen?.open ?? written);
+  const toldQuests = told.seq > (chosen?.seq ?? 0) && (!!told.all || told.wheres.some((ws) => ws.some((w) => w.startsWith("quest "))));
+  const open = toldQuests || (chosen?.open ?? written);
   const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.level ? { level: all.level } : {}), ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
   return (
     <div className="flex flex-col gap-3">
@@ -699,8 +699,12 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const marks = useStore(store, (state) => state.marks);
   const [saving, setSaving] = useState(false);
   // what the form tells its folding lists (#590): the parts a refusal names, or the Writer changed, open
-  const [told, setTold] = useState<PartsTold>({ texts: [], seq: 0 });
-  const tell = useCallback((texts: readonly string[]) => setTold((last) => toldAfter(last, texts)), []);
+  // A refusal's problems carry the path of their part when the service gives one; otherwise their words are read
+  // against the form's data (lib/parts.ts, wordsWhere). The refused ones mark the folded lines.
+  const [told, setTold] = useState<PartsTold>(NOTHING_TOLD);
+  const formRoot = useRef<HTMLDivElement>(null);
+  const tell = useCallback((wheres: ReadonlyArray<readonly string[]>, o: { refused?: boolean; all?: boolean } = {}) => setTold((last) => toldAfter(last, wheres, o)), []);
+  const wheresOf = (texts: readonly string[]): string[][] => texts.map((t) => wordsWhere(t, detailsOf(store.getState().draft.data)));
   const set = store.getState().set;
   const dated = draft.kind === "event";
   const example = KINDS[draft.kind].example;
@@ -793,16 +797,18 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     });
     if (!done.ok) {
       store.getState().refuse(refusedLine(done.problems));
-      tell(done.problems);
+      tell(wheresOf(done.problems), { refused: true });
       throw new Error(refusedAnswer(done.problems));
     }
-    tell(changedParts(detailsOf(before), detailsOf(done.draft.data)));
+    tell(changedParts(detailsOf(before), detailsOf(done.draft.data)).map((w) => [w]));
     // a tool of an arc's rows and set_story say what they did in their own words; set_fields names the fields it set
     store.getState().write(done.draft, done.line ?? setLine(done.set));
     return done.line ? didAnswer(done.draft, done.line, done.check) : setAnswer(done.draft, done.set, done.check);
   }
   async function save() {
     setSaving(true);
+    // what the last save was refused for is marked until the next one
+    if (told.refused) tell([]);
     try {
       const saved = await api.saveContent(entryOf(draft, id));
       store.getState().saved();
@@ -811,7 +817,10 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       toast.error(why);
-      tell([why]);
+      // each problem's parts: the paths the service sent, or the words of the sentence
+      const wheres = e instanceof Refused && e.located.length ? locatedWheres(e.located) : wheresOf([why]);
+      tell(wheres, { refused: true });
+      revealParts(wheres.flat(), formRoot.current);
     } finally {
       setSaving(false);
     }
@@ -820,7 +829,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
     <PartsTelling told={told}>
     <WriterMarks marks={marks}>
     <SuggestingFields value={suggesting}>
-    <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
+    <div ref={formRoot} className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
       <KindCard kind={draft.kind} pattern={isPattern(draft.kind, draft.data)} />
       <Card>
         <CardContent className="flex flex-col gap-4">
@@ -992,8 +1001,9 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
                           type="button"
                           title="Open it and go there"
                           onClick={() => {
-                            tell([label]);
-                            revealNamed(label);
+                            const wheres = wordsWhere(label, detailsOf(draft.data));
+                            tell([wheres]);
+                            revealParts(wheres, formRoot.current);
                           }}
                         >
                           {label}
@@ -1201,7 +1211,7 @@ function StoryOutline({ outline }: { outline: string }) {
         {cut.head.length ? <p className="text-muted-foreground">{cut.head.join(" ")}</p> : null}
         <PartsBar parts={quests} label="Quests" />
         {cut.quests.map((q, i) => (
-          <Part key={i} parts={quests} i={i} name="Quest" line={{ title: q.title, facts: [`${q.steps.length} ${q.steps.length === 1 ? "step" : "steps"}: ${q.steps.map((st) => st.kind).join(" → ")}`, ...q.pays] }}>
+          <Part key={quests.key(i)} parts={quests} i={i} name="Quest" line={{ title: q.title, facts: [`${q.steps.length} ${q.steps.length === 1 ? "step" : "steps"}: ${q.steps.map((st) => st.kind).join(" → ")}`, ...q.pays] }}>
             <OutlineSteps quest={q} />
           </Part>
         ))}
@@ -1223,7 +1233,7 @@ function OutlineSteps({ quest }: { quest: NonNullable<ReturnType<typeof outlineP
         const title = colon > 0 ? st.line.slice(0, colon) : st.line;
         const first = colon > 0 ? st.line.slice(colon + 2) : "";
         return (
-          <Part key={i} parts={steps} i={i} name="Step" line={{ title, kind: st.kind, facts: first ? [firstWords(first, 160)] : [] }}>
+          <Part key={steps.key(i)} parts={steps} i={i} name="Step" line={{ title, kind: st.kind, facts: first ? [firstWords(first, 160)] : [] }}>
             <div className="leading-relaxed whitespace-pre-wrap">{[first, ...st.more].filter(Boolean).join("\n")}</div>
           </Part>
         );

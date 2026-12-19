@@ -13,9 +13,10 @@ export const PART_WORDS = {
   expandAll: "Expand all",
   /** The line under a list's buttons while some of its parts are folded. */
   folded: (shut: number, count: number) => `${shut} of ${count} folded to one line`,
-  /** A mark on a part's line: values that are wrong, and fields still empty. */
+  /** A mark on a part's line: values that are wrong, fields still empty, and what the last save (or the Writer's call) was refused for. */
   wrong: (n: number) => `${n} to fix`,
   empty: (n: number) => `${n} to fill in`,
+  refused: (n: number) => `${n} refused`,
   /** What a screen reader hears for the button of a part. */
   open: (what: string) => `Open ${what}`,
   close: (what: string) => `Fold ${what}`,
@@ -78,14 +79,138 @@ export function names(text: string, where: string): boolean {
 /** Whether any of the texts names this part. */
 export const named = (texts: readonly string[], where: string): boolean => texts.some((text) => names(text, where));
 
-/** What the form tells its folding lists: texts that name parts to open, and a count that moves at each new telling. */
+/**
+ * What the form tells its folding lists: for each thing told (a problem of a refusal, a line of "Still needed", a part
+ * the Writer changed), the parts it is about, as `partWhere` names them. Each of them opens, and every part around
+ * it. `refused`: the things told are what a save or the Writer's call was refused for, and each marks the lines of
+ * its parts. `all`: open every list (a refusal that names no part of the form). `seq` moves at each new telling.
+ */
 export interface PartsTold {
-  texts: readonly string[];
+  wheres: ReadonlyArray<readonly string[]>;
+  refused: boolean;
+  all?: boolean;
   seq: number;
 }
 
+export const NOTHING_TOLD: PartsTold = { wheres: [], refused: false, seq: 0 };
+
 /** A telling for the lists of a form, after the last one. */
-export const told = (last: PartsTold, texts: readonly string[]): PartsTold => ({ texts, seq: last.seq + 1 });
+export const told = (last: PartsTold, wheres: ReadonlyArray<readonly string[]>, o: { refused?: boolean; all?: boolean } = {}): PartsTold => ({ wheres, refused: o.refused ?? false, ...(o.all ? { all: true } : {}), seq: last.seq + 1 });
+
+/** Whether a where is this part, or a part inside it: "quest 1 step 2" is inside "quest 1", "quest 12" is not. */
+export const isWithin = (where: string, part: string): boolean => !!part && (where === part || where.startsWith(`${part} `));
+
+/** Whether what was told opens this part: it names it, or a part inside it. */
+export const toldOpens = (t: PartsTold, part: string): boolean => !!t.all || t.wheres.some((ws) => ws.some((w) => isWithin(w, part)));
+
+/** How many of the refused things told are about this part or a part inside it: the mark on its line. */
+export const refusedIn = (t: PartsTold, part: string): number => (t.refused ? t.wheres.filter((ws) => ws.some((w) => isWithin(w, part))).length : 0);
+
+// ---------------------------------------------------------------- where a refusal's part is: its path, or its words
+
+/** A path in an entry's data, as the service sends it beside a refusal (packages/core/located.ts): ["quests", 0, "steps", 2]. */
+export type PartPath = ReadonlyArray<string | number>;
+
+/** A problem of a refusal, and the parts of the entry it is about (none: the entry as a whole). */
+export interface Located {
+  text: string;
+  at: readonly PartPath[];
+}
+
+/** Where the part at a path is, as `partWhere` names it: ["quests", 0, "choose", 1] is "quest 1 reward to choose 2". */
+export function pathWhere(at: PartPath): string {
+  const out: string[] = [];
+  for (let i = 0; i < at.length; i++) {
+    const key = at[i];
+    const next = at[i + 1];
+    if (typeof key === "string" && typeof next === "number") {
+      out.push(`${oneOf(key)} ${next + 1}`);
+      i++;
+    }
+  }
+  return out.join(" ");
+}
+
+/** The parts of each located problem, as `partWhere` names them. */
+export const locatedWheres = (problems: readonly Located[]): string[][] => problems.map((p) => p.at.map(pathWhere).filter(Boolean));
+
+/** A row of a list of groups in a form's data: where it is, what one of its list is called, and the words it holds itself (not its rows'). */
+interface DataPart {
+  where: string;
+  one: string;
+  words: string[];
+}
+
+/** Each part of a form's data that is a row of a list of groups. */
+function partsOf(data: unknown, within = ""): DataPart[] {
+  if (!isRecord(data)) return [];
+  const out: DataPart[] = [];
+  for (const [key, value] of Object.entries(data)) {
+    if (!Array.isArray(value)) {
+      if (isRecord(value)) out.push(...partsOf(value, within));
+      continue;
+    }
+    value.forEach((row, i) => {
+      if (!isRecord(row)) return;
+      const where = partWhere(within, oneOf(key), i);
+      const words: string[] = [];
+      const own = (r: Record<string, unknown>) => {
+        for (const v of Object.values(r)) {
+          if (typeof v === "string" && v.trim()) words.push(v.trim());
+          else if (isRecord(v)) own(v);
+        }
+      };
+      own(row);
+      out.push({ where, one: oneOf(key), words }, ...partsOf(row, where));
+    });
+  }
+  return out;
+}
+
+/** "quest 2's answer 1": where the answer is, the choice being its quest's last step. */
+function answerWhere(data: unknown, quest: number, option: number): string | undefined {
+  const quests = isRecord(data) && Array.isArray(data.quests) ? data.quests : [];
+  const q = quests[quest - 1];
+  const steps = isRecord(q) && Array.isArray(q.steps) ? q.steps : [];
+  const choice = steps.findIndex((s) => isRecord(s) && s.kind === "choice");
+  return choice < 0 ? undefined : `quest ${quest} step ${choice + 1} option ${option}`;
+}
+
+/** What one of a list is called in a sentence of the services: "quest 2", "Phase 2, reward 1", "world change 1 of phase 2". */
+const ONES = ["phase", "quest", "step", "option", "cast", "beat", "reward to choose", "reward", "outcome", "world change", "story"];
+/** The lists a story's or an arc's form has at its top: a position names a part only from one of them. */
+const TOPS = ["quest", "phase"];
+
+/**
+ * The parts a sentence names, read from its words, for a refusal that carries no path (a tool's on the Tools page,
+ * the service's check the Writer's call was refused for, a line of "Still needed"). In the words the services use:
+ * a position ("quest 2 step 3", "quest 1, step 2", "Phase 2, reward 1", "quest 1 choose 2"), an answer of a choice
+ * ("quest 1's answer 2 step 1"), or else a title or a name in quotes found in the form's data ("the scene "The
+ * meeting"", "the game has no creature named "x""): every part that holds it. None: the sentence names no part.
+ */
+export function wordsWhere(text: string, data?: unknown): string[] {
+  const flat = text
+    .toLowerCase()
+    .replace(/\bquest (\d+)'s answer (\d+)/g, (all, q: string, o: string) => answerWhere(data, Number(q), Number(o)) ?? all)
+    .replace(/\bchoose (\d+)/g, "reward to choose $1")
+    .replace(/,/g, " ")
+    .replace(/\s+/g, " ");
+  // the lists of this form's data count too (a tool's own lists on the Tools page), the longest name first
+  const parts = partsOf(data);
+  const ones = [...new Set([...ONES, ...parts.map((p) => p.one)])].sort((a, b) => b.length - a.length).map(escaped);
+  const tops = new Set([...TOPS, ...parts.filter((p) => !p.where.includes(" ", p.one.length + 1)).map((p) => p.one)]);
+  const chain = new RegExp(`\\b(?:${ones.join("|")}) \\d+(?: (?:${ones.join("|")}) \\d+)*`, "g");
+  // only a chain that starts with a part a form's top lists has ("quest 1", "phase 2"): "step 3" alone names nothing
+  const found = [...flat.matchAll(chain)].map((m) => m[0]).filter((w) => [...tops].some((top) => w.startsWith(`${top} `)));
+  if (found.length) return [...new Set(found.map((w) => w.replace(/ (world change|story|outcome) \d+.*$/, "")))];
+  if (data === undefined) return [];
+  // a title or a name in quotes: the innermost parts that hold it
+  const quoted = [...text.matchAll(/"([^"]{1,200})"/g)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
+  if (!quoted.length) return [];
+  const hits = parts.filter((p) => quoted.some((q) => p.words.includes(q)));
+  // a part and a part inside it both hold it: the inner one (its line opens the outer one too)
+  return hits.filter((p) => !hits.some((o) => o !== p && isWithin(o.where, p.where))).map((p) => p.where);
+}
 
 /**
  * The parts a change touched, named as `partWhere` names them, the outer before the inner: every row of a list of
@@ -270,11 +395,16 @@ export function phaseLine(p: Partial<ArcPhase>): PartLine {
 
 // ---------------------------------------------------------------- what is wrong inside a part
 
-/** What is wrong inside a part, counted: values that are wrong, and fields still to fill in. */
+/** What is wrong inside a part, counted: values that are wrong, fields still to fill in, and what the last save was refused for. */
 export interface PartMarks {
   wrong: number;
   empty: number;
+  refused?: number;
 }
+
+/** The marks in words, for a screen reader: "1 refused, 2 to fill in". Empty when there are none. */
+export const marksWords = (m: PartMarks): string =>
+  [m.refused ? PART_WORDS.refused(m.refused) : "", m.wrong ? PART_WORDS.wrong(m.wrong) : "", m.empty ? PART_WORDS.empty(m.empty) : ""].filter(Boolean).join(", ");
 
 export const NO_MARKS: PartMarks = { wrong: 0, empty: 0 };
 
