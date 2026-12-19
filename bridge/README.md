@@ -14,9 +14,10 @@ reports itself (`hello`): **`gm-bridge-<version>`**.
 
 | In the release | What it is |
 |---|---|
-| `files/dsrc/…/script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, `…/script/library/gm_bridge_lib.java` | The bridge's own scripts, whole. New files in the game |
-| `patches/dsrc.patch` | The edits to five of the game's files: `base_player.java` (attaches the player script at login), `base_class.java` (a tell from any chat name), `survey_tool_script.java` (the survey event), `terminal_newsnet.tpf` (the news on NewsNet terminals), `datatables/name/reserved.tab` (the agents' names reserved) |
-| `patches/src.patch` | The chat server's change (`ChatServer.cpp`, `ConfigChatServer.*`: tells to the names in `[ChatServer] agentChatName` go to `logs/agent-inbox.jsonl`) and a guard in `CreatureObject.cpp` (an unknown expertise name no longer stops the game server). C++: only for tells, and it needs a build of the server |
+| `files/dsrc/…/script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, `gm_lease.java`, `…/script/library/gm_bridge_lib.java` | The bridge's own scripts, whole. New files in the game |
+| `files/dsrc/GM-BRIDGE.md` | The fork's own record of the bridge: what each file does and what outlives it. Copied to the top of `dsrc`; the game does not read it |
+| `patches/dsrc.patch` | The edits to five of the game's files: `base_player.java` (attaches the player script at login), `base_class.java` (a tell from any chat name), `survey_tool_script.java` (the survey event), `terminal_newsnet.tpf` (the news on NewsNet terminals), `datatables/name/reserved.tab` (the names `gm` and `support` reserved) |
+| `patches/src.patch` | The chat server's change (`ChatServer.cpp`, `ConfigChatServer.*`: tells to the names in `[ChatServer] agentChatName` go to `logs/agent-inbox.jsonl`). C++: only for tells, and it needs a build of the server |
 | `install.sh` | The install step below |
 | `release.json` | The bridge version and protocol, the commits it was cut from, the upstream bases, every file with its SHA-256 |
 | `SHA256SUMS` | The same checksums, for `sha256sum -c` |
@@ -24,16 +25,46 @@ reports itself (`hello`): **`gm-bridge-<version>`**.
 Beside the archive: `gm-bridge-<version>.tar.gz.sha256`, the archive's own checksum.
 
 Which files make the bridge is [manifest.json](manifest.json). The patches are against the upstream
-commits it names (`base`); they apply to a stock checkout at or near those commits.
+commits it names (`base`): SWG Source `dsrc` at `cb2ef6066` and `src` at `6d5b37d5`. They apply to
+a stock checkout at or near those commits.
+
+## What the bridge needs from the game
+
+Each file, the game's own entry point it hangs on, and what is lost without it (issue #538). The
+bridge's version is in `gm_bridge.java`; `hello` reports it, the lease, and whether the two names
+are reserved ([the protocol](../docs/design/gm-bridge-protocol.md#hello-what-this-bridge-is)).
+
+| File | The game's entry point | Without it |
+|---|---|---|
+| `gm_bridge.java` | The console's `runScript` (`game any` or `game <pid>`): every verb comes in here | No verb at all |
+| `gm_bridge_player.java` | Attached to each player at login (`base_player.java`); the player's triggers `OnLogin`, `OnLogout`, `OnSurveyDataReceived`, `OnPlayerReportedChat`, `OnSomeTaskCompleted`, `OnAddedToGroup`, `OnGroupFormed`, `OnCollectionSlotModified`, and the windows' callbacks | No player verb, no `login`, `logout`, `survey`, `report` or `interest` event, no answer to `ask` |
+| `gm_actor.java` | Attached to each actor of `scene` (and a listening `world` character); its triggers: speech heard, emotes seen, a trigger volume, damage, incapacitation, death, a gift | Actors that neither report nor react |
+| `gm_chronicle.java` | Attached to a Chronicle holocron the bridge starts; the quest object's messages, `OnTransferred`, `OnDestroy` | No `chronicle` event; tasks opened together not marked in the journal |
+| `gm_prop.java` | Attached to a `prop`; its menu and the opening of a container | A prop that does nothing when used |
+| `gm_world.java` | Attached to the keeper of a `world` npc change | No character kept or put back |
+| `gm_news.java` | Attached to NewsNet terminals by `terminal_newsnet.tpf`; their menu, `OnInitialize`, a trigger volume | The game's own headline only, and no call-out |
+| `gm_lease.java` | Attached to everything the bridge places | Placed things stay after the service has gone |
+| `gm_bridge_lib.java` | Shared by the scripts above | Nothing compiles |
+| `base_player.java` (edit) | The game's login handler | The player script is never attached |
+| `base_class.java` (edit) | A tell sent with a sender of the caller's choosing | `tell` cannot answer as the agent's name |
+| `survey_tool_script.java` (edit) | The survey tool's request | The `survey` event carries no resource name |
+| `terminal_newsnet.tpf` (edit) | The terminal's template | No edition and no call-out on NewsNet terminals |
+| `reserved.tab` (edit) | The game's name check at character creation | A player can take the name `gm` or `support` |
+| `ChatServer.cpp`, `ConfigChatServer.*` (src) | The chat server's player tell | Tells to the agents' names are lost as tells to nobody |
+
+The bridge observes players and keeps what it placed only while the service holds its **lease** on
+each game server, renewed every few minutes. Without it nothing is observed, nothing is placed, and
+what was placed removes itself within 30 seconds
+([the lease](../docs/design/gm-bridge-protocol.md#lease-the-services-lease-on-a-game-server-bridge-10)).
 
 ## Install it on a stock SWG Source server
 
 On the machine (or in the container) that holds your server's `swg-main` checkout, with `git`:
 
 ```bash
-sha256sum -c gm-bridge-6.tar.gz.sha256
-tar -xzf gm-bridge-6.tar.gz
-cd gm-bridge-6 && sha256sum -c SHA256SUMS
+sha256sum -c gm-bridge-10.tar.gz.sha256
+tar -xzf gm-bridge-10.tar.gz
+cd gm-bridge-10 && sha256sum -c SHA256SUMS
 ./install.sh --check /swg-main      # what is there and what is not; changes nothing
 ./install.sh /swg-main              # add the scripts, apply the edits
 ```
@@ -46,14 +77,30 @@ what is installed as it is. It changes files under `/swg-main/dsrc` only (and `/
 1. **Compile** what changed, from `/swg-main`: `ant compile_java compile_tab compile_tpf` (the
    scripts, the reserved names, the NewsNet terminal's template).
 2. **Configure.** Leave `[GameServer] gmBridgeEval` unset: it lets an agent run code inside the
-   game, and nothing needs it. For tells only: `[ChatServer] agentChatName=GM,Support,Writer` (the
-   names players `/tell`; comma-separated, no spaces) in `exe/linux/localOptions.cfg`, after
-   `./install.sh --with-src /swg-main` and `ant compile_src` (the C++ server: a long build).
+   game, and nothing needs it. For tells only: `[ChatServer] agentChatName=GM,Support` (the names
+   players `/tell`, the two the game reserves; comma-separated, no spaces) in
+   `exe/linux/localOptions.cfg`, after `./install.sh --with-src /swg-main` and `ant compile_src`
+   (the C++ server: a long build).
 3. **Restart the game, with nobody online and after a backup of its database.**
 4. **Check it** (below).
 
-To take it out: reverse the patches (`git apply -R patches/dsrc.patch` in `dsrc`), delete the eight
-files, compile and restart. The scripts do nothing unless the service calls them.
+## Take it out
+
+The game keeps some of what the bridge did, so take it out in two steps.
+
+1. **Hand back** ([the off contract](../docs/design/gm-bridge-protocol.md#the-off-contract-bridge-10)).
+   Stop the service, or send `lease action=off` to every game server: within 30 seconds nothing is
+   observed and nothing the bridge placed stands. The news edition ends at its `ttl`. Clear the
+   login message the service set (`motd action=clear`) and set the weather back. `handback` on each
+   character the service touched lists what the game keeps for it: the objvar `invulnerable`, a
+   Chronicle holocron with its watcher. Take those away (`act action=vulnerable`,
+   `chronicle action=abandon`, and `waypoint action=remove` for the waypoints the service made).
+   Grants, quests and war score are the game's own and stay, as any player's would.
+2. **Remove the files.** Reverse the patches (`git apply -R patches/dsrc.patch` in `dsrc`, and
+   `patches/src.patch` in `src` when it was applied), delete the nine scripts and `GM-BRIDGE.md`,
+   compile and restart. A character that logged in while the bridge was installed keeps
+   `gm.gm_bridge_player` in its saved list of scripts, which the game can then no longer load
+   (*unverified* in a running game: a line in the game's log is expected).
 
 ## Check it
 
@@ -75,8 +122,9 @@ cd /swg-main/exe/linux && printf '%s\n' 'game any runScript gm.gm_bridge hello i
   | timeout 20 ./bin/ServerConsole -- -s ServerConsole serverAddress=127.0.0.1 serverPort=61000
 ```
 
-The answer holds `OK h1 protocol=2 bridge=6 verbs=…`. No `OK` line at all, after the game has
-started, means the scripts are not in the running game (or are older than bridge 1).
+The answer holds `OK h1 protocol=2 bridge=10 verbs=…`, and at its end `reserved=gm:1,support:1`
+when the reserved names are in the running game. No `OK` line at all, after the game has started,
+means the scripts are not in the running game (or are older than bridge 1).
 
 The chat server's change is seen by a tell: `/tell GM hello` from a test character, then
 `logs/agent-inbox.jsonl` in `/swg-main/exe/linux` has a line `{"type":"tell","to":"GM",…}`.
@@ -87,8 +135,8 @@ From a clone of this repository, with read-only clones of the two forks:
 
 ```bash
 bun scripts/bridge-release.mjs \
-  --dsrc ../swgsource-dsrc --ref gm-bridge-6 \
-  --src ../swgsource-src --src-ref gm-bridge-6 \
+  --dsrc ../swgsource-dsrc --ref gm-bridge-10 \
+  --src ../swgsource-src --src-ref gm-bridge-10 \
   --out release
 ```
 
@@ -98,14 +146,34 @@ that changed any file of the game the manifest does not name** (or does not chan
 so the manifest cannot fall behind the fork. It writes `release/gm-bridge-<version>/`, the archive
 and its checksum. Leave out `--src` for a release without the chat server's patch.
 
+**The src tag.** The src fork's `magaoidh` also carries a fix of its own that is not the bridge's:
+a guard in `engine/server/library/serverGame/src/shared/object/CreatureObject.cpp`, so that an
+unknown expertise name sent by a client does not stop the game server. The manifest does not name
+it, so the script refuses `magaoidh` itself as `--src-ref`. Tag a commit that changes only the
+three chat server files since the base instead:
+
+```bash
+git -C ../swgsource-src switch -c bridge-src 6d5b37d58d74ae9cf850e840e384bbc031b9bcbb
+git -C ../swgsource-src checkout origin/magaoidh -- \
+  engine/server/application/ChatServer/src/shared/ChatServer.cpp \
+  engine/server/application/ChatServer/src/shared/ConfigChatServer.cpp \
+  engine/server/application/ChatServer/src/shared/ConfigChatServer.h
+git -C ../swgsource-src commit -m "GM bridge: the chat server's tells, alone"
+git -C ../swgsource-src tag -a gm-bridge-10 -m gm-bridge-10
+```
+
+Push that branch and the tag. The expertise guard stays on `magaoidh` as the fork's own fix, and
+the game the forks build keeps it.
+
 **The steps around it, in the forks:**
 
 1. Raise `VERSION` in `gm_bridge.java` with every change of the bridge (the forks' rule, and
    [the protocol's section 6](../docs/design/gm-bridge-protocol.md#6-versions)).
-2. Tag the commit of each fork `gm-bridge-<version>` (`git tag -a gm-bridge-6 <commit>`; push the
-   tag). The service's `BRIDGE_NEWEST` (`drivers/swg-source/hello.ts`) names the version it needs.
+2. Tag the commit of each fork `gm-bridge-<version>` (`git tag -a gm-bridge-10 <commit>`; push the
+   tag; for src, the commit above). The service's `BRIDGE_NEWEST` (`drivers/swg-source/hello.ts`)
+   names the version it needs.
 3. Cut the release as above, and attach the archive and its `.sha256` to a GitHub release
    `gm-bridge-<version>` of [magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc/releases)
-   (`gh release create gm-bridge-6 release/gm-bridge-6.tar.gz release/gm-bridge-6.tar.gz.sha256 -R magaoidh-swg/swgsource-dsrc`).
+   (`gh release create gm-bridge-10 release/gm-bridge-10.tar.gz release/gm-bridge-10.tar.gz.sha256 -R magaoidh-swg/swgsource-dsrc`).
 4. When a file of the bridge is added or a stock file gains an edit, add it to
    [manifest.json](manifest.json) in the same change: the script refuses until it is there.
