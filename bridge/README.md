@@ -125,15 +125,22 @@ The game keeps some of what the bridge did, so take it out in two steps.
 
    Then **clean**: send `handback action=clean` to every game server, each pid of `game
    enumerate` (`game <pid> runScript gm.gm_bridge handback id=<id>&action=clean`, answered
-   `mode=1 scene=<planet>`). Every connected character on that game server is cleaned: the bridge's
-   scripts and objvars come off the objects of its inventory and datapad (holocrons active,
-   completed or returned), its script variables of the bridge go, and last the player script
-   `gm.gm_bridge_player`. Each writes a `handback` event to the events file. The game server stays
-   in **handback mode** (in memory, until `handback action=resume` or its restart): every character
-   who logs in there is cleaned the same way at its login. One character at a time:
-   `handback action=clean&player=<name>`, following `more=1` from `from=0`; its `then=none` on
-   every page means nothing is left. Grants, quests and war score are the game's own and stay, as
-   any player's would.
+   `mode=1 queued=<n> scene=<planet>`). It reaches only that game server: each character it is
+   authoritative for gets a clean job, ten characters a second. A job removes the bridge's scripts
+   and objvars from the objects of the character's inventory and datapad (holocrons active,
+   completed or returned) and then from the character, with its script variables of the bridge;
+   reads everything again; and only when that read finds nothing detaches the player script
+   `gm.gm_bridge_player`. Each job writes one `handback` event to the events file, `ok` true when
+   the character came out clean (`left=none observer=detached`). The game server stays in
+   **handback mode** (in memory, until `handback action=resume` or its restart): every character
+   who logs in there is cleaned the same way, just after its login. One character at a time:
+   `handback action=clean&player=<name>`, one call (it takes no `from`); its single result comes
+   when the clean ends, `left=none observer=detached` meaning nothing is left. Grants, quests and war
+   score are the game's own and stay, as any player's would.
+
+   `handback`, like every verb, can be sent by whoever can run `ServerConsole` against
+   CentralServer's console port, with or without a lease: in the game master's stacks, whoever can
+   run a command in the game's container. No player and no in-game command reaches it.
 2. **Remove the files.** Use the unpacked release that was installed. From its directory,
    set the absolute checkout and release paths:
 
@@ -183,7 +190,7 @@ cd /swg-main/exe/linux && printf '%s\n' 'game any runScript gm.gm_bridge hello i
 ```
 
 The answer holds `OK h1 protocol=2 bridge=10 verbs=…`, then `reserved=gm:1,support:1` when the
-reserved names are in the running game, and at its end `chroniclePerform=1 lootGrant=1`. No `OK` line at all, after the game has started,
+reserved names are in the running game, and at its end `chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0`. No `OK` line at all, after the game has started,
 means the scripts are not in the running game (or are older than bridge 1).
 
 The chat server's change is seen by a tell: `/tell GM hello` from a test character, then
