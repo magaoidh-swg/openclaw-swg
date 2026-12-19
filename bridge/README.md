@@ -117,10 +117,23 @@ The game keeps some of what the bridge did, so take it out in two steps.
    action=login_clear`, or `motd action=clear`); with a player, a page of that character's
    inventory and datapad at a time (`from=` names the next page), it lists the bridge's scripts and
    objvars on the character (the objvar `invulnerable`) and the objects that carry them (a
-   Chronicle holocron with its watcher). Take those away (`act action=vulnerable`,
-   `chronicle action=abandon`, and `waypoint action=remove` for the waypoints the service made) and
-   set the weather back. Grants, quests and war score are the game's own and stay, as any player's
-   would.
+   Chronicle holocron with its watcher). Before the clean, for each character the service touched:
+   `act action=vulnerable` (the clean keeps `invulnerable`, which the game's GM command also sets),
+   `chronicle action=abandon` for an open chronicle, and `waypoint action=remove` for the waypoints
+   the service's journal says it made (a waypoint carries no mark of the bridge's); and set the
+   weather back.
+
+   Then **clean**: send `handback action=clean` to every game server, each pid of `game
+   enumerate` (`game <pid> runScript gm.gm_bridge handback id=<id>&action=clean`, answered
+   `mode=1 scene=<planet>`). Every connected character on that game server is cleaned: the bridge's
+   scripts and objvars come off the objects of its inventory and datapad (holocrons active,
+   completed or returned), its script variables of the bridge go, and last the player script
+   `gm.gm_bridge_player`. Each writes a `handback` event to the events file. The game server stays
+   in **handback mode** (in memory, until `handback action=resume` or its restart): every character
+   who logs in there is cleaned the same way at its login. One character at a time:
+   `handback action=clean&player=<name>`, following `more=1` from `from=0`; its `then=none` on
+   every page means nothing is left. Grants, quests and war score are the game's own and stay, as
+   any player's would.
 2. **Remove the files.** Use the unpacked release that was installed. From its directory,
    set the absolute checkout and release paths:
 
@@ -143,9 +156,11 @@ The game keeps some of what the bridge did, so take it out in two steps.
    ```
 
    Remove the `agentChatName` setting if you added it, then compile and restart.
-   A character that logged in while the bridge was installed keeps
-   `gm.gm_bridge_player` in its saved list of scripts, which the game can then no longer load
-   (*unverified* in a running game: a line in the game's log is expected).
+   A character that did not log in while handback mode was on keeps `gm.gm_bridge_player` in its
+   saved list of scripts, which the game can then no longer load (*unverified* in a running game:
+   a line in the game's log is expected), and the objects of its inventory keep what the bridge put
+   on them. Keep the mode on and the files in until those characters have logged in once, or reset
+   the game's database.
 
 ## Check it
 

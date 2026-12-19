@@ -95,33 +95,33 @@ voice chat details are never written. The service opens a ticket for it
 | `inventory` | `player` | event: object ids with static item name or template, first 60 |
 | `lots` | `player`, optional `delta` (-50 to 50) | event: lots used |
 | `broadcast` | `scope` = `galaxy` (no player), or `planet` / `area` with `player` and `range` (1–256 m); `text` (1–400 characters) | event |
-| `spawn` | `player`, `mobile`, `count` (1–20), `radius` (0–100), `level` (1–90) | event with `objects` |
+| `spawn` | `player`, `mobile`, `count` (1–20), `radius` (0–100), `level` (1–90), and from bridge 10 `loot`, `xp` (`stock`, or left out; [what it pays](#what-a-placed-creature-pays-bridge-10)) | event with `objects`; from bridge 10 the detail ends `; loot= xp=` (and `stock=`) |
 | `destroy` | `oids` (comma list); players, buildings and structures are refused | event |
 | `tell` | `from`, `to`, `text` (split at 512 characters) | `OK <id> sent` |
 | `qatool` | `player` (in god mode, QA tool attached), `command` | event |
 | `eval` | `class` (`e_[A-Za-z0-9_]{1,40}`), optional `player` | reply (console context) or event (player) |
-| `scene` | `player`, `scene` (`[a-z0-9_-]{1,32}`), `mobile`, `count` (1–6), `radius` (0–60), `level` (default: the player's own), `toughness` (`normal`, `elite`, `boss`), `minutes` (1–180), `hold` (0/1), `name` | event with `objects`: the actors |
+| `scene` | `player`, `scene` (`[a-z0-9_-]{1,32}`), `mobile`, `count` (1–6), `radius` (0–60), `level` (default: the player's own), `toughness` (`normal`, `elite`, `boss`), `minutes` (1–180), `hold` (0/1), `name`, and from bridge 10 `loot`, `xp` ([what it pays](#what-a-placed-creature-pays-bridge-10)) | event with `objects`: the actors; from bridge 10 the detail ends `; loot= xp=` (and `stock=`) |
 | `actor` | `oid`, `do`, and per action `text`, `target` (player), `dx`, `dz`, `run`, `when`, `then`, and from bridge 10 `only`; see below | event |
 | `situation` | `player`, `range` (16–128 m) | event: lines under WHERE, WAR, CHARACTER and NEARBY. Read-only; each part is gathered separately, so one that fails is reported in place |
 | `chronicle` | `player`, `action`; see below | event; `start` and `status` with `objects` (the chronicles) |
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`, and from bridge 9 `timer`), `text`, and `title`, `portrait`, `seconds`, `from`, `elapsed`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
 | `timer_close` | Bridge 9. `player`, optional `page`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
-| `world` | `action` (`place`, `check`, `remove`, `gcw`, from bridge 9 `gcw_status`, and from bridge 10 `read`); see below. No player | reply: `objects=`, `alive=`, `removed=`, `region= imperial=`, for `gcw_status` `region= imperial= points=` / `scene= regions=`, or for `read` `scene= read=` |
+| `world` | `action` (`place`, `check`, `remove`, `gcw`, from bridge 9 `gcw_status`, and from bridge 10 `read`); see below. No player | reply: `objects=` (for `kind=npc` from bridge 10 with `loot= xp=` and `stock=`), `alive=`, `removed=`, `region= imperial=`, for `gcw_status` `region= imperial= points=` / `scene= regions=`, or for `read` `scene= read=` |
 | `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 | `news` | `action` (`set`, `clear`, and from bridge 9 `get`), `scene`, and for `set` `title` (up to 60 characters), `text` (1 to 1000 characters), from bridge 9 `ttl` (60 to 86400 s, required) and `stamp`; see below. No player | reply: `set scene=<scene> chars=<n> ttl=<s>`, `cleared scene=<scene>`, or `set=0 scene=` / `set=1 scene= chars= left= stamp=` |
-| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, from bridge 7 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant=` |
+| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, bridge 7 to 9 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `scripted=refuse` (in place of `detached=`) and `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant= payout= handbackClean= handbackMode=` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
 | `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
 | `weather` | Bridge 3. `scene`, `action` (`get`, `set`), and for `set` `weather` (`clear`, `mild`, `heavy`, `severe`); see below. No player; on the planet's own game server | reply: `scene= weather= by=`, or `set scene= weather= was= by=` |
-| `lair` | Bridge 5. `action` (`place`, `check`, `remove`); `place` takes `change`, `scene`, `x`, `z`, `lair`, `level`; the others `oids`; see below. No player; on the planet's own game server | reply: `objects=`, `alive=` or `removed=` |
+| `lair` | Bridge 5. `action` (`place`, `check`, `remove`); `place` takes `change`, `scene`, `x`, `z`, `lair`, `level`, and from bridge 10 `loot`, `xp` ([what it pays](#what-a-placed-creature-pays-bridge-10)); the others `oids`; see below. No player; on the planet's own game server | reply: `objects=` (from bridge 10 with `loot= xp=`), `alive=` or `removed=` |
 | `holiday` | Bridge 4 (specified, not in a game yet). `action` (`list`, `start`, `stop`), and `name` for the last two; see below. No player | reply: `running= keys=`, with `started=` or `stopped=` |
 | `resource` | Bridge 1. Read-only, no player. `action` (`density`, `richest`), `scene`, `type`, and `x`, `z`, `range`; see below | reply: `type= scene= x= z= density=`, with `step=` for `richest` |
 | `lease` | Bridge 10. `action` (`renew` with `ttl`, `off`, `get`). No player; on each game server; see [below](#lease-the-services-lease-on-a-game-server-bridge-10) | reply: `lease= left= scene=` |
 | `interest` | Bridge 10. `player`, `action` (`add`, `list`, `clear`); `add` takes `key`, `run`, `ttl`, `kind` (`task`, `group`, `collection`) and its subject; see [below](#interest-notice-one-fact-about-a-player-once-bridge-10) | event; what is noticed is a later `interest` event |
 | `effect` | Bridge 10. `name` (an immediate effect of the game's storyteller table), `range`; at a place `scene`, `x`, `z` (no player), or at `player`; see [below](#effect-a-visual-effect-from-the-games-own-files-bridge-10) | reply `played= file= scene= x= z= players=`, or event |
-| `handback` | Bridge 10. Read-only. Optional `player`, and with it `from` (a page); see [below](#handback-what-outlives-the-bridge-bridge-10) | reply `motd= scene=` (no player), or event |
+| `handback` | Bridge 10. `action` (`read`, the default, or `clean`; without a player also `resume`). Optional `player`, and with it `from` (a page); see [below](#handback-what-outlives-the-bridge-bridge-10) | reply `motd= mode= scene=` or `mode= scene=` (no player), or event; `clean` also writes `handback` events |
 
 The verbs marked "Bridge 1" are merged in the game's scripts and were compiled there; they have
 not been tried in a running game yet. What was not seen in a client is said with each verb below.
@@ -181,7 +181,8 @@ is sent; a restart changes nothing.
 `scene` spawns creatures next to the player and attaches `gm.gm_actor` to each. An actor is not
 persisted, removes itself after `minutes`, and with `hold` stands still and cannot be attacked.
 `toughness` `elite` or `boss` gives it that class's health and weapon damage for its level from the
-game's `stat_balance` table.
+game's `stat_balance` table. From bridge 10 an actor gives no loot and no experience unless the call
+says `loot=stock` or `xp=stock` ([what a placed creature pays](#what-a-placed-creature-pays-bridge-10)).
 
 `actor` is not a player verb: the bridge sends the action straight to the object `oid`, on
 whichever game server holds it. An `oid` that is not an actor gives no result event. `target` is
@@ -439,8 +440,8 @@ is refused for a task that is not open.
 
 **Props.** The `prop` verb (`player`, `template`, `name`, `text`, `minutes`, and optionally
 `x` and `z`, `chronicle` and `task`, and from bridge 7 `scripts`) places an existing object for one player, a few metres
-from them or at a place on their planet, and attaches `gm.gm_prop`. From bridge 7 the template's own
-scripts are detached first, unless the call says `scripts=keep` (see [what a placed object keeps](#what-a-placed-object-keeps-bridge-7)). The result carries the
+from them or at a place on their planet, and attaches `gm.gm_prop`. A template with scripts of its own is
+refused from bridge 10 unless the call says `scripts=keep` (bridges 7 to 9 detached them; see [what a placed object keeps](#what-a-placed-object-keeps-bridge-7-refused-from-bridge-10)). The result carries the
 object's id. When that player uses it, or opens it when it is a container, the script shows the
 text and writes a `prop` event with kind `found`; if it belongs to a chronicle and the player is
 on that task, the task is completed first, and otherwise the player is told "not yet" and nothing
@@ -485,8 +486,8 @@ and places it again after a restart.
 
 | `action` | Params | Reply |
 |---|---|---|
-| `place`, `kind=object` | `change` (`[a-z0-9_-]{1,32}`), `scene`, `x`, `z`, `template` (under `object/static/` or `object/tangible/`), `name`, `yaw`, and from bridge 7 `scripts` (`keep`, or left out) | `objects=<oid>`. From bridge 7 the template's scripts are detached unless `scripts=keep` (below) |
-| `place`, `kind=npc` | `change`, `scene`, `x`, `z`, `mobile`, `name`, `count` (1–8), `radius` (0–60), `level` (0 = the creature's own), `yaw`, `mood`, `attackable`, `wander`, `listens` (0/1), `respawn` (30–3600 s) | `objects=<keeper oid> actors=<oid>,…` |
+| `place`, `kind=object` | `change` (`[a-z0-9_-]{1,32}`), `scene`, `x`, `z`, `template` (under `object/static/` or `object/tangible/`), `name`, `yaw`, and from bridge 7 `scripts` (`keep`, or left out) | `objects=<oid>`. From bridge 10 a template with scripts of its own is refused unless `scripts=keep` (below) |
+| `place`, `kind=npc` | `change`, `scene`, `x`, `z`, `mobile`, `name`, `count` (1–8), `radius` (0–60), `level` (0 = the creature's own), `yaw`, `mood`, `attackable`, `wander`, `listens` (0/1), `respawn` (30–3600 s), and from bridge 10 `loot`, `xp` (`stock`, or left out) | `objects=<keeper oid> actors=<oid>,…`, from bridge 10 then `loot=<none\|stock> xp=<none\|stock>`, and with `loot=stock` `stock=<entry>,…` ([below](#what-a-placed-creature-pays-bridge-10)) |
 | `check` | `oids` | `alive=<oid>,…`: those that are still there |
 | `remove` | `oids` | `removed=<oid>,…` |
 | `gcw` | `side` (`imperial`, `rebel`), `points` (1–50000), and `region` (a row of `gcw_score_category`) or `scene`, `x`, `z` (the `gcw_region…` at that point) | `region=<name> imperial=<percent>` |
@@ -517,6 +518,61 @@ object would come back after a restart with nothing to remove it. Such an object
 once and the call answers `ERROR <id> the game saves objects of <template> (persistByDefault); the
 bridge places only what goes with its lease; nothing placed`. Any other step that fails after
 creation destroys what was made and answers an error (`… ; nothing placed`).
+
+#### What a placed creature pays (bridge 10)
+
+Issue #566; not in a game yet. A creature the bridge places — each creature of `spawn`, each actor
+of `scene`, each character of `world kind=npc` (the ones a keeper puts back too), each creature of
+a `lair` — **gives no loot and no experience** when it is killed, unless the call asks for the
+game's own. It uses the game's own marks, set as objvars when the creature is made:
+
+- `atmosphericFlight.npcNoLoot` (`atmospheric_npc_targets.NO_LOOT`): `ai.ai` `aiCorpsePrepared`
+  returns before any loot is added, so the corpse gets no credits, no items, no collection item,
+  no rare chest, no Chronicles loot and no card; `library.corpse` refuses looting it
+  (`hasLootPermissions`) and harvesting it (`harvestCreatureCorpse`).
+- `combat.zeroXP`: `xp.assessCombatResults` grants no combat experience for the kill, and with it no
+  war points of the kill, as for the game's own tutorial droids (`creatures.tab`). The kill's quest
+  credit (`xp.grantQuestKillCredit`, granted before that check) **stays**: a quest step that counts
+  kills still counts these.
+
+`loot` and `xp` take `stock` or are left out; anything else is refused before the lease is
+checked and before anything is created (`ERROR <id> loot: stock, or leave it out`, and `xp`, for
+`world` and `lair`; a failed result with that detail for `spawn` and `scene`). `loot=stock` leaves
+out the no-loot mark and `xp=stock` the no-experience mark, each on its own. A keeper or a lair
+keeps the choice (objvars `gm_payout.loot`, `gm_payout.xp`), so a character a keeper puts back
+and a creature a lair makes later are marked the same way.
+
+**A lair's creatures** are made by the game's lair script (`systems.npc_lair.npc_lair`), not by the
+bridge. `gm.gm_lease` on the lair hears the lair's own messages that make them
+(`makeSomeMobiles`, `spawnCreatures`, `doTheater`, `handleSpawnNextDefender`,
+`handleSpawnBossMonster`, `handleRespawnCreature`; each answers `SCRIPT_CONTINUE`, so the game's own
+handler runs) and sends itself `gmLeaseMark` with no delay, which marks every creature within 64 m
+whose `poi.baseObject` is the lair, and a boss whose `npc_lair.target` is such an object. Between
+its creation and that message (one message, no delay) a lair creature is not marked yet.
+
+**What the answer says.** Every answer that placed creatures ends with what they pay:
+`loot=<none|stock> xp=<none|stock>` (in the reply of `world` and `lair`, after `; ` in the detail
+of `spawn` and `scene`). With `loot=stock` it adds `stock=` and, for each creature placed at once
+(not for `lair`, whose creatures come later), what the game will give at its death, read from the
+creature as the game reads it then:
+
+```text
+<oid>(table=<loot.lootTable|none> items=<loot.numItems> level=<intCombatDifficulty> cash=<lo>-<hi>)
+```
+
+- `table` and `items`: the loot table and the number of item rolls `create.initializeCreature` set
+  on it from `creatures.tab` (each roll an item of that table made at `level`, beside the table's
+  required items); `none` and `0` for a creature with no loot.
+- `cash`: the range of credits `loot.getNpcMoney` gives, for an NPC only (`0-0` for a creature of
+  another niche): `minCash` to `maxCash` of `creatures.tab` when both are set; the level to 10 times
+  the level when `maxCash` is 0; otherwise the level (or `minCash`, if higher) to 17 times the level
+  (or `maxCash`, if lower).
+- Not in the entry, because the game decides them at the death with its own chances and
+  settings: the collection item, the rare chest (`rlsEnabled`), the Chronicles loot
+  (`chronicleLootChance`), a beast's enzymes and resources, and the card.
+
+With `xp=stock` the killers share the game's combat experience for the creature's level and, for a
+factional kill, its war points.
 
 #### Reading objects back (bridge 10)
 
@@ -550,30 +606,38 @@ the console as it is).
 
 Refused: `ERROR <id> bad oid <text>`; `ERROR <id> oids: 1 to 3 object ids, separated by commas`.
 
-#### What a placed object keeps (bridge 7)
+#### What a placed object keeps (bridge 7; refused from bridge 10)
 
-From bridge 7, what `world` (`kind=object`) and `prop` create has its template's scripts detached
-(`detachAllScripts`) right after `createObject`, before its name, facing and objvars are set, so a
-terminal placed so cannot bank, sell or build characters. The call keeps them with `scripts=keep`;
-any other value of `scripts` is refused before anything is created (`ERROR <id> scripts: keep, or
-leave it out` for `world`, a failed result with that detail for `prop`). `prop` attaches
-`gm.gm_prop` after the detach. Characters (`world kind=npc`, `scene`, `spawn`), a `lair` and what
-`grant` gives keep their scripts: a creature needs its AI, a lair is its spawner script, and a gift
-is meant to work as the game's item.
+What `world` (`kind=object`) and `prop` create keeps its template's scripts only when the call says
+`scripts=keep`; any other value of `scripts` is refused before anything is created (`ERROR <id>
+scripts: keep, or leave it out` for `world`, a failed result with that detail for `prop`).
+Characters (`world kind=npc`, `scene`, `spawn`), a `lair` and what `grant` gives keep their
+scripts: a creature needs its AI, a lair is its spawner script, and a gift is meant to work as the
+game's item.
 
-The detach is not total. A template's scripts are attached inside `createObject`, so each one's
-**`OnAttach`** and **`OnInitialize`** have already run when the detach comes, and the detach runs
-each one's **`OnDetach`** (a script whose `OnDetach` answers `SCRIPT_OVERRIDE` stays). Every later
-trigger (a menu, a use, a container opened, a message, `OnDestroy`) no longer reaches them, but
-what those three handlers did stays: `planet_map.map_loc` of a bank terminal, for one, puts the
-object on the planetary map in `OnInitialize`. The service's own refusal of working templates in
-every mode but the developer's ([the note](../knowledge/a-placed-object-works-as-its-template-says.md))
-is therefore the first lock, and the detach the second.
+**From bridge 10 (issue #566) a template with scripts of its own is refused** without
+`scripts=keep`, where bridges 7 to 9 detached them (`detachAllScripts`) and placed it. No native
+reads a template's scripts, so the object is created, its scripts read (`getScriptList`), and when
+it has any it is destroyed again before its name, facing, objvars or lease stamp are set:
+
+```text
+ERROR <id> template: it works through scripts of its own, placed only with scripts=keep: <script+…>; nothing placed
+```
+
+for `world`, and the same words as the failed result of `prop`. The scripts are named without
+`script.`, joined with `+`, at most 200 characters. **The refusal is not free.** A template's
+scripts are attached inside `createObject`, so each one's **`OnAttach`** and **`OnInitialize`**
+have run once before the refusal, and the destroy runs what the template does when it goes:
+`planet_map.map_loc` of a bank terminal, for one, puts the object on the planetary map in
+`OnInitialize`. *Unverified*: that every such side effect is undone by the destroy. The service's own refusal of working templates in every mode but the
+developer's ([the note](../knowledge/a-placed-object-works-as-its-template-says.md)) is therefore
+the first lock, and this refusal the second. `prop` attaches `gm.gm_prop` only to an object that
+passed.
 
 The service sends `scripts=keep` only for a call of the developer's mode, and only for a template
 it read to do something (not scenery, a container or a sign); it keeps that choice with the world
-change, so the object is placed the same way after a restart. A bridge older than 7 ignores the
-parameter and keeps every script. `hello` answers `detached=1` from bridge 7.
+change, so the object is placed the same way after a restart. `hello` answers `scripted=refuse`
+from bridge 10, and no longer `detached=1`.
 
 `gcw` adds points with the engine's own `adjustGcwImperialScore` / `adjustGcwRebelScore`. The
 percentile in the reply is the one before the game's next recalculation. There is no undo in the
@@ -670,14 +734,17 @@ a NewsNet terminal there shows it; without one the terminal shows the game's own
   game server, the planet's edition is not
   over, it has a `stamp`, and the player has not heard that stamp yet. The title is the one `set`
   passed through the game's text filter. **Once a player for each stamp**, whichever terminal: the
-  stamp heard is kept on the player (script variable `gm_news.heard`), and "Read Headline" sets it
-  too, so a player who read the headline is not called. An edition without a `stamp` is never
+  stamps heard are kept on the player (script variable `gm_news.heard`: from issue #566 a set of
+  at most 8 stamps, comma-joined, the oldest dropped first, so a stamp heard on one planet is not
+  called out again on another while it is current), and "Read Headline" adds the stamp too, so a
+  player who read the headline is not called. The lease is checked before anything else. An edition without a `stamp` is never
   called out. No client change: it is the system line the game already writes in the chat box.
   Fly text over the terminal and a line spoken by the terminal are not used: fly text needs a
   client string not proven in this client, and a terminal has no command queue, so its spatial
   chat is dropped.
-- The call-out keeps nothing durable: `gm_news.heard` goes with the player's session, so after a
-  logout or a restart a player hears the current stamp once more. With the service off, the lease
+- The call-out keeps nothing durable: `gm_news.heard` goes with the player's session (and with
+  `handback action=clean`), so after a logout or a restart a player hears the current stamp once
+  more. With the service off, the lease
   ends and so does the call-out; the edition itself ends with its `ttl`. *Unverified*: that the
   shipped terminals placed by the game's buildout run `OnInitialize` with `gm.gm_news` attached (a
   terminal whose volume was not made calls nobody out), and the line in a client.
@@ -752,8 +819,9 @@ the client does with it is in [the countdown bar takes our text](../knowledge/th
 `OK h1 protocol=2 bridge=1 verbs=act,actor,ask,…,world eval=1 scene=tatooine`: the protocol, the
 version of the bridge's scripts (section 6), every verb the console can call (read from the script
 class itself, so the list cannot fall behind), whether eval is switched on, and the planet of the
-game server that answered. From bridge 7 it ends with `detached=1`: what `world` and `prop` place
-loses its template's scripts ([above](#what-a-placed-object-keeps-bridge-7)). From bridge 8 it
+game server that answered. Bridges 7 to 9 add `detached=1`: what `world` and `prop` place loses
+its template's scripts; from bridge 10 `scripted=refuse` stands in its place: such a template is
+refused ([above](#what-a-placed-object-keeps-bridge-7-refused-from-bridge-10)). From bridge 8 it
 ends with `builder=<0|1> builderCredits=<0|1>`: whether the game was started with the character
 builder switched on (`[CharacterBuilder] builderEnabled`), and whether it hands out credits
 (`creditsEnabled`), each `1` when the setting is `true` or `1`, read as the builder terminal reads
@@ -765,7 +833,7 @@ known". It changes nothing.
 From bridge 10 (issue #538) it ends with what the bridge needs from the game and found there:
 
 ```text
-OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine detached=1 builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1
+OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=none handbackClean=1 handbackMode=0
 ```
 
 - `lease=<0|1> leaseLeft=<seconds>`: the service's lease on the game server that answered
@@ -779,6 +847,12 @@ OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine detached=1 builder=0 
 - `chroniclePerform=1`: `chronicle` takes perform relics and completes them
   ([perform tasks](#perform-tasks-bridge-10)).
 - `lootGrant=1`: `grant` takes `kind=loot` ([direct loot grants](#direct-loot-grants-392)).
+- `payout=none`: what `spawn`, `scene`, `world kind=npc` and `lair` place gives no loot and no
+  experience unless the call says `loot=stock` or `xp=stock`
+  ([what a placed creature pays](#what-a-placed-creature-pays-bridge-10)).
+- `handbackClean=1 handbackMode=<0|1>`: `handback` takes `action=clean` (and `resume` without a
+  player), and whether the game server that answered is in handback mode
+  ([`handback`](#handback-what-outlives-the-bridge-bridge-10)).
 
 What `hello` cannot see from inside the game is not in it: whether the login hook attaches the
 player script, whether the survey tool notes the resource, whether the NewsNet template attaches
@@ -976,7 +1050,11 @@ lair and takes it off the planetary map; the game clears its creatures. Refusals
 check or remove`, `this game server runs <x>, not <scene>`, `change: …`, `x and z: …`, `level: 1 to
 90`, `lair: a table of datatables/npc_lair/ …`, from bridge 10 `x: a whole number` (and `z`,
 `level`) and the lease's refusals ([the lease](#lease-the-services-lease-on-a-game-server-bridge-10)),
-`the lair could not be created`, `bad oid <oid>`. When the lease takes a lair, its creatures go with
+`the lair could not be created`, `bad oid <oid>`. From bridge 10 `place` takes `loot` and `xp`
+(`stock`, or left out; `loot: stock, or leave it out` otherwise), its reply is `objects=<lair oid>
+loot=<none|stock> xp=<none|stock>`, and the lair's creatures pay nothing unless asked
+([what a placed creature pays](#what-a-placed-creature-pays-bridge-10)): `gm.gm_lease` marks them
+as the lair makes them, its first creatures and every one it makes later. When the lease takes a lair, its creatures go with
 it at once, whether they fight or not (below). What a lair does after (not saved, gone at once in a mission city, ends by itself):
 [a lair](../knowledge/a-lair-is-not-saved-and-takes-its-creatures.md).
 
@@ -1051,6 +1129,8 @@ lease** on it:
 | What | Without the lease |
 |---|---|
 | Player observations | No `login`, `logout`, `survey`, `report`, `chronicle`, `prop`, `scene` or `interest` event ([section 2](#2-reply-and-events)). The Chronicle watcher marks nothing as told, so it reports what changed at its first look with a lease |
+| The observers' own work (issue #566) | Returns before reading, allocating, logging or queueing anything: the interest triggers (`OnSomeTaskCompleted`, `OnAddedToGroup`, `OnGroupFormed`, `OnGroupMembersChanged`, `OnCollectionSlotModified`), `OnSurveyDataReceived` (the survey's script variable stays for the next survey to set again), and on a Chronicle holocron `ChroniclesMessageBoxCompleted` (no log line) and the watcher's look (none is queued). The game's own handling goes on. What is not observation is not gated: the logout's cleanup of interests, and the completion of a perform task the player started |
+| `handback` | Answers, and `action=clean` cleans, whatever the lease; the `handback` events are written whatever the lease too (they record a removal, not an observation) |
 | `world action=place` (both kinds), `lair action=place` | `ERROR <id> the bridge is not leased on this game server (lease action=renew first); nothing placed`, checked after the arguments and before anything is created |
 | `scene`, `prop`, `spawn` | A failed result, `the bridge is not leased on this game server (lease action=renew first); nothing placed`. The lease checked is that of the player's own game server |
 | `interest action=add` | A failed result, `the bridge is not leased on this game server (lease action=renew first); no interest kept`. Interests already kept notice nothing |
@@ -1095,7 +1175,7 @@ destroyed again and refused at placement ([`world`](#world-things-placed-for-eve
 restart nothing the bridge placed comes back.
 
 The lease does not stop what a verb asks for: reads, `ask`, `narrate`, `tell`, `grant`, `act`,
-`quest`, `effect` and the other verbs answer whatever the lease. The changes the game keeps from
+`quest`, `effect`, `handback` and the other verbs answer whatever the lease. The changes the game keeps from
 them are listed by [`handback`](#handback-what-outlives-the-bridge-bridge-10).
 
 *Unverified*: that the game's Java VM lets a script set a system property (if it refuses, `renew`
@@ -1167,7 +1247,8 @@ line cannot be appended, the interest is kept and checked again 30 s later.
 **How it stays cheap and safe.**
 
 - Kept in script variables on the player only (`gm_interest.*`: in memory, never saved), at most 8 a
-  character. With no interest kept, each trigger returns at once and writes nothing. Every trigger
+  character. With no interest kept, or without the lease (issue #566), each trigger returns at once,
+  before it reads, allocates or queues anything, and writes nothing. Every trigger
   answers `SCRIPT_CONTINUE`, so the game's own handling goes on, and an error in it is caught.
 - One check at a time for an interest: after a trigger queues its check (`gmInterestCheck`, a
   `messageTo` that is not guaranteed), further triggers for it are ignored until the check has run.
@@ -1223,25 +1304,38 @@ game any runScript gm.gm_bridge effect id=<id>&player=<name>&name=<st_ie_…>[&r
 
 ### `handback` (what outlives the bridge; bridge 10)
 
-Not in a game yet (issue #540). Read only: it changes nothing and needs no lease. It says which of
-the changes the bridge made the game keeps, so that taking the bridge away can be checked.
+Not in a game yet (issues #540, #566). It says which of the changes the bridge made the game keeps,
+so that taking the bridge away can be checked, and from issue #566 removes them (`action=clean`).
+It needs no lease: it answers, cleans and writes its events whatever the lease.
 
 ```text
-game any runScript gm.gm_bridge handback id=<id>
-  OK <id> motd=<0|1> scene=<planet>
-game any runScript gm.gm_bridge handback id=<id>&player=<name>[&from=<n>]
+game <pid> runScript gm.gm_bridge handback id=<id>[&action=read]
+  OK <id> motd=<0|1> mode=<0|1> scene=<planet>
+game <pid> runScript gm.gm_bridge handback id=<id>&action=clean
+  OK <id> mode=1 scene=<planet>
+game <pid> runScript gm.gm_bridge handback id=<id>&action=resume
+  OK <id> mode=0 scene=<planet>
+game any runScript gm.gm_bridge handback id=<id>&player=<name>[&action=read][&from=<n>]
   result detail: handback <Name>: scripts=<script+…|none> objvars=<invulnerable|none> items=<oid>(scripts=<…> objvars=<…>),…|none from=<n> looked=<n> more=<0|1>
+game any runScript gm.gm_bridge handback id=<id>&player=<name>&action=clean[&from=<n>]
+  result detail: handback <Name> removed: scripts=<script+…|none> objvars=none items=<oid>(scripts=<…> objvars=<…>),…|none from=<n> looked=<n> more=<0|1> then=<oid>(…),…|none kept=<invulnerable|none>
 ```
 
-- Without `player`: whether the Tatooine planet object carries the login message (`galaxyMessage`,
-  [`motd`](#motd-the-login-message)). The game's own `/setLoginMessage` sets the same, so `motd=1`
-  may not be the bridge's. Refused with `ERROR <id> this game server has no tatooine planet object`.
-- With `player`, on the player's game server: the bridge's scripts on the character (every script
-  whose name starts `gm.gm_`; the character always has `gm.gm_bridge_player` while the bridge is
-  installed), the objvar `invulnerable` (`act action=invulnerable`; the game's own GM command sets
-  the same), and every object of the inventory and the datapad, looked into to the bottom, that
-  carries a script `gm.gm_…` or an objvar `gm_chronicle`, `gm_prop`, `gm_world`, `gm_world_keeper`
-  or `gm_actor`: a Chronicle holocron with its watcher, for one.
+**What it reads.**
+
+- Without `player` (`action=read`, or no `action`): whether the Tatooine planet object carries the
+  login message (`galaxyMessage`, [`motd`](#motd-the-login-message)), and whether the game server
+  the line reached is in handback mode (below). The game's own `/setLoginMessage` sets the same
+  objvar, so `motd=1` may not be the bridge's; `motd action=clear` clears it. Refused with
+  `ERROR <id> this game server has no tatooine planet object`.
+- With `player`, on the player's game server: the bridge's scripts on the character (those of the
+  bridge's own list: `gm.gm_bridge_player`, `gm.gm_chronicle`, `gm.gm_prop`, `gm.gm_actor`,
+  `gm.gm_world`, `gm.gm_lease`, `gm.gm_news`; the character always has `gm.gm_bridge_player` while
+  the bridge is installed), the objvar `invulnerable` (`act action=invulnerable`; the game's own GM
+  command sets the same), and every object of the inventory and the datapad, looked into to the
+  bottom, that carries one of those scripts or an objvar root `gm_chronicle`, `gm_prop`,
+  `gm_world`, `gm_world_keeper`, `gm_actor`, `gm_lease` or `gm_payout`: a Chronicle holocron with
+  its watcher, for one, active, completed or returned.
 - **In pages**, so the answer is never cut: the objects are taken in one order, the inventory's
   then the datapad's, and `from` (a whole number, default 0; otherwise refused with `from: a whole
   number`) is the first one looked at. One call looks at no more than 1000 objects and lists no
@@ -1249,6 +1343,53 @@ game any runScript gm.gm_bridge handback id=<id>&player=<name>[&from=<n>]
   page. The answer always ends `from=<from> looked=<n> more=<0|1>`: `looked` is how many objects
   this page looked at, and `more=1` means there are more, from `from` plus `looked`. Each page is
   read as the inventory is at its call.
+- Refused: `action: read, clean or resume` (no player), `action: read or clean (resume has no
+  player)` (with a player).
+
+**`action=clean` with a player** (issue #566) cleans, on the page it answers, each object it lists:
+it detaches the bridge's scripts from it and removes the bridge's objvar roots; the holocron, the
+item, stays the game's. The answer has the read's form, after `removed`: what was there and is
+removed now, `then=` what is still there on that page after the clean (`none` when it all went),
+and `kept=`. The page that ends the list (`more=0`) also cleans the character: its scripts of the
+bridge other than the observer, its objvar roots of the bridge, and its script variables of the
+bridge (the interests `gm_interest.*`, a Chronicle draft `gm_chronicle.*`, a survey's type, the
+NewsNet stamps heard), and once the result is written it detaches the observer
+`gm.gm_bridge_player` itself. A page with `more=1` answers `scripts=none`: the character's own come
+with the last page. The objvar `invulnerable` is **kept** and named in `kept=`, since the game's own
+GM command sets it too: `act action=vulnerable` removes it, before the clean. So the caller sends
+`clean` from `from=0` and follows `more=1` to the end.
+
+After a clean **the character has no observer** until its next login, when the game's
+`base_player.OnLogin` attaches `gm.gm_bridge_player` again (outside handback mode it then stays).
+Until then a player verb sent for that character, `handback` among them, writes no result: the
+caller treats the clean's own `then=none` on every page as "nothing is left", in place of a
+second read. **Detaching `gm.gm_chronicle`** from a holocron whose perform task is open leaves that
+task to the game's own handlers, which never complete it: `chronicle action=abandon` or the task's
+end comes first.
+
+**`action=clean` without a player** is for taking the bridge out. It is sent to each game server
+(each pid of `game enumerate`). It turns **handback mode** on for that game server, sends
+`gmHandbackClean` to every player connected on its planet (`messageToPlayersOnPlanet`), and answers
+`mode=1 scene=<planet>` at once. Each character so reached, if it is connected, in the world and
+authoritative there, is cleaned whole, every page in turn as above, and its observer detached. While
+the mode is on, **each character who logs in on that game server is cleaned the same way at its
+login**, after `base_player.OnLogin` attached the observer again: no `login` event is written then.
+`action=resume` turns the mode off (`mode=0 scene=<planet>`). The mode is kept in the game server's
+memory only (a property of its Java VM, `gm.bridge.handback`, like the lease): a restart of that
+game server ends it.
+
+Each character cleaned so writes a **`handback` event** for each page that removed something (at a
+login, the observer just attached does not count), whatever the lease:
+
+```json
+{"ts":"…","type":"handback","id":"<id of the clean, or ->","player":"<Name>","oid":"<oid>","how":"planet|login","detail":"handback <Name> removed: …"}
+```
+
+`id` is the clean's request id for `how=planet` and `-` at a login. **A character who never logs
+in** while the mode is on and the scripts are installed is not cleaned: `gm.gm_bridge_player` stays
+in its saved script list (`OBJECTS.SCRIPT_LIST`) and the objects of its inventory keep what they
+carry. Either it logs in once before the scripts are taken out, or the game's database is reset;
+what the game does at a login with a saved script whose class is gone is not verified.
 
 **What it does not list**, and where it is kept instead:
 
@@ -1258,7 +1399,7 @@ game any runScript gm.gm_bridge handback id=<id>&player=<name>[&from=<n>]
 | The news edition | No | By itself, at its `ttl` |
 | The weather | No; a restart clears it | `weather set` back to `was` |
 | War score (`world gcw`) | Yes, on the Tatooine planet object | No undo in the game: the same points for the other side |
-| A waypoint of `waypoint add` | Yes, with the character; it carries nothing of the bridge's | `waypoint remove` with the ids `add` answered |
+| A waypoint of `waypoint add` | Yes, with the character; it carries nothing of the bridge's, so `clean` cannot tell it from the player's | `waypoint remove` with the ids `add` answered, from the service's journal |
 | Grants (the objects of a loot roll among them), skills, experience, badges, collections, faction, quests (a perform task's `what` among them) | Yes: they are the game's own and carry no mark | The service's journal of what it granted |
 
 ### The off contract (bridge 10)
@@ -1272,9 +1413,11 @@ game any runScript gm.gm_bridge handback id=<id>&player=<name>[&from=<n>]
    it does not know is left, and said), each war score it moved gets the same points for the other
    side, and the login message it set is cleared (`motd action=clear`). It says what it could not
    give back, in the answer and on the Setup page, and sets them again only when it is switched on.
-3. `handback` on each character the service touched lists what is left: `act action=vulnerable`,
-   `chronicle action=abandon`, `waypoint action=remove`. `handback` with no player shows the login
-   message.
+3. For each character the service touched: `act action=vulnerable`, `chronicle action=abandon` for
+   an open chronicle, `waypoint action=remove` from its journal. Then `handback action=clean`
+   without a player on every game server: every connected character is cleaned and writes a
+   `handback` event, and every character who logs in while the mode is on is cleaned at login.
+   `handback` with no player shows the login message and the mode.
 4. Then the bridge can be taken out of the game ([bridge/README.md](../../bridge/README.md#take-it-out)).
 
 ### What the service promises (bridge 10)
@@ -1315,7 +1458,8 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
 - **An effect touches everyone.** `effect` is classed as a change for every player who sees it,
   at a player as at a place, in every turn.
 - **`handback` says "nothing is left" only for a whole read** (`from=0`, `more=0`); a page says
-  what it read, and that the rest is not read.
+  what it read, and that the rest is not read. After a `clean` it reads the clean's own `then=`
+  on every page, since the character has no observer to answer a second read.
 - **The NewsNet edition is sent again when its `stamp` changes**, even with the same words.
 
 ### `eval`
@@ -1368,7 +1512,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
 | 8 | No new verb. `ask` takes `kind=ok`, a message with an OK button only (issue #313); `hello` answers `builder=` and `builderCredits=` (issue #267); a line of the game's own message window (`ChroniclesMessageBoxCompleted`) in the game server's log, channel `gm_bridge` (`BRIDGE_ANSWERS_SINCE`: `askOk`, `builder`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 26 |
 | 9 | `timer_close` (issue #396). Answers of existing verbs: `quest action=signal` and the waiting steps in `quest action=status` (issue #391); `narrate how=timer` (issue #396); `world action=gcw_status` (issue #499); `news set` takes `ttl` and `stamp`, the edition ends by itself, and `news action=get` (issues #394, #407, #395). Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 |
-| 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Then: `chronicle` takes perform relics and `gm.gm_chronicle` completes them (issue #393), `grant kind=loot` (issue #392), `world action=read` (issue #557), and `hello` answers `chroniclePerform=1 lootGrant=1`. Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull requests 31 and 32 (open) |
+| 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Then: `chronicle` takes perform relics and `gm.gm_chronicle` completes them (issue #393), `grant kind=loot` (issue #392), `world action=read` (issue #557), and `hello` answers `chroniclePerform=1 lootGrant=1`. Then (issue #566): what `spawn`, `scene`, `world kind=npc` and `lair` place pays nothing unless `loot=stock` or `xp=stock`, and `loot=stock` answers what the game will give; `world kind=object` and `prop` refuse a template with scripts of its own unless `scripts=keep`; `handback action=clean` (with and without a player), `action=resume` and handback mode, with a `handback` event; the observers do no work without the lease; the NewsNet stamps heard are a set of 8; `hello` answers `scripted=refuse` in place of `detached=1`, and `payout=none handbackClean=1 handbackMode=`. Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull requests 31, 32 and 33 (open) |
 
 **Bridge 10 needs a service that speaks it: deploy the service first.** A game running bridge 10
 beside a service that does not hold the lease writes no player observation at all (no `login`,
