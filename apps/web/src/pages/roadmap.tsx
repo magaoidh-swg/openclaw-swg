@@ -5,7 +5,7 @@
 // archive the year. An agent's own `arc action=schedule` waits for a person; a person's here does not.
 // The themes have a row each in the year and a list of their own (#486): how each stands, its windows, and its switch.
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { DataList } from "@/components/data-table";
 import { Loading, Page, Section } from "@/components/rows";
@@ -21,6 +21,8 @@ import { useLoad } from "@/lib/live";
 import { at, datesProblem, dayWords, fieldToIso, isoToField, KIND_WORDS, MONTHS, placeOn, spanWords } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { act } from "@/pages/operate";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import { datesForm } from "@/lib/plain-forms";
 
 const KIND_STYLE: Readonly<Record<RoadmapBar["kind"], string>> = {
   ran: "bg-muted-foreground/60",
@@ -214,19 +216,23 @@ function Lane({ title, href, nowAt, children }: { title: string; href?: string; 
   );
 }
 
-/** "Change the dates": not before, start by, end by, saved as a person's edit of the arc. */
-function DatesDialog({ b, onClose, onSaved }: { b: RoadmapBar; onClose: () => void; onSaved: () => void }) {
-  const content = useLoad(() => api.get<{ arc: Content }>(`arcs/${b.id}`), [b.id]);
+/**
+ * "Change the dates": not before, start by, end by, saved as a person's edit of the arc. Its own address
+ * (`/roadmap/<arc id>`), drawn above the list and not in a dialog (#481 review): a link opens it, and so can the Writer
+ * (open_entry), and the Writer's panel beside it stays usable while it is open.
+ */
+function DatesEditor({ b, onClose, onSaved }: { b: RoadmapBar; onClose: () => void; onSaved: () => void }) {
+  const content = useLoad(() => api.get<{ arc: Content }>(`arcs/${encodeURIComponent(b.id)}`), [b.id], { keyed: true });
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Change the dates of {b.title}</DialogTitle>
-          <DialogDescription>Saved as your edit of the arc (a new version in its history). The schedule reads the new dates within a minute. Empty: no such date.</DialogDescription>
-        </DialogHeader>
-        <Loading of={content}>{(c: { arc: Content }) => <DatesForm arc={c.arc} onClose={onClose} onSaved={onSaved} />}</Loading>
-      </DialogContent>
-    </Dialog>
+    <Card aria-label={`The dates of ${b.title}`}>
+      <CardContent className="flex flex-col gap-3 pt-4">
+        <div className="flex flex-col gap-1">
+          <h3 className="font-medium">Change the dates of {b.title}</h3>
+          <p className="text-sm text-muted-foreground">Saved as your edit of the arc (a new version in its history). The schedule reads the new dates within a minute. Empty: no such date.</p>
+        </div>
+        <Loading of={content}>{(c: { arc: Content }) => <DatesForm key={c.arc.id} arc={c.arc} onClose={onClose} onSaved={onSaved} />}</Loading>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -238,11 +244,25 @@ function DatesForm({ arc, onClose, onSaved }: { arc: Content; onClose: () => voi
       return {} as Record<string, unknown> & { schedule?: Record<string, unknown> };
     }
   })();
-  const [notBefore, setNotBefore] = useState(isoToField(arc.starts));
-  const [startBy, setStartBy] = useState(isoToField(typeof data.schedule?.startBy === "string" ? data.schedule.startBy : undefined));
-  const [endBy, setEndBy] = useState(isoToField(arc.ends));
+  // what is saved: what the Writer's proposals are shown beside
+  const [saved] = useState(() => ({ not_before: isoToField(arc.starts), start_by: isoToField(typeof data.schedule?.startBy === "string" ? data.schedule.startBy : undefined), end_by: isoToField(arc.ends) }));
+  const [notBefore, setNotBefore] = useState(saved.not_before);
+  const [startBy, setStartBy] = useState(saved.start_by);
+  const [endBy, setEndBy] = useState(saved.end_by);
   const [busy, setBusy] = useState(false);
   const problem = datesProblem(notBefore, startBy, endBy);
+  // the Writer proposes dates beside the saved ones; the person uses them, and saves (lib/plain-forms.ts, #481)
+  const form = datesForm(arc.id);
+  const writer = usePageForm(
+    form,
+    { not_before: notBefore, start_by: startBy, end_by: endBy },
+    (next) => {
+      setNotBefore(next.not_before ?? "");
+      setStartBy(next.start_by ?? "");
+      setEndBy(next.end_by ?? "");
+    },
+    { saved },
+  );
   const save = async () => {
     setBusy(true);
     try {
@@ -277,14 +297,15 @@ function DatesForm({ arc, onClose, onSaved }: { arc: Content; onClose: () => voi
         </div>
       ))}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
-      <DialogFooter>
+      <PageFormLines form={form} writer={writer} />
+      <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
         <Button disabled={busy || !!problem} onClick={() => void save()}>
           Save the dates
         </Button>
-      </DialogFooter>
+      </div>
     </div>
   );
 }
@@ -344,7 +365,7 @@ function ChainDialog({ b, d, onClose, onDone }: { b: RoadmapBar; d: RoadmapView;
 const stateWord = (kind: RoadmapBar["kind"]): string => (kind === "unplanned" ? "not on the roadmap" : kind);
 
 function Row({ b, d, onChanged }: { b: RoadmapBar; d: RoadmapView; onChanged: () => void }) {
-  const [dialog, setDialog] = useState<"dates" | "chain" | undefined>();
+  const [dialog, setDialog] = useState<"chain" | undefined>();
   const [busy, setBusy] = useState(false);
   const run = async (action: "schedule" | "unschedule", done: string) => {
     setBusy(true);
@@ -393,12 +414,11 @@ function Row({ b, d, onChanged }: { b: RoadmapBar; d: RoadmapView; onChanged: ()
               Arm the chain ({1 + (d.chains[b.id]?.length ?? 0)})
             </Button>
           ) : null}
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("dates")}>
-            Change the dates
+          <Button size="sm" variant="outline" disabled={busy} asChild>
+            <Link to={`/roadmap/${encodeURIComponent(b.id)}`}>Change the dates</Link>
           </Button>
         </div>
       ) : null}
-      {dialog === "dates" ? <DatesDialog b={b} onClose={() => setDialog(undefined)} onSaved={onChanged} /> : null}
       {dialog === "chain" ? <ChainDialog b={b} d={d} onClose={() => setDialog(undefined)} onDone={onChanged} /> : null}
     </li>
   );
@@ -449,7 +469,13 @@ function Archive({ d, onDone }: { d: RoadmapView; onDone: () => void }) {
   );
 }
 
+/** Whether a person may change an arc's dates here: one on the roadmap, or one that may be put there. */
+const datesEditable = (b: RoadmapBar, d: RoadmapView): boolean => d.actions && (b.kind === "scheduled" || b.kind === "estimated" || b.kind === "unplanned");
+
 export function RoadmapPage() {
+  // `/roadmap/<arc id>`: that arc's dates are open above the list (the arc must be one whose dates can be changed here)
+  const { id } = useParams();
+  const navigate = useNavigate();
   const [year, setYear] = useState(new Date().getUTCFullYear());
   const [archived, setArchived] = useState(false);
   const view = useLoad(() => api.roadmap(year, archived), [year, archived]);
@@ -477,6 +503,21 @@ export function RoadmapPage() {
               {d.schedule.held ? `The schedule is held since ${d.schedule.held.since.slice(0, 16).replace("T", " ")} (${d.schedule.held.why}). ` : d.schedule.on ? "The schedule runs. " : "The schedule is switched off on the Settings page. "}
               {d.counts.running} running, {d.counts.scheduled} on the roadmap and not started, {d.counts.waiting} free to start but waiting for something. This server runs {d.schedule.atOnce} at once (Settings).
             </p>
+            {id !== undefined
+              ? (() => {
+                  const b = d.bars.find((x) => x.id === id);
+                  if (!b || !datesEditable(b, d))
+                    return (
+                      <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+                        No arc of {d.year} on this roadmap has the id {JSON.stringify(id)} and dates that can be changed here.{" "}
+                        <Link className="underline underline-offset-4" to="/roadmap">
+                          Back to the roadmap
+                        </Link>
+                      </p>
+                    );
+                  return <DatesEditor key={b.id} b={b} onClose={() => void navigate("/roadmap")} onSaved={() => view.reload()} />;
+                })()
+              : null}
             {d.conflicts.length || d.bars.some((b) => b.warnings?.length) ? (
               <Section title="What will not go as planned">
                 <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-amber-700 dark:text-amber-400">

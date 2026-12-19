@@ -17,6 +17,10 @@ import {
   pageOf,
   registry,
   routeAt,
+  toolsOf,
+  FILL,
+  FILTER,
+  MOVES,
   told,
   unkeyed,
   type ListReport,
@@ -74,13 +78,34 @@ describe("the registry of pages", () => {
   it("declares every tool a form of the page offers, and no other", () => {
     const form = readFileSync(new URL("../../apps/web/src/lib/form-tools.ts", import.meta.url), "utf8");
     const arc = readFileSync(new URL("../../apps/web/src/lib/arc-tools.ts", import.meta.url), "utf8");
-    const studio = readFileSync(new URL("../../apps/studio/src/studio/forms.py", import.meta.url), "utf8");
+    const story = readFileSync(new URL("../../apps/web/src/lib/story-tools.ts", import.meta.url), "utf8");
+    const suggest = readFileSync(new URL("../../apps/web/src/lib/suggest.ts", import.meta.url), "utf8");
     expect(form).toContain('name: "set_fields"');
-    for (const tool of PAGES["/lore/:id"]?.tools ?? []) {
-      expect(studio, `${tool} is a form tool the Studio takes`).toContain(`"${tool}"`);
-      if (!["set_fields", "set_story", "suggest_field"].includes(tool)) expect(arc).toContain(`"${tool}"`);
-    }
+    for (const tool of PAGES["/lore/:id"]?.tools ?? []) expect(`${form}${arc}${story}${suggest}`, `${tool} is a form tool of the page`).toContain(`"${tool}"`);
     expect(PAGES["/news"]?.tools).toEqual(["set_fields"]);
+    // the plain forms (#481, step 5): one tool, and words for each kind of form the page holds
+    // an arc's dates have an address of their own (/roadmap/:id), not a dialog over the roadmap (#481 review)
+    expect(PAGES["/roadmap"]?.tools).toBeUndefined();
+    for (const route of ["/tickets/:id", "/roadmap/:id", "/agents", "/tells", "/rules", "/settings"]) {
+      expect(PAGES[route]?.tools, route).toEqual([FILL]);
+      expect(Object.keys(PAGES[route]?.forms ?? {}).length, route).toBe(1);
+    }
+  });
+
+  it("offers the moves on every page but the Studio's, the filter where a list is told, and only what the registry says (#481)", () => {
+    for (const route of Object.keys(PAGES)) {
+      const tools = toolsOf(route);
+      if (route.startsWith("/author")) expect(tools, route).toEqual([]);
+      else for (const move of MOVES) expect(tools, route).toContain(move);
+      expect(tools.includes(FILTER), route).toBe(PAGES[route]?.shows.includes("list"));
+      expect(registry()[route]?.tools).toEqual(tools);
+    }
+    // a tool the page does not declare is not offered, whatever the page lends: a ticket's form on a lore page
+    expect(pageOf("/lore/new", [], undefined, ["set_fields", "fill_form", "open_page", "draft"])?.tools).toEqual(["set_fields", "open_page"]);
+    expect(pageOf("/author", [], undefined, ["open_page"])?.tools).toEqual([]);
+    // a plain form is told by the page's own words for its kind, never by what the browser calls it
+    expect(registry()["/tickets/:id"]?.forms?.ticket).toMatch(/^The answer to this ticket/);
+    expect(pageOf("/tickets/12", [], { kind: "ticket", entry: "12" }, ["fill_form"])?.shows).toEqual([{ part: "form", name: "form", value: "a form is open: ticket (12)" }]);
   });
 
   it("marks the pages that can show a key or a password", () => {
@@ -155,7 +180,7 @@ describe("what a request tells", () => {
 
   it("tells only the parts a page declared", () => {
     expect(pageOf("/author", [LIST])?.shows).toEqual([]);
-    expect(pageOf("/rules", [LIST], { kind: "theme" })?.shows.map((s) => s.part)).toEqual(["list"]);
+    expect(pageOf("/turns", [LIST], { kind: "theme" })?.shows.map((s) => s.part)).toEqual(["list"]);
   });
 
   it("is bounded, and cut at a character's edge", () => {
