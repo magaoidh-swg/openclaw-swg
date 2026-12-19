@@ -5,6 +5,7 @@ import { asPerson } from "../../packages/core/approvals.ts";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { createServer } from "./server.ts";
+import { answerQuestRead } from "./quest-items.fixture.js";
 import { resolveSettings } from "./tools.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -35,11 +36,18 @@ async function boot(result: (c: Call) => Record<string, unknown> | null = (c) =>
     image: "swgnge-swg:test",
     logs: logFrames([{ ts: "2026-12-16T06:01:00.000000000Z", text: "Cluster swg is ready for players." }]),
     onExec(cmd): ExecReply | undefined {
+      const table = answerQuestRead(cmd, (relative) => `/swg-main/${relative}`);
+      if (table) return table;
+      if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
         const m = /^game any runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
         if (!m) return { code: 0, stdout: "" };
         const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
         const call = { method: m[1] ?? "", params };
+        if (call.method === "eval" && params.xp_rates === "1") {
+          append({ type: "result", id: params.id, ok: true, detail: "xpRates=1,15,none" });
+          return { code: 0, stdout: `OK ${params.id} accepted\n` };
+        }
         calls.push(call);
         const r = result(call);
         if (r) append({ type: "result", id: params.id, ...r });
@@ -54,7 +62,7 @@ async function boot(result: (c: Call) => Record<string, unknown> | null = (c) =>
     },
   };
   engine.set("nge", cluster);
-  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, protectedCharacters: ["tobin"], resultWaitMs: 2000, pollIntervalMs: 5, budgetCharacterDay: 300_000_000 });
+  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, protectedCharacters: ["tobin"], resultWaitMs: 2000, pollIntervalMs: 5 });
   const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), { now: () => (tick += 100) });
   return { server, calls, append };
 }

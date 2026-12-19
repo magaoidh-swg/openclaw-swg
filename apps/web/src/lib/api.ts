@@ -360,6 +360,12 @@ export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_tem
 export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
 
 /** Where a story the server runs stands. */
+export interface QueuedStoryStart {
+  plan: string;
+  player: string;
+  expires: string;
+}
+
 export interface StoryRun {
   content: string;
   version: number;

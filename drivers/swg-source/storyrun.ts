@@ -34,9 +34,9 @@
  */
 import { castAppearance, castIds, castTitles, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
 import { branchQuest, choiceOf, everyQuest, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
-import type { Content, Store, StoryStart } from "../../packages/core/store.js";
+import { STORY_START_DAYS, storyStartCutoff, type Content, type Store, type StoryStart } from "../../packages/core/store.js";
 import type { Giver } from "../../packages/core/gifts.js";
-import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
+import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, playerArg, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
 import { knowsOf } from "./voice.js";
 import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../packages/core/zones.js";
@@ -922,12 +922,11 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
     if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Lore page before it can be started`);
     const plan = JSON.parse(content.data) as Plan;
-    const player = (wanted ?? plan.for)?.trim().toLowerCase();
-    if (!player) throw new Refusal("player: the character to start it for (the story names none)");
+    const player = playerArg(wanted ?? plan.for, "player (the character to start the story for)");
     if (queued && queued.version !== content.version) throw new Refusal(`"${content.title}" was edited after it was queued. Request the new version again.`);
-    const [running] = await store.activeStoryRuns(player, contentId);
+    const running = (await store.activeStoryRuns(player, contentId)).find((id) => !id.startsWith("rh-"));
     if (running) throw new Refusal(`${player} is already playing "${content.title}" (story ${running})`);
-    if (!queued && (await store.queuedStoryStarts(player)).some((s) => s.plan === contentId)) {
+    if (!queued && (await store.queuedStoryStarts(player, storyStartCutoff(d.iso()))).some((s) => s.plan === contentId)) {
       return `"${content.title}" is already queued for ${player}.`;
     }
     const { reservation, giver } = await d.checkStart(content, plan, player, queued, signal);
@@ -935,7 +934,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
     const online = queued !== undefined || await d.online(player);
     if (!queued && !(await store.reserveStoryStart(reservation))) throw new Refusal(`"${content.title}" is already reserved for ${player}.`);
-    if (!online) return `${player} is not online: "${content.title}" starts when they next log in.`;
+    if (!online) return `${player} is not online: "${content.title}" starts when they next log in within ${STORY_START_DAYS} days.`;
+    if (queued) await store.resizeStoryStart(player, contentId, reservation.value);
     try {
       const story = await begin(content, plan, player, giver);
       return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
@@ -949,6 +949,13 @@ export function createStoryRunner(d: StoryRunDeps) {
     /** story action=start: start an approved story for a character; at their next login when they are offline. */
     start(contentId: string, player: string | undefined, signal?: AbortSignal): Promise<string> {
       return admit(() => start(contentId, player, undefined, signal));
+    },
+
+    /** Cancel a queued start and release its payout in the same admission queue as login. */
+    cancel(plan: string, player: string): Promise<string> {
+      return admit(async () => (await (await d.store()).dropStoryStart(player, plan))
+        ? `Cancelled ${plan} for ${player}.`
+        : `No queued start for ${plan} and ${player}.`);
     },
 
     /**
@@ -1415,11 +1422,19 @@ export function createStoryRunner(d: StoryRunDeps) {
             await admit(async () => {
               for (const queued of await store.queuedStoryStarts(player)) {
                 try {
+                  if (queued.ts <= storyStartCutoff(d.iso())) throw new Refusal(`the queued start expired after ${STORY_START_DAYS} days`);
                   await start(queued.plan, player, queued);
                 } catch (e) {
                   // A newly held start goes through Approvals again. If parking fails, this row still
                   // reserves its payout and the next login can retry it.
-                  if (await d.parkStart(queued, e)) await store.dropStoryStart(player, queued.plan);
+                  if (await d.parkStart(queued, e)) {
+                    await store.dropStoryStart(player, queued.plan);
+                    if (e instanceof Refusal) await store.recordCall({
+                      ts: d.iso(), role: queued.role, client: queued.client, agent: queued.agent, tool: "story", player,
+                      args: JSON.stringify({ action: "start", plan: queued.plan, player }),
+                      result: `Queued start dropped at login: ${says(e)}`, isError: true, ms: 0,
+                    });
+                  }
                   console.error(`[swg-gamemaster] a story queued for ${player} could not be started: ${says(e)}`);
                 }
               }

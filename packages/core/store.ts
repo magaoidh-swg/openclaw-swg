@@ -865,11 +865,12 @@ export interface Store {
   storyRunData(id: string): Promise<string | undefined>;
   saveStoryRun(run: { story: string; player: string; content: string; state: string }, data: string): Promise<void>;
   activeStoryRuns(player?: string, plan?: string): Promise<string[]>;
-  queuedStoryStarts(player: string): Promise<StoryStart[]>;
+  queuedStoryStarts(player?: string, after?: string): Promise<StoryStart[]>;
   reserveStoryStart(start: StoryStart): Promise<boolean>;
   useStoryReservation(story: string, value: number): Promise<void>;
-  dropStoryStart(player: string, plan: string): Promise<void>;
-  budgetGiftSum(f: Pick<GiftFilter, "player" | "agent" | "role" | "client" | "since">, except?: Pick<StoryStart, "player" | "plan">): Promise<number>;
+  dropStoryStart(player: string, plan: string): Promise<boolean>;
+  resizeStoryStart(player: string, plan: string, value: number): Promise<void>;
+  budgetGiftSum(f: Pick<GiftFilter, "player" | "agent" | "role" | "client" | "since">, except?: Pick<StoryStart, "player" | "plan">, now?: string): Promise<number>;
   recordCall(call: ToolCall): Promise<void>;
   /** Newest first. */
   calls(filter: CallFilter): Promise<ToolCall[]>;
@@ -1313,6 +1314,11 @@ const STORY_START_TABLES = [
 const attachStoryStart = `update story_start set story = new.story where player = new.player and plan = new.plan and story is null`;
 const releaseStoryStart = `delete from story_start where story = new.story`;
 
+export const STORY_START_DAYS = 7;
+const STORY_START_MS = STORY_START_DAYS * 86_400_000;
+export const storyStartCutoff = (now: string): string => new Date(Date.parse(now) - STORY_START_MS).toISOString();
+export const storyStartExpires = (queued: string): string => new Date(Date.parse(queued) + STORY_START_MS).toISOString();
+
 export interface StoryStart {
   player: string;
   plan: string;
@@ -1328,14 +1334,17 @@ export interface StoryStart {
 const indexArcStoriesSqlite = (rows: string, id: string, data: string) =>
   `insert into arc_phase_story (story, arc, phase)
      select distinct s.value, ${id}, cast(p.key as integer)
-     from ${rows}json_each(case when json_valid(${data}) then json_extract(${data}, '$.phases') end) p
-     join json_each(p.value, '$.stories') s where s.type = 'text'`;
+     from ${rows}json_each(case when json_valid(${data}) then
+       case when json_type(${data}, '$.phases') = 'array' then json_extract(${data}, '$.phases') end end) p
+     join json_each(case when p.type = 'object' then
+       case when json_type(p.value, '$.stories') = 'array' then json_extract(p.value, '$.stories') end end) s where s.type = 'text'`;
 
 const indexArcStoriesPostgres = (rows: string, id: string, data: string) =>
   `insert into arc_phase_story (story, arc, phase)
-     select distinct s.story, ${id}, cast(p.n - 1 as integer)
-     from ${rows}jsonb_array_elements(${data}::jsonb -> 'phases') with ordinality p(phase, n)
-     cross join lateral jsonb_array_elements_text(p.phase -> 'stories') s(story)`;
+     select distinct s.story #>> '{}', ${id}, cast(p.n - 1 as integer)
+     from ${rows}jsonb_array_elements(case when jsonb_typeof(${data}::jsonb -> 'phases') = 'array' then ${data}::jsonb -> 'phases' end) with ordinality p(phase, n)
+     cross join lateral jsonb_array_elements(case when jsonb_typeof(p.phase -> 'stories') = 'array' then p.phase -> 'stories' end) s(story)
+     where jsonb_typeof(s.story) = 'string'`;
 
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
   {
@@ -2041,7 +2050,7 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     id: 49,
     sqlite: [
       ...STORY_START_TABLES,
-      `create trigger attach_story_start after insert on story_run when new.state = 'running' begin ${attachStoryStart}; end`,
+      `create trigger attach_story_start after insert on story_run when new.state = 'running' and new.story not like 'rh-%' begin ${attachStoryStart}; end`,
       `create trigger release_story_start after update on story_run when new.state <> 'running' begin ${releaseStoryStart}; end`,
       indexArcStoriesSqlite("content c, ", "c.id", "case when c.kind = 'arc' then c.data end"),
       ...["insert", "update of data"].map((event) => `create trigger arc_phase_story_${event.split(" ")[0]} after ${event} on content
@@ -2055,7 +2064,7 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       indexArcStoriesPostgres("content c cross join lateral ", "c.id", "(case when c.kind = 'arc' then c.data end)"),
       `create function manage_story_start() returns trigger language plpgsql as $$
         begin
-          if tg_op = 'INSERT' and new.state = 'running' then ${attachStoryStart};
+          if tg_op = 'INSERT' and new.state = 'running' and new.story not like 'rh-%' then ${attachStoryStart};
           elsif new.state <> 'running' then ${releaseStoryStart};
           end if;
           return new;
@@ -2216,9 +2225,9 @@ function giftWhere(f: GiftFilter): { where: string; args: unknown[] } {
   return { where: ` where ${where.join(" and ")}`, args };
 }
 
-function storyReservationWhere(f: Pick<GiftFilter, "player" | "agent" | "role" | "client">, except?: Pick<StoryStart, "player" | "plan">) {
-  const where: string[] = [];
-  const args: unknown[] = [];
+function storyReservationWhere(f: Pick<GiftFilter, "player" | "agent" | "role" | "client">, cutoff: string, except?: Pick<StoryStart, "player" | "plan">) {
+  const where = ["(story is not null or ts > ?)"];
+  const args: unknown[] = [cutoff];
   for (const col of ["player", "agent", "role", "client"] as const) {
     if (f[col] === undefined) continue;
     if (f[col] === null) where.push(`${col} is null`);
@@ -3181,16 +3190,29 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map((r) => r.story);
     },
 
-    async queuedStoryStarts(player) {
+    async queuedStoryStarts(player, after) {
+      const where = ["story is null"];
+      const args: string[] = [];
+      if (player !== undefined) {
+        where.push("player = ?");
+        args.push(player);
+      }
+      if (after !== undefined) {
+        where.push("ts > ?");
+        args.push(after);
+      }
       const rows = await db.all<Omit<StoryStart, "value" | "agent"> & { value: string | number; agent: string | null }>(
-        "select player, plan, version, ts, role, client, agent, caller, value from story_start where player = ? and story is null order by ts, plan", [player]);
+        `select player, plan, version, ts, role, client, agent, caller, value from story_start where ${where.join(" and ")} order by ts, plan`, args);
       return rows.map(({ value, agent, ...row }) => ({ ...row, value: Number(value), ...(agent ? { agent } : {}) }));
     },
 
     async reserveStoryStart(s) {
       const rows = await db.all(`insert into story_start (player, plan, version, ts, role, client, agent, caller, value)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (player, plan) do nothing returning plan`,
-        [s.player, s.plan, s.version, s.ts, s.role, s.client, s.agent ?? null, s.caller, s.value]);
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (player, plan) do update
+        set version = excluded.version, ts = excluded.ts, role = excluded.role, client = excluded.client,
+            agent = excluded.agent, caller = excluded.caller, value = excluded.value
+        where story_start.story is null and story_start.ts <= ? returning plan`,
+        [s.player, s.plan, s.version, s.ts, s.role, s.client, s.agent ?? null, s.caller, s.value, storyStartCutoff(s.ts)]);
       return rows.length === 1;
     },
 
@@ -3199,14 +3221,19 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async dropStoryStart(player, plan) {
-      await db.run("delete from story_start where player = ? and plan = ? and story is null", [player, plan]);
+      const rows = await db.all("delete from story_start where player = ? and plan = ? and story is null returning plan", [player, plan]);
+      return rows.length > 0;
     },
 
-    async budgetGiftSum(f, except) {
+    async resizeStoryStart(player, plan, value) {
+      await db.run("update story_start set value = ? where player = ? and plan = ? and story is null", [value, player, plan]);
+    },
+
+    async budgetGiftSum(f, except, now = new Date().toISOString()) {
       const { since, ...who } = f;
       const given = giftCond({ ...who, since }, "given");
       const promised = giftCond(who, "promised");
-      const reserved = storyReservationWhere(who, except);
+      const reserved = storyReservationWhere(who, storyStartCutoff(now), except);
       // One snapshot: a login can turn a reservation into gift rows between two separate reads.
       // Promises hold until paid or dropped, including across midnight.
       const [row] = await db.all<{ value: string | number | null }>(

@@ -65,6 +65,8 @@ export interface Caller {
   approval?: number;
   /** The reasons that would have parked this call, had a person not stood behind it. */
   passed: string[];
+  /** Stable identities of held reasons whose displayed numbers can change. */
+  reasonKeys?: Record<string, readonly string[]>;
   /**
    * Under the policy `autonomous`: whether this call may pass its risky reasons with nobody asked
    * (on the mode's list, inside its counts, not paused), as the service decided before it ran.
@@ -139,11 +141,12 @@ export function needsApproval(reason: string): void {
  * caps), a protected character, an arc's start and end, a change to the world by hand, anything
  * every player on a planet sees, the stop switch, a restart and a dangerous eval are held.
  */
-export function needsPerson(reason: string): void {
+export function needsPerson(reason: string, keys?: readonly string[]): void {
   const c = current.getStore();
   if (c === "service") return;
   if (c && (c.person !== undefined || c.policy === "none")) {
     c.passed.push(reason);
+    if (keys) (c.reasonKeys ??= {})[reason] = keys;
     return;
   }
   throw new NeedsApproval(reason);

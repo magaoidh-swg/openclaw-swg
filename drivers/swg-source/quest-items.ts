@@ -145,6 +145,14 @@ function payoutInteger(cell: string | undefined): number | undefined {
  * -1 or none is counted as one. Faction standing and Galactic Civil War points have no budget value.
  * `unknown` names fields and script paths whose full payout requires a person's review.
  */
+// These scripts only stage objectives, count progress, or clear their own quest. base_task.java:91-162
+// handles their common quest grants and signals separately, from the task columns below.
+const NO_TASK_PAYOUT = new Set([
+  "assassinate", "clear_quest", "comm_player", "craft", "defend", "escort", "go_to_location", "nothing",
+  "perform", "perform_action_on_npc", "retrieve_item", "show_message_box", "static_escort", "talk_to_npc",
+  "timer", "wait_for_signal", "wait_for_tasks",
+].map((name) => `quest.task.ground.${name}`));
+
 export function questPayout(taskText: string, listText: string, xp?: (level: number, tier: number) => number | undefined): { paid: PaidLine[]; unknown: string[] } {
   const paid: PaidLine[] = [];
   const unknown: string[] = [];
@@ -181,17 +189,25 @@ export function questPayout(taskText: string, listText: string, xp?: (level: num
   for (const [i, row] of (tasks ?? []).entries()) {
     const task = row.ATTACH_SCRIPT;
     if (task === "quest.task.ground.reward") pays(row, "", whole(row, "EXPERIENCE_AMOUNT", !!row.EXPERIENCE_TYPE));
-    else if (task === "quest.task.ground.give_item") {
+    else if (task === "quest.task.ground.destroy_multi" || task === "quest.task.ground.destroy_multi_and_loot") {
+      // destroy_multi.java:117-126 deposits this column on completion.
+      const credits = whole(row, "REWARD_CREDITS") ?? 0;
+      if (credits > 0) paid.push({ kind: "credits", amount: credits });
+      if (task.endsWith("_loot")) unknown.push(`task ${i + 1} uses a kill and loot script`);
+    } else if (task === "quest.task.ground.give_item") {
       if (truthy(row.CREATE_ITEM)) {
         const [name] = readItems(row, "ITEM_TO_GIVE");
         if (name) paid.push(line(name, 1));
         else unknown.push(`task ${i + 1} creates an item it does not name`);
       } else if (row.CREATE_ITEM && row.CREATE_ITEM !== "0" && row.CREATE_ITEM.toLowerCase() !== "false") unknown.push(`task ${i + 1} has an invalid CREATE_ITEM value`);
-    } else if (!task || !["comm_player", "nothing", "retrieve_item", "wait_for_signal"].some((name) => task === `quest.task.ground.${name}`)) {
+    } else if (!NO_TASK_PAYOUT.has(task ?? "")) {
       unknown.push(`task ${i + 1}'s script ${task || "(missing)"} has no payout rule`);
     }
-    for (const key of ["GRANT_QUEST_ON_COMPLETE", "GRANT_QUEST_ON_FAIL", "SIGNALS_ON_COMPLETE", "SIGNALS_ON_FAIL"] as const) {
-      if (row[key]) unknown.push(`task ${i + 1} can trigger another payout via ${key} (${row[key]})`);
+    for (const [key, cell] of Object.entries(row)) {
+      // Display flags only decide whether to put the grant in chat (base_task.java).
+      if (cell && /^(GRANT_QUEST_|SIGNALS_)/.test(key) && !key.endsWith("_SHOW_SYSTEM_MESSAGE")) {
+        unknown.push(`task ${i + 1} can trigger another payout via ${key} (${cell})`);
+      }
     }
     if (row.ALLOW_REPEATS && row.ALLOW_REPEATS !== "0" && row.ALLOW_REPEATS.toLowerCase() !== "false") unknown.push(`task ${i + 1} can repeat`);
   }

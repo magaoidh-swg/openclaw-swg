@@ -30,7 +30,7 @@ import { rulesetNow } from "../../packages/core/ruleset-now.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
-import { MAX_NATIVE_XP, NEWS_CLEAR_WAIT_MS, NEWS_RESEND_MS, NEWS_TTL_S } from "./gm.ts";
+import { NEWS_CLEAR_WAIT_MS, NEWS_RESEND_MS, NEWS_TTL_S } from "./gm.ts";
 import { gracefulStop, STOP_GRACE_MS } from "./stop.ts";
 import { UNASKED } from "./held.ts";
 import { createTellIntake } from "./tells.ts";
@@ -47,7 +47,12 @@ import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
 import { answerQuestRead, fakeQuestFiles } from "./quest-items.fixture.js";
 import { QUEST_LIST_DIR, QUEST_TASK_DIR, QUEST_XP_TABLE } from "./quest-items.js";
 
-const NATIVE_XP_VALUE = Math.ceil(MAX_NATIVE_XP / 10);
+// The made-up game's tier-1 rows for the comm, go and hunt relics, with its 1x rate.
+const COMM_QUEST_XP = 1664;
+const COMM_QUEST_VALUE = 167;
+const GO_QUEST_VALUE = 257;
+const HUNT_QUEST_XP = 4641;
+const BOOSTED_HUNT_VALUE = 9283;
 import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
 import { LOG_READ_BYTES } from "../../packages/core/game-log.ts";
 import { answerGameLogs } from "./scenarios/game.ts";
@@ -467,6 +472,13 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
         const detail = m[1] === "inspect" ? `${world.sides.get(params.player ?? "") === "" ? "" : `level=${levels[params.player ?? ""] ?? 34} `}profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"}${inspectFaction(params.player ?? "")}${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
+        if (m[1] === "eval" && params.xp_rates === "1") {
+          const rates = `xpRates=${more.xpMultiplier ?? 1},15,${params.player ? "none" : "offline"}`;
+          if (!params.player) return { code: 0, stdout: `OK ${params.id} ${rates}\n` };
+          if (!online.includes(params.player)) return { code: 0, stdout: `ERROR ${params.id} offline\n` };
+          file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: rates })}\n`)]);
+          return { code: 0, stdout: `OK ${params.id} accepted\n` };
+        }
         // world.noWindow: the player cannot be shown a window or a message now (they are on their way out)
         // world.grantFails: the game refuses every grant (its inventory is full, say)
         // world.abandonFails: the game cannot take a quest out of a journal now (the player is not in the world)
@@ -546,7 +558,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
     });
   }
   // the server as it behaved before rulesets, as a running server is upgraded (#322); a test of a ruleset says its own
-  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ruleset: "custom", rules: AS_BEFORE, budgetCharacterDay: 10_000_000_000, budgetAgentDay: 10_000_000_000, ...more });
+  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ruleset: "custom", rules: AS_BEFORE, ...more });
   const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 });
   const server = createServer(settings, docker, clock);
@@ -1022,7 +1034,7 @@ describe("arc", () => {
   it("keeps a ledger of who took part, pays them when the phase ends, and holds a payout until the player is online", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
     const online = ["kira"];
-    const { server, calls } = await boot(file, online, false, { budgetArc: NATIVE_XP_VALUE + 500_000 });
+    const { server, calls } = await boot(file, online, false, { budgetArc: COMM_QUEST_VALUE + 500_000 });
     const store = await sharedStore({ file }, {});
     const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.name ?? ""} ${c.params.count ?? ""}`.replace(/\s+/g, " ").trim());
     const rewards = [{ kind: "credits", count: 500 }, { kind: "static_item", name: "item_stimpack_a_02_01" }];
@@ -2186,7 +2198,7 @@ describe("a playable story", () => {
     const store = await sharedStore({ file }, {});
     const id = /draft (\S+) saved/.exec(await server.gm.draft(story))?.[1] ?? "";
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
-    expect(await server.gm.story({ action: "start", plan: id, player: "kira" })).toBe('kira is not online: "What Pell Owes" starts when they next log in.');
+    expect(await server.gm.story({ action: "start", plan: id, player: "kira" })).toBe('kira is not online: "What Pell Owes" starts when they next log in within 7 days.');
     expect(calls.filter((c) => c.method === "chronicle")).toEqual([]);
     online.push("kira");
     const login = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
@@ -3036,8 +3048,8 @@ describe("a reward with a choice (#402)", () => {
     const started = await server.gm.chronicle({ ...camp, story });
     expect(started).toContain('when it completes this server pays 500 credits and asks kira in a list window to choose one of "A medical stimpack" (item_stimpack_a_02_01), "Three hundred credits" (300 credits), "Combat experience" (2000 quest_combat xp), and pays the one chosen, with no agent needed');
     // promised: the rewards, then the option worth the most (an item counts 1,000; 300 credits 300; 2,000 xp 200)
-    expect(await gifts()).toEqual(['promised credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `promised xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
-    expect(await store.giftSum({ player: "kira" })).toBe(1500 + NATIVE_XP_VALUE);
+    expect(await gifts()).toEqual(['promised credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `promised xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+    expect(await store.giftSum({ player: "kira" })).toBe(1500 + GO_QUEST_VALUE);
     expect(asks()).toEqual([]);
 
     await server.gm.gameEvents([event("complete")]);
@@ -3049,8 +3061,8 @@ describe("a reward with a choice (#402)", () => {
     await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1, text: "Three hundred credits" })]);
     expect(grants()).toEqual(["credits 500", "credits 300"]);
     // the pick is recorded as given, and the promise that held the most valuable option is let go: the budgets count what was paid
-    expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
-    expect(await store.giftSum({ player: "kira" })).toBe(800 + NATIVE_XP_VALUE);
+    expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+    expect(await store.giftSum({ player: "kira" })).toBe(800 + GO_QUEST_VALUE);
     const log = await server.gm.story({ action: "read", story });
     expect(log).toContain('"Eyes on the Camp" complete; rewards: 500 credits paid; the window to choose a reward was opened');
     expect(log).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; paid');
@@ -3092,7 +3104,7 @@ describe("a reward with a choice (#402)", () => {
       // the first service sees the same answer: it is settled in the store, so it pays nothing
       await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
       expect(grants()).toEqual(["credits 500"]);
-      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given static_item 1000 "Eyes on the Camp: chose "A medical stimpack""']);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given static_item 1000 "Eyes on the Camp: chose "A medical stimpack""']);
     } finally {
       tick = T0;
     }
@@ -3111,8 +3123,8 @@ describe("a reward with a choice (#402)", () => {
       tick += 2 * 86_400_000;
       expect(await server.gm.sweepChoices()).toBe(1);
       expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": no reward was chosen in 14 days, so none is paid');
-      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
-      expect(await store.giftSum({ player: "kira" })).toBe(500 + NATIVE_XP_VALUE);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+      expect(await store.giftSum({ player: "kira" })).toBe(500 + GO_QUEST_VALUE);
       // an answer after that, and a login: nothing
       await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 }), login()]);
       expect(grants()).toEqual(["credits 500"]);
@@ -3242,7 +3254,7 @@ describe("a reward with a choice (#402)", () => {
         world.grantFails = true;
         await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
         expect(grants()).toEqual(["credits 500", "credits 300"]);
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
         expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; NOT paid (');
         expect(await server.gm.playerHistory({ player: "kira" })).toContain("REWARDS TO CHOOSE");
         world.grantFails = false;
@@ -3250,7 +3262,7 @@ describe("a reward with a choice (#402)", () => {
         await server.gm.gameEvents([heard()]);
         expect(rcWindows(asks)).toHaveLength(2);
         await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
       } finally {
         tick = T0;
       }
@@ -3272,7 +3284,7 @@ describe("a reward with a choice (#402)", () => {
       const { server, store, asks, gifts } = await made();
       await server.gm.chronicle({ ...camp });
       await server.gm.gameEvents([event("abandoned")]);
-      expect(await gifts()).toEqual(['dropped credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `dropped xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+      expect(await gifts()).toEqual(['dropped credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `dropped xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
       await server.gm.gameEvents([login(), answerEvent("rc-700", "choice", { index: 0 })]);
       expect(rcWindows(asks)).toEqual([]);
       expect(await store.giftSum({ player: "kira" })).toBe(0);
@@ -3288,7 +3300,7 @@ describe("a reward with a choice (#402)", () => {
       await store.kvSet("chronicle:700", JSON.stringify({ ...record, choice: { ...record.choice, state: "answered", picked: 1 } }));
       expect((await gifts()).filter((g) => g.startsWith("promised"))).toHaveLength(1);
       expect(await server.gm.sweepChoices()).toBe(0);
-      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
       expect(await store.kvPrefix("reward-choice:")).toEqual([]);
       expect(grants()).toEqual(["credits 500"]);
     });
@@ -3307,7 +3319,7 @@ describe("a reward with a choice (#402)", () => {
         expect(await server.gm.playerHistory({ player: "kira" })).toContain('"Three hundred credits" was chosen and is being paid');
         tick += 11 * 60_000;
         await server.gm.sweepChoices();
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${NATIVE_XP_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp ${GO_QUEST_VALUE} "the game's own experience for completing \"Eyes on the Camp\""`]);
         expect(await server.gm.story({ action: "read", story })).toContain("was sent and its result never seen; it counts as paid and is not sent again");
         expect(grants()).toEqual(["credits 500"]);
       } finally {
@@ -3341,12 +3353,12 @@ describe("a reward with a choice (#402)", () => {
 
     it("a chain's follow-up quest with a choice: counted by the budgets when the chain is written, and paid once", async () => {
       const file = join(mkdtempSync(join(tmpdir(), "swg-choose-chain-")), "stories.db");
-      const { server, calls, world } = await boot(file, ["kira"], false, { budgetCharacterDay: 2 * NATIVE_XP_VALUE + 1000 });
+      const { server, calls, world } = await boot(file, ["kira"], false, { budgetCharacterDay: 2 * GO_QUEST_VALUE + 1000 });
       const store = await sharedStore({ file }, {});
       world.manyQuests = true;
       const next = { title: "After the Camp", text: "Report to Dravis.", by: "Dravis", tasks: camp.tasks, rewards: [], choose: camp.choose };
       // The two native XP reserves and the 500 credits fit. The follow-up's 1,000-credit option tips the total over.
-      await expect(server.gm.chronicle({ ...camp, choose: undefined, then: next })).rejects.toThrow(/429,498,230 of 429,497,730 credits today/);
+      await expect(server.gm.chronicle({ ...camp, choose: undefined, then: next })).rejects.toThrow(/2,014 of 1,514 credits today/);
       expect(calls.filter((c) => c.method === "chronicle")).toEqual([]);
       const { server: roomy, calls: sent, world: game } = await boot(join(mkdtempSync(join(tmpdir(), "swg-choose-chain-")), "stories.db"), ["kira"]);
       game.manyQuests = true;
@@ -3609,9 +3621,9 @@ describe("approvals: a risky action waits for a person", () => {
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools, onCall: callLog(game.settings, (done) => logged.push(done)) };
     const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" }, callFacts: async (tool, args, signal) => gm?.callFacts(tool, args, signal), turnStory: async (turn, signal) => gm?.turnStory(turn, signal) });
-    const { options, approvals, tickets, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
-    game.server.gm.onStoryStartApproval(approvals.park);
-    gm?.onStoryStartApproval(approvals.park);
+    const { options, approvals, tickets, refreshStoryCaller, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
+    game.server.gm.onStoryStartApproval(approvals.park, refreshStoryCaller);
+    gm?.onStoryStartApproval(approvals.park, refreshStoryCaller);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
     const agent = (name: string, args: Record<string, unknown>, role?: string, asker?: string, asked = true, turn?: number) => {
@@ -3924,7 +3936,7 @@ describe("approvals: a risky action waits for a person", () => {
         s.levels.kira = 12;
         const quest = { player: "kira", action: "create", title: "First", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 500 }] };
         await s.agent("chronicle", { ...quest, then: { ...quest, title: "Second", player: undefined, action: undefined, rewards: [{ kind: "credits", count: 700 }] } });
-        expect((await s.store.gifts({ player: "kira" })).map((g) => `${g.state} ${g.kind} ${g.amount} ${g.ref}`).sort()).toEqual(["promised credits 500 chronicle:700", "promised credits 700 chronicle:700:then", `promised xp ${MAX_NATIVE_XP} chronicle:700`, `promised xp ${MAX_NATIVE_XP} chronicle:700:then`]);
+        expect((await s.store.gifts({ player: "kira" })).map((g) => `${g.state} ${g.kind} ${g.amount} ${g.ref}`).sort()).toEqual(["promised credits 500 chronicle:700", "promised credits 700 chronicle:700:then", `promised xp ${COMM_QUEST_XP} chronicle:700`, `promised xp ${COMM_QUEST_XP} chronicle:700:then`]);
         const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind: "abandoned", title: "First", tasks: 1 };
         await s.server.gm.gameEvents([{ ...raw, raw: JSON.stringify(raw) }]);
         expect((await s.store.gifts({ player: "kira", states: ["promised"] }))).toEqual([]);
@@ -3941,7 +3953,7 @@ describe("approvals: a risky action waits for a person", () => {
         const s = await service(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, caps: "off" } });
         s.context.team = async (player) => player === "kira";
         expect((await asTurn(s, "gamemaster", "kira", "quest", { player: "kira", action: "grant", name: "bounty_board" })).isError).not.toBe(true);
-        expect((await s.store.gifts({ player: "kira" })).map((g) => `${g.kind} ${g.name ?? "-"} ${g.amount}`).sort()).toEqual(["credits - 1000", "credits - 250", "static_item weapon_pistol_01_01 1", `xp quest_combat ${MAX_NATIVE_XP}`]);
+        expect((await s.store.gifts({ player: "kira" })).map((g) => `${g.kind} ${g.name ?? "-"} ${g.amount}`).sort()).toEqual(["credits - 1000", "credits - 250", "static_item weapon_pistol_01_01 1", "xp quest_combat 1223"]);
         // the same quest over a character's budget for the day waits, and nothing reached the game
         const tight = await service(undefined, { ruleset: "relaxed", budgetCharacterDay: 1_000 });
         tight.context.team = async (player) => player === "kira";
@@ -3959,8 +3971,154 @@ describe("approvals: a risky action waits for a person", () => {
     });
 
     describe("payout bounds and offline admission (#549)", () => {
+      const letter = { kind: "message", title: "The call", text: "Listen.", message: "Come to the well.", speaker: "relic_comm_message_box" };
+      const planFor = async (s: Awaited<ReturnType<typeof service>>, options: { credits?: number; for?: unknown } = {}) => {
+        const plan = "queued-letter";
+        const now = new Date(tick).toISOString();
+        const { credits = 0, ...data } = options;
+        const rewards = credits ? [{ kind: "credits", count: credits }] : [];
+        await s.store.saveContent({ id: plan, kind: "story", title: "The letter", summary: "A call.", text: "Listen.", author: "human",
+          data: JSON.stringify({ ...data, quests: [{ title: "A letter", text: "Read.", steps: [letter], rewards }] }) }, "operator", now);
+        await s.store.setContentState(plan, "approved", "operator", now);
+        return { action: "start", plan, player: "kira" };
+      };
+      const login = async (s: Awaited<ReturnType<typeof service>>) => {
+        s.online.push("kira");
+        const event = { ts: new Date(tick).toISOString(), type: "login", player: "kira", oid: "2", scene: "tatooine" };
+        await s.server.gm.gameEvents([{ ...event, raw: JSON.stringify(event) }]);
+      };
+
+      it("starts a level-90 character's Chronicle story unattended with Official defaults", async () => {
+        const s = await service(undefined, { ruleset: "official" });
+        s.levels.kira = 90;
+        const args = await planFor(s, { credits: 500 });
+        expect((await s.agent("story", args, "gamemaster")).text).toMatch(/^"The letter" started for kira/);
+        expect(await s.store.approvals({})).toEqual([]);
+        expect(await s.store.gifts({ player: "kira", states: ["promised"] })).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: "xp", amount: COMM_QUEST_XP, value: COMM_QUEST_VALUE }),
+        ]));
+      });
+
+      it("parks an operator's over-budget Official story start and runs it on approval", async () => {
+        const s = await service(undefined, { ruleset: "official", budgetCharacterDay: 600 });
+        const args = await planFor(s, { credits: 500 });
+        const waiting = await s.operator("story", args);
+        expect(waiting.text).toMatch(/^waiting for approval \d+[^]*of 600 credits today/);
+        expect(s.sent("chronicle")).toEqual([]);
+        expect(await s.approvals.approve(s.id(waiting.text), "operator")).toMatchObject({ state: "done" });
+        expect(s.sent("chronicle").filter((call) => call.params.action === "start")).toHaveLength(1);
+      });
+
+      it("keeps an approved Chronicle's XP promised while the same agent gives 500 credits to someone else", async () => {
+        const s = await service(undefined, { budgetCharacterDay: 600 });
+        const args = await planFor(s, { credits: 500 });
+        const waiting = await s.agent("story", args);
+        expect(waiting.text).toMatch(/^waiting for approval \d+[^]*of 600 credits today/);
+        expect(await s.approvals.approve(s.id(waiting.text), "operator")).toMatchObject({ state: "done" });
+        expect((await s.agent("grant", { player: "testa", kind: "credits", count: 500 })).text).toContain("accepted: credits x500 to testa");
+        expect(await s.store.gifts({ player: "kira", states: ["promised"] })).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: "xp", amount: COMM_QUEST_XP, value: COMM_QUEST_VALUE, role: "developer" }),
+        ]));
+      });
+
+      it("records a bounded stock estimate after someone approves unreadable relic data", async () => {
+        const files = fakeQuestFiles();
+        files.delete([...files.keys()].find((name) => name.endsWith("/collection.tab"))!);
+        const s = await service(undefined, { questFiles: files });
+        const waiting = await s.agent("story", await planFor(s));
+        expect(waiting.text).toMatch(/^waiting for approval \d+[^]*experience bound cannot be proved/);
+        expect(await s.approvals.approve(s.id(waiting.text), "operator")).toMatchObject({ state: "done" });
+        expect(await s.store.gifts({ player: "kira", states: ["promised"] })).toMatchObject([
+          { kind: "xp", amount: 57_905, text: 'estimated game experience for completing "A letter"' },
+        ]);
+      });
+
+      it.each(["grant", "complete", "signal"])("runs a ground quest %s with unreadable payout under caps off", async (action) => {
+        const s = await service(undefined, { helloBridge: 9, ruleset: "custom", rules: { ...AS_BEFORE, caps: "off" } });
+        const out = await s.agent("quest", { action, name: "legacy_head_start", player: "kira", ...(action === "signal" ? { signal_name: "ready" } : {}) });
+        expect(out.isError).toBe(false);
+        expect(s.sent("quest")).toHaveLength(1);
+        expect(await s.store.approvals({})).toEqual([]);
+      });
+
+      it("lists a queued start and cancels it by plan and player", async () => {
+        const s = await service();
+        s.online.splice(0);
+        const args = await planFor(s);
+        expect((await s.agent("story", args)).text).toContain("next log in within 7 days");
+        expect((await s.agent("story", { action: "list" })).text).toContain("queued-letter  queued  kira");
+        expect((await s.agent("story", { action: "cancel", plan: args.plan, player: args.player })).text).toBe("Cancelled queued-letter for kira.");
+        expect((await s.agent("story", { action: "list", player: "kira" })).text).not.toContain("queued-letter");
+        expect(await s.store.budgetGiftSum({ player: "kira" }, undefined, new Date(tick).toISOString())).toBe(0);
+        await login(s);
+        expect(s.sent("chronicle")).toEqual([]);
+      });
+
+      it("stops counting a seven-day reservation and drops it at the player's login", async () => {
+        const now = tick;
+        try {
+          const s = await service();
+          s.online.splice(0);
+          expect((await s.agent("story", await planFor(s))).text).toContain("next log in");
+          expect(await s.store.budgetGiftSum({ player: "kira" }, undefined, new Date(tick).toISOString())).toBeGreaterThan(0);
+          tick += 7 * 86_400_000;
+          expect(await s.store.budgetGiftSum({ player: "kira" }, undefined, new Date(tick).toISOString())).toBe(0);
+          expect((await s.agent("story", { action: "list" })).text).not.toContain("queued-letter");
+          await login(s);
+          expect(await s.store.queuedStoryStarts("kira")).toEqual([]);
+          expect(s.sent("chronicle")).toEqual([]);
+          expect(await s.log()).toEqual(expect.arrayContaining([expect.objectContaining({ result: expect.stringContaining("expired after 7 days") })]));
+        } finally {
+          tick = now;
+        }
+      });
+
+      it("keeps an approval across UTC midnight when the same budget is still exceeded at login", async () => {
+        const now = tick;
+        try {
+          const s = await service(undefined, { ruleset: "official", budgetCharacterDay: 600 });
+          s.online.splice(0);
+          await s.store.addGift({ ts: new Date(tick).toISOString(), role: "service", client: "", player: "kira", kind: "credits", amount: 300, value: 300, source: "tool", state: "given", text: "A separate payout" });
+          const waiting = await s.operator("story", await planFor(s, { credits: 500 }));
+          expect(waiting.text).toMatch(/^waiting for approval \d+/);
+          expect(await s.approvals.approve(s.id(waiting.text), "operator")).toMatchObject({ state: "done", result: expect.stringContaining("next log in") });
+          tick += 86_400_000;
+          await login(s);
+          expect(await s.store.approvals({ states: ["waiting"] })).toEqual([]);
+          expect(await s.store.queuedStoryStarts("kira")).toEqual([]);
+          expect(s.sent("chronicle").filter((call) => call.params.action === "start")).toHaveLength(1);
+        } finally {
+          tick = now;
+        }
+      });
+
+      it.each(["off", "revoked", "policy"])("drops a queued start when its original agent is %s at login", async (change) => {
+        const s = await service();
+        s.online.splice(0);
+        const now = new Date(tick).toISOString();
+        const agent = await s.store.addAgent({ id: "a-549story", name: "Teller", role: "developer", tokenHash: "test" }, now);
+        const args = await planFor(s);
+        expect((await runTool(s.options, "story", args, { id: "1", client: "test", agent })).text).toContain("next log in");
+        if (change === "off") await s.store.setAgentOff(agent.id, now, "operator", now);
+        else if (change === "revoked") await s.store.revokeAgent(agent.id, now);
+        else await s.store.setSetting("mode.policy.developer", "all", "operator", now);
+        await login(s);
+        expect(s.sent("chronicle")).toEqual([]);
+        expect(await s.store.queuedStoryStarts("kira")).toEqual([]);
+        expect(await s.log()).toEqual(expect.arrayContaining([expect.objectContaining({
+          result: expect.stringContaining(change === "policy" ? "current policy requires approval" : "the agent Teller is unavailable"),
+        })]));
+      });
+
+      it.each([123, "bad player!"])("validates a player from the saved plan (%s)", async (bad) => {
+        const s = await service();
+        const args = await planFor(s, { for: bad });
+        expect((await s.operator("story", { ...args, player: undefined })).text).toMatch(/^error: player .*must be a character's first name/);
+        expect(s.sent("chronicle")).toEqual([]);
+      });
+
       it("holds a level-one Chronicle under a budget that covered its old estimate but not its possible payout", async () => {
-        const s = await service(undefined, { budgetCharacterDay: 100 });
+        const s = await service(undefined, { budgetCharacterDay: 100, xpMultiplier: 20 });
         s.levels.kira = 1;
         // Tier 1 at relic level 1 pays 72 before the completion cap. With a 5x weight,
         // the creator discount and a 20x configured XP multiplier, a later completion can pay 3,600.
@@ -3970,8 +4128,8 @@ describe("approvals: a risky action waits for a person", () => {
       });
 
       it("serializes simultaneous reservations, then rereads the payer's budget on login", async () => {
-        const dayBudget = NATIVE_XP_VALUE + 800;
-        const s = await service(undefined, { budgetCharacterDay: dayBudget });
+        const dayBudget = BOOSTED_HUNT_VALUE + 800;
+        const s = await service(undefined, { budgetCharacterDay: dayBudget, xpMultiplier: 20 });
         s.online.splice(0);
         const make = async (plan: string) => {
           const now = new Date(tick).toISOString();
@@ -3984,7 +4142,7 @@ describe("approvals: a risky action waits for a person", () => {
         const outs = await Promise.all([make("a-first-letter"), make("a-second-letter")]);
         expect(outs.filter((out) => out.text.includes("next log in"))).toHaveLength(1);
         expect(outs.filter((out) => out.text.includes("waiting for approval"))).toHaveLength(1);
-        expect(await s.store.budgetGiftSum({ player: "kira" })).toBe(NATIVE_XP_VALUE + 600);
+        expect(await s.store.budgetGiftSum({ player: "kira" }, undefined, new Date(tick).toISOString())).toBe(BOOSTED_HUNT_VALUE + 600);
         // A separate payout happened while the character was away. The login must account for it,
         // and leave the journal unchanged until somebody approves the new total.
         await s.store.addGift({ ts: new Date(tick).toISOString(), role: "service", client: "", player: "kira", kind: "credits", amount: 300, value: 300, source: "tool", state: "given", text: "A separate payout" });
@@ -4143,11 +4301,11 @@ describe("approvals: a risky action waits for a person", () => {
         expect(closed.text).toContain("its quest could NOT be taken out of the journal now");
         expect(closed.text).not.toContain("its quest was taken out of the journal");
         expect((await s.server.gm.storyRun(run))?.state).toBe("abandoned");
-        expect(await s.store.gifts({ player: "kira", states: ["promised"] })).toMatchObject([{ kind: "xp", amount: MAX_NATIVE_XP }]);
+        expect(await s.store.gifts({ player: "kira", states: ["promised"] })).toMatchObject([{ kind: "xp", amount: HUNT_QUEST_XP }]);
         // The game's XP is still counted if it completed. The service's authored rewards stay dropped.
         await s.server.gm.gameEvents([event({ type: "chronicle", player: "kira", oid: "700", kind: "complete", title: "The letter", tasks: 1 })]);
         expect(s.sent("grant")).toEqual([]);
-        expect(await s.store.gifts({ player: "kira", states: ["given"] })).toMatchObject([{ kind: "xp", amount: MAX_NATIVE_XP }]);
+        expect(await s.store.gifts({ player: "kira", states: ["given"] })).toMatchObject([{ kind: "xp", amount: HUNT_QUEST_XP }]);
         // at the next login it is taken out, and kept until the game says it is
         await s.server.gm.gameEvents([event({ type: "login", player: "kira" })]);
         expect(JSON.parse((await s.store.kvGet("rhleft:kira")) ?? "[]")).toEqual(["700"]);
@@ -4724,11 +4882,11 @@ describe("approvals: a risky action waits for a person", () => {
       // inside the table: written at once, and its rewards are promised, so the budgets count them from now
       expect((await agent("chronicle", { ...quest, title: "Fair", rewards: [{ kind: "credits", count: 2000 }, { kind: "static_item", name: "item_stimpack_a_02_01" }] })).text).toContain("pays 2000 credits, item_stimpack_a_02_01");
       expect((await store.gifts({ player: "kira" })).map((g) => `${g.state} ${g.kind} ${g.value} ${g.source} "${g.text}" ${g.ref}`)).toEqual([
-        `promised xp ${NATIVE_XP_VALUE} quest "the game's own experience for completing \"Fair\"" chronicle:700`,
+        `promised xp ${COMM_QUEST_VALUE} quest "the game's own experience for completing \"Fair\"" chronicle:700`,
         'promised static_item 1000 quest "Fair" chronicle:700',
         'promised credits 2000 quest "Fair" chronicle:700',
       ]);
-      expect(await store.giftSum({ player: "kira" })).toBe(3000 + NATIVE_XP_VALUE);
+      expect(await store.giftSum({ player: "kira" })).toBe(3000 + COMM_QUEST_VALUE);
       // approved: the first quest is written and promised with the approval's number
       expect((await approvals.approve(id(parked.text), "operator")).state).toBe("done");
       expect((await store.gifts({ player: "kira", states: ["promised"] })).find((g) => g.text === "Rich")).toMatchObject({ text: "Rich", approval: id(parked.text), person: "operator", role: "developer" });
@@ -4746,13 +4904,13 @@ describe("approvals: a risky action waits for a person", () => {
       expect(sent("grant")).toHaveLength(1);
       // two rows: the promises, now given, still the agent's; the game's own experience for completing it is one of them (#543)
       expect(await store.gifts({ states: ["promised", "given", "dropped"] })).toMatchObject([
-        { state: "given", kind: "xp", name: "quest experience (the game's own)", amount: MAX_NATIVE_XP, source: "quest", role: "developer", text: 'the game\'s own experience for completing "Fair"' },
+        { state: "given", kind: "xp", name: "quest experience (the game's own)", amount: COMM_QUEST_XP, source: "quest", role: "developer", text: 'the game\'s own experience for completing "Fair"' },
         { state: "given", amount: 900, source: "quest", role: "developer", client: "openclaw", text: "Fair" },
       ]);
       await agent("chronicle", quest);
       await server.gm.gameEvents([event("abandoned")]);
-      expect((await store.gifts({ states: ["dropped"] })).map((g) => g.amount)).toEqual([MAX_NATIVE_XP, 900]);
-      expect(await store.giftSum({ player: "kira" })).toBe(900 + NATIVE_XP_VALUE);
+      expect((await store.gifts({ states: ["dropped"] })).map((g) => g.amount)).toEqual([COMM_QUEST_XP, 900]);
+      expect(await store.giftSum({ player: "kira" })).toBe(900 + COMM_QUEST_VALUE);
     });
 
     it("with the ruleset's reward caps and budgets off, an arc over its budget starts and every payout is paid as written, and recorded (#426)", async () => {

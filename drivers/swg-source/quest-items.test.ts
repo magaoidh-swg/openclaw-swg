@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { answerQuestRead, FAKE_QUESTS, fakeQuestFiles } from "./quest-items.fixture.js";
+import { readFileSync } from "node:fs";
 import { buildStf, createQuestItems, listItems, parseStf, QUEST_LIST_DIR, QUEST_TASK_DIR, QUEST_XP_TABLE, questPayout, questXp, taskItems, titlePattern } from "./quest-items.js";
 
 const at = (relative: string) => `/swg-main/${relative}`;
@@ -99,6 +100,23 @@ describe("a quest's items, from its tables", () => {
 });
 
 describe("what a quest pays, from its tables (#543)", () => {
+  it("reads the payout for ordinary stock task tables while flagging follow-on effects", () => {
+    // A projection of stock questtask/quest tables onto the columns that can affect admission.
+    const sample = JSON.parse(readFileSync(new URL("./fixtures/stock-quest-tasks.json", import.meta.url), "utf8")) as Record<string, [string[], string[][]]>;
+    const list = "LEVEL\tTIER\ni\ti\n1\t0\n";
+    const pass = Object.entries(sample).filter(([, [cols, rows]]) => !questPayout(
+      [cols, cols.map(() => "s"), ...rows].map((row) => row.join("\t")).join("\n"), list,
+    ).unknown.length);
+    expect(Object.keys(sample)).toHaveLength(14);
+    expect(pass).toHaveLength(8);
+    for (const script of ["retrieve_item_on_item_spawned", "retrieve_item_on_item_inventory"]) {
+      expect(questPayout(`ATTACH_SCRIPT\tTASK_NAME\ns\ts\nquest.task.ground.${script}\ttask1\n`, list).unknown).toHaveLength(1);
+    }
+    expect(questPayout("ATTACH_SCRIPT\tREWARD_CREDITS\ns\ti\nquest.task.ground.destroy_multi\t750\n", list)).toEqual({
+      paid: [{ kind: "credits", amount: 750 }], unknown: [],
+    });
+  });
+
   const tab = (head: string[], rows: string[][]) => [head.join("\t"), head.map(() => "s").join("\t"), ...rows.map((r) => r.join("\t"))].join("\n");
   const xp = (level: number, tier: number) => questXp(text(QUEST_XP_TABLE), level, tier);
 

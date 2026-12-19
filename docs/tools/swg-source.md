@@ -712,11 +712,12 @@ Your memory of a story, kept by this server so that it outlasts this conversatio
 - open: start a story for a character with a title and your brief. Returns the story id.
 - note: add one line to a story's log: a beat that happened, a promise an NPC made, a name, what should come next.
 - read: the brief and the log of one story.
-- list: open stories (all, or one character's), newest first, with who is online now. Start every session here.
+- list: open stories (all, or one character's), newest first, with who is online now and any queued starts. Start every session here.
 - brief: replace the brief when the plan changes.
 - close: end a story with its outcome in `text`, and `result`: done (default), failed (it broke down or went wrong) or abandoned (the player walked away).
 - archive: put a closed story away, out of the lists. It is kept. restore=true brings it back.
-- start: start an approved story of the lore (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts at their next login. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
+- start: start an approved story of the lore (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts if they log in within seven days. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
+- cancel: cancel a queued start by its plan and player, releasing its reserved payout.
 - restage: set the open step of a story the server runs up again (story=<id>), when its characters or the thing to find are gone and the player is stuck.
 - rehearse: play a story of the lore, a draft too (plan=<its id>), for one character of the test list or of the team (player), with nothing paid and nothing kept: no reward, nothing in the character's history, the news, the Given page or an arc's ledger. Without quest and step, the whole story from its first quest, in the journal; with quest and step (from 1), that one step alone, placed as a run would place it, with no quest in the journal. Refused when the server's ruleset has rehearsals off, for any other character, and while another player is within 32 m. It ends by itself after two hours.
 - rehearsal: steer the running rehearsal of player with move: again (the step once more, a scene's cast where the character stands now), next, back (one step alone only), end (everything it placed is taken out, and its quest out of the journal).
@@ -727,6 +728,7 @@ Examples:
 - "Start the story about Pell's debt for kira." → {"action":"start","plan":"what-pell-owes-k3f9","player":"kira"}
 - "Kira says the men at the cantina are gone and her quest will not move." → {"action":"restage","story":"what-pell-owes-x2b7"}
 - "What stories are in progress?" → {"action":"list"}
+- "Cancel the queued story about Pell for kira." → {"action":"cancel","plan":"what-pell-owes-k3f9","player":"kira"}
 - "Start a story for kira." → {"action":"open","player":"kira","title":"The Well at Dusk","brief":"For: kira, smuggler 34, neutral, Twi'lek. Here: Mos Eisley, contested, night. Premise: a farmer who once hid her cargo is being bled by raiders. Hook: his comm call. Journey: the old well, then the raider camp. Turn: the raiders are paid by a rival smuggler. Ending A: she drives them off and learns the name. Ending B: she walks away; the farmer sells her out. Witnesses: none expected. Limits: no rewards beyond the chronicle's own."}
 - "Record what just happened." → {"action":"note","story":"the-well-at-dusk-k3f9","text":"Kira spared the last raider. He named Dravis as the one paying them. Next: Dravis sends a warning by mail."}
 - "Pick the story up again." → {"action":"read","story":"the-well-at-dusk-k3f9"}
@@ -734,9 +736,9 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` / `rehearse` / `rehearsal` | yes |  |
-| `player` | string |  | open, start, rehearse: the character the story is for. rehearsal: the character whose rehearsal is steered. list: only this character's stories. |
-| `plan` | string |  | start: the id of an approved story of the lore (lore kind=story). rehearse: the id of a story of the lore, a draft too. |
+| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `cancel` / `restage` / `rehearse` / `rehearsal` | yes |  |
+| `player` | string |  | open, start, cancel, rehearse: the character the story is for. rehearsal: the character whose rehearsal is steered. list: only this character's stories. |
+| `plan` | string |  | start, cancel: the id of an approved story of the lore (lore kind=story). rehearse: the id of a story of the lore, a draft too. |
 | `quest` | integer |  | rehearse: with step, the quest (from 1) of the one step to try alone. Leave both out to rehearse the whole story. |
 | `step` | integer |  | rehearse: the step (from 1) of that quest to try alone, such as 2. |
 | `move` | `again` / `next` / `back` / `end` |  | rehearsal: again, next, back or end. |

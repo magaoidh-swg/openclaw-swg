@@ -404,7 +404,7 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
     arg: "action",
     // a rehearsal is a person's (started on a story's page) and steered for the one who asked: a request, as it was the Sandbox's.
     // close ends a story the server runs through its runner (its quest abandoned, what it placed taken out): a change
-    values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "story", archive: "read", start: "story", restage: "story", rehearse: "request", rehearsal: "request" },
+    values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "story", archive: "read", start: "story", cancel: "story", restage: "story", rehearse: "request", rehearsal: "request" },
   },
   // a quest written is story work; one advanced (it may complete the last task, and the game pays) or abandoned by a
   // direct call is a request for the character it names (#543)
