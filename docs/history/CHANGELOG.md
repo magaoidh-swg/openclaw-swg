@@ -8,9 +8,10 @@ a release gives that heading its version and starts an empty one.
 
 - **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
   and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
-  reservation on first start. The store atomically checks the arc budget on a Yes. A plain story
-  start also counts against its arc. Each quest takes over its portion when written, and a refusal
-  or the end of the run releases the rest.
+  reservation on first start. Capped starts check character, agent and arc budgets atomically
+  wherever they apply, including offline starts and their recalculation at login. The runner
+  attaches the matching reservation before it writes a quest. The service clock clears expired
+  unattached offers. Budget views and the audit include unpaid reservations separately.
 - **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
   value of one roll, including all charges or stack units. The service enforces each table’s
   roll limit and waits for stacking to settle. It records every drop and its units, including

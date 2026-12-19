@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { dayStart, type Budgets } from "./budget.js";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
@@ -863,13 +864,19 @@ export interface Store {
   archiveStory(id: string, archived: boolean, now: string): Promise<void>;
   countOpen(player: string): Promise<number>;
   storyRunData(id: string): Promise<string | undefined>;
-  saveStoryRun(run: { story: string; player: string; content: string; state: string }, data: string): Promise<void>;
+  saveStoryRun(run: StoryRunRow, data: string): Promise<void>;
+  hasStoryStart(start: StoryStartMatch, now: string): Promise<boolean>;
+  /** Create the run and attach its still-valid reservation in the same write. */
+  admitStoryRun(run: StoryRunRow, data: string, start: StoryStartMatch, now: string): Promise<boolean>;
   activeStoryRuns(player?: string, plan?: string): Promise<string[]>;
   queuedStoryStarts(player?: string, after?: string): Promise<StoryStart[]>;
-  reserveStoryStart(start: StoryStart, arcLimit?: number): Promise<boolean>;
+  reserveStoryStart(start: StoryStart, limits?: StoryStartLimits): Promise<boolean>;
   useStoryReservation(story: string, value: number): Promise<void>;
   dropStoryStart(player: string, plan: string, offer?: string): Promise<boolean>;
-  resizeStoryStart(player: string, plan: string, value: number, arc?: string): Promise<void>;
+  resizeStoryStart(queued: StoryStart, start: StoryStart, limits: StoryStartLimits): Promise<boolean>;
+  sweepStoryOffers(now: string): Promise<void>;
+  budgetGiftAmounts(f: BudgetFilter, now: string): Promise<BudgetGiftAmounts>;
+  budgetGiftGroups(since: string, now: string): Promise<BudgetGiftGroup[]>;
   budgetGiftSum(f: Pick<GiftFilter, "player" | "agent" | "role" | "client" | "arc" | "since">, except?: StoryStartKey, now?: string): Promise<number>;
   recordCall(call: ToolCall): Promise<void>;
   /** Newest first. */
@@ -1208,7 +1215,7 @@ interface Db {
    * Run work that no other process may run at the same time (the schema's migrations): on
    * PostgreSQL in one transaction under a lock that others wait for; on SQLite, as it is.
    */
-  alone(work: (db: Pick<Db, "run" | "all">) => Promise<void>, arc?: string): Promise<void>;
+  alone<T>(work: (db: Pick<Db, "run" | "all">) => Promise<T>, keys?: readonly string[]): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -1339,6 +1346,10 @@ export interface StoryStart extends StoryStartKey {
   caller: string;
   value: number;
 }
+
+export type StoryStartLimits = Partial<Budgets>;
+type StoryStartMatch = Pick<StoryStart, "player" | "plan" | "offer" | "arc" | "version" | "expires">;
+type StoryRunRow = { story: string; player: string; content: string; state: string };
 
 const indexArcStoriesSqlite = (rows: string, id: string, data: string) =>
   `insert into arc_phase_story (story, arc, phase)
@@ -2270,19 +2281,77 @@ function storyReservationWhere(f: Omit<BudgetFilter, "since">, now: string, exce
   return { where: where.join(" and "), args };
 }
 
-/** One snapshot of the gifts and the remaining reservations, including promises across midnight. */
-function budgetGiftQuery(f: BudgetFilter, now: string, except?: StoryStartKey) {
+export interface BudgetGiftAmounts {
+  spent: number;
+  given: number;
+  promised: number;
+  reserved: number;
+}
+
+type BudgetGiftGroup = BudgetGiftAmounts & { player: string; role: string; client: string; agent: string | null };
+
+type BudgetGiftRow = { [K in keyof BudgetGiftAmounts]: string | number };
+
+const budgetGiftAmountsSql = "coalesce(sum(value), 0) as spent, " +
+  "coalesce(sum(case when bucket = 'given' then value else 0 end), 0) as given, " +
+  "coalesce(sum(case when bucket = 'promised' then value else 0 end), 0) as promised, " +
+  "coalesce(sum(case when bucket = 'reserved' then value else 0 end), 0) as reserved";
+
+function toBudgetGiftAmounts(row: BudgetGiftRow): BudgetGiftAmounts {
+  return { spent: Number(row.spent), given: Number(row.given), promised: Number(row.promised), reserved: Number(row.reserved) };
+}
+
+/** Gifts and outstanding reservations in one snapshot. A day boundary only limits what has been given. */
+function budgetGiftRows(f: BudgetFilter, now: string, except?: StoryStartKey, columns = "") {
   const { since, ...who } = f;
   const given = giftCond({ ...who, since }, "given");
   const promised = giftCond(who, "promised");
   const reserved = storyReservationWhere(who, now, except);
   return {
-    sql: "select coalesce(sum(value), 0) as value from (" +
-      "select sum(value) as value from gift g where " + given.where.join(" and ") +
-      " union all select sum(value) from gift g where " + promised.where.join(" and ") +
-      " union all select sum(value) from story_start where " + reserved.where + ") totals",
+    sql: "select " + columns + "value, 'given' as bucket from gift g where " + given.where.join(" and ") +
+      " union all select " + columns + "value, 'promised' as bucket from gift g where " + promised.where.join(" and ") +
+      " union all select " + columns + "value, 'reserved' as bucket from story_start where " + reserved.where,
     args: [...given.args, ...promised.args, ...reserved.args],
   };
+}
+
+function budgetGiftQuery(f: BudgetFilter, now: string, except?: StoryStartKey) {
+  const rows = budgetGiftRows(f, now, except);
+  return { sql: "select coalesce(sum(value), 0) as value from (" + rows.sql + ") totals", args: rows.args };
+}
+
+function storyStartMatch(s: StoryStartMatch, now: string) {
+  return {
+    sql: "player = ? and plan = ? and version = ? and story is null and " +
+      "coalesce(offer, '') = ? and coalesce(arc, '') = ? and coalesce(expires, '') = ? " +
+      "and ((expires is null and ts > ?) or expires > ?)",
+    args: [s.player, s.plan, s.version, s.offer ?? "", s.arc ?? "", s.expires ?? "", storyStartCutoff(now), now],
+  };
+}
+
+/** Check every applicable budget in the write's snapshot, excluding only the reservation it replaces. */
+function storyStartBudget(s: StoryStart, limits: StoryStartLimits) {
+  const keys: string[] = [];
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const since = dayStart(Date.parse(s.ts));
+  const check = (key: string, filter: BudgetFilter, limit: number | undefined) => {
+    if (limit === undefined) return;
+    keys.push(key);
+    // A caller that passed a daily budget check by approval still shares the lock with other starts.
+    if (!Number.isFinite(limit) || s.value === 0) return;
+    const spent = budgetGiftQuery(filter, s.ts, s);
+    where.push("(" + spent.sql + ") + cast(? as bigint) <= ?");
+    args.push(...spent.args, s.value, limit);
+  };
+  check("character:" + s.player, { player: s.player, since }, limits.characterDay);
+  if (s.agent) {
+    check("agent:" + s.agent, { agent: s.agent, since }, limits.agentDay);
+  } else {
+    check("caller:" + JSON.stringify([s.role, s.client]), { role: s.role, client: s.client, agent: null, since }, limits.agentDay);
+  }
+  if (s.arc) check("arc:" + s.arc, { arc: s.arc }, limits.arc);
+  return { keys, sql: where.join(" and ") || "true", args };
 }
 
 function giftCond(f: GiftFilter, indexedState?: "given" | "promised"): { where: string[]; args: unknown[] } {
@@ -2709,7 +2778,7 @@ function sqliteDb(file?: string): Db {
       return db.prepare(sql).all(...(params as Param[])) as unknown as T[];
     },
     async alone(work) {
-      await work(this);
+      return work(this);
     },
     async close() {
       db.close();
@@ -2735,13 +2804,21 @@ async function postgresDb(url: string): Promise<Db> {
     async all<T>(sql: string, params: unknown[] = []) {
       return (await pool.query(numbered(sql), params)).rows as T[];
     },
-    async alone(work, arc) {
+    async alone(work, keys) {
       const client = await pool.connect();
       try {
         await client.query("begin");
-        if (arc === undefined) await client.query("select pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
-        else await client.query("select pg_advisory_xact_lock($1, hashtext($2))", [MIGRATION_LOCK, arc]);
-        await work({
+        if (keys === undefined) {
+          await client.query("select pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
+        } else {
+          // Order the lock IDs themselves so even a hash collision cannot invert the lock order.
+          const locks = await client.query<{ id: number }>(
+            "select distinct hashtext(key) as id from unnest($1::text[]) as keys(key) order by id",
+            [keys],
+          );
+          for (const { id } of locks.rows) await client.query("select pg_advisory_xact_lock($1, $2)", [MIGRATION_LOCK, id]);
+        }
+        const result = await work({
           async run(sql, params = []) {
             await client.query(numbered(sql), params);
           },
@@ -2750,6 +2827,7 @@ async function postgresDb(url: string): Promise<Db> {
           },
         });
         await client.query("commit");
+        return result;
       } catch (e) {
         await client.query("rollback").catch(() => undefined);
         throw e;
@@ -3224,6 +3302,25 @@ function build(db: Db, kind: string, where: string): Store {
         where story_run.state = 'running'`, [run.story, run.player, run.content, run.state, data]);
     },
 
+    async hasStoryStart(start, now) {
+      const match = storyStartMatch(start, now);
+      const rows = await db.all("select plan from story_start where " + match.sql, match.args);
+      return rows.length === 1;
+    },
+
+    async admitStoryRun(run, data, start, now) {
+      const match = storyStartMatch(start, now);
+      // Hold the qualifying row until the insert's trigger attaches it. SQLite holds its writer
+      // lock for the entire statement. PostgreSQL locks the row so a sweep or second start cannot take it.
+      const lock = kind === "postgres" ? " for update" : "";
+      const rows = await db.all(
+        "insert into story_run (story, player, plan, state, data) select ?, ?, ?, ?, ? " +
+        "where exists (select 1 from story_start where " + match.sql + lock + ") returning story",
+        [run.story, run.player, run.content, run.state, data, ...match.args],
+      );
+      return rows.length === 1;
+    },
+
     async activeStoryRuns(player, plan) {
       const rows = player === undefined
         ? await db.all<{ story: string }>("select story from story_run where state = 'running'")
@@ -3249,28 +3346,22 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map(({ value, agent, arc, ...row }) => ({ ...row, value: Number(value), ...(agent ? { agent } : {}), ...(arc ? { arc } : {}) }));
     },
 
-    async reserveStoryStart(s, arcLimit) {
-      const arc = arcLimit === undefined ? undefined : s.arc;
-      const spent = arc === undefined ? undefined : budgetGiftQuery({ arc }, s.ts, s);
-      let reserved = false;
+    async reserveStoryStart(s, limits = {}) {
+      const budget = storyStartBudget(s, limits);
       const insert = async (connection: Pick<Db, "all">) => {
         const rows = await connection.all("insert into story_start (player, plan, version, ts, role, client, agent, caller, value, arc, offer, expires) " +
-          "select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where " +
-          (spent ? "(" + spent.sql + ") + cast(? as bigint) <= ?" : "true") +
+          "select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where " + budget.sql +
           " on conflict (player, plan) do update set version = excluded.version, ts = excluded.ts, role = excluded.role, " +
           "client = excluded.client, agent = excluded.agent, caller = excluded.caller, value = excluded.value, " +
           "arc = excluded.arc, offer = excluded.offer, expires = excluded.expires " +
           "where story_start.story is null and (story_start.expires <= excluded.ts or " +
           "(story_start.expires is null and story_start.ts <= ?) or story_start.offer = excluded.offer) returning plan",
           [s.player, s.plan, s.version, s.ts, s.role, s.client, s.agent ?? null, s.caller, s.value, s.arc ?? null,
-            s.offer ?? null, s.expires ?? null, ...(spent ? [...spent.args, s.value, arcLimit] : []), storyStartCutoff(s.ts)]);
-        reserved = rows.length === 1;
+            s.offer ?? null, s.expires ?? null, ...budget.args, storyStartCutoff(s.ts)]);
+        return rows.length === 1;
       };
-      // SQLite takes its writer lock for the insert statement. PostgreSQL takes an arc lock
-      // before the statement so its snapshot includes the preceding acceptance's reservation.
-      if (arc === undefined) await insert(db);
-      else await db.alone(insert, arc);
-      return reserved;
+      // The PostgreSQL statement takes a fresh snapshot after the locks are acquired.
+      return budget.keys.length ? db.alone(insert, budget.keys) : insert(db);
     },
 
     async useStoryReservation(story, value) {
@@ -3282,8 +3373,37 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.length > 0;
     },
 
-    async resizeStoryStart(player, plan, value, arc) {
-      await db.run("update story_start set value = ?, arc = ? where player = ? and plan = ? and offer is null and story is null", [value, arc ?? null, player, plan]);
+    async resizeStoryStart(queued, start, limits) {
+      const budget = storyStartBudget(start, limits);
+      const match = storyStartMatch(queued, start.ts);
+      const update = async (connection: Pick<Db, "all">) => {
+        const rows = await connection.all(
+          "update story_start set value = ?, arc = ?, role = ?, client = ?, agent = ?, caller = ? " +
+          "where " + match.sql + " and ts = ? and " + budget.sql + " returning plan",
+          [start.value, start.arc ?? null, start.role, start.client, start.agent ?? null, start.caller, ...match.args, queued.ts, ...budget.args],
+        );
+        return rows.length === 1;
+      };
+      return budget.keys.length ? db.alone(update, budget.keys) : update(db);
+    },
+
+    async sweepStoryOffers(now) {
+      await db.run("delete from story_start where offer is not null and story is null and expires <= ?", [now]);
+    },
+
+    async budgetGiftAmounts(f, now) {
+      const rows = budgetGiftRows(f, now);
+      const [sum] = await db.all<BudgetGiftRow>("select " + budgetGiftAmountsSql + " from (" + rows.sql + ") totals", rows.args);
+      return toBudgetGiftAmounts(sum!);
+    },
+
+    async budgetGiftGroups(since, now) {
+      const keys = "player, role, client, agent";
+      const rows = budgetGiftRows({ since }, now, undefined, keys + ", ");
+      const groups = await db.all<Omit<BudgetGiftGroup, keyof BudgetGiftAmounts> & BudgetGiftRow>(
+        "select " + keys + ", " + budgetGiftAmountsSql + " from (" + rows.sql + ") totals group by " + keys + " having sum(value) > 0", rows.args,
+      );
+      return groups.map(({ player, role, client, agent, ...sum }) => ({ player, role, client, agent, ...toBudgetGiftAmounts(sum) }));
     },
 
     async budgetGiftSum(f, except, now = new Date().toISOString()) {

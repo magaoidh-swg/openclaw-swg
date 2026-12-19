@@ -3462,14 +3462,14 @@ the question in `verbs.ts`):
 7. Yes: one caller moves `accepted` to `starting` (another answer handler, or the sweep, finds it
    claimed). Then everything again: the Yes not older than ten minutes, the switch, the phase still
    running and naming the story, the player not walked away, the keeper and the actor, online. Then,
-   **one step for each arc at a time**, every check of `decide` (but the open window, which is this
-   one) and the promise of the whole story: what each quest of it may pay (`everyQuest`, its rewards,
-   its most valuable reward to choose and the game's own experience), promised with the arc under
-   `offer:<question>:<k>`. Two Yeses at once are never both inside the same remaining amount. Then
-   the switch, the phase and online again, and the runner's online-only start (`startNow`: never
-   queued for a later login), as the service, with the arc, the question's id and what was promised.
-   The run carries the arc: each quest it writes promises and pays with the arc, and lets go what
-   was promised for it at the Yes; the run's end lets go the rest (a branch not taken). Finishing
+   every check of `decide` (apart from the open window, which is this one). The service reserves
+   the whole story in `story_start` under the player, plan and question ID. Its write checks the
+   applicable character-day and arc budgets in one statement. PostgreSQL acquires the budget
+   locks in order before taking the statement's snapshot. Then the service checks the switch,
+   phase and player again. The runner's online-only start (`startNow`) requires the matching
+   unexpired reservation and attaches it when it creates the run. Each quest it writes promises
+   and pays with the arc, taking over its share of the reservation. The run's end releases the
+   remainder. Finishing
    the story puts the player in the phase's ledger, as any story the phase names; a quest of it does
    not by itself. Stage `started`. If it cannot start, nothing is started, the promise is let go,
    the arc's log says why, and the game shows the reason in a window with an OK button (bridge 8;
@@ -3504,8 +3504,11 @@ path, including the game's XP and the most valuable reward option of every quest
 the arc's remaining budget in the insert statement. PostgreSQL also takes a transaction lock for
 the arc before that statement, so a second Yes sees the first reservation. The row carries the
 question ID, and a resumed Yes excludes that same reservation from its budget check. An unstarted
-Yes stops counting after ten minutes or when refused. It never enters the login queue. Each
-Chronicle's own promises take over its share, and ending the run releases the rest.
+Yes stops counting after ten minutes or when refused. The service clock deletes expired
+unattached offers. Plain starts use the same atomic reservation check, including when queued
+offline and when their payout is recalculated at login. A capped start checks the applicable
+character, agent and arc amounts together. The Given, character, arc and Audit pages show the
+same counted amounts, with story reservations shown separately from recorded gifts and promises.
 
 | Question | Answer |
 |---|---|

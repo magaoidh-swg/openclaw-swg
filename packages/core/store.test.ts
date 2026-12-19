@@ -94,6 +94,24 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.arcRunsNamingStory("549")).toEqual([]);
     });
 
+    if (reopen) it.each(["character", "agent", "arc"] as const)("admits one concurrent %s budget reservation across connections", async (scope) => {
+      const first = await get();
+      const second = await reopen();
+      stores.push(second);
+      const ts = "2026-12-17T09:00:00.000Z";
+      const start = { player: player + scope, plan: id + scope, ts, version: 1, role: "gamemaster", client: "", caller: "{}", value: 2000 };
+      const challenger = { ...start, plan: start.plan + "-two", player: scope === "character" ? start.player : start.player + "two" };
+      const arc = "race-" + run;
+      const agent = "race-" + run;
+      const shared = scope === "arc" ? { arc } : scope === "agent" ? { agent } : {};
+      const limits = scope === "arc" ? { arc: 3000 } : scope === "agent" ? { agentDay: 3000 } : { characterDay: 3000 };
+      const results = await Promise.all([
+        first.reserveStoryStart({ ...start, ...shared }, limits),
+        second.reserveStoryStart({ ...challenger, ...shared }, limits),
+      ]);
+      expect(results.sort()).toEqual([false, true]);
+    });
+
     it("counts an offer's whole reservation until quests take it over, or it expires or is refused", async () => {
       const s = await get();
       const now = "2026-12-17T09:00:00.000Z";
@@ -101,17 +119,17 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       const arc = "offers-" + run;
       const start = { player, plan: id, offer: "qo-" + run, arc, ts: now, expires, version: 1, role: "service", client: "", caller: "{}", value: 2400 };
       const spent = (at = now) => s.budgetGiftSum({ arc }, undefined, at);
-      expect(await s.reserveStoryStart(start, 3000)).toBe(true);
-      expect(await s.reserveStoryStart({ ...start, player: player + "two", offer: start.offer + "two" }, 3000)).toBe(false);
+      expect(await s.reserveStoryStart(start, { arc: 3000 })).toBe(true);
+      expect(await s.reserveStoryStart({ ...start, player: player + "two", offer: start.offer + "two" }, { arc: 3000 })).toBe(false);
       expect(await s.queuedStoryStarts(player)).toEqual([]);
       expect(await s.dropStoryStart(player, id)).toBe(false);
       expect(await spent()).toBe(2400);
       expect(await spent(expires)).toBe(0);
-      expect(await s.reserveStoryStart(start, 3000)).toBe(true); // resumed by the same question
+      expect(await s.reserveStoryStart(start, { arc: 3000 })).toBe(true); // resumed by the same question
       expect(await s.dropStoryStart(player, id, start.offer)).toBe(true); // refused before admission
       expect(await spent()).toBe(0);
 
-      expect(await s.reserveStoryStart(start, 3000)).toBe(true);
+      expect(await s.reserveStoryStart(start, { arc: 3000 })).toBe(true);
       const story = { story: "offered-" + run, content: id, player, state: "running" };
       await s.saveStoryRun(story, JSON.stringify({ offer: start.offer }));
       expect(await spent(expires)).toBe(2400); // an admitted run outlives the Yes

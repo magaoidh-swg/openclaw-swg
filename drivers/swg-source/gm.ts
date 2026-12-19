@@ -1790,7 +1790,7 @@ export function createGm(given: GmDeps) {
         await heldToWho(named.arc, player, `starting "${content.title}", a story of phase ${named.index + 1} "${named.phase.title}" of`, "The story was not started.", signal);
       }
       const { payouts, bounds } = await storyQuestPayouts(player, plan, content.title, signal);
-      await holdToBudget(player, payouts, arc, signal, queued, true);
+      const limits = await holdToBudget(player, payouts, arc, signal, queued, true);
       await holdUnknownChronicleXp(bounds);
       // A person who approved a reason when it was queued did not approve a different reason at login.
       if (saved?.person !== undefined) {
@@ -1799,12 +1799,13 @@ export function createGm(given: GmDeps) {
         const changed = caller?.passed.filter((reason) => keys(caller, reason).some((key) => !approved.has(key))) ?? [];
         if (changed.length) throw new NeedsApproval(`a queued story needs a new decision at login: ${changed.join("; ")}`);
       }
-      return { arc, value: totalValue(payouts.flatMap(worstCase)), giver: giver() };
+      return { arc, value: totalValue(payouts.flatMap(worstCase)), giver: giver(), limits };
     };
     const cost = saved && caller ? await asCaller(caller, check) : await check();
     const identity: Caller = caller ?? { tool: "story", args, role: "gamemaster", client: "", policy: "risky", passed: [] };
     return {
       giver: cost.giver,
+      limits: cost.limits,
       reservation: { player, plan: content.id, version: content.version, ts: d.iso(), role: identity.role, client: identity.client, agent: identity.agent?.id,
         caller: JSON.stringify({ ...identity, args }), value: cost.value, arc: cost.arc },
     };
@@ -2699,7 +2700,7 @@ export function createGm(given: GmDeps) {
       if (await store.reserveStoryStart({
         ...key, arc, expires, ts: now, version: story.version, role: "service", client: "", caller: "{}",
         value: totalValue(payouts.flatMap(worstCase)),
-      }, capped ? budgets.arc : undefined)) return undefined;
+      }, capped ? { arc: budgets.arc, characterDay: budgets.characterDay } : undefined)) return undefined;
       const changed = await gifts.overFor(player, payouts, arc, undefined, key);
       return changed.length ? "its rewards are over for " + player + ": " + changed.join("; ") : "a start is already reserved for this story";
     },
@@ -3911,6 +3912,7 @@ export function createGm(given: GmDeps) {
     async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[]; lore: LoreMove[]; themes: ThemeMove[] }> {
       const store = await stories();
       const at = nowMs ?? Date.parse(d.iso());
+      await store.sweepStoryOffers(new Date(at).toISOString());
       const done = await clockArcs(store, at, {
         budgetArc: await arcBudgetNow(),
         news: await newsOptions(),

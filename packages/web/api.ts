@@ -51,7 +51,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, storyStartCutoff, storyStartExpires, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, storyStartCutoff, storyStartExpires, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type BudgetGiftAmounts, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -680,6 +680,15 @@ export function createWeb(o: WebOptions): WebHandler {
   const access = accessOf(password, o.declaredPrivate === true);
   const now = o.now ?? Date.now;
   const sessions = new Map<string, number>();
+  function addBudgetAmounts<T extends object>(map: Map<string, T & BudgetGiftAmounts>, key: string, who: T, value: BudgetGiftAmounts) {
+    const row = map.get(key) ?? { ...who, spent: 0, given: 0, promised: 0, reserved: 0 };
+    row.spent += value.spent;
+    row.given += value.given;
+    row.promised += value.promised;
+    row.reserved += value.reserved;
+    map.set(key, row);
+  }
+
   const budgets = (): Budgets => o.budgets?.() ?? BUDGET_DEFAULTS;
   /**
    * A control that asks for the password again (again.ts): true when the request may go on;
@@ -1757,27 +1766,39 @@ export function createWeb(o: WebOptions): WebHandler {
       const asked = Number(q.get("days"));
       const days = Number.isInteger(asked) && asked >= 1 && asked <= 90 ? asked : 7;
       const b = budgets();
-      const today = dayStart(now());
+      const at = now();
+      const iso = new Date(at).toISOString();
+      const today = dayStart(at);
       const since = new Date(Date.parse(today) - (days - 1) * 86_400_000).toISOString();
       const gifts = await store.gifts({ since, limit: 5000 });
-      const day = givenTotals(gifts, now(), 1);
-      const arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }> = [];
+      const characters = new Map<string, { player: string } & BudgetGiftAmounts>();
+      const agents = new Map<string, { role: string; client: string; agent?: string; agentName?: string } & BudgetGiftAmounts>();
+      const names = new Map((await store.agents()).map((agent) => [agent.id, agent.name]));
+      for (const row of await store.budgetGiftGroups(today, iso)) {
+        const { player, agent, role, client } = row;
+        addBudgetAmounts(characters, player, { player }, row);
+        const key = agent ? "agent:" + agent : JSON.stringify([role, client]);
+        addBudgetAmounts(agents, key, { role, client, ...(agent ? { agent, agentName: names.get(agent) ?? agent } : {}) }, row);
+      }
+      const balances = <T extends BudgetGiftAmounts>(rows: Iterable<T>, limit: number) =>
+        [...rows].sort((a, b) => b.spent - a.spent).map((row) => ({ ...row, left: left(limit, row.spent) }));
+      const arcs: Array<{ arc: string; title: string; state: string; left: number } & BudgetGiftAmounts> = [];
       for (const run of await store.listArcRuns()) {
-        const spent = await store.giftSum({ arc: run.arc });
-        if (run.state !== "running" && run.state !== "suspended" && !spent) continue;
-        arcs.push({ arc: run.arc, title: (await store.getContent(run.arc))?.title ?? run.arc, state: run.state, spent, left: left(b.arc, spent) });
+        const amount = await store.budgetGiftAmounts({ arc: run.arc }, iso);
+        if (run.state !== "running" && run.state !== "suspended" && !amount.spent) continue;
+        arcs.push({ arc: run.arc, title: (await store.getContent(run.arc))?.title ?? run.arc, state: run.state, ...amount, left: left(b.arc, amount.spent) });
       }
       return json(res, 200, {
         days,
         since,
-        totals: givenTotals(gifts, now(), days),
+        totals: givenTotals(gifts, at, days),
         gifts: await giftsWithRequests(store, gifts.slice(0, limit(q, 300, 2000))),
         budgets: b,
         // false: the ruleset's reward caps and budgets are off, and the budgets above limit nothing
         capped: await capsOn(),
         today: {
-          characters: day.byCharacter.map((c) => ({ player: c.player, spent: c.value, left: left(b.characterDay, c.value) })),
-          agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, ...(a.agent ? { agent: a.agent, agentName: a.agentName } : {}), spent: a.value, left: left(b.agentDay, a.value) })),
+          characters: balances(characters.values(), b.characterDay),
+          agents: balances(agents.values(), b.agentDay),
           arcs,
         },
       });
@@ -2194,9 +2215,9 @@ export function createWeb(o: WebOptions): WebHandler {
         standing: run ? standing(run, phases, now(), await resourceNow()) : undefined,
         log: await store.arcLog(id, 200),
         budget: await (async () => {
-          const spent = await store.giftSum({ arc: id });
-          // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout
-          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
+          const budget = budgets().arc;
+          const amount = await store.budgetGiftAmounts({ arc: id }, new Date(now()).toISOString());
+          return { budget, ...amount, left: left(budget, amount.spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
         given: await giftsWithRequests(store, await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 })),
         world: await (async () => {
@@ -2279,8 +2300,10 @@ export function createWeb(o: WebOptions): WebHandler {
         payouts: await store.payouts({ player: name }),
         given: await giftsWithRequests(store, await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 })),
         budget: await (async () => {
-          const spent = await store.giftSum({ player: name, since: dayStart(now()) });
-          return { budget: budgets().characterDay, spent, left: left(budgets().characterDay, spent) };
+          const budget = budgets().characterDay;
+          const at = now();
+          const amount = await store.budgetGiftAmounts({ player: name, since: dayStart(at) }, new Date(at).toISOString());
+          return { budget, ...amount, left: left(budget, amount.spent) };
         })(),
       });
     }

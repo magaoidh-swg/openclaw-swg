@@ -8,7 +8,7 @@ import { callerNow, isService, NeedsApproval, needsPerson } from "./approvals.js
 import { DEVELOPER_NAME, OPERATOR_ROLE } from "./roles.js";
 import { capsHeld, rulesetNamed, type RulesetNow } from "./ruleset.js";
 import { aboveTable, creditValue, dayStart, insideFloor, mostValuable, overBudgetReasons, type BudgetReason, rewardTable, totalValue, type Budgets, type GiftItem, type GiftOption } from "./budget.js";
-import type { Gift, GiftFilter, GiftSource, Store, StoryStartKey } from "./store.js";
+import type { Gift, GiftFilter, GiftSource, Store, StoryStartKey, StoryStartLimits } from "./store.js";
 
 export const UNSETTLED_GRANT_PREFIX = "grant:unsettled:";
 
@@ -102,8 +102,10 @@ export interface GiftKeeper {
    * QA's `none`, a person's own call goes on with the reasons kept. The service's own work was
    * approved before it began and is not asked about here. A story or Chronicle passes `bound` so an
    * operator can approve an over-budget payout bound under a ruleset that holds direct grants.
+   * A bound also returns the limits to recheck when writing a reservation. The arc's limit
+   * applies to every capped start. Daily budget exceptions follow the reasons that passed.
    */
-  holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal, exceptStart?: StoryStartKey, bound?: boolean): Promise<void>;
+  holdToBudget(player: string, quests: readonly QuestGifts[], arc: string | undefined, signal?: AbortSignal, exceptStart?: StoryStartKey, bound?: boolean): Promise<StoryStartLimits>;
   /**
    * Why these quests would be over the reward table or a budget (the arc's, when one is named) for the character, as a
    * person's or the service's own start of them is held, with no agent's day; empty when they are inside, or when the
@@ -119,6 +121,22 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
   function giver(): Giver {
     const c = callerNow();
     return c ? { role: c.role, client: c.client, ...(c.agent ? { agent: c.agent.id } : {}), ...(c.person !== undefined ? { person: c.person } : {}), ...(c.approval !== undefined ? { approval: c.approval } : {}) } : { role: "service", client: "" };
+  }
+
+  // A call approved for an agent still counts as that agent's. An operator's own call does not.
+  function budgetCaller() {
+    const caller = callerNow();
+    return caller && (caller.person === undefined || caller.approval !== undefined) ? caller : undefined;
+  }
+
+  function limits(reasons: readonly BudgetReason[], withAgent: boolean): StoryStartLimits {
+    const daily = (key: "character" | "agent", limit: number) =>
+      reasons.some((reason) => reason.key === key) ? Number.POSITIVE_INFINITY : limit;
+    return {
+      characterDay: daily("character", d.budgets.characterDay),
+      ...(withAgent && budgetCaller() ? { agentDay: daily("agent", d.budgets.agentDay) } : {}),
+      arc: d.budgets.arc,
+    };
   }
 
   /**
@@ -138,11 +156,8 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
     const now = d.iso();
     const since = dayStart(Date.parse(now));
     const today = (f: Pick<GiftFilter, "player" | "agent" | "role" | "client">) => store.budgetGiftSum({ ...f, since }, exceptStart, now);
-    const c = callerNow();
-    // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
-    // An agent is counted by itself, also when it connects with its mode's token of the configuration;
-    // a call that names no agent (the store could not be read) counts as the role's and the client's.
-    const asks = withAgent && c && !(c.person !== undefined && c.approval === undefined) ? c : undefined;
+    // A call that names no agent counts as the role's and the client's.
+    const asks = withAgent ? budgetCaller() : undefined;
     const agent = !asks
       ? undefined
       : asks.agent
@@ -171,7 +186,7 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
 
     async holdToBudget(player, quests, arc, signal, exceptStart, bound = false) {
       const all = quests.flatMap(worstCase);
-      if (!all.length || isService()) return;
+      if (!all.length || isService()) return bound && capsHeld(await d.rules?.()) ? limits([], false) : {};
       const c = callerNow();
       // The ruleset's switch "Reward caps and budgets" (#426): off, nothing is over anything. A grant by hand that the
       // ruleset holds still waits for its approval below; what is given is recorded as always (recordGift).
@@ -189,11 +204,12 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
             hold(over);
           } else if (over.length) throw new Error(`${rulesetNamed(rules)} holds a grant by hand like an agent's, and this one is over: ${over.map((r) => r.text).join("; ")}. It is refused, not kept for approval: a refund above the table is made with the game's own commands, and shows in the audit report`);
           if (c.approval === undefined) throw new NeedsApproval(`under ${rulesetNamed(rules)} a grant by hand to ${player}, who is not on the test list, waits like an agent's, and is held to the reward table for their level`);
-          return;
+          return capped && bound ? limits(over, false) : {};
         }
       }
       const reasons = capped ? await reasonsFor(player, quests, arc, true, signal, exceptStart) : [];
       hold(reasons);
+      return capped && bound ? limits(reasons, true) : {};
     },
 
     async overFor(player, quests, arc, signal, exceptStart) {

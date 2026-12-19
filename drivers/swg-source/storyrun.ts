@@ -43,7 +43,7 @@
  */
 import { castAppearance, castIds, castTitles, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
 import { branchQuest, choiceOf, everyQuest, noticeLine, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
-import { STORY_START_DAYS, storyStartCutoff, type Content, type Store, type StoryStart } from "../../packages/core/store.js";
+import { STORY_START_DAYS, storyStartCutoff, type Content, type Store, type StoryStart, type StoryStartLimits } from "../../packages/core/store.js";
 import type { Giver } from "../../packages/core/gifts.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, playerArg, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
@@ -172,7 +172,7 @@ export interface StoryRunDeps {
   /** Problems with a plan against the game as it is now: names that do not exist, planets that are not running. */
   verify: (plan: Plan) => Promise<string[]>;
   guardStart: (player: string) => void;
-  checkStart: (content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) => Promise<{ reservation: StoryStart; giver: Giver }>;
+  checkStart: (content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) => Promise<{ reservation: StoryStart; giver: Giver; limits: StoryStartLimits }>;
   parkStart: (queued: StoryStart, reason: unknown) => Promise<boolean>;
   openStory: (player: string, title: string, brief: string) => Promise<string>;
   closeStory: (story: string, result: "done" | "abandoned", text: string) => Promise<void>;
@@ -1044,13 +1044,19 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   /** Start an approved story for a character who is online. */
-  async function begin(content: Content, plan: Plan, player: string, extra: Pick<RunState, "arc" | "offer" | "giver">): Promise<string> {
+  async function begin(content: Content, plan: Plan, player: string, extra: Pick<RunState, "arc" | "offer" | "giver">, expires?: string): Promise<string> {
     const store = await d.store();
     const faces = await facesFor(plan);
     const titles = await castTitles(plan, (id) => store.getContent(id));
+    const start = { player, plan: content.id, version: content.version, arc: extra.arc, offer: extra.offer, expires };
+    const missing = "the matching story reservation is missing or no longer available";
+    if (!(await store.hasStoryStart(start, d.iso()))) throw new Refusal(missing);
     const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan, d.speak !== undefined, titles));
     const run: RunState = { story, content: content.id, version: content.version, player, plan, ...(faces ? { faces } : {}), quest: 0, task: 0, state: "running", ...extra };
-    await save(run);
+    if (!(await store.admitStoryRun(run, JSON.stringify(run), start, d.iso()))) {
+      await d.closeStory(story, "abandoned", missing);
+      throw new Refusal(missing);
+    }
     await note(story, "run", `started from ${content.id} (version ${content.version}) for ${player}: ${plan.quests.length} quest(s)`);
     try {
       await inTurn(story, () => startQuest(run));
@@ -1075,13 +1081,20 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (!queued && (await store.queuedStoryStarts(player, storyStartCutoff(d.iso()))).some((s) => s.plan === contentId)) {
       return `"${content.title}" is already queued for ${player}.`;
     }
-    const { reservation, giver } = await d.checkStart(content, plan, player, queued, signal);
+    const { reservation, giver, limits } = await d.checkStart(content, plan, player, queued, signal);
     const problems = await d.verify(plan);
     if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
     const online = queued !== undefined || await d.online(player);
-    if (!queued && !(await store.reserveStoryStart(reservation))) throw new Refusal(`"${content.title}" is already reserved for ${player}.`);
+    const reserved = queued
+      ? await store.resizeStoryStart(queued, reservation, limits)
+      : await store.reserveStoryStart(reservation, limits);
+    if (!reserved) {
+      // The read before admission may have raced another writer. Re-read to give the same
+      // approval reasons as the initial check, including when a queued start is parked again.
+      await d.checkStart(content, plan, player, queued, signal);
+      throw new Refusal(`"${content.title}" could not reserve its payout for ${player}. Check the story's reservations and budgets.`);
+    }
     if (!online) return `${player} is not online: "${content.title}" starts when they next log in within ${STORY_START_DAYS} days.`;
-    if (queued) await store.resizeStoryStart(player, contentId, reservation.value, reservation.arc);
     try {
       const story = await begin(content, plan, player, { giver, arc: reservation.arc });
       return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
@@ -1126,7 +1139,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         }
         if (!(await d.online(player))) throw new Refusal(player + " left the game while it was checked");
         if (d.iso() >= expires) throw new Refusal("the Yes is too old to start it now");
-        return begin(content, plan, player, { arc, offer });
+        return begin(content, plan, player, { arc, offer }, expires);
       });
     },
 
