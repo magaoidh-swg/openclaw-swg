@@ -12,10 +12,10 @@ import { addParams, createInterests, holdsAlready, type InterestNotice, noticeKe
 import { createLease, HANDBACK_REFUSAL, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseConfirmed, leaseLine, leaseRefused, NOT_LEASED, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS, saysNotLeased } from "./lease.ts";
 import type { GameServerRow } from "./parse.ts";
 import { gracefulStop } from "./stop.ts";
-import { windowGone } from "./windows.ts";
+import { closeCertain, noLeaseSentence, saysNoLeaseWindow, Sessions, WINDOW_SECONDS_MAX, windowGone, windowSeconds } from "./windows.ts";
 
 const HELLO_10 =
-  "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1";
+  "protocol=2 bridge=10 verbs=act,actor,ask,chronicle,effect,eval,grant,handback,hello,interest,lease,narrate,place eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1 leaseOpens=1";
 /** The game's refusal of a placement without the lease (gm_bridge.java, requireLease). */
 const NOT_LEASED_TEXT = "the bridge is not leased on this game server (lease action=renew first); nothing placed";
 
@@ -641,21 +641,69 @@ describe("the lease token windows are opened under (askEnds; windows.ts)", () =>
     await expect(c.lease.forWindows()).rejects.toThrow("the game master is switched off in the game (a quiet evening)");
   });
 
-  it("judges a window by its time and its token; one of an earlier run of the service stays until this run sees a lease end", () => {
+  it("judges a window by its time (with a grace) and its process's token; one of an earlier run of the service stays until this run sees a lease end", () => {
     const now = Date.parse("2026-12-19T12:00:00Z");
     const soon = "2026-12-19T12:05:00Z";
-    // its time
-    expect(windowGone({ ends: "2026-12-19T12:00:00Z", lease: "run1.0" }, now, "run1.0")).toBe("time");
-    expect(windowGone({ ends: soon, lease: "run1.0" }, now, "run1.0")).toBeUndefined();
+    const at = (token: string | undefined) => () => token;
+    // its time, once the grace for an answer on its way has passed too
+    expect(windowGone({ ends: "2026-12-19T12:00:00Z", lease: "run1.0" }, now, at("run1.0"))).toBeUndefined();
+    expect(windowGone({ ends: "2026-12-19T11:59:55Z", lease: "run1.0" }, now, at("run1.0"))).toBe("time");
+    expect(windowGone({ ends: soon, lease: "run1.0" }, now, at("run1.0"))).toBeUndefined();
     // this run: another token is a lease that ended
-    expect(windowGone({ ends: soon, lease: "run1.0" }, now, "run1.1")).toBe("lease");
+    expect(windowGone({ ends: soon, lease: "run1.0" }, now, at("run1.1"))).toBe("lease");
     // no lease kept (a test's game) or none recorded: only the time counts
-    expect(windowGone({ ends: soon }, now, "run1.3")).toBeUndefined();
+    expect(windowGone({ ends: soon }, now, at("run1.3"))).toBeUndefined();
     expect(windowGone({ ends: soon, lease: "run1.0" }, now, undefined)).toBeUndefined();
+    expect(windowGone({ ends: soon, lease: "run1.0" }, now, at(undefined))).toBeUndefined();
     // an earlier run: a renewal of a live lease keeps its id, so a restart of the service alone closes nothing
-    expect(windowGone({ ends: soon, lease: "run0.4" }, now, "run1.0")).toBeUndefined();
+    expect(windowGone({ ends: soon, lease: "run0.4" }, now, at("run1.0"))).toBeUndefined();
     // until this run has seen a lease end
-    expect(windowGone({ ends: soon, lease: "run0.4" }, now, "run1.1")).toBe("lease");
+    expect(windowGone({ ends: soon, lease: "run0.4" }, now, at("run1.1"))).toBe("lease");
+    // per process: the token asked for is the window's process's; another process's lease end leaves it alone
+    const tokens: Record<string, string> = { "10": "run1.p10.0", "13": "run1.p13.1" };
+    const of = (pid?: string) => (pid ? tokens[pid] : "run1.1");
+    expect(windowGone({ ends: soon, lease: "run1.p10.0", pid: "10" }, now, of)).toBeUndefined();
+    expect(windowGone({ ends: soon, lease: "run1.p13.0", pid: "13" }, now, of)).toBe("lease");
+  });
+  it("counts a window's seconds from its end right before the send, never over an hour, and none once that end is past", () => {
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    expect(windowSeconds(now + 600_000, now)).toBe(600);
+    expect(windowSeconds(now + 598_100, now)).toBe(599);
+    expect(windowSeconds(now + 5 * 3_600_000, now)).toBe(WINDOW_SECONDS_MAX);
+    expect(windowSeconds(now + 400, now)).toBe(1);
+    expect(windowSeconds(now, now)).toBe(0);
+    expect(windowSeconds(now - 1000, now)).toBe(0);
+  });
+
+  it("takes a close as certain only when the game confirmed it, and knows the game's refusal for want of a lease", () => {
+    expect(closeCertain("closed ask=qa-1 page=700001,700002")).toBe(true);
+    expect(closeCertain("no window ask=qa-1")).toBe(true);
+    expect(closeCertain("no window ask=qa-1 (kira is not in the game)")).toBe(true);
+    expect(closeCertain("player offline")).toBe(true);
+    expect(closeCertain("not closed: no result within 2 s")).toBe(false);
+    expect(closeCertain("the game answered something else")).toBe(false);
+    expect(saysNoLeaseWindow("ask: this game server holds no live lease; no window opens")).toBe(true);
+    expect(saysNoLeaseWindow("narrate: this game server holds no live lease; no window opens")).toBe(true);
+    expect(saysNoLeaseWindow("a handback clean of this character is running; no window opens until it ends")).toBe(false);
+    expect(noLeaseSentence("kira", "naboo")).toBe("no window was opened: the game server of naboo that kira is on holds no live lease of the game master (it may have just started, or its lease just ended), so the game opens no window there; the lease is renewed within a minute, and the window opens at the next try (the next login, word or restage)");
+    expect(noLeaseSentence("kira")).toContain("no window was opened: the game server that kira is on holds no live lease");
+  });
+
+  it("knows each player's session: a login starts a new one, and only a window of an earlier one is ended by it, also a relog within the same second", () => {
+    const s = new Sessions();
+    expect(s.of("Kira")).toBeUndefined();
+    // no login heard since the service started: nothing is known to be earlier
+    expect(s.earlier("kira", undefined)).toBe(false);
+    const one = s.begin("Kira", "2026-12-19T12:00:00Z");
+    expect(s.of("kira")).toBe(one);
+    expect(s.earlier("kira", one)).toBe(false);
+    // a window opened before any login this service heard is of an earlier session
+    expect(s.earlier("kira", undefined)).toBe(true);
+    const two = s.begin("kira", "2026-12-19T12:00:00Z");
+    expect(two).not.toBe(one);
+    expect(s.earlier("kira", one)).toBe(true);
+    expect(s.earlier("kira", two)).toBe(false);
+    expect(s.earlier("vess", one)).toBe(false);
   });
 });
 

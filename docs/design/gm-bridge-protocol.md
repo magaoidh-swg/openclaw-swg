@@ -110,7 +110,7 @@ voice chat details are never written. The service opens a ticket for it
 | `world` | `action` (`place`, `check`, `remove`, `gcw`, from bridge 9 `gcw_status`, and from bridge 10 `read`); see below. No player | reply: `objects=` (for `kind=npc` from bridge 10 with `loot= xp=` and `stock=`), `alive=`, `removed=`, `region= imperial=`, for `gcw_status` `region= imperial= points=` / `scene= regions=` (from bridge 10 with ` pending=` while a grant waits), or for `read` `scene= read=` |
 | `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 | `news` | `action` (`set`, `clear`, and from bridge 9 `get`), `scene`, and for `set` `title` (up to 60 characters), `text` (1 to 1000 characters), from bridge 9 `ttl` (60 to 86400 s, required) and `stamp`; see below. No player | reply: `set scene=<scene> chars=<n> ttl=<s>`, `cleared scene=<scene>`, or `set=0 scene=` / `set=1 scene= chars= left= stamp=` |
-| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, bridge 7 to 9 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `scripted=refuse` (in place of `detached=`) and `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant= payout=loot:none,xp:stock handbackClean= handbackMode= askEnds=1 gcwPending=1` |
+| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, bridge 7 to 9 `detached=`, from bridge 8 `builder= builderCredits=`, from bridge 10 `scripted=refuse` (in place of `detached=`) and `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant= payout=loot:none,xp:stock handbackClean= handbackMode= askEnds=1 gcwPending=1 leaseOpens=1` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`, and from bridge 10 `seconds` and `action=close`; see below | event; the answer is a later `answer` event |
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
@@ -923,7 +923,7 @@ known". It changes nothing.
 From bridge 10 (issue #538) it ends with what the bridge needs from the game and found there:
 
 ```text
-OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1
+OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine scripted=refuse builder=0 builderCredits=0 lease=1 leaseLeft=840 interestCap=8 reserved=gm:1,support:1 chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0 askEnds=1 gcwPending=1 leaseOpens=1
 ```
 
 - `lease=<0|1> leaseLeft=<seconds>`: the service's lease on the game server that answered
@@ -948,6 +948,9 @@ OK h1 protocol=2 bridge=10 verbs=… eval=0 scene=tatooine scripted=refuse build
   ([windows and what closes them](#windows-and-what-closes-them-bridge-10)).
 - `gcwPending=1`: `gcw_status` names the points granted and not yet counted
   ([`gcw_status`](#gcw_status-who-holds-a-war-region-bridge-9-not-in-a-game-yet-issue-499)).
+- `leaseOpens=1`: `ask` and `narrate how=timer` open nothing on a game server process that holds no
+  live lease, and say so in a failed result
+  ([windows and what closes them](#windows-and-what-closes-them-bridge-10)).
 
 The service speaks only the final bridge 10: a `hello` that answers `bridge=10` without every one
 of these fields is too old, and the service says so in one sentence that names what is missing
@@ -1054,35 +1057,71 @@ game any runScript gm.gm_bridge ask id=<id>&player=<name>&ask=<question>&action=
 - **A planet change** (an authority transfer) carries the windows to the other game server process,
   whose lease has another id: its next look closes them, and a click there before it is refused.
   The game writes a `login` event at every planet change.
-- **While a handback clean of the character runs**, `ask` and `narrate how=timer` open nothing and
-  fail with `a handback clean of this character is running; no window opens until it ends`;
-  `action=close` still works. The clean closes the character's windows.
+- **The game opens no window without a live lease** (`hello` answers `leaseOpens=1`; swgsource-dsrc
+  pull request 35). The character's own game server process checks it as it handles the open: the
+  console still answers `OK <id> accepted`, and the refusal is the `result` event of the same request
+  id, `ok: false`, with the detail `ask: this game server holds no live lease; no window opens` (for
+  the bar: `narrate: this game server holds no live lease; no window opens`). A window counts as open
+  only once its result says ok.
+- **While a handback clean of the character runs** (and the lease is live), `ask` and
+  `narrate how=timer` open nothing and fail, in the same result form, with `a handback clean of this
+  character is running; no window opens until it ends`; `action=close` still works, without a lease
+  too. The clean closes the character's windows.
+- **A window whose end cannot be queued** is closed again, and `ask` fails with `the window could
+  not be given its time; closed again`.
 
 What the service does with it (issue #566):
 
 - **It opens a window only while it holds the lease on every game server.** Before `ask` and
-  `narrate how=timer` it checks that the lease of every game server process is held and has not
-  run out, renews it once if not, and otherwise refuses in one sentence: `no window
-  was opened: a window opened without the game master's lease never answers, and the lease is not
-  held on every game server now (<why>)` (`forWindows`, `drivers/swg-source/lease.ts`). The game's
-  handback refusal becomes `no window was opened: a handback clean of <Name> is running in the game,
-  and no window opens until it ends (its handback event)`.
-- **Every `ask` carries `seconds`:** what is left of the question's own time (a question of the
-  `ask` tool, a notice, a ticket's or report's question), or 3600 for a story's choice or message
-  and a reward choice, which wait for the player's next visit anyway.
-- **It stamps each window with the lease it was opened under**, as a lease token of its own
-  (`epoch`, `drivers/swg-source/lease.ts`): the service's run and a count it raises whenever a
-  game server's lease may have ended (lost, switched off, handback mode, a process gone, a renewal
-  past its end). It does not know the game's lease id. One process's lease ending ends every
-  window, the conservative reading. A window an earlier run of the service opened is taken as
-  still open until this run sees a lease end: a renewal of a live lease keeps its id, so a restart
-  of the service alone closes nothing (a lease that ran out while the service was down is then
-  known only at the window's time, a login or a clean).
-- **It records every silent end itself** (`drivers/swg-source/windows.ts`): at the window's time,
-  at its lease's end (the token moved on), at the player's `login` event (a logout or a planet
-  change closed it), and at the character's `handback` event. Each time it also sends
+  `narrate how=timer` it reads the process list again (`game enumerate`), checks that the lease of
+  every game server process is held and has not run out (a process started since the last round is
+  not leased yet), renews once if not, and otherwise refuses in one sentence: `no window was
+  opened: a window opened without the game master's lease never answers, and the lease is not held
+  on every game server now (<why>)` (`forWindows`, `drivers/swg-source/lease.ts`). The gap left
+  (a lease that ends in the game between that check and the open) is the game's: its refusal is
+  authoritative, nothing is recorded open, the lease of that process is taken again at once, and
+  the service says `no window was opened: the game server of <planet> that <Name> is on holds no
+  live lease of the game master (it may have just started, or its lease just ended), so the game
+  opens no window there; the lease is renewed within a minute, and the window opens at the next try
+  (the next login, word or restage)`. The handback refusal becomes `no window was opened: a
+  handback clean of <Name> is running in the game, and no window opens until it ends (its handback
+  event)`. No result in time: the window is closed again and counts as not opened.
+- **Every `ask` carries `seconds`**, counted from the window's absolute end right before the send
+  (after the lease's check): what is left of the question's own time (a question of the `ask` tool,
+  a notice, a ticket's or report's question), or an hour from the opening for a story's choice or
+  message and a reward choice, which wait for the player's next visit anyway. An end already past
+  sends nothing (`no window was opened: its time was over before it could be sent`).
+- **Every opening has an id of its own** (the `ask` id): a story's step and a reward choice that are
+  opened again get a new one (`qs-…-<n>`, `rc-<chronicle>-<n>`; the chronicle stays the reward's
+  payout key). An answer or a close counts only for the current opening; one of an earlier opening
+  is ignored and logged once. A story's answer counts only for the lines the player saw in that
+  window. A reward's windows are opened and closed one at a time for each character (its window
+  lock): a replacement is never sent while the close of the one before is on its way.
+- **It stamps each window with the lease it was opened under and its process**, as a lease token of
+  its own (`epoch`, `drivers/swg-source/lease.ts`): for the game server process the player is on
+  (the planet of their last `login` event), the service's run, the process and a count raised
+  whenever that process's lease may have ended; for an unknown process, the galaxy's token, which
+  moves with any process's lease end. It does not know the game's lease id. A lease end on one
+  process ends the windows opened there and leaves another process's windows open and answerable.
+  A window an earlier run of the service opened is taken as still open until this run sees a lease
+  end: a renewal of a live lease keeps its id, so a restart of the service alone closes nothing (a
+  lease that ran out while the service was down is then known only at the window's time, a login
+  or a clean). The countdown bar keeps the same mark, and is shown again once the game closed it at
+  its lease's end or at a clean.
+- **It records every silent end itself** (`drivers/swg-source/windows.ts`): at the window's time
+  (with five seconds' grace for a click in its last second), at its lease's end (the token moved
+  on), at the player's `login` event (a logout or a planet change closed it: every window of an
+  earlier **session**, so a relog within a minute ends what the logout closed, and a window opened
+  right after the login is kept), and at a handback clean of the character (the `handback` event,
+  and the `result` of an operator's clean of that one character, `handback <Name> cleaned: …`, also
+  when it is read late: only the windows opened before it end). A login is one move: the login's
+  cleanup and the story's windows first, then one reward window, once. Each time it also sends
   `ask action=close`, which is harmless when the game closed it already, and whenever it ends a
   question itself (a story abandoned or restaged, a reward choice set aside, a question run out).
+  A close is **certain** only when the game confirmed it (`closed ask=…` or `no window ask=…`) or
+  closed the window by itself; one that timed out or was refused leaves the question or the choice
+  open and **closing** (an answer still counts), and the clock sends it again. Before a question is
+  ended with no answer, an answer the game already wrote (read or still in the events file) wins.
   - A question (the `ask` tool, a notice, a ticket's or report's question) becomes `no answer`, and
     the answer says why when it was not its time: `the window ended before its time (the game
     master's lease it was opened under ended, and the game closed it)`.
@@ -1848,7 +1887,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
 | 8 | No new verb. `ask` takes `kind=ok`, a message with an OK button only (issue #313); `hello` answers `builder=` and `builderCredits=` (issue #267); a line of the game's own message window (`ChroniclesMessageBoxCompleted`) in the game server's log, channel `gm_bridge` (`BRIDGE_ANSWERS_SINCE`: `askOk`, `builder`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 26 |
 | 9 | `timer_close` (issue #396). Answers of existing verbs: `quest action=signal` and the waiting steps in `quest action=status` (issue #391); `narrate how=timer` (issue #396); `world action=gcw_status` (issue #499); `news set` takes `ttl` and `stamp`, the edition ends by itself, and `news action=get` (issues #394, #407, #395). Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 |
-| 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Then: `chronicle` takes perform relics and `gm.gm_chronicle` completes them (issue #393), `grant kind=loot` (issue #392), `world action=read` (issue #557), and `hello` answers `chroniclePerform=1 lootGrant=1`. Then (issue #566): what `spawn`, `scene`, `world kind=npc` and `lair` place gives no loot unless `loot=stock` and the game's own experience unless `xp=none`, and `loot=stock` answers what the game will give; a lair's creatures are marked as they are made by `gm.gm_lair`, the stock lair script the lair's `poi.script` names; `world kind=object` and `prop` refuse a template with scripts of its own unless `scripts=keep`, saying that its scripts ran; `handback action=clean` with a player is one job that keeps its own place, reads everything again and only then detaches the observer, and without a player turns handback mode on for the game server that received it alone, queuing its characters ten a second, its jobs stamped with the mode's id, with a `handback` event for each, and `action=resume` ends it; the observers do no work without the lease; the NewsNet call-out remembers the last eight distinct stamps; `hello` answers `scripted=refuse` in place of `detached=1`, and `payout=loot:none,xp:stock handbackClean=1 handbackMode=`. Then (issue #566): every `ask` window has a time of its own (`seconds`, 1 to 3600, default 3600) and is closed at it, at the end of the lease it was opened under and at a handback clean, and answers only before its end under its live lease; `ask action=close`; while a handback clean runs `ask` and `narrate how=timer` open nothing, and the countdown bar closes at its lease's end and at a clean; `gcw_status` names the points granted and not yet counted (` pending=`); `hello` answers `askEnds=1 gcwPending=1`. Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull requests 31, 32, 33 and 34 |
+| 10 | `lease` (issues #539, #540), `interest` (issues #556, #558), `effect` (issue #542), `handback` (issue #540). Answers of existing verbs: without the lease no player observation is written and `world place`, `lair place`, `scene`, `prop` and `spawn` refuse, and what they placed removes itself; `actor do=react` takes `only`, `then=attack` needs it, and an actor writes `held` (issue #549); the NewsNet call-out (issue #395); `hello` answers `lease= leaseLeft= interestCap= reserved=` (issue #538). The game reserves the names `gm` and `support` only. Also: the request id and the query's length are enforced, a player name with a space is refused, a player verb checks the player again as it runs, the actor takes only the fields of its action, placements refuse what the game saves and numbers that are not whole, and `handback` pages (`from=`, `more=`). Then: `chronicle` takes perform relics and `gm.gm_chronicle` completes them (issue #393), `grant kind=loot` (issue #392), `world action=read` (issue #557), and `hello` answers `chroniclePerform=1 lootGrant=1`. Then (issue #566): what `spawn`, `scene`, `world kind=npc` and `lair` place gives no loot unless `loot=stock` and the game's own experience unless `xp=none`, and `loot=stock` answers what the game will give; a lair's creatures are marked as they are made by `gm.gm_lair`, the stock lair script the lair's `poi.script` names; `world kind=object` and `prop` refuse a template with scripts of its own unless `scripts=keep`, saying that its scripts ran; `handback action=clean` with a player is one job that keeps its own place, reads everything again and only then detaches the observer, and without a player turns handback mode on for the game server that received it alone, queuing its characters ten a second, its jobs stamped with the mode's id, with a `handback` event for each, and `action=resume` ends it; the observers do no work without the lease; the NewsNet call-out remembers the last eight distinct stamps; `hello` answers `scripted=refuse` in place of `detached=1`, and `payout=loot:none,xp:stock handbackClean=1 handbackMode=`. Then (issue #566): every `ask` window has a time of its own (`seconds`, 1 to 3600, default 3600) and is closed at it, at the end of the lease it was opened under and at a handback clean, and answers only before its end under its live lease; `ask action=close`; while a handback clean runs `ask` and `narrate how=timer` open nothing, and the countdown bar closes at its lease's end and at a clean; `gcw_status` names the points granted and not yet counted (` pending=`); `hello` answers `askEnds=1 gcwPending=1`. Then: `ask` and `narrate how=timer` open nothing on a game server process that holds no live lease, and say so in a failed result (`ask: this game server holds no live lease; no window opens`, `narrate: …`); `hello` answers `leaseOpens=1`. Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull requests 31, 32, 33, 34 and 35 |
 
 **Bridge 10 needs a service that speaks it: deploy the service first.** A game running bridge 10
 beside a service that does not hold the lease writes no player observation at all (no `login`,
@@ -1867,6 +1906,14 @@ bridge 9 sends no `lease` and its attack reactions carry no `only`, which bridge
 2. **Then the game image** with bridge 10, in the same pass.
 
 Never the game image before the service.
+
+**The final marks of bridge 10 (`askEnds=1 gcwPending=1 leaseOpens=1`, issue #566): the service and the game
+image are deployed together, in one pass.** The service requires all three. While the game's bridge lacks one, it
+refuses every bridge send other than `hello`, `ping`, `whois`, status and the lease's renewal, in one sentence that
+names what is missing (`finalTenLacks`, `drivers/swg-source/hello.ts`), and its pages, `status` and
+`--bridge-check` say so. So the release of a service that needs a mark and the game image that has it go out in the
+same pass, the service first and the game image at once after it; the minutes between are the only time either runs
+beside the other.
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

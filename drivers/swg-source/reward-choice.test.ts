@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { openStore, type Store } from "../../packages/core/store.ts";
 import { CHOICE_MOVES, isPending, isSettled, nextState, type ChoiceMove, type ChoiceState } from "./reward-choice-state.ts";
-import { createRewardChoices } from "./reward-choice.ts";
+import { createRewardChoices, rewardChoiceId } from "./reward-choice.ts";
+import { Sessions } from "./windows.ts";
 
 describe("the states of a reward with a choice", () => {
   const states: Array<ChoiceState | undefined> = [undefined, "waiting", "open", "closed", "paying", "answered", "lapsed"];
@@ -39,8 +40,9 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     { label: "Three hundred credits", kind: "credits", count: 300 },
   ];
   const run = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-  const answer = (oid: string, index: number) => {
-    const raw = { ts: "2026-12-16T12:20:00Z", type: "answer", id: `rc-${oid}`, player: "Kira", answer: "choice", index };
+  /** A pick in the window of a chronicle's reward: its first opening, unless the test names another. */
+  const answer = (oid: string, index: number, n = 1) => {
+    const raw = { ts: "2026-12-16T12:20:00Z", type: "answer", id: rewardChoiceId(oid, n), player: "Kira", answer: "choice", index };
     return { ...raw, raw: JSON.stringify(raw) };
   };
 
@@ -75,14 +77,16 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     const oid = `9${run}`;
     await store.kvSet(`chronicle:${oid}`, JSON.stringify({ player: "kira", spec: { title: "The Crate", rewards: [], choose } }));
     await rc.due(oid);
-    // the login's reopen read the choice open and is about to write it open again; the pick lands before that write
+    // a login: the game closed the window, and the reopen after it is about to write a new opening open; the pick in the
+    // window that was up (written before the logout) lands before that write
     shut();
-    const reopening = rc.reopen("kira", "login");
+    const reopening = rc.loginBegin("kira").then(() => rc.loginEnd("kira"));
     await new Promise((r) => setTimeout(r, 50));
     await rc.answered(answer(oid, 1) as never);
     letGo();
     await reopening;
     await rc.answered(answer(oid, 0) as never);
+    await rc.answered(answer(oid, 0, 2) as never);
     expect(paid).toEqual(["credits 300"]);
     expect(JSON.parse((await store.kvGet(`chronicle:${oid}`)) ?? "{}").choice).toMatchObject({ state: "answered", picked: 1 });
   });
@@ -130,16 +134,21 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     await write(b);
     await rc.due(a);
     expect(await rc.due(b)).toContain("waits: another window of this server is up");
-    expect(asked).toEqual([`rc-${a}`]);
-    // logged out and in again: the game closed the window; one opens, not both
+    expect(asked).toEqual([rewardChoiceId(a, 1)]);
+    // while it is up, a login's reopen alone opens nothing over it
+    expect(await rc.reopen(player, "login")).toBe(0);
+    // logged out and in again: the game closed the window; one opens, not both, and once
     asked.length = 0;
-    expect(await rc.reopen(player, "login")).toBe(1);
+    await rc.loginBegin(player);
+    expect(await rc.reopen(player, "login")).toBe(0);
+    expect(await rc.loginEnd(player)).toBe(1);
     expect(asked).toHaveLength(1);
-    const first = (asked[0] as string).slice(3);
+    const first = asked[0] as string;
+    const oid = /^rc-(\d+)-/.exec(first)?.[1] ?? "";
     // that one answered: the other opens then
-    await rc.answered({ ...answer(first, 0), player } as never);
+    await rc.answered({ ...answer(oid, 0), id: first, player } as never);
     expect(await rc.reopen(player, "freed")).toBe(1);
-    expect(asked).toEqual([`rc-${first}`, `rc-${first === a ? b : a}`]);
+    expect(asked[1]?.startsWith(`rc-${oid === a ? b : a}-`)).toBe(true);
   });
 
   it("two quests completed at once open one window: the check and the mark are one step for each character", async () => {
@@ -165,5 +174,124 @@ describe.each(backends)("overlapping moves of a reward with a choice (%s)", (_na
     await rc.due(oid);
     await Promise.all([0, 1, 0, 1, 1].map((i) => rc.answered(answer(oid, i) as never)));
     expect(paid).toHaveLength(1);
+  });
+
+  /** Choices for a player of the test's own, a game whose close the test answers, and a lease token the test moves. */
+  async function windows(o: { sessions?: boolean } = {}) {
+    const store = await open();
+    const player = `vess${run}${++players}`;
+    const log: string[] = [];
+    let epoch = "run.0";
+    let closeSays: Array<() => Promise<{ certain: boolean }>> = [];
+    const sessions = new Sessions();
+    let now = Date.parse("2026-12-16T12:00:00.000Z");
+    const rc = createRewardChoices({
+      store: async () => store,
+      iso: () => new Date(now).toISOString(),
+      ask: async (_player, id) => (log.push(`ask ${id}`), { lease: epoch }),
+      close: async (_player, id) => {
+        log.push(`close ${id}`);
+        const said = await (closeSays.shift() ?? (async () => ({ certain: true })))();
+        log.push(`closed ${id} ${said.certain ? "certain" : "uncertain"}`);
+        return said;
+      },
+      leaseEpoch: () => epoch,
+      ...(o.sessions ? { sessions } : {}),
+      pay: async (_p, r) => (log.push(`pay ${r.kind} ${r.name ?? r.count}`), "result: 1 grant x ok done"),
+      log: async () => undefined,
+      journal: () => undefined,
+    });
+    const write = async (oid: string) => store.kvSet(`chronicle:${oid}`, JSON.stringify({ player, spec: { title: `Crate ${oid}`, rewards: [], choose } }));
+    const choice = async (oid: string) => JSON.parse((await store.kvGet(`chronicle:${oid}`)) ?? "{}").choice;
+    const pick = (oid: string, n: number, index: number | "closed") => rc.answered({ ...answer(oid, index === "closed" ? -1 : index, n), player, ...(index === "closed" ? { answer: "closed" } : {}) } as never);
+    return { store, rc, log, player, write, choice, pick, sessions, minute: () => void (now += 61_000), lease: (e: string) => (epoch = e), closeNext: (f: () => Promise<{ certain: boolean }>) => closeSays.push(f) };
+  }
+
+  it("a replacement is never sent while the close of the opening before it is on its way, and one whose close is not confirmed stays closing", async () => {
+    const { rc, log, player, write, choice, lease, closeNext, minute } = await windows();
+    const oid = `3${run}`;
+    await write(oid);
+    await rc.due(oid);
+    expect(log).toEqual([`ask ${rewardChoiceId(oid, 1)}`]);
+    // the galaxy's lease ended (its process is not known): its close is sent, and the game is slow to confirm it
+    lease("run.1");
+    let confirm: (said: { certain: boolean }) => void = () => undefined;
+    closeNext(() => new Promise((r) => (confirm = r)));
+    const sweeping = rc.sweep();
+    await new Promise((r) => setTimeout(r, 30));
+    // a word a minute later meanwhile: the reopen waits behind the close in the character's window lock
+    minute();
+    const reopening = rc.reopen(player, "spoke");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(log).toEqual([`ask ${rewardChoiceId(oid, 1)}`, `close ${rewardChoiceId(oid, 1)}`]);
+    confirm({ certain: true });
+    await sweeping;
+    expect(await reopening).toBe(1);
+    expect(log).toEqual([`ask ${rewardChoiceId(oid, 1)}`, `close ${rewardChoiceId(oid, 1)}`, `closed ${rewardChoiceId(oid, 1)} certain`, `ask ${rewardChoiceId(oid, 2)}`]);
+    expect(await choice(oid)).toMatchObject({ state: "open", opening: rewardChoiceId(oid, 2) });
+
+    // the next lease end: the game does not confirm the close (it timed out), so the window may still be up. It stays
+    // open, marked closing, and nothing opens over it; a pick in it still pays
+    lease("run.2");
+    closeNext(async () => ({ certain: false }));
+    await rc.sweep();
+    expect(await choice(oid)).toMatchObject({ state: "open", opening: rewardChoiceId(oid, 2), closing: { how: "lease" } });
+    expect(await rc.reopen(player, "spoke")).toBe(0);
+    expect(log.filter((l) => l.startsWith("ask"))).toHaveLength(2);
+    // the clock tries again, and the game confirms: it waits, and the next word opens a third opening
+    await rc.sweep();
+    expect(await choice(oid)).toMatchObject({ state: "waiting" });
+    expect((await choice(oid)).closing).toBeUndefined();
+    minute();
+    expect(await rc.reopen(player, "spoke")).toBe(1);
+    expect(log.at(-1)).toBe(`ask ${rewardChoiceId(oid, 3)}`);
+  });
+
+  it("only the current opening answers: a late close or pick of an earlier one changes nothing, and is logged once", async () => {
+    const { rc, log, player, write, choice, pick, lease, minute } = await windows();
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: unknown) => void warned.push(String(line));
+    try {
+      const oid = `2${run}`;
+      await write(oid);
+      await rc.due(oid);
+      lease("run.1");
+      await rc.sweep();
+      minute();
+      expect(await rc.reopen(player, "spoke")).toBe(1);
+      expect(await choice(oid)).toMatchObject({ state: "open", opening: rewardChoiceId(oid, 2) });
+      // the player's close of the first window, delayed: the second stays open
+      await pick(oid, 1, "closed");
+      await pick(oid, 1, "closed");
+      expect(await choice(oid)).toMatchObject({ state: "open", opening: rewardChoiceId(oid, 2) });
+      // a pick in the first window: nothing is paid
+      await pick(oid, 1, 1);
+      expect(log.filter((l) => l.startsWith("pay"))).toEqual([]);
+      expect(warned.filter((l) => l.includes(`reward window ${rewardChoiceId(oid, 1)}`))).toHaveLength(1);
+      // the current one's pick is paid
+      await pick(oid, 2, 1);
+      expect(log.filter((l) => l.startsWith("pay"))).toEqual(["pay credits 300"]);
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  it("a login retires only the openings of an earlier session: a reward offered right after the login is kept", async () => {
+    const { rc, log, player, write, choice, sessions } = await windows({ sessions: true });
+    const oid = `1${run}`;
+    await write(oid);
+    sessions.begin(player, "2026-12-16T12:00:00Z");
+    await rc.due(oid);
+    // the same session (the login that came just before the offer, handled late): nothing is closed or opened again
+    await rc.loginBegin(player);
+    await rc.loginEnd(player);
+    expect(log).toEqual([`ask ${rewardChoiceId(oid, 1)}`]);
+    // a new session (a relog, within the minute too): the game closed it; one new opening after the login
+    sessions.begin(player, "2026-12-16T12:00:30Z");
+    await rc.loginBegin(player);
+    expect(await choice(oid)).toMatchObject({ state: "waiting" });
+    expect(await rc.loginEnd(player)).toBe(1);
+    expect(log).toEqual([`ask ${rewardChoiceId(oid, 1)}`, `close ${rewardChoiceId(oid, 1)}`, `closed ${rewardChoiceId(oid, 1)} certain`, `ask ${rewardChoiceId(oid, 2)}`]);
   });
 });

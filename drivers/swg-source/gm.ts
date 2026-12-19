@@ -128,11 +128,11 @@ import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, has
 import { closeSentence, readClose, readTimer, timerSentence, type CloseAnswer, type TimerAnswer } from "./countdown.js";
 import { createPhaseBar } from "./phasebar.js";
 import { readWarScore, warScoreText } from "./warscore.js";
-import { HANDBACK_CLEANING, handbackCleaningSentence, windowGone } from "./windows.js";
+import { HANDBACK_CLEANING, saysNoLeaseWindow, Sessions, windowGone } from "./windows.js";
 import { bridgeWarReader, createWarFacts, warUntilProblems } from "./warfacts.js";
 import { createVerbs } from "./verbs.js";
 import { LEASE_LAPSED, LEASE_OFF_KEY, leaseConfirmed, leaseOffValue, leaseRefused, type GiveBack, type LeaseView, type OffReport } from "./lease.js";
-import { createBridgeTen, EFFECT_TABLE } from "./bridge10.js";
+import { createBridgeTen, EFFECT_TABLE, parseHandbackClean } from "./bridge10.js";
 import { createInterests } from "./interests.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
@@ -330,10 +330,12 @@ export interface GmDeps {
     switchOn: (signal?: AbortSignal) => Promise<string[]>;
     /** A game server process in handback mode, or no longer (#566): no renewal is sent to one that is. */
     setHandback?: (pid: string, on: boolean) => void;
-    /** The lease token windows are opened under now (lease.ts `epoch`, windows.ts). */
-    epoch?: () => string;
-    /** Before a window opens: the lease token, once every game server holds the lease (renewed first); throws one sentence otherwise (lease.ts `forWindows`). */
-    forWindows?: (signal?: AbortSignal) => Promise<string>;
+    /** The lease token windows are opened under now, of a game server process or of the galaxy (lease.ts `epoch`, windows.ts). */
+    epoch?: (pid?: string) => string;
+    /** Before a window opens: the lease token, once every game server the game lists now holds the lease (renewed first); throws one sentence otherwise (lease.ts `forWindows`). */
+    forWindows?: (signal?: AbortSignal, pid?: string) => Promise<string>;
+    /** The game server process that runs a planet, as last listed (lease.ts `processOf`). */
+    processOf?: (scene: string) => string | undefined;
   };
   /** Look the `result` event with this id up in the whole events file (late results). */
   findResult: (id: string, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
@@ -2126,7 +2128,7 @@ export function createGm(given: GmDeps) {
    * closes the open one before it opens another, and closes a bar at zero itself. Nothing is kept here: the bar is not
    * shown again after a logout, and the caller shows it again with elapsed.
    */
-  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer }): Promise<string> {
+  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer; held?: { lease: string; pid?: string } }): Promise<string> {
     if (how === "timer_close") {
       const page = p.page === undefined || p.page === null || p.page === "" ? undefined : nameArg(typeof p.page === "number" ? String(p.page) : p.page, TIMER_PAGE, "page: the page id narrate how=timer answered (a whole number), or leave it out to close whatever bar is open");
       await verbs.need("timer_close", signal);
@@ -2138,14 +2140,16 @@ export function createGm(given: GmDeps) {
     const elapsed = wholeIn(p.elapsed, "elapsed (the seconds already gone)", 0, seconds - 1, 0);
     await verbs.needAnswer("narrate how=timer", "narrateTimer", signal);
     // bridge 10: the bar closes at the end of the lease it was opened under, so it opens only while the lease is held
-    await verbs.windowLease(signal);
+    const held = await verbs.windowLease(player, signal);
+    if (out && held) out.held = { lease: held.lease, ...(held.pid !== undefined ? { pid: held.pid } : {}) };
     const detail = `countdown bar for ${player}, ${seconds} s${elapsed ? ` (${elapsed} s already gone)` : ""}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`;
     return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => {
-      if (ev.ok === false && (ev.detail ?? "").trim() === HANDBACK_CLEANING) {
-        if (out) out.timer = readTimer(false, ev.detail ?? "");
-        return handbackCleaningSentence(player);
-      }
-      return timerSentence(out ? (out.timer = readTimer(ev.ok !== false, ev.detail ?? "")) : readTimer(ev.ok !== false, ev.detail ?? ""), player);
+      const timer = readTimer(ev.ok !== false, ev.detail ?? "");
+      if (out) out.timer = timer;
+      // the game opened nothing: a handback clean runs, or the game server holds no live lease (bridge 10), said in one sentence
+      const said = (ev.detail ?? "").trim();
+      if (ev.ok === false && (said.endsWith(HANDBACK_CLEANING) || saysNoLeaseWindow(said))) return verbs.windowRefusal(player, said, held?.where);
+      return timerSentence(timer, player);
     });
   }
 
@@ -2456,8 +2460,39 @@ export function createGm(given: GmDeps) {
   }
 
   /** The verbs of bridge 1: what the bridge is, a question in a window, a waypoint, the login message, a place on the map (verbs.ts). */
-  /** The lease token windows are opened under now (lease.ts `epoch`); undefined when no lease is kept (a test's game). */
-  const leaseEpoch = (): string | undefined => d.lease?.epoch?.();
+  /** The lease token windows are opened under now, of a process or of the galaxy (lease.ts `epoch`); undefined when no lease is kept (a test's game). */
+  const leaseEpoch = (pid?: string): string | undefined => d.lease?.epoch?.(pid);
+  /** Each player's session (windows.ts): a login ends the windows of an earlier one, and none that its own handling opens. */
+  const sessions = new Sessions();
+  /** The planet each player is on, from their last login event (a planet change is one): which game server process a window of theirs opens on. */
+  const planets = new Map<string, string>();
+  async function planetOf(player: string): Promise<string | undefined> {
+    const who = player.toLowerCase();
+    const known = planets.get(who);
+    if (known) return known;
+    try {
+      // after a restart of the service: the last login the store kept
+      const last = (await (await stories()).events({ type: "login", player: who, limit: 1 }))[0];
+      const scene = last ? (JSON.parse(last.raw) as { scene?: unknown }).scene : undefined;
+      if (typeof scene === "string" && scene) {
+        planets.set(who, scene);
+        return scene;
+      }
+    } catch {
+      // not known: the galaxy's lease token is used
+    }
+    return undefined;
+  }
+  /** What a window for this player is opened under: the lease held on every game server, the token of the player's process when known. */
+  const windowLease = d.lease?.forWindows
+    ? async (player: string, signal?: AbortSignal) => {
+        const lease = d.lease as NonNullable<GmDeps["lease"]>;
+        const galaxy = await (lease.forWindows as NonNullable<typeof lease.forWindows>)(signal);
+        const where = await planetOf(player);
+        const pid = where ? lease.processOf?.(where) : undefined;
+        return { lease: pid !== undefined && lease.epoch ? lease.epoch(pid) : galaxy, ...(pid !== undefined ? { pid } : {}), ...(where ? { where } : {}) };
+      }
+    : undefined;
   const verbs = createVerbs({
     settings: s,
     iso: d.iso,
@@ -2471,7 +2506,7 @@ export function createGm(given: GmDeps) {
     store: () => stories(),
     ...(d.lease ? { leaseOff: (d.lease as NonNullable<GmDeps["lease"]>).isOff } : {}),
     // bridge 10: a window opens only while this service holds the lease, and is taken as closed once it is another (windows.ts)
-    ...(d.lease?.forWindows ? { windowLease: d.lease.forWindows } : {}),
+    ...(windowLease ? { windowLease } : {}),
     leaseEpoch,
     resultWaitMs: s.resultWaitMs,
     record,
@@ -2524,20 +2559,21 @@ export function createGm(given: GmDeps) {
   const choices = createRewardChoices({
     store: () => stories(),
     iso: d.iso,
-    ask: (player, id, title, text, list, seconds, signal) => verbs.sendAsk(player, id, "list", title, text, list, seconds, signal),
+    ask: (player, id, title, text, list, endsMs, signal) => verbs.sendAsk(player, id, "list", title, text, list, endsMs, signal),
     close: (player, id) => verbs.closeAsk(player, id),
     leaseEpoch,
-    // An agent's question still open, or a story's window up (at a login: one the runner opens again, after this): a
-    // list window opened now would cover it and lose its answer. A window the game closed by itself is not up (windows.ts).
-    busy: async (player, why) => {
+    sessions,
+    // An agent's question still open (or being closed), or a story's window up: a list window opened now would cover it
+    // and lose its answer. A window the game closed by itself is not up (windows.ts). At a login this is asked only once
+    // the login was handled (the runner restaged its windows first: gm.ts gameEvents).
+    busy: async (player) => {
       const who = player.toLowerCase();
       const now = Date.parse(d.iso());
       for (const run of await runner.runs()) {
         const ask = run.state === "running" && run.player.toLowerCase() === who ? run.staged?.ask : undefined;
-        if (ask && ((ask.state === "open" && (why === "login" || !windowGone(ask, now, leaseEpoch()))) || (why === "login" && ask.state === "closed"))) return true;
+        if (ask?.state === "open" && !windowGone(ask, now, leaseEpoch)) return true;
       }
-      // the game closes every window at a logout: at a login no question of an agent's is up
-      return why !== "login" && (await verbs.askOpenFor(player));
+      return verbs.askOpenFor(player);
     },
     // what a quest pays was held to the table and the budgets when it was written; the pick is recorded as given by grant
     pay: (player, r, from, signal) => asService(() => api.grant({ player, kind: r.kind, name: r.name, count: r.count }, signal, from)),
@@ -2821,14 +2857,15 @@ export function createGm(given: GmDeps) {
       for (const c of await store.worldChanges()) if (c.key === key) await takeOut(store, c, specOf(c), boot);
     },
     // A story's choice: a list in a window. The story was approved by a person, question and answers and all.
-    ask: (player, id, title, text, choices, seconds) => verbs.sendAsk(player, id, "list", title, text, choices, seconds),
+    ask: (player, id, title, text, choices, endsMs) => verbs.sendAsk(player, id, "list", title, text, choices, endsMs),
     // A story's plain message with an OK button only (bridge 8): false, and nothing sent, on an older bridge or a game not up.
-    okWindow: async (player, id, title, text, seconds) => {
+    okWindow: async (player, id, title, text, endsMs) => {
       if (!asksOk(await verbs.bridgeInfo().catch(() => undefined))) return false;
-      return verbs.sendAsk(player, id, "ok", title, text, undefined, seconds);
+      return verbs.sendAsk(player, id, "ok", title, text, undefined, endsMs);
     },
     askClose: (player, id) => verbs.closeAsk(player, id),
     leaseEpoch,
+    sessions,
     // a story's window that ended without an answer frees a reward's window it held back
     windowEnded: (player) => choices.reopen(player, "freed"),
     // a notice step (#556, #558): the game notices its fact and writes an interest event; set again at every login
@@ -2994,7 +3031,7 @@ export function createGm(given: GmDeps) {
     off: async (signal) => (serviceOff ? serviceOff("narrate", signal) : undefined),
     decide: async (player, args, signal) => (serviceCheck ? serviceCheck("narrate", args, player, signal) : undefined),
     show: async (player, text, seconds, elapsed, signal) => {
-      const out: { timer?: TimerAnswer } = {};
+      const out: { timer?: TimerAnswer; held?: { lease: string; pid?: string } } = {};
       let said: string;
       try {
         said = await asService(() => api.narrate({ player, how: "timer", text, seconds, elapsed }, signal, out));
@@ -3003,8 +3040,11 @@ export function createGm(given: GmDeps) {
         if (e instanceof Refusal) return { kind: "refused", text: e.message };
         throw e;
       }
-      return out.timer ?? { kind: "unknown", text: said };
+      // the lease token and the process the bar was opened under: the game closes it when that lease ends (bridge 10)
+      return { ...(out.timer ?? { kind: "unknown", text: said }), ...(out.held ? { mark: out.held } : {}) };
     },
+    // a bar opened under a lease that is not the live one any more: the game closed it (bridge 10, windows.ts)
+    gone: (mark) => windowGone(mark, Date.parse(d.iso()), leaseEpoch) === "lease",
     close: async (player, page, signal) => {
       const out: { close?: CloseAnswer } = {};
       const said = await asService(() => api.narrate({ player, how: "timer_close", page }, signal, out));
@@ -3012,6 +3052,23 @@ export function createGm(given: GmDeps) {
     },
     log: (line) => console.error(`[swg-gamemaster] countdown bar: ${line}`),
   });
+
+  /**
+   * A handback clean of this character ended (handback mode's event, or the result of an operator's clean of them): the
+   * game closed every window and the countdown bar it had open (bridge 10). Each record of them opened before it ends
+   * here too: questions, story windows, reward windows, the bar. Never throws.
+   */
+  async function cleanedWindows(player: string, ts: string): Promise<void> {
+    const who = player.toLowerCase();
+    try {
+      await verbs.windowsGone(who, ts, "clean");
+      await runner.windowsGone(who, ts, "clean");
+      await choices.windowsGone(who, ts);
+      phaseBar.cleaned(who, Number.isFinite(Date.parse(ts)) ? Date.parse(ts) : Date.parse(d.iso()));
+    } catch (e) {
+      console.error(`[swg-gamemaster] the windows a clean of ${who} closed were not recorded: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
@@ -5089,7 +5146,7 @@ export function createGm(given: GmDeps) {
     },
 
     /** narrate: free text to one player. Journalled like a tell. `out`: what the game answered the countdown bar, typed. */
-    async narrate(p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer }): Promise<string> {
+    async narrate(p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer; held?: { lease: string; pid?: string } }): Promise<string> {
       const player = playerArg(p.player);
       const how = oneOf(p.how, NARRATE_HOW, "how");
       if (how === "timer" || how === "timer_close") return countdown(player, how, p, signal, out);
@@ -5297,148 +5354,174 @@ export function createGm(given: GmDeps) {
      * quest that follows it, once. Called by the event intake; never throws.
      */
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
-      // an event's herald and every logout: presences at the events that count attendance (#325)
-      await eventsOf.seen(events);
-      // a logout drops the character's interests in the game, and an interest event is spent there: kept so here too
-      await interests.seen(events);
-      for (const ev of events) {
-        if (ev.type === "answer") {
-          // a chronicle's reward with a choice (rc-<oid>) is answered here and nowhere else
-          if (await choices.answered(ev, signal)) continue;
-          await verbs.answered(ev); // an agent's question or a ticket's; a story's choice is the runner's, below
-          continue;
+      // the answers read are known at once: an answer already read wins over a question's "no answer" (verbs.ts reconcile)
+      verbs.heard(events);
+      // A login is ONE window transition for the player (bridge 10, windows.ts): a new session; every reward opening of an
+      // earlier one retired and nothing of theirs offered (loginBegin); the questions and story windows of the earlier
+      // session ended, and the story windows restaged (runner.onEvents); then one reward offered, once (loginEnd).
+      const logins: string[] = [];
+      try {
+        for (const ev of events) {
+          if (ev.type !== "login" || !ev.player) continue;
+          const who = ev.player.toLowerCase();
+          sessions.begin(who, ev.ts);
+          // where they are now: the game server process their windows open on
+          if (ev.scene) planets.set(who, ev.scene);
+          await choices.loginBegin(who);
+          logins.push(who);
         }
-        if (ev.type === "report") {
-          await reportTaken(ev, signal);
-          continue;
-        }
-        // an actor defeated or gone: whom it was placed for goes with it (#543), so an id the game gives again is nobody's
-        if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) await forgetActors([ev.actor]);
-        // a phase's character that offers a story (#500): its word opens the offer's window, and walking away from it is kept
-        if (ev.type === "scene" && ev.kind === "left") await offers.heard(ev, signal);
-        if (ev.type === "scene" && ev.kind === "heard") {
-          const word = await offers.heard(ev, signal);
-          // not waited for: a model takes seconds, and the events behind this one are not held up by it.
-          // A placed character's is answered here, but not its offer's word (the window answers that); a story's scene is the runner's, below.
-          if (voice && !word && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
-          // a reward's window they closed is opened again when they speak near one of this server's characters
-          if (ev.who) await choices.reopen(ev.who, "spoke", signal);
-          continue;
-        }
-        if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);
-        // a clean's end in handback mode, and a login that ends what was said of a cleaned character (bridge 10, #566)
-        if (ev.type === "handback" || ev.type === "login") tens.heard(ev);
-        if (ev.type === "handback") {
-          // a handback clean closed the character's windows and countdown bar (bridge 10): what was open is ended here too
-          // (not waited for: handback mode's events come for every character of a game server at once; none of these throws)
-          const who = ev.player?.split(" ")[0];
-          if (who) void verbs.windowsGone(who, ev.ts, "clean").then(() => runner.windowsGone(who, ev.ts, "clean")).then(() => choices.windowsGone(who, ev.ts));
-          continue;
-        }
-        if (ev.type === "login" && ev.player) {
-          // the logout dropped every window, and a planet change (also a login) closes what it carried over: the
-          // questions asked before this login end with no answer (a story's are the runner's, a reward's below)
-          await verbs.windowsGone(ev.player, ev.ts, "login");
-          await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
-          await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
-          await api.wakeFor(ev.player.toLowerCase(), signal);
-          // the windows to choose a reward that the logout closed, or that were never opened
-          await choices.reopen(ev.player.toLowerCase(), "login", signal);
-          continue;
-        }
-        if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
+        // an event's herald and every logout: presences at the events that count attendance (#325)
+        await eventsOf.seen(events);
+        // a logout drops the character's interests in the game, and an interest event is spent there: kept so here too
+        await interests.seen(events);
+        for (const ev of events) {
+          if (ev.type === "answer") {
+            // a chronicle's reward with a choice (rc-<oid>) is answered here and nowhere else
+            if (await choices.answered(ev, signal)) continue;
+            await verbs.answered(ev); // an agent's question or a ticket's; a story's choice is the runner's, below
+            continue;
+          }
+          if (ev.type === "report") {
+            await reportTaken(ev, signal);
+            continue;
+          }
+          // an actor defeated or gone: whom it was placed for goes with it (#543), so an id the game gives again is nobody's
+          if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) await forgetActors([ev.actor]);
+          // a phase's character that offers a story (#500): its word opens the offer's window, and walking away from it is kept
+          if (ev.type === "scene" && ev.kind === "left") await offers.heard(ev, signal);
+          if (ev.type === "scene" && ev.kind === "heard") {
+            const word = await offers.heard(ev, signal);
+            // not waited for: a model takes seconds, and the events behind this one are not held up by it.
+            // A placed character's is answered here, but not its offer's word (the window answers that); a story's scene is the runner's, below.
+            if (voice && !word && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
+            // a reward's window they closed is opened again when they speak near one of this server's characters
+            if (ev.who) await choices.reopen(ev.who, "spoke", signal);
+            continue;
+          }
+          if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);
+          // a clean's end in handback mode, and a login that ends what was said of a cleaned character (bridge 10, #566)
+          if (ev.type === "handback" || ev.type === "login" || ev.type === "result") tens.heard(ev);
+          if (ev.type === "handback") {
+            // a handback clean closed the character's windows and countdown bar (bridge 10): what was open is ended here too
+            // (not waited for: handback mode's events come for every character of a game server at once; none of these throws)
+            const who = ev.player?.split(" ")[0];
+            if (who) void cleanedWindows(who, ev.ts);
+            continue;
+          }
+          if (ev.type === "result") {
+            // an operator's clean of ONE character ends in a result, not a handback event, at once or after the request's
+            // wait: a confirmed clean closed their windows and bar too (bridge 10)
+            const clean = parseHandbackClean(ev.detail ?? "");
+            const who = clean?.how === "cleaned" ? clean.player.split(" ")[0] : undefined;
+            if (who) void cleanedWindows(who, ev.ts);
+            continue;
+          }
+          if (ev.type === "login" && ev.player) {
+            // the logout dropped every window, and a planet change (also a login) closes what it carried over: the
+            // questions asked before this login end with no answer (a story's are the runner's, a reward's below)
+            await verbs.windowsGone(ev.player, ev.ts, "login");
+            await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
+            await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
+            await api.wakeFor(ev.player.toLowerCase(), signal);
+            // the windows to choose a reward: one is offered once the whole login is handled (choices.loginEnd)
+            continue;
+          }
+          if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
+            try {
+              const saved = await (await stories()).kvGet(`prop:${ev.oid}`);
+              const prop = saved ? (JSON.parse(saved) as { story?: string; name?: string; player?: string }) : undefined;
+              if (prop?.story) await logToStory(prop.story, "prop", ev.kind === "found" ? `${prop.player} found "${prop.name}"` : `"${prop.name}" was never found and is gone`);
+            } catch (e) {
+              console.error(`[swg-gamemaster] a prop event was not handled: ${e instanceof Error ? e.message : String(e)}`);
+            }
+            continue;
+          }
+          if (ev.type !== "chronicle" || !ev.oid || !ev.kind) continue;
           try {
-            const saved = await (await stories()).kvGet(`prop:${ev.oid}`);
-            const prop = saved ? (JSON.parse(saved) as { story?: string; name?: string; player?: string }) : undefined;
-            if (prop?.story) await logToStory(prop.story, "prop", ev.kind === "found" ? `${prop.player} found "${prop.name}"` : `"${prop.name}" was never found and is gone`);
-          } catch (e) {
-            console.error(`[swg-gamemaster] a prop event was not handled: ${e instanceof Error ? e.message : String(e)}`);
-          }
-          continue;
-        }
-        if (ev.type !== "chronicle" || !ev.oid || !ev.kind) continue;
-        try {
-          const store = await stories();
-          const key = `chronicle:${ev.oid}`;
-          const saved = await store.kvGet(key);
-          if (!saved) continue; // not one of ours, or written before this server remembered them
-          const record = JSON.parse(saved) as ChronicleRecord;
-          const title = record.spec.title;
-          if (record.ended) {
-            if (record.ended === "abandoned") {
-              if (ev.kind === "complete") {
-                for (const gift of await store.gifts({ ref: key, states: ["promised"] })) {
-                  if (gift.name === GAME_QUEST_XP) await store.settleGift(gift.n, "given", d.iso());
-                }
-              } else if (ev.kind === "abandoned" || ev.kind === "destroyed") await store.dropPromises(key, d.iso());
+            const store = await stories();
+            const key = `chronicle:${ev.oid}`;
+            const saved = await store.kvGet(key);
+            if (!saved) continue; // not one of ours, or written before this server remembered them
+            const record = JSON.parse(saved) as ChronicleRecord;
+            const title = record.spec.title;
+            if (record.ended) {
+              if (record.ended === "abandoned") {
+                if (ev.kind === "complete") {
+                  for (const gift of await store.gifts({ ref: key, states: ["promised"] })) {
+                    if (gift.name === GAME_QUEST_XP) await store.settleGift(gift.n, "given", d.iso());
+                  }
+                } else if (ev.kind === "abandoned" || ev.kind === "destroyed") await store.dropPromises(key, d.iso());
+              }
+              continue;
             }
-            continue;
-          }
-          if (ev.kind === "task") {
-            const raw = JSON.parse(ev.raw) as { task?: number; tasks?: number };
-            await logToStory(record.story, "chronicle", `"${title}": task ${raw.task ?? "?"} of ${raw.tasks ?? "?"} done`);
-            continue;
-          }
-          if (ev.kind === "abandoned" || ev.kind === "destroyed") {
-            await store.kvSet(key, JSON.stringify({ ...record, ended: "abandoned" }));
-            await store.dropPromises(key, d.iso());
-            await store.dropPromises(THEN_REF(ev.oid), d.iso());
-            await logToStory(record.story, "chronicle", `"${title}" was abandoned${record.spec.rewards.length || record.spec.then ? "; nothing was paid and the quest that would follow was not started" : ""}`);
-            continue;
-          }
-          if (ev.kind !== "complete") continue;
-          // Marked first: whatever happens next, it is never paid twice.
-          await store.kvSet(key, JSON.stringify({ ...record, ended: "complete" }));
-          // A quest written for an arc: finishing it is taking part in the phase the arc is in now.
-          let arcRunning = false;
-          if (record.arc) {
-            const run = await store.getArcRun(record.arc);
-            arcRunning = run?.state === "running";
-            if (run && arcRunning) await store.addParticipation({ ts: d.iso(), player: record.player, arc: record.arc, phase: run.phase, what: "quest", amount: 0, text: `completed "${title}"` });
-          }
-          const paid: string[] = [];
-          // Oldest first, as the rewards were written: each grant keeps its promise.
-          // The promise of a reward with a choice is kept apart: it is let go when the player picks (reward-choice.ts).
-          const promised = (await store.gifts({ ref: key, states: ["promised"], limit: 20 })).reverse().filter((g) => g.n !== record.choice?.promise);
-          for (const [i, r] of record.spec.rewards.entries()) {
-            try {
-              // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
-              const charged = record.arc ?? record.paysFor;
-              const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(charged ? { arc: charged } : {}), ref: key, text: title, ...(promised[i] ? { promise: promised[i].n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
-              const out = await asService(() => api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count }, signal, from));
-              paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
-            } catch (e) {
-              paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
+            if (ev.kind === "task") {
+              const raw = JSON.parse(ev.raw) as { task?: number; tasks?: number };
+              await logToStory(record.story, "chronicle", `"${title}": task ${raw.task ?? "?"} of ${raw.tasks ?? "?"} done`);
+              continue;
             }
-          }
-          // the game paid its own experience for it (#543): that promise is kept
-          for (const g of promised) if (g.kind === "xp" && g.name === GAME_QUEST_XP) await store.settleGift(g.n, "given", d.iso());
-          // the quest that follows is written as the service's own work, its budget held when this one was (#543): what was
-          // reserved for it is released as it records its own promises
-          // a reward with a choice: the window, once the fixed rewards are paid
-          const chose = record.spec.choose?.length ? await choices.due(ev.oid, signal) : "";
-          let next = "";
-          if (record.spec.then) {
-            try {
-              const open = record.story ? (await store.getStory(record.story))?.status === "open" : false;
-              await asService(() => api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), ...(arcRunning ? { arc: record.arc } : {}) }, signal, record.asker));
-              next = `; the next quest was started: "${record.spec.then.title}"`;
-            } catch (e) {
-              next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;
-            } finally {
+            if (ev.kind === "abandoned" || ev.kind === "destroyed") {
+              await store.kvSet(key, JSON.stringify({ ...record, ended: "abandoned" }));
+              await store.dropPromises(key, d.iso());
               await store.dropPromises(THEN_REF(ev.oid), d.iso());
+              await logToStory(record.story, "chronicle", `"${title}" was abandoned${record.spec.rewards.length || record.spec.then ? "; nothing was paid and the quest that would follow was not started" : ""}`);
+              continue;
             }
+            if (ev.kind !== "complete") continue;
+            // Marked first: whatever happens next, it is never paid twice.
+            await store.kvSet(key, JSON.stringify({ ...record, ended: "complete" }));
+            // A quest written for an arc: finishing it is taking part in the phase the arc is in now.
+            let arcRunning = false;
+            if (record.arc) {
+              const run = await store.getArcRun(record.arc);
+              arcRunning = run?.state === "running";
+              if (run && arcRunning) await store.addParticipation({ ts: d.iso(), player: record.player, arc: record.arc, phase: run.phase, what: "quest", amount: 0, text: `completed "${title}"` });
+            }
+            const paid: string[] = [];
+            // Oldest first, as the rewards were written: each grant keeps its promise.
+            // The promise of a reward with a choice is kept apart: it is let go when the player picks (reward-choice.ts).
+            const promised = (await store.gifts({ ref: key, states: ["promised"], limit: 20 })).reverse().filter((g) => g.n !== record.choice?.promise);
+            for (const [i, r] of record.spec.rewards.entries()) {
+              try {
+                // What a quest pays was decided when it was written: a reward above the table or over a budget waited for a person then.
+                const charged = record.arc ?? record.paysFor;
+                const from: GiftFrom = { source: "quest", ...(record.story ? { story: record.story } : {}), ...(charged ? { arc: charged } : {}), ref: key, text: title, ...(promised[i] ? { promise: promised[i].n } : {}), ...(record.asker ? { giver: record.asker } : {}) };
+                const out = await asService(() => api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count }, signal, from));
+                paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
+              } catch (e) {
+                paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
+              }
+            }
+            // the game paid its own experience for it (#543): that promise is kept
+            for (const g of promised) if (g.kind === "xp" && g.name === GAME_QUEST_XP) await store.settleGift(g.n, "given", d.iso());
+            // the quest that follows is written as the service's own work, its budget held when this one was (#543): what was
+            // reserved for it is released as it records its own promises
+            // a reward with a choice: the window, once the fixed rewards are paid
+            const chose = record.spec.choose?.length ? await choices.due(ev.oid, signal) : "";
+            let next = "";
+            if (record.spec.then) {
+              try {
+                const open = record.story ? (await store.getStory(record.story))?.status === "open" : false;
+                await asService(() => api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), ...(arcRunning ? { arc: record.arc } : {}) }, signal, record.asker));
+                next = `; the next quest was started: "${record.spec.then.title}"`;
+              } catch (e) {
+                next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;
+              } finally {
+                await store.dropPromises(THEN_REF(ev.oid), d.iso());
+              }
+            }
+            await logToStory(record.story, "chronicle", `"${title}" complete${paid.length ? `; rewards: ${paid.join(", ")}` : ""}${chose}${next}`);
+          } catch (e) {
+            console.error(`[swg-gamemaster] a chronicle event was not handled: ${e instanceof Error ? e.message : String(e)}`);
           }
-          await logToStory(record.story, "chronicle", `"${title}" complete${paid.length ? `; rewards: ${paid.join(", ")}` : ""}${chose}${next}`);
-        } catch (e) {
-          console.error(`[swg-gamemaster] a chronicle event was not handled: ${e instanceof Error ? e.message : String(e)}`);
         }
+        // After the rewards are paid: stories the server runs move on (the next step, the next quest, the end).
+        await runner.onEvents(events);
+        // A story's window, or a reward's, answered or closed: a reward's window it held back opens now (one of ours at a time)
+        const answeredBy = new Set(events.filter((e) => e.type === "answer" && e.player).map((e) => (e.player as string).toLowerCase()));
+        for (const player of answeredBy) await choices.reopen(player, "freed", signal);
+      } finally {
+        for (const who of logins) await choices.loginEnd(who, signal);
       }
-      // After the rewards are paid: stories the server runs move on (the next step, the next quest, the end).
-      await runner.onEvents(events);
-      // A story's window, or a reward's, answered or closed: a reward's window it held back opens now (one of ours at a time)
-      const answeredBy = new Set(events.filter((e) => e.type === "answer" && e.player).map((e) => (e.player as string).toLowerCase()));
-      for (const player of answeredBy) await choices.reopen(player, "freed", signal);
     },
 
     /** ask: a question to a player in a window, and its answer (verbs.ts). */

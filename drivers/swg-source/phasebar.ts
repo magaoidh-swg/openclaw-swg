@@ -16,6 +16,11 @@
  *                                           the rest get theirs at the next minute
  *   a login (the game's event) login()  → the bar went with the logout: shown again with the time already gone
  *   a logout                   logout() → forgotten
+ *   a handback clean           cleaned() → forgotten (the clean closed it, bridge 10)
+ *
+ * Bridge 10: the game also closes a bar at the end of the lease it was opened under (and a handback clean closes it).
+ * Each bar keeps the lease token and the process it was opened under (`mark`): one whose lease is not the live one any
+ * more is forgotten at the next minute, and shown again under the live lease while its phase is in its last hour.
  *   a graceful stop            stop()   → every bar this service opened is closed
  *
  * The bar ends by itself: the game's script closes it at zero. Who has a bar of this service (player, page, phase, end)
@@ -58,8 +63,13 @@ export interface PhaseBarDeps {
   off?: (signal?: AbortSignal) => Promise<string | undefined>;
   /** Why the service may not show this bar to this character, by the roles' per-call decision; undefined when it may. */
   decide: (player: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<string | undefined>;
-  /** narrate how=timer, as the service: what the game answered (`refused` for a refusal that will not change). Throws when it could not be sent. */
-  show: (player: string, text: string, seconds: number, elapsed: number, signal?: AbortSignal) => Promise<TimerAnswer>;
+  /**
+   * narrate how=timer, as the service: what the game answered (`refused` for a refusal that will not change), with the
+   * lease token and the process it was opened under (`mark`, bridge 10). Throws when it could not be sent.
+   */
+  show: (player: string, text: string, seconds: number, elapsed: number, signal?: AbortSignal) => Promise<TimerAnswer & { mark?: BarMark }>;
+  /** Whether the game has closed a bar opened under this lease mark (its lease is not the live one any more). Unset: never. */
+  gone?: (mark: BarMark) => boolean;
   /** narrate how=timer_close page=<page>, as the service: what the game answered. Throws when it could not be sent. */
   close: (player: string, page: string, signal?: AbortSignal) => Promise<CloseAnswer>;
   log?: (line: string) => void;
@@ -74,12 +84,20 @@ interface Window {
   prompt: string;
 }
 
-/** A bar this service opened, by player. `ends`: when the bar reaches zero (the phase's end when it was shown). */
+/** The lease token and the game server process a bar was opened under (bridge 10). */
+export interface BarMark {
+  lease: string;
+  pid?: string;
+}
+
+/** A bar this service opened, by player. `ends`: when the bar reaches zero (the phase's end when it was shown); `at`: when it was shown. */
 interface Shown {
   arc: string;
   phase: number;
   ends: number;
   page: string;
+  at?: number;
+  mark?: BarMark;
 }
 
 const key = (w: Pick<Window, "arc" | "phase" | "ends">) => `${w.arc}|${w.phase}|${w.ends}`;
@@ -108,7 +126,8 @@ function readShown(text: string | undefined): Map<string, Shown> {
     for (const row of rows) {
       if (!Array.isArray(row) || typeof row[0] !== "string") continue;
       const b = row[1] as Partial<Shown> | undefined;
-      if (b && typeof b.arc === "string" && typeof b.phase === "number" && typeof b.ends === "number" && typeof b.page === "string") out.set(row[0], { arc: b.arc, phase: b.phase, ends: b.ends, page: b.page });
+      if (b && typeof b.arc === "string" && typeof b.phase === "number" && typeof b.ends === "number" && typeof b.page === "string")
+        out.set(row[0], { arc: b.arc, phase: b.phase, ends: b.ends, page: b.page, ...(typeof b.at === "number" ? { at: b.at } : {}), ...(b.mark && typeof b.mark.lease === "string" ? { mark: { lease: b.mark.lease, ...(typeof b.mark.pid === "string" ? { pid: b.mark.pid } : {}) } } : {}) });
     }
   } catch {
     // a value this service did not write is nothing
@@ -123,6 +142,8 @@ export interface PhaseBar {
   login(player: string, signal?: AbortSignal): Promise<string[]>;
   /** A character logged out: the game took their bar. */
   logout(player: string): void;
+  /** A handback clean of the character ended (bridge 10): it closed a bar shown before `atMs`. */
+  cleaned(player: string, atMs: number): void;
   /** The graceful stop: every bar this service opened is closed, by the deadline. Never throws. */
   stop(signal?: AbortSignal, deadline?: number): Promise<string[]>;
   /** Who has a bar of this service now, and its page (for tests and the situation). */
@@ -236,7 +257,7 @@ export function createPhaseBar(d: PhaseBarDeps): PhaseBar {
       const a = await d.show(player, w.prompt, BAR_SECONDS, elapsed, signal);
       if (a.kind === "shown") {
         tries.delete(marker);
-        shown.set(player, { arc: w.arc, phase: w.phase, ends: w.ends, page: a.page });
+        shown.set(player, { arc: w.arc, phase: w.phase, ends: w.ends, page: a.page, at: d.now(), ...(a.mark ? { mark: a.mark } : {}) });
         return `${player}: the bar of ${w.arc} phase ${w.phase + 1} is up (page ${a.page}, ${a.left} s left)`;
       }
       if (a.kind === "refused") {
@@ -294,6 +315,11 @@ export function createPhaseBar(d: PhaseBarDeps): PhaseBar {
         if (now >= bar.ends) shown.delete(player);
         // not online any more: the game dropped it with the logout, whether or not the logout event came
         else if (here && !here.has(player)) shown.delete(player);
+        // the lease it was opened under ended: the game closed it (bridge 10); shown again below under the live lease
+        else if (bar.mark && d.gone?.(bar.mark)) {
+          shown.delete(player);
+          lines.push(`${player}: the bar of ${bar.arc} phase ${bar.phase + 1} was closed by the game at the end of the lease it was opened under`);
+        }
         // its phase is no longer in its last hour: closed by its page, and tried again until the game says it is not open
         else if (!live.has(key(bar))) lines.push(await closeOne(player, bar, on ? "the phase ended early" : "the setting is off", signal));
       }
@@ -353,6 +379,15 @@ export function createPhaseBar(d: PhaseBarDeps): PhaseBar {
 
     logout(name) {
       shown.delete(name.trim().toLowerCase());
+      void save();
+    },
+
+    cleaned(name, atMs) {
+      const player = name.trim().toLowerCase();
+      const bar = shown.get(player);
+      // a bar shown after the clean ended is not the one it closed
+      if (!bar || (bar.at !== undefined && bar.at >= atMs)) return;
+      shown.delete(player);
       void save();
     },
 

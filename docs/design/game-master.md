@@ -908,8 +908,8 @@ sequenceDiagram
     S->>D: mark it ended
     S->>G: grant each of its rewards
     S->>D: its row reward-choice:(quest id), then the choice waits
-    S->>G: ask kind=list, id rc-(quest id), one line for each option
-    G-->>S: answer event, rc-(quest id), the line picked, the player
+    S->>G: ask kind=list, id rc-(quest id)-(opening), one line for each option
+    G-->>S: answer event, rc-(quest id)-(opening), the line picked, the player
     S->>D: claim the pick, written only if the record is as read (one claim wins)
     S->>G: grant the option picked
     S->>D: answered, the pick recorded as given, the promise let go, its row deleted
@@ -928,7 +928,8 @@ sequenceDiagram
 | What is recorded? | The pick as a given gift (`source` quest, `ref` the quest's), journalled and undoable as any grant of its kind; the promise of the most valuable option as dropped. `history` lists a choice not made yet |
 | What survives a restart of the service? | Everything: the choice (on the record `chronicle:<id>`) and a row for each choice not settled (`reward-choice:<id>`, written and deleted on its own, so overlapping events never lose one) are in the store. An answer that arrives after the restart is paid; a window opened before it is still answered by its id |
 | What survives a restart of the game? | The window does not: it is in the game's memory only (script variables). The choice waits in the store, and the window opens again at the player's next login |
-| What if the window ends with no pick? (bridge 10) | The game closes it, saying nothing, at its time (an hour), when the game master's lease it was opened under ends, at a planet change (the game reports a login), and at a handback clean of the character. The service records each of these ends itself: the choice goes back to waiting, never stays open, the story's log says why, and `ask action=close` is sent (harmless when it is already closed). It opens again at the player's next login, when they speak near one of this server's characters, or when the window that held it back ends. A window opens only while the service holds the lease on every game server |
+| What if the window ends with no pick? (bridge 10) | The game closes it, saying nothing, at its time (an hour), when the game master's lease it was opened under ends on the player's game server process, at a planet change or a relog (the game reports a login: a new session), and at a handback clean of the character. The service records each of these ends itself: the choice goes back to waiting, never stays open, the story's log says why, and `ask action=close` is sent (harmless when it is already closed). A close the game does not confirm leaves the choice open and "closing" (a pick in it still pays) until the clock's next try. It opens again at the player's next login, when they speak near one of this server's characters, or when the window that held it back ends. A window opens only while the service holds the lease on every game server, and the game refuses one on a process without a live lease |
+| Which window counts? (bridge 10) | Each opening has an id of its own (`rc-<quest id>-<n>`, kept as the choice's `opening`); the quest's id stays the key of what is paid. Only the current opening's pick or close counts: one from an earlier window is ignored and logged once. A character's reward windows are closed and opened one at a time (a window lock), so a new opening never goes out while the close of the one before is on its way. A login is one move: its cleanup and the story's windows first, then one reward window, once |
 | The game master off? | No window opens and nothing is paid. The choice waits in the store until it is back and the player logs in, or lapses |
 | A rehearsal? | Offers no choice: its quests are written with no rewards |
 
@@ -5399,7 +5400,7 @@ stateDiagram-v2
 | Question | Answer |
 |---|---|
 | What does closing the window do? | Nothing to the quest: the message stays the open step, and the story's log and `story action=read` say that it was closed without OK. It is shown again when the player next arrives (a login, a change of planet), when they speak near one of the game master's characters (at most once a minute), and by `story action=restage`. Closing never completes it: the step exists to be read |
-| The player logs out with the window open | The game sends nothing. At their next login the message is still the open step and is shown again. A login within a minute of the window being shown (the story was started at that login) does not open a second one |
+| The player logs out with the window open | The game sends nothing. At their next login (a new session, also within the same minute) the message is still the open step and is shown again, as a new opening. A window opened in the session of that login (the story was started at it) is not shown a second time |
 | The window ends with no OK (bridge 10) | As a choice's: its time (an hour), the lease's end, a planet change or a handback clean closes it, saying nothing; the service records it as closed with the reason, and shows it again when the player next arrives or speaks, or at `restage` |
 | The game restarts while the window is open | The window is gone with the game and nothing was written. The message is still the open step: it is shown at the player's next login |
 | The service restarts while the window is open | Nothing is lost: the run says the window is open, with its id. The answer is an event in the game's file, read from where the service had reached. Every window of one step carries the same id, so OK in any of them counts, once; a second OK changes nothing |

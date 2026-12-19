@@ -72,14 +72,15 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
 };
 
 /**
- * What the final scripts of bridge 10 answer in `hello` (issue #566; swgsource-dsrc pull requests 33 and 34), and the
- * service needs: a template with scripts of its own is refused (`scripted=refuse`), what a placed creature pays
+ * What the final scripts of bridge 10 answer in `hello` (issue #566; swgsource-dsrc pull requests 33, 34 and 35), and
+ * the service needs: a template with scripts of its own is refused (`scripted=refuse`), what a placed creature pays
  * (`payout=loot:none,xp:stock`), `handback` that cleans (`handbackClean=1`), windows of `ask` that close at their time
- * and the end of their lease and take `action=close` (`askEnds=1`), and `gcw_status` that names the grants the score does
- * not show yet (`gcwPending=1`). A bridge 10 without them is from before its final scripts, and is refused as an older
- * bridge is.
+ * and the end of their lease and take `action=close` (`askEnds=1`), `gcw_status` that names the grants the score does
+ * not show yet (`gcwPending=1`), and windows that open only on a game server process holding a live lease, refused
+ * otherwise in a failed result (`leaseOpens=1`). A bridge 10 without them is from before its final scripts, and is
+ * refused as an older bridge is.
  */
-export const FINAL_TEN = { scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackClean: true, askEnds: true, gcwPending: true } as const;
+export const FINAL_TEN = { scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackClean: true, askEnds: true, gcwPending: true, leaseOpens: true } as const;
 
 /** The bridge this service needs (docs/design/gm-bridge-protocol.md, section 6): it speaks bridge 10 and no older one. */
 export const BRIDGE_REQUIRED = 10;
@@ -168,6 +169,8 @@ export interface BridgeInfo {
   askEnds?: boolean;
   /** `gcw_status` ends with ` pending=…` while a grant made on that game server is not in the score yet (`gcwPending=1`). */
   gcwPending?: boolean;
+  /** `ask` and `narrate how=timer` open nothing on a game server process that holds no live lease, and say so in a failed result (`leaseOpens=1`). */
+  leaseOpens?: boolean;
   /**
    * Whether the game was started with the character builder switched on (`[CharacterBuilder] builderEnabled`), and
    * whether it hands out credits (`creditsEnabled`): `builder=` and `builderCredits=`, bridge 8 and later. Undefined
@@ -198,7 +201,7 @@ export function bridgeZero(boot: string): BridgeInfo {
 /**
  * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine` (bridge 8 adds
  * `builder=<0|1> builderCredits=<0|1>`, bridge 10 `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant=`
- * and, in its final scripts, `scripted=refuse payout=loot:none,xp:stock handbackClean=1 handbackMode=<0|1> askEnds=1 gcwPending=1`).
+ * and, in its final scripts, `scripted=refuse payout=loot:none,xp:stock handbackClean=1 handbackMode=<0|1> askEnds=1 gcwPending=1 leaseOpens=1`).
  * Undefined when it is not one (no bridge version, or no verbs).
  */
 export function parseHello(text: string, boot: string): BridgeInfo | undefined {
@@ -224,6 +227,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const handbackMode = flag(field("handbackMode"));
   const askEnds = flag(field("askEnds"));
   const gcwPending = flag(field("gcwPending"));
+  const leaseOpens = flag(field("leaseOpens"));
   return {
     boot,
     hello: true,
@@ -238,6 +242,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     ...(handbackMode !== undefined ? { handbackMode } : {}),
     ...(askEnds !== undefined ? { askEnds } : {}),
     ...(gcwPending !== undefined ? { gcwPending } : {}),
+    ...(leaseOpens !== undefined ? { leaseOpens } : {}),
     ...(builder !== undefined ? { builder } : {}),
     ...(builderCredits !== undefined ? { builderCredits } : {}),
     ...(lease !== undefined ? { lease } : {}),
@@ -281,6 +286,7 @@ export function finalTenLacks(info: BridgeInfo): string[] {
   if (info.handbackClean !== FINAL_TEN.handbackClean) out.push("handbackClean=1");
   if (info.askEnds !== FINAL_TEN.askEnds) out.push("askEnds=1");
   if (info.gcwPending !== FINAL_TEN.gcwPending) out.push("gcwPending=1");
+  if (info.leaseOpens !== FINAL_TEN.leaseOpens) out.push("leaseOpens=1");
   return out;
 }
 

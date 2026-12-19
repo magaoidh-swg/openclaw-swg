@@ -47,7 +47,7 @@ import { STORY_START_DAYS, storyStartCutoff, type Content, type Store, type Stor
 import type { Giver } from "../../packages/core/gifts.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, playerArg, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
-import { WINDOW_END_WORDS, WINDOW_SECONDS_MAX, windowGone, type WindowEnd, type WindowMark } from "./windows.js";
+import { WINDOW_END_WORDS, WINDOW_SECONDS_MAX, windowGone, type EpochOf, type Sessions, type WindowEnd, type WindowMark } from "./windows.js";
 import { knowsOf } from "./voice.js";
 import { INTEREST_REFRESH_MS, INTEREST_TTL_S, NOTICE_RETRY_MS, noticeKey, noticeRun, noticeSaid, parseNotice, type AddOutcome, type InterestNotice, type Subject } from "./interests.js";
 import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../packages/core/zones.js";
@@ -121,6 +121,8 @@ export interface RunState {
    */
   messages?: "service";
   state: "running" | "done" | "abandoned";
+  /** How many windows its steps have opened: each opening has an id of its own (`openingId`). */
+  openings?: number;
   /**
    * The arc whose budget its quests' promises and payouts count against. This does not put the player in the arc's ledger: finishing the story does that, as for any story the phase names.
    */
@@ -149,11 +151,13 @@ export interface RunState {
     world?: string;
     prop?: string;
     /**
-     * A choice's question, or a plain message's OK window (bridge 8): its id, when its window was last opened, and how it
-     * stands; when the game closes the window and the lease token it was opened under (windows.ts), and how a window
-     * that ended without an answer ended when the player did not close it (its time, the lease, a login, a clean).
+     * A choice's question, or a plain message's OK window (bridge 8): the id of its current opening (each opening has one
+     * of its own: an answer counts only for it), when it was opened, and how it stands; the answers the player saw in it
+     * (an answer is taken for the option at its index only while that option is still the same); when the game closes
+     * the window, the lease token it was opened under, its process and the player's session (windows.ts), and how a
+     * window that ended without an answer ended when the player did not close it (its time, the lease, a login, a clean).
      */
-    ask?: { id: string; at: string; state: "open" | "closed" | "answered"; ends?: string; lease?: string; endedBy?: WindowEnd };
+    ask?: { id: string; at: string; state: "open" | "closed" | "answered"; options?: string[]; ends?: string; lease?: string; pid?: string; session?: string; endedBy?: WindowEnd };
     scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean; fallen?: string[] };
     /**
      * A notice step's interest (bridge 10): its key; the registration the game CONFIRMED (`run`, the run with its
@@ -209,15 +213,17 @@ export interface StoryRunDeps {
   worldKeep: (key: string, spec: Record<string, unknown>) => Promise<void>;
   worldDrop: (key: string) => Promise<void>;
   /**
-   * Open a window with a list of answers for a player, for `seconds` (the game closes it then). The answer comes later,
-   * as an "answer" event with this id. Answers when it closes and the lease token it was opened under. Throws when the
-   * game cannot ask.
+   * Open a window with a list of answers for a player that closes at `endsMs`. The answer comes later, as an "answer"
+   * event with this id. Answers when it closes, the lease token it was opened under and its process. Throws when the
+   * game did not open it.
    */
-  ask?: (player: string, id: string, title: string, text: string, choices: string[], seconds: number) => Promise<WindowMark>;
+  ask?: (player: string, id: string, title: string, text: string, choices: string[], endsMs: number) => Promise<WindowMark>;
   /** Close every window of a question in the game (`ask action=close`). Never throws. Unset: nothing is closed. */
   askClose?: (player: string, id: string) => Promise<unknown>;
-  /** The lease token now (lease.ts `epoch`): a window opened under another one is closed in the game. Unset: no lease is kept. */
-  leaseEpoch?: () => string | undefined;
+  /** The lease token now, of a process or of the galaxy (lease.ts `epoch`): a window opened under another one is closed in the game. Unset: no lease is kept. */
+  leaseEpoch?: EpochOf;
+  /** Each player's session (windows.ts): a login ends every window of an earlier one, and none of its own. Unset: a login ends every window. */
+  sessions?: Sessions;
   /** A window of a story ended without an answer (its time, its lease, a login, a clean): a reward's window it held back may open. */
   windowEnded?: (player: string) => Promise<unknown>;
   /**
@@ -226,7 +232,7 @@ export interface StoryRunDeps {
    * window (bridge 7 or older): the message is then shown with narrate and completed at once. Throws when the game
    * cannot show it. Unset: as on an older bridge.
    */
-  okWindow?: (player: string, id: string, title: string, text: string, seconds: number) => Promise<WindowMark | false>;
+  okWindow?: (player: string, id: string, title: string, text: string, endsMs: number) => Promise<WindowMark | false>;
   /**
    * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
    * server has no model to ask, and the in-game agent is woken to answer as before.
@@ -504,15 +510,27 @@ export function createStoryRunner(d: StoryRunDeps) {
   /** Open the window of the choice that is the open task. */
   async function askChoice(run: RunState, task: number, step: Extract<PlanStep, { kind: "choice" }>): Promise<void> {
     if (!d.ask) throw new Refusal("this server cannot ask a player a question");
-    const id = askId(run, task);
+    const id = openingId(run, task);
     const at = d.iso();
-    const mark = await d.ask(run.player, id, step.title, step.question, step.options.map((o) => o.label), STORY_WINDOW_S);
-    run.staged = { task, boot: await d.boot(), ask: { id, at, state: "open", ...markOf(mark) } };
+    const options = step.options.map((o) => o.label);
+    const session = d.sessions?.of(run.player);
+    const mark = await d.ask(run.player, id, step.title, step.question, options, Date.parse(at) + STORY_WINDOW_S * 1000);
+    run.staged = { task, boot: await d.boot(), ask: { id, at, state: "open", options, ...(session ? { session } : {}), ...markOf(mark) } };
     await save(run);
   }
 
-  /** What is kept of a window the game opened: its end and its lease token. */
-  const markOf = (mark: WindowMark | undefined): WindowMark => ({ ...(mark?.ends ? { ends: mark.ends } : {}), ...(mark?.lease ? { lease: mark.lease } : {}) });
+  /**
+   * The id of a new opening of a step's window: the step's own id and the run's count of openings, so that every opening
+   * has its own (a restage, a reopen when the player speaks): an answer or a close of an earlier opening reaches nothing.
+   */
+  function openingId(run: RunState, task: number): string {
+    run.openings = (run.openings ?? 0) + 1;
+    const tail = `-${run.openings.toString(36)}`;
+    return `${askId(run, task).slice(0, 40 - tail.length)}${tail}`;
+  }
+
+  /** What is kept of a window the game opened: its end, its lease token and its process. */
+  const markOf = (mark: WindowMark | undefined): WindowMark => ({ ...(mark?.ends ? { ends: mark.ends } : {}), ...(mark?.lease ? { lease: mark.lease } : {}), ...(mark?.pid !== undefined ? { pid: mark.pid } : {}) });
 
   /** Take out whatever the open task put into the game. `now`: a scene's characters go at once (it is being staged again). */
   async function clear(run: RunState, now = false): Promise<void> {
@@ -709,11 +727,12 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (restage) await advance(run, task);
       return;
     }
-    const id = askId(run, task);
+    const id = openingId(run, task);
     const at = d.iso();
+    const session = d.sessions?.of(run.player);
     let ok: WindowMark | false = false;
     try {
-      ok = (await d.okWindow?.(run.player, id, step.title, step.message, STORY_WINDOW_S)) ?? false;
+      ok = (await d.okWindow?.(run.player, id, step.title, step.message, Date.parse(at) + STORY_WINDOW_S * 1000)) ?? false;
       if (!ok) await d.narrate(run.player, "box", step.message, step.title);
     } catch (e) {
       await note(run.story, "run", `the message "${step.title}" could not be shown: ${says(e)}. It is shown when the player next logs in, and by story action=restage story=${run.story}.`);
@@ -721,7 +740,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
     if (ok) {
       // completed when the player presses OK
-      run.staged = { task, boot: await d.boot(), ask: { id, at, state: "open", ...markOf(ok) } };
+      run.staged = { task, boot: await d.boot(), ask: { id, at, state: "open", ...(session ? { session } : {}), ...markOf(ok) } };
       await save(run);
       return;
     }
@@ -971,8 +990,9 @@ export function createStoryRunner(d: StoryRunDeps) {
       const unasked = at.step.kind === "choice" && only.player !== undefined && (gone || !staged?.ask || staged.ask.state === "closed");
       // A plain message this server shows: still the open task, so its window was not shown (the player was away), or,
       // with an OK window, not yet answered with OK (closed, or open when they logged out: the game sends nothing then).
-      // One opened less than a minute ago is left alone: the same login can have just opened it (a story started at login).
-      const fresh = staged?.ask?.state === "open" && Date.parse(d.iso()) - Date.parse(staged.ask.at) < CHOICE_ASK_GAP_MS;
+      // One still open is of this session (the login ended every window of an earlier one first): the same login can have
+      // just opened it (a story started at login), and it is left alone.
+      const fresh = staged?.ask?.state === "open";
       const unshown = at.step.kind === "message" && !at.step.speaker && run.messages === "service" && only.player !== undefined && !fresh;
       // The game keeps an interest in memory only: dropped at logout and with a planet's restart, so it is set again at
       // every login of the player (the game reports one on every planet change too). Nothing assumes one survived.
@@ -990,17 +1010,17 @@ export function createStoryRunner(d: StoryRunDeps) {
   /**
    * The window of a run's step ended without an answer and without the player closing it (its time, the lease it was
    * opened under, a login or planet change, a handback clean): it is closed in the game too, and waits as a closed one
-   * does, opened again when the player next arrives or speaks, and by story action=restage. `before`: only a window
-   * opened before then (a login's or a clean's time). Never throws.
+   * does, opened again when the player next arrives or speaks, and by story action=restage. `opening`: the opening that
+   * was seen to end; `still`: looked at again inside the story's turn, on the run as it is then, so a restage or a reopen
+   * in between (another opening) is never closed by it. Never throws.
    */
-  async function endWindow(id: string, askId: string, how: WindowEnd, before?: number): Promise<boolean> {
+  async function endWindow(id: string, opening: string, how: WindowEnd, still: (ask: NonNullable<NonNullable<RunState["staged"]>["ask"]>, run: RunState) => boolean): Promise<boolean> {
     let player: string | undefined;
     try {
       await inTurn(id, async () => {
         const run = await load(id);
         const ask = run?.staged?.ask;
-        if (!run || run.state !== "running" || !ask || ask.id !== askId || ask.state !== "open") return;
-        if (before !== undefined && !(Date.parse(ask.at) < before)) return;
+        if (!run || run.state !== "running" || !ask || ask.id !== opening || ask.state !== "open" || !still(ask, run)) return;
         await d.askClose?.(run.player, ask.id);
         ask.state = "closed";
         ask.endedBy = how;
@@ -1017,18 +1037,19 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   /**
-   * Every open window of this player's runs opened before `at` ended (a login, a planet change, a handback clean). At a
-   * login one opened less than CHOICE_ASK_GAP_MS ago is left alone: the same login can have just opened it (a story
-   * started at it), and the game's clock and this one differ; if it is gone, its time or its lease ends it. Never throws.
+   * Every open window of this player's runs that the game closed: at a login (a planet change too), each of an earlier
+   * session than the player's now (`Sessions`: none that this login's own handling opened); at a handback clean, each
+   * opened before `at`. Never throws.
    */
   async function windowsGone(player: string, at: string, how: "login" | "clean"): Promise<number> {
     let n = 0;
     const who = player.toLowerCase();
-    const now = Date.parse(d.iso());
+    const before = Date.parse(at);
+    const gone = (ask: { at: string; session?: string }): boolean => (how === "login" ? (d.sessions ? d.sessions.earlier(who, ask.session) : true) : Date.parse(ask.at) < before);
     for (const id of await active(who).catch(() => [] as string[])) {
       const ask = (await load(id).catch(() => undefined))?.staged?.ask;
-      if (ask?.state !== "open" || (how === "login" && now - Date.parse(ask.at) < CHOICE_ASK_GAP_MS)) continue;
-      if (await endWindow(id, ask.id, how, Date.parse(at))) n += 1;
+      if (ask?.state !== "open" || !gone(ask)) continue;
+      if (await endWindow(id, ask.id, how, gone)) n += 1;
     }
     return n;
   }
@@ -1037,13 +1058,11 @@ export function createStoryRunner(d: StoryRunDeps) {
   async function windowsLook(): Promise<number> {
     let n = 0;
     try {
-      const now = Date.parse(d.iso());
-      const epoch = d.leaseEpoch?.();
       for (const id of await active()) {
         const ask = (await load(id))?.staged?.ask;
         if (ask?.state !== "open") continue;
-        const gone = windowGone(ask, now, epoch);
-        if (gone && (await endWindow(id, ask.id, gone))) n += 1;
+        const gone = windowGone(ask, Date.parse(d.iso()), d.leaseEpoch);
+        if (gone && (await endWindow(id, ask.id, gone, (now) => windowGone(now, Date.parse(d.iso()), d.leaseEpoch) === gone))) n += 1;
       }
     } catch (e) {
       console.error(`[swg-gamemaster] the windows of the stories were not looked at: ${says(e)}`);
@@ -1618,12 +1637,15 @@ export function createStoryRunner(d: StoryRunDeps) {
               break;
             }
           } else if (ev.type === "answer" && ev.id) {
-            // The window of a choice, or of a plain message (bridge 8), was answered or closed.
+            // The window of a choice, or of a plain message (bridge 8), was answered or closed: only its current opening counts.
+            let mine = false;
             for (const id of await active()) {
               await inTurn(id, async () => {
                 const run = await load(id);
                 const ask = run?.staged?.ask;
-                if (!run || run.state !== "running" || !ask || ask.id !== ev.id || ask.state === "answered") return;
+                if (!run || run.state !== "running" || !ask || ask.id !== ev.id) return;
+                mine = true;
+                if (ask.state === "answered") return;
                 // the game answers only a window still in its time and under its lease: this should not happen any more
                 if (ask.endedBy && !warnedLate.has(ask.id)) {
                   warnedLate.add(ask.id);
@@ -1646,6 +1668,14 @@ export function createStoryRunner(d: StoryRunDeps) {
                 }
                 if (at?.step.kind !== "choice") return;
                 const option = ev.answer === "choice" && ev.index !== undefined ? at.step.options[ev.index] : undefined;
+                // the option at that index is not the one the player saw in this window (a draft revised since): nothing is taken
+                if (option && ask.options && ask.options[ev.index as number] !== option.label) {
+                  if (!warnedLate.has(`${ask.id}#options`)) {
+                    warnedLate.add(`${ask.id}#options`);
+                    console.warn(`[swg-gamemaster] an answer to the window ${ask.id} of story ${run.story} picked "${ask.options[ev.index as number] ?? "?"}", which is not the step's option ${(ev.index as number) + 1} now ("${option.label}"); it was not taken`);
+                  }
+                  return;
+                }
                 if (!option) {
                   ask.state = "closed";
                   await save(run);
@@ -1658,6 +1688,12 @@ export function createStoryRunner(d: StoryRunDeps) {
                 await note(run.story, "run", `"${at.step.title}": the player chose "${option.label}"`);
                 await advance(run, run.task);
               });
+            }
+            // a story's window that is no step's current opening (replaced by a restage or a reopen, or its story moved on)
+            if (!mine && ev.id.startsWith("qs-") && !warnedLate.has(ev.id)) {
+              warnedLate.add(ev.id);
+              if (warnedLate.size > 500) warnedLate.delete(warnedLate.values().next().value as string);
+              console.warn(`[swg-gamemaster] an answer came for the story window ${ev.id}, which is not the current opening of any running story's step; it was not taken`);
             }
           } else if (ev.type === "scene" && ev.kind === "heard" && ev.who) {
             // The player spoke near one of the game master's characters: a question or a message they closed is shown again.
@@ -1782,7 +1818,7 @@ export function createStoryRunner(d: StoryRunDeps) {
                 }
               }
             });
-            // 2. stories in play: a window opened before this login is gone (the logout dropped it, a planet change closed
+            // 2. stories in play: a window of an earlier session is gone (the logout dropped it, a planet change closed
             // it), and what the open step needs may be gone (a restart, a day away), or was never placed because its zone was not up
             await windowsGone(player, ev.ts, "login");
             for (const id of await active(player)) await again(id, { player });
