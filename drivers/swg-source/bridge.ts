@@ -10,8 +10,14 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "resource", "place", "holiday", "weather", "lair", "timer_close"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "resource", "place", "holiday", "weather", "lair", "timer_close", "lease", "interest", "effect", "handback"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
+
+/**
+ * What a game server of bridge 10 answers when the service holds no lease there (the protocol's `lease`): `world place`
+ * and `lair place` in the reply, `scene`, `prop`, `spawn` and `interest add` in their failed result.
+ */
+export const NOT_LEASED = /the bridge is not leased on this game server/;
 
 /** §1: the query string is one line of at most 2000 bytes. */
 export const QUERY_MAX_BYTES = 2000;
@@ -316,7 +322,7 @@ export const TIMER_PAGE = /^[0-9]{1,10}$/;
 /** An object id as the bridge prints it. */
 export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
-export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), expired, left_scene";
+export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), held (a reaction for one character did not run: someone else brought the moment about, who can be a pet or an NPC, or the character was out of reach; or an attack held for one character stood down), expired, left_scene";
 
 export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive", "start", "restage", "rehearse", "rehearsal"] as const;
 export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
@@ -435,7 +441,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop" | "waypoint" | "ask" | "login_message" | "holiday";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop" | "waypoint" | "ask" | "login_message" | "holiday" | "effect";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

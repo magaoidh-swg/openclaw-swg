@@ -1,5 +1,5 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
-import { BUILDER_TONE, bridgeWords, builderWords } from "@/lib/login";
+import { BUILDER_TONE, bridgeWords, builderWords, LEASE_TONE, leaseWords } from "@/lib/login";
 import { builderFitsRules } from "@/lib/rules";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -163,6 +163,26 @@ function BuilderLine({ bridge }: { bridge: Overview["bridge"] }) {
   );
 }
 
+/** The bridge's lease on each game server process (#539): one line, and a line for each process under Details. */
+function LeaseLines({ lease }: { lease: Overview["lease"] }) {
+  const words = leaseWords(lease);
+  if (!words) return null;
+  return (
+    <div className={LEASE_TONE[words.level]} role={words.level === "on" ? undefined : "status"}>
+      {words.head}.{" "}
+      {words.lines.length ? (
+        <Expand summary={`Each game server (${words.lines.length})`}>
+          <ul className="list-disc pl-5 text-muted-foreground">
+            {words.lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </Expand>
+      ) : null}
+    </div>
+  );
+}
+
 export function NowPage() {
   // What this server has: a section for something it does not have is left out, and not asked for.
   const there = useHas();
@@ -215,6 +235,12 @@ export function NowPage() {
                   <div className={bridgeWords(o.bridge)?.scripts?.detached ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}>{bridgeWords(o.bridge)?.scripts?.text}.</div>
                 ) : null}
                 <BuilderLine bridge={o.bridge} />
+                {(o.bridge?.warnings ?? []).map((w) => (
+                  <div key={w} className="text-amber-600 dark:text-amber-400" role="alert">
+                    {w}
+                  </div>
+                ))}
+                <LeaseLines lease={o.lease} />
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
                 <Expand summary="Details, for whoever runs it">

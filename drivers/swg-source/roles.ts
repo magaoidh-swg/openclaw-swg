@@ -162,6 +162,8 @@ export const ROLES: readonly Role[] = [
     tools: [
       ...READS, "notes", "lore", "catalog", "find", "read", "history", "events", "journal", "inventory",
       "story", "arc", "world", "chronicle", "prop", "narrate", "ask", "player", "scene", "actor", "scene_events", "resources",
+      // one of the game's own effects at a character or a place (#542): held by who it touches, as the Rules say
+      "effect",
       // what a player asks for (#510: the Sandbox's, merged in)
       "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell",
     ],
@@ -438,6 +440,11 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   lots: (args) => (args.delta === undefined || args.delta === null ? "read" : "request"),
   // a tell reaches the character it names, who is someone else than the asker
   tell: "others",
+  // one of the game's own effects (#542): the list is read; played at a character it reaches them and those near them
+  // (`forOthers` when it names anyone but the asker), and at a place it changes the world for every player there (`forWorld`)
+  effect: (args) => (args.action === "list" || ((args.action === undefined || args.action === null || args.action === "") && (args.name === undefined || args.name === null || args.name === "")) ? "read" : typeof args.player === "string" && args.player.trim() !== "" ? "others" : "world"),
+  // what the bridge left (#540): read only
+  handback: "read",
 };
 
 /**
@@ -460,6 +467,8 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   actor: ["when", "then"],
   ask: ["kind"],
   ticket: ["closed_as", "status"],
+  // effect's class is read from action and player together (a function in CLASSES)
+  effect: ["action"],
 };
 
 /** Does a chronicle's create promise a reward, its own (fixed, or one to choose, #402) or a quest's that follows it? */
@@ -510,6 +519,7 @@ const TOOL_GROUP: Readonly<Record<string, ToolGroup>> = {
   spawn: "world",
   scene: "world",
   actor: "world",
+  effect: "world",
   // what a player plays
   story: "stories",
   arc: "stories",

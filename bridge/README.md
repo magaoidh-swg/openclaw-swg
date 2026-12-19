@@ -97,17 +97,25 @@ what is installed as it is. It changes files under `/swg-main/dsrc` only (and `/
 The game keeps some of what the bridge did, so take it out in two steps.
 
 1. **Hand back** ([the off contract](../docs/design/gm-bridge-protocol.md#the-off-contract-bridge-10)).
-   Either send `lease action=off` to every game server (each pid of `game enumerate`): at once
-   nothing is observed, and within 30 seconds nothing the bridge placed stands. Or stop the
-   service and wait out the lease it last renewed: nothing changes until that `ttl` runs out (up
-   to 15 minutes with the service's rhythm), and 30 seconds later nothing it placed stands.
-   `lease action=get` on each game server says which: `lease=0` everywhere means the lease is
-   gone. The news edition ends at its `ttl`. Clear the
-   login message the service set (`motd action=clear`) and set the weather back. `handback` on each
-   character the service touched lists what the game keeps for it: the objvar `invulnerable`, a
-   Chronicle holocron with its watcher. Take those away (`act action=vulnerable`,
-   `chronicle action=abandon`, and `waypoint action=remove` for the waypoints the service made).
-   Grants, quests and war score are the game's own and stay, as any player's would.
+   Switch the game master off in the game on its **Setup page** (the game step, "The bridge in the
+   game": switch off, with a reason), or with the `stop` tool: the service sends `lease action=off`
+   to every game server process and holds no lease after. At once nothing is observed, and within
+   30 seconds nothing the bridge placed stands. Without the service, send `lease action=off` to
+   every game server yourself (each pid of `game enumerate`), or stop the service and wait out the
+   lease it last renewed: nothing changes until that `ttl` runs out (up to 15 minutes with the
+   service's rhythm), and 30 seconds later nothing it placed stands. The Setup page shows the lease
+   of each process; `lease action=get` on each game server says the same: `lease=0` everywhere means
+   the lease is gone. The news edition ends at its `ttl`.
+
+   Then read what the game still keeps: the `handback` tool, or "What the bridge left" on the Setup
+   page. With no player it says whether the login message is set (clear it with `news
+   action=login_clear`, or `motd action=clear`); with a player, a page of that character's
+   inventory and datapad at a time (`from=` names the next page), it lists the bridge's scripts and
+   objvars on the character (the objvar `invulnerable`) and the objects that carry them (a
+   Chronicle holocron with its watcher). Take those away (`act action=vulnerable`,
+   `chronicle action=abandon`, and `waypoint action=remove` for the waypoints the service made) and
+   set the weather back. Grants, quests and war score are the game's own and stay, as any player's
+   would.
 2. **Remove the files.** Reverse the patches (`git apply -R patches/dsrc.patch` in `dsrc`, and
    `patches/src.patch` in `src` when it was applied), delete the nine scripts and `GM-BRIDGE.md`,
    compile and restart. A character that logged in while the bridge was installed keeps

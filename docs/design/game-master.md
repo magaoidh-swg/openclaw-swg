@@ -705,6 +705,8 @@ stateDiagram-v2
 | The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
 | A planet's edition on its NewsNet terminals (bridge 9) | Game memory only; not saved | **No**: the service sends it again within a minute of the zone being up | A graceful stop clears it before the process exits. A crash leaves it until its `ttl` runs out (fifteen minutes at most); the next start asks each planet what it holds and clears an edition it does not hold | Yes |
 | What the game's bridge is: its version, its verbs | The service's memory, from the game's answer to `hello` | Asked again | Asked again | Yes |
+| The lease on each game server process (bridge 10) | Game memory only, in each process | **No**: each process starts with none, and the next round (within a minute) leases it | The switch is in the store; the leases run on to their ttl and are renewed by the first round. A graceful stop gives them up first | Yes |
+| What the game watches for a story's notice step (an interest, bridge 10) | Game memory only, on the character; the service keeps which keys it set (`interests:<player>`) | **No**: set again at the player's next login | Yes | **No**: a logout drops them; set again at the login |
 | A playable story's run: the quest and task it is on, the option picked at a choice, the branch being played, whether a question is open | The store | Yes | Yes | Yes |
 | A question in a window: who was asked what, and the answer or "no answer" | The store. The window itself is game memory only | The question, yes; **the window, no**: an agent's ends as "no answer", a story's is opened again at the player's next login | Yes: the answer is read from the event file | A question ends as "no answer" after its minutes; a story's choice waits |
 | A world change's place on the planetary map | Game memory only; not saved | **No**: added again with the change, within a minute | Yes | Yes |
@@ -1751,6 +1753,72 @@ stateDiagram-v2
 | Does the game hand out what the service does not count? | From bridge 8 `hello` says whether the game was started with the character builder switched on, and whether it hands out credits. The Now page's Server card and the Settings page warn when it is on (the strongest warning when it gives credits), and say "not known" for an older bridge; `status` and `--bridge-check` say it too. It is a warning, not a lock: the setting is the game's, and only a restart changes it |
 | What survives a restart of the service? | Nothing needs to: it asks again. A restart of the game makes it ask again too |
 | What if the game is down? | Nothing is assumed. A call that needs the game says that the game is stopped |
+| Which bridge does this service speak? | Bridge 10, and only it: it holds the lease on every game server, sends `only` with every attacking reaction, and reads bridge 10's answers. A game with an older bridge is told to update (the bridge release gm-bridge-10) on the Home and Setup pages, in `status` and by `--bridge-check`; the service is not written to run half-way on it. Deploy the service first and the game image with bridge 10 in the same pass |
+| What else does bridge 10's `hello` say? | `lease=` and `leaseLeft=` (the lease of the game server that answered), `interestCap=` (the interests a character keeps, 8) and `reserved=gm:<0/1>,support:<0/1>`: whether the game refuses those names to players (issue #538). A name the game does not reserve is a warning on the Home and Setup pages with what to do: install the bridge's edit of `datatables/name/reserved.tab`, rebuild the tables, restart the game |
+
+### The lease on each game server (bridge 10)
+
+A game with bridge 10 observes players and keeps what the game master placed only while this
+service holds its **lease** there (issue #539; [the protocol's off contract](gm-bridge-protocol.md#the-off-contract-bridge-10)).
+The lease is kept in each game server **process**'s memory: `game any` reaches one of them only, so
+the service leases every process `game enumerate` lists, one call each (`game <pid> runScript
+gm.gm_bridge lease …`; `drivers/swg-source/lease.ts`).
+
+| | |
+|---|---|
+| Length | `ttl=900`: fifteen minutes, within the protocol's 60 to 3600 seconds |
+| Rhythm | The service's clock runs a round every minute. A process that is new (a planet that started since, a planet started again: a new `ospid`), was refused or did not answer is leased in that round; a leased one is renewed every five minutes, three renewals inside one ttl |
+| A verb the game refuses "not leased" | The lease is renewed at once on every process, once, and the verb sent once more (a new request id); a second refusal is reported plainly: the game master is switched off in the game, or the game refused the renewal, and nothing was placed (`LEASE_LAPSED`). This holds for a reply (`world place`, `lair place`), a result (`scene`, `prop`, `spawn`) and an interest |
+| Off | `lease action=off` to every process: when a person switches the game master off in the game on the Setup page (the setting `bridge.lease.off`, with why), when the stop switch is used (`stop`), and at a graceful stop of the service (within its one deadline, beside the news clear). While the switch is off no lease is held: a process that starts meanwhile is given none |
+| Where it is shown | Home's Server card (a line, and each process under it), the Setup page (each process, the switch), `status` |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Lapsed: a game server process starts (it holds no lease)
+    Lapsed --> Leased: lease action=renew ttl=900 (the next round, within a minute)
+    Leased --> Leased: renewed every five minutes, each for fifteen
+    Leased --> Lapsed: no renewal within the ttl (the service crashed, the console did not answer)
+    Leased --> Off: lease action=off (switched off on the Setup page, the stop switch, a graceful stop)
+    Lapsed --> Off: the switch is off, so lease action=off once
+    Off --> Leased: a person switches it on again, and the next round renews
+    Leased --> [*]: the process stops (a planet's restart starts a new one, lapsed)
+```
+
+What the game does in each:
+
+| State | The game |
+|---|---|
+| **Leased** | Writes every player observation (`login`, `logout`, `survey`, `report`, `chronicle`, `prop`, `scene`, `interest`), places what it is asked to, keeps it standing, and plays the NewsNet call-out |
+| **Lapsed** (no lease yet, or its ttl ran out) | Writes no player observation; refuses `world place`, `lair place`, `scene`, `prop`, `spawn` and `interest add` with "the bridge is not leased on this game server"; what it placed removes itself within 30 seconds of the lease ending. Reads, words to a player and gifts still work |
+| **Off** | The same as lapsed, at once and on purpose: nothing is observed, and within 30 seconds nothing the game master placed stands. The news edition ends at its ttl |
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The switch (a setting in the store). The leases themselves are the game's: they run on to their ttl, and the first round, within a minute of the start, renews them. A graceful stop gives them up first, so a restart after one starts lapsed for up to a minute |
+| What survives a restart of the game? | Nothing: each process starts with no lease, and the next round leases it. A planet started again on its own (a new `ospid`) is leased in the next round too |
+| The service crashes | Each process keeps the lease to its ttl (fifteen minutes at most), then lapses: the game stops observing and takes out what was placed |
+| An older bridge | No lease is sent: the Home and Setup pages and `--bridge-check` say the game must run bridge 10 (the bridge release gm-bridge-10). The service speaks bridge 10 only |
+
+### An effect of the game's own (bridge 10)
+
+The tool `effect` (issue #542) plays one of the game's **immediate storyteller effects** once, at a
+character (where they stand) or at a point on a planet: an explosion, an artillery strike, smoke.
+The names are the game's own: the rows of its storyteller table (`storyteller_item.tab`) of type
+`immediate_effect`, 26 in the stock game, read from the game's data as the catalog reads it and
+kept ten minutes (`drivers/swg-source/bridge10.ts`); a name not in it is refused with close ones,
+and the bridge checks it again. Nothing stays in the world. At a character it is held by who it
+touches (`forOthers`, another character than the one who asked); at a place by what changes the
+world for every player there (`forWorld`); the list is a read. It is journalled, and not undoable.
+
+### What the bridge left (bridge 10)
+
+The read tool `handback` and the Setup page's section "What the bridge left" (issue #540) ask the
+game what it keeps of the bridge, so that taking it out can be checked
+([bridge/README.md](../../bridge/README.md), "Take it out"). With no character: whether the login
+message is set (the game keeps it in its database; the bridge's `motd` and the game's own
+`/setLoginMessage` set the same). With an online character: the bridge's scripts and objvars on
+them (`invulnerable`) and on the objects of their inventory and datapad, a page at a time (`from`,
+and the answer says when there is more). It changes nothing.
 
 ### A question in a window
 
@@ -3426,6 +3494,14 @@ stateDiagram-v2
 | What is not news? | Anything players do outside an arc or a playable story: the game reports none of it to the service. A story an agent closes by hand is not news either; only one the server ran to its end |
 | Does it cost anything? | No model is asked. Describing characters instead of naming them asks the game for each one's profession, once, when the headline is written |
 
+**The NewsNet call-out (bridge 10, issue #395).** A player who walks up to a NewsNet terminal while
+their planet's edition is not over reads one line in their chat, `NewsNet: <the edition's title>`,
+once for each edition. The game plays it only while this service holds its lease there, only for an
+edition whose ttl has not run out, and only for one that carries a `stamp`: the service sends each
+edition with the id of its newest headline as its stamp, so a new headline is a new call-out and the
+same edition sent again (every five minutes, after a restart) is not. No client change: the game
+writes the line itself.
+
 **The login message.** The game shows one stored line to every player at login, in red, and with
 `/motd`. A headline reaches who reads the news; a broadcast reaches who is online when it is sent;
 this reaches everyone, whenever they next log in. The service sets and clears it with the bridge
@@ -4784,6 +4860,7 @@ one after the other; a quest is up to ten steps.
 | `find` | Something to find, with a waypoint | places the thing there | the player opens it; a longer text follows in a window |
 | `scene` | Travel there, then the scene | places the cast next to the player and plays the beats in order: lines, gestures, narration, pauses, an ambush | its fighters are all defeated, or the last line is said |
 | `choice` | One task: decide | opens a window with the question and the options | the player picks one; the service completes the task for them |
+| `notice` | One task only the service completes | asks the game to notice one fact for the player (bridge 10 `interest`, [below](#a-notice-step-what-the-game-itself-notices)): a step of one of its own quests done, a group joined, a collection slot reached. Again at every login | the game reports it (its `interest` event for this run and step), or the game's own read at the add says it holds already |
 
 **Complete is checked, not hoped for.** A save is refused, with every reason listed, when the plan
 is malformed (a coordinate off the map, a line by a character who has not entered yet) or when it
@@ -5020,10 +5097,49 @@ stateDiagram-v2
 | A run started before #304 | Its journal holds the game's own window, as before: nothing is shown by the service, and `story action=restage` completes the open message |
 
 
+#### A notice step: what the game itself notices
+
+A `notice` step (issues #556, #558) waits on something only the game knows: a step of one of the
+game's own ground quests completed (`notice=task`, `quest`, `task`), the player in a group with
+another player present (`notice=group`, `with` a named character or anyone), or a collection slot
+of theirs reaching a value (`notice=collection`, `slot`, `value`, the slot's top when left out). Its
+journal task is one only the service completes (target `gm_notice`), and it is completed only on
+the game's own word, never on a guess (`drivers/swg-source/interests.ts`).
+
+When the step opens, the service sends `interest action=add` for the player with a **key** (one
+for each run, quest, branch and journal task) and a **run** (the story's run and the step it was
+set for), `ttl` a day. The game answers with the baseline, what it reads now. The game writes one
+`interest` event when the fact happens, and forgets the interest.
+
+```mermaid
+flowchart TD
+    nOpen["the notice step's task opens"] --> nOnline{"the player online?"}
+    nOnline -->|no| nWait["nothing sent: set at their next login"]
+    nOnline -->|yes| nAdd["interest add key, run, ttl 86400, kind and subject"]
+    nAdd -->|"refused: an unknown quest, a hidden slot, eight interests kept, not leased"| nLog["the story's log says why; tried again at the next login and by story action=restage"]
+    nAdd -->|"baseline: the step or the quest already complete, the slot already there"| nDone["the step is done at once (the game's own read)"]
+    nAdd -->|added| nKept["the game watches; the story's log says what for"]
+    nKept -->|"interest event with this key and run"| nDone
+    nKept -->|"interest event for a run that ended, moved on or was set up again"| nDrop["dropped, and a line in the service's log"]
+    nKept -->|"logout, a planet's restart, a change of planet"| nGone["the game forgot it"]
+    nGone -->|"the login event"| nAdd
+    nDone --> nNext["the service completes the task: the next step opens"]
+```
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the game? | Nothing in the game: an interest is kept in the game's memory only, and a logout drops it too. The run is in the store, and every login of the player (the game reports one on every change of planet too) sets the interest of the open notice step again. Nothing assumes one survived |
+| What survives a restart of the service? | The run, and which keys it set for each character (`interests:<player>`, emptied at the character's logout). Events the game wrote meanwhile are read from where the service had reached |
+| How many? | The game keeps at most eight interests a character (`interestCap` in `hello`). A ninth is refused here with a sentence before anything is sent, and by the game if it gets one. The step waits, and is tried again at the next login |
+| A step the player had done before the story asked | The baseline says so (`task=complete`, or the quest complete; a slot already at the value), and the step is done at once. A player already in a group is not "joining" one: a group step waits for someone to join |
+| A player who stays online longer than a day | The service's clock sets the interest again an hour before its ttl runs out |
+| A plan that names a quest the game does not have | Refused at save (the game's quest tables); a game whose bridge has no `interest` is refused at save too |
+
 ## 10. How far each part has been tried
 
 | Part | Tried |
 |---|---|
+| Bridge 10: the lease on each game server, notice steps (interests), effects, what the bridge left, attacking reactions for one character, the NewsNet call-out | Automated tests against a made-up game speaking bridge 10's exact lines; not yet in a game |
 | Scenes, narration, situation report, chronicles | Played in game with a character on a live server |
 | Story store, activity log, event intake | Automated tests on SQLite and PostgreSQL; run on a live server |
 | Lore tools, content API | Automated tests; drafts written by the authoring agent on a real model |

@@ -437,6 +437,23 @@ export interface ContentHistory {
   text: string;
 }
 
+/** The GM bridge's lease, as the service holds it (drivers/swg-source/lease.ts). */
+export interface LeaseView {
+  /** Whether the game master is switched on in the game; off: no lease is held anywhere. */
+  on: boolean;
+  off?: { why: string; by: string; at: string };
+  /** Why nothing can be leased: the game is down, or its bridge is older than 10. */
+  note?: string;
+  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
+}
+
+/** What the bridge left (GET /api/handback, #540): server-wide, or one character's page. */
+export interface HandbackView {
+  text: string;
+  here?: { motd: boolean; scene: string };
+  player?: { player: string; scripts: string[]; objvars: string[]; items: Array<{ oid: string; scripts: string[]; objvars: string[] }>; from: number; looked: number; more: boolean };
+}
+
 export interface Overview {
   version?: string;
   driver?: string;
@@ -457,7 +474,19 @@ export interface Overview {
     builderCredits?: boolean;
     verbs: string[];
     lacks: Array<{ verb: string; since: number; use: string }>;
+    /** The bridge this service speaks (10), and whether the game runs it. */
+    required?: number;
+    speaks?: boolean;
+    /** bridge 10's hello: the lease of the game server that answered, the interests a character keeps, the reserved names. */
+    lease?: boolean;
+    leaseLeft?: number;
+    interestCap?: number;
+    reserved?: { gm: boolean; support: boolean };
+    /** Plain sentences of what is wrong and what to do (an older bridge, a name the game does not reserve). */
+    warnings?: string[];
   };
+  /** The bridge's lease on each game server process (bridge 10, #539). Null while there is no game; left out by a driver with no bridge. */
+  lease?: null | LeaseView;
   /** Characters that answer by themselves and reached their hourly ceiling in the last hour. */
   voiceCeilings?: Array<{ scene: string; character?: string; ts: string }>;
   error?: string;
@@ -1327,6 +1356,8 @@ export const api = {
   warRegions: () => request<{ regions: Array<{ name: string; planet?: string; region: boolean; label?: string }>; problem?: string }>("/api/war-regions"),
   /** The first-run setup finished or skipped (true), or offered again (false) (#329). */
   setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
+  /** The game master switched on or off in the game (#539): the bridge's lease given up on every game server, or taken again. */
+  setLease: (on: boolean, why?: string) => post<LeaseView | null>("/api/lease", { on, ...(why ? { why } : {}) }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
   /** access: how this web application is reached (#386): behind a password, declared private, or open. */
   me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open"; reach?: Reach }>("/api/me"),

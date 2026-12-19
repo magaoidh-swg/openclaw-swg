@@ -6,6 +6,38 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### GM bridge 10: the service speaks it, and only it (#539, #556, #558, #542, #540, #538, #395)
+
+No store migration. No backwards compatibility: the service speaks GM bridge 10 only. A game on an older bridge is
+told on the Home page, the Setup page and in `status` to install the bridge release gm-bridge-10, compile and
+restart; nothing of bridge 10 is sent to it, and no lease is held there.
+
+- **The lease (#539).** Every minute the service lists the game server processes (`game enumerate`) and leases each
+  one with `lease action=renew ttl=900`, renewed every 5 minutes: a planet started later, or a process started again,
+  is leased within a minute. A verb the game refuses for want of the lease renews it once and is sent once more; a
+  second refusal says why in plain words. A person switches the game master off in the game on the Setup page (with
+  a reason), and so does the stop switch: `lease action=off` goes to every process and no lease is held until it is
+  switched on again. A graceful stop gives the lease up on every process within its one deadline. The lease of each
+  process is on the Home page, the Setup page and in `status`.
+- **A story step that waits for what the game notices (#556, #558).** A playable story's new step kind `notice`
+  waits for a step of one of the game's own quests (`quest`, `task`), the player joining a group (with a named
+  character, or anyone: `with`), or a collection slot crossing a value (`slot`, `value`). The game is asked with
+  `interest` and writes one event when it happens; the event moves only the run and step that set it (any other is
+  dropped and logged). The game keeps interests in memory only, so they are set again at every login. At most 8 a
+  character: a ninth is refused with a sentence. A fact the game's own read says holds already finishes the step at
+  once.
+- **An effect of the game's own (#542).** A new tool `effect` plays one of the game's immediate storyteller effects
+  (the names read from its table) at a player or at a place. At another player it is held by the rule for another
+  player; at a place by the rule for everyone.
+- **What the bridge left (#540).** A new read tool `handback`, and a section on the Setup page: the login message
+  server-wide, or one character's scripts, objvars and objects that carry the bridge's, a page at a time.
+- **Attacking reactions name the one character** they may attack (`only`): the target, or the character the actor's
+  scene was placed for; an actor placed for nobody gets none, with a sentence. A scene's `held` event is read.
+- **Reserved names (#538).** A game that does not reserve `gm` or `support` is a warning on the Home page, the
+  Setup page and in `status`, with what to do.
+- **NewsNet call-out (#395).** Each planet's edition carries the newest headline's id as its stamp: a terminal calls
+  it out once to each player who passes, while the service holds the lease and the edition's time is not over.
+
 - **A character of an arc's phase offers the phase's story to whoever says its word** (#500). A phase's `npc` world
   change takes `offers: {story, word}` for a story the phase names (refused for a character placed by hand). A player
   who says the word near it is checked by the service (who the arc is for, the reward table and the budgets with the

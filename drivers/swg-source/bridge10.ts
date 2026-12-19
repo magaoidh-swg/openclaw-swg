@@ -1,0 +1,261 @@
+/**
+ * Two verbs of bridge 10 (docs/design/gm-bridge-protocol.md), as tools of the game master:
+ *
+ * - `effect` (#542): one of the game's own immediate storyteller effects (an explosion, an artillery strike, a smoke
+ *   column), played once at a place or at a player for the players near it. The names are the game's: the rows of its
+ *   storyteller table whose type is immediate_effect (`st_ie_...`), read from the game's data as the catalog reads it,
+ *   never a list written here. Nothing stays in the world: the effect plays and is gone.
+ * - `handback` (#540): what the bridge left behind, read only, so that its removal can be checked. Server-wide: whether
+ *   the login message the bridge sets is there. For one character: the bridge's scripts and objvars on them and on what
+ *   their inventory and datapad hold, a page at a time (`from`). bridge/README.md's uninstall steps point here.
+ *
+ * Everything goes through the functions it is given (the made-up game of the tests).
+ */
+import type { AgentEvent, BridgeMethod, BridgeReply, JournalEntry } from "./bridge.js";
+import { Refusal } from "./parse.js";
+
+/** The game's storyteller table, under the game's main folder: its immediate_effect rows are the effects the bridge plays. */
+export const EFFECT_TABLE = "dsrc/sku.0/sys.server/compiled/game/datatables/item/master_item/storyteller_item.tab";
+/** An effect's name, as the bridge takes it. */
+export const EFFECT_NAME = /^st_ie_[a-z0-9_]{1,60}$/;
+/** The effect files the bridge plays: a client effect or a particle appearance. */
+export const EFFECT_FILE = /^(clienteffect\/[a-z0-9_/]{1,100}\.cef|appearance\/[a-z0-9_/]{1,100}\.prt)$/;
+/** How far around the effect players see it, in metres: the bridge's default, least and most. */
+export const EFFECT_RANGE = { default: 80, min: 16, max: 165 } as const;
+/** How long the table read from the game is kept before it is read again. */
+const EFFECTS_KEPT_MS = 10 * 60_000;
+
+/** One immediate effect of the game's storyteller table. */
+export interface GameEffect {
+  name: string;
+  file: string;
+}
+
+/**
+ * The immediate effects of the game's storyteller table, from its tab-separated text: a header row of column names, a row
+ * of types, then one row an item. Only rows of type immediate_effect whose name and file the bridge takes.
+ */
+export function parseEffectTable(text: string): GameEffect[] {
+  const rows = text.split(/\r?\n/);
+  const head = (rows[0] ?? "").split("\t");
+  const nameAt = head.indexOf("name");
+  const fileAt = head.indexOf("template_name");
+  const typeAt = head.indexOf("type");
+  if (nameAt < 0 || fileAt < 0 || typeAt < 0) return [];
+  const out: GameEffect[] = [];
+  for (const row of rows.slice(2)) {
+    const cells = row.split("\t");
+    const name = (cells[nameAt] ?? "").trim();
+    const file = (cells[fileAt] ?? "").trim();
+    if ((cells[typeAt] ?? "").trim() === "immediate_effect" && EFFECT_NAME.test(name) && EFFECT_FILE.test(file)) out.push({ name, file });
+  }
+  return out;
+}
+
+/** What `effect` at a place answered: `played=<name> file=<file> scene=<planet> x=<x> z=<z> players=<n>`. */
+export function parsePlayedHere(text: string): { name: string; file: string; scene: string; x: number; z: number; players: number } | undefined {
+  const m = /^played=(\S+) file=(\S+) scene=(\S+) x=(-?\d+) z=(-?\d+) players=(\d+)$/.exec(text.trim());
+  return m ? { name: m[1] as string, file: m[2] as string, scene: m[3] as string, x: Number(m[4]), z: Number(m[5]), players: Number(m[6]) } : undefined;
+}
+
+/** What `effect` at a player said in its result: `played <name> (<file>) at <x> <z> on <planet> for <n> player(s) within <range> m`. */
+export function parsePlayedAt(detail: string): { name: string; file: string; x: number; z: number; scene: string; players: number; range: number } | undefined {
+  const m = /^played (\S+) \((\S+)\) at (-?\d+) (-?\d+) on (\S+) for (\d+) player\(s\) within (\d+) m$/.exec(detail.trim());
+  return m ? { name: m[1] as string, file: m[2] as string, x: Number(m[3]), z: Number(m[4]), scene: m[5] as string, players: Number(m[6]), range: Number(m[7]) } : undefined;
+}
+
+/** What the bridge left server-wide (`handback` with no player): whether the login message it sets is there. */
+export interface HandbackHere {
+  motd: boolean;
+  scene: string;
+}
+
+export function parseHandbackHere(text: string): HandbackHere | undefined {
+  const m = /^motd=([01]) scene=(\S*)$/.exec(text.trim());
+  return m ? { motd: m[1] === "1", scene: m[2] as string } : undefined;
+}
+
+/** One object of a character's inventory or datapad that carries the bridge's scripts or objvars. */
+export interface HandbackItem {
+  oid: string;
+  scripts: string[];
+  objvars: string[];
+}
+
+/** What the bridge left on one character (`handback` with a player): one page of their inventory and datapad. */
+export interface HandbackPlayer {
+  player: string;
+  scripts: string[];
+  objvars: string[];
+  items: HandbackItem[];
+  from: number;
+  looked: number;
+  more: boolean;
+}
+
+const list = (s: string): string[] => (s === "none" || s === "" ? [] : s.split("+"));
+
+/**
+ * `handback <Name>: scripts=<a+b|none> objvars=<invulnerable|none> items=<oid>(scripts=<…> objvars=<…>),…|none from=<n>
+ * looked=<n> more=<0|1>`. Undefined for words this service does not read.
+ */
+export function parseHandbackPlayer(detail: string): HandbackPlayer | undefined {
+  const m = /^handback (.+?): scripts=(\S+) objvars=(\S+) items=(.*) from=(\d+) looked=(\d+) more=([01])$/.exec(detail.trim());
+  if (!m) return undefined;
+  const items: HandbackItem[] = [];
+  if (m[4] !== "none") {
+    for (const part of (m[4] as string).match(/\d+\(scripts=[^ )]* objvars=[^)]*\)/g) ?? []) {
+      const one = /^(\d+)\(scripts=([^ )]*) objvars=([^)]*)\)$/.exec(part);
+      if (one) items.push({ oid: one[1] as string, scripts: list(one[2] as string), objvars: one[3] === "none" ? [] : (one[3] as string).split("+") });
+    }
+  }
+  return { player: m[1] as string, scripts: list(m[2] as string), objvars: list(m[3] as string), items, from: Number(m[5]), looked: Number(m[6]), more: m[7] === "1" };
+}
+
+/** What is left on a character, in lines a person reads, ending with what to do about it. */
+export function handbackPlayerLines(h: HandbackPlayer): string[] {
+  const out = [
+    `${h.player}: ${h.scripts.length ? `the bridge's scripts ${h.scripts.join(", ")} are attached` : "none of the bridge's scripts is attached"}; ${h.objvars.length ? `objvars ${h.objvars.join(", ")} set` : "none of the bridge's objvars is set"}`,
+  ];
+  if (h.items.length) for (const item of h.items) out.push(`  object ${item.oid}: ${item.scripts.length ? `scripts ${item.scripts.join(", ")}` : "no script of the bridge's"}; ${item.objvars.length ? `objvars ${item.objvars.join(", ")}` : "no objvar of the bridge's"}`);
+  else out.push(`  objects ${h.from + 1} to ${h.from + h.looked} of the inventory and datapad: none carries the bridge's scripts or objvars`);
+  if (h.more) out.push(`  more: the inventory and datapad hold more objects; the next page is handback player=${h.player.split(" ")[0]?.toLowerCase()} from=${h.from + h.looked}`);
+  const clean = !h.scripts.length && !h.objvars.length && !h.items.length;
+  out.push(
+    clean && !h.more
+      ? "Nothing of the bridge is left on this character."
+      : "The bridge's scripts come off when the bridge is uninstalled and the game restarted (bridge/README.md, Uninstalling); objects the bridge put into the game are taken out with the tools that placed them, or by the game when it removes what has no script.",
+  );
+  return out;
+}
+
+export function handbackHereLines(h: HandbackHere): string[] {
+  return [
+    h.motd
+      ? `The login message is set (the objvar galaxyMessage on the Tatooine planet object, read on ${h.scene}). The bridge's motd sets it, and so does the game's own /setLoginMessage: news action=login_clear takes it out.`
+      : `No login message is set (read on ${h.scene}): the bridge left nothing the game keeps for everyone.`,
+  ];
+}
+
+export interface BridgeTenDeps {
+  bridge: (method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
+  /** The same, on the game server that runs this planet; throws when none does. */
+  bridgeAt?: (scene: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
+  waitResult: (id: string, timeoutMs: number, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
+  resultWaitMs: number;
+  need: (verb: BridgeMethod, signal?: AbortSignal) => Promise<void>;
+  /** Refuses a change to a character the service keeps from every change (the owner's). */
+  guardProtected: (player: string, what: string) => void;
+  record: (e: JournalEntry) => JournalEntry;
+  iso: () => string;
+  now: () => number;
+  /** The game's table, as text; undefined when it cannot be read (the game's folder is not known, the game is down). */
+  readTable: (signal?: AbortSignal) => Promise<string | undefined>;
+  /** The planets that have a game server now. Unset: not checked here (the bridge refuses a planet it does not run). */
+  scenes?: (signal?: AbortSignal) => Promise<string[]>;
+}
+
+const text = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+
+function whole(v: unknown, what: string, min: number, max: number): number | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = typeof v === "number" ? v : Number(text(v));
+  if (!Number.isInteger(n) || n < min || n > max) throw new Refusal(`${what}: a whole number from ${min} to ${max}`);
+  return n;
+}
+
+export function createBridgeTen(d: BridgeTenDeps) {
+  let kept: { at: number; effects: GameEffect[] } | undefined;
+
+  /** The game's immediate effects, read from its table (kept ten minutes). Refuses when the table cannot be read. */
+  async function effects(signal?: AbortSignal): Promise<GameEffect[]> {
+    if (kept && d.now() - kept.at < EFFECTS_KEPT_MS) return kept.effects;
+    const raw = await d.readTable(signal).catch(() => undefined);
+    if (raw === undefined) throw new Refusal(`the game's storyteller table (${EFFECT_TABLE.split("/").slice(-1)[0]}) cannot be read now, so no effect can be named: try again when the game is up`, 5);
+    const found = parseEffectTable(raw);
+    kept = { at: d.now(), effects: found };
+    return found;
+  }
+
+  /** The effect a call names, as the game's table has it; a sentence with the close names otherwise. */
+  async function effectNamed(name: string, signal?: AbortSignal): Promise<GameEffect> {
+    if (!EFFECT_NAME.test(name)) throw new Refusal("name: one of the game's immediate effects (st_ie_...): effect action=list names them");
+    const all = await effects(signal);
+    const found = all.find((e) => e.name === name);
+    if (found) return found;
+    const word = name.replace(/^st_ie_/, "").split("_")[0] ?? "";
+    const close = all.filter((e) => word && e.name.includes(word)).map((e) => e.name).slice(0, 6);
+    throw new Refusal(`${name} is not one of the game's ${all.length} immediate effects${close.length ? ` (close: ${close.join(", ")})` : ""}: effect action=list names them`);
+  }
+
+  return {
+    effects,
+
+    /** effect action=list (the game's table) or action=play (at a player, or at a place on a planet). */
+    async effect(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const action = text(p.action) || (p.name === undefined ? "list" : "play");
+      if (action === "list") {
+        const all = await effects(signal);
+        if (!all.length) return "The game's storyteller table names no immediate effect the bridge plays.";
+        return [`The game's ${all.length} immediate effects (effect action=play name=<name>, at player=<name>, or at planet=<planet> x=<x> z=<z>):`, ...all.map((e) => `${e.name}  ${e.file}`)].join("\n");
+      }
+      if (action !== "play") throw new Refusal("action: list or play");
+      const effect = await effectNamed(text(p.name), signal);
+      const range = whole(p.range, "range (metres around it that see it)", EFFECT_RANGE.min, EFFECT_RANGE.max);
+      const player = text(p.player).toLowerCase();
+      const planet = text(p.planet).toLowerCase();
+      if (player && planet) throw new Refusal("an effect plays at a player or at a place: give player, or planet with x and z, not both");
+      if (player) {
+        d.guardProtected(player, "an effect played at");
+        await d.need("effect", signal);
+        const reply = await d.bridge("effect", { player, name: effect.name, ...(range !== undefined ? { range } : {}) }, signal);
+        if (!reply.ok) throw new Refusal(`the bridge refused effect: ${reply.text || "no reason given"}`, 4);
+        const entry = d.record({ t: d.iso(), id: reply.id, tool: "effect", player, detail: `effect ${effect.name} played at ${player}`, undoable: false });
+        const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
+        if (!ev) return `effect ${reply.id} accepted: ${effect.name} at ${player}; no result within ${Math.round(d.resultWaitMs / 1000)} s (events types=result)`;
+        entry.ok = ev.ok !== false;
+        if (ev.ok === false) throw new Refusal(`the game did not play ${effect.name}: ${ev.detail || "no reason given"}`, 4);
+        const at = parsePlayedAt(ev.detail ?? "");
+        return at ? `played ${at.name} at ${player} (${at.x} ${at.z} on ${at.scene}): ${at.players} player(s) within ${at.range} m saw it. Nothing stays in the world.` : `played ${effect.name} at ${player}: ${ev.detail ?? ""}`;
+      }
+      if (!planet) throw new Refusal("where: player=<name>, or planet=<planet> with x and z");
+      const x = whole(p.x, "x", -8000, 8000);
+      const z = whole(p.z, "z", -8000, 8000);
+      if (x === undefined || z === undefined) throw new Refusal("x and z: where on the planet's ground (whole numbers)");
+      if (!d.bridgeAt) throw new Refusal("this server cannot reach one planet's game server, so an effect cannot be played at a place");
+      const scenes = await d.scenes?.(signal).catch(() => undefined);
+      if (scenes && !scenes.includes(planet)) throw new Refusal(`${planet} has no game server running now (running: ${scenes.join(", ") || "none"}): nothing was played`);
+      await d.need("effect", signal);
+      const reply = await d.bridgeAt(planet, "effect", { scene: planet, name: effect.name, x, z, ...(range !== undefined ? { range } : {}) }, signal);
+      d.record({ t: d.iso(), id: reply.id, tool: "effect", detail: `effect ${effect.name} at ${x} ${z} on ${planet}${reply.ok ? "" : ` refused: ${reply.text}`}`, ok: reply.ok, undoable: false });
+      if (!reply.ok) throw new Refusal(`the bridge refused effect: ${reply.text || "no reason given"}`, 4);
+      const here = parsePlayedHere(reply.text);
+      return here ? `played ${here.name} at ${here.x} ${here.z} on ${here.scene}: ${here.players} player(s) within ${range ?? EFFECT_RANGE.default} m saw it. Nothing stays in the world.` : `played ${effect.name}: ${reply.text}`;
+    },
+
+    /** handback: what the bridge left server-wide, or on one character (a page of their inventory and datapad). Read only. */
+    async handback(p: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; here?: HandbackHere; player?: HandbackPlayer }> {
+      await d.need("handback", signal);
+      const player = text(p.player).toLowerCase();
+      if (!player) {
+        if (p.from !== undefined && p.from !== null && p.from !== "") throw new Refusal("from: a page of one character's inventory; give player too");
+        const reply = await d.bridge("handback", {}, signal);
+        if (!reply.ok) throw new Refusal(`the bridge refused handback: ${reply.text || "no reason given"}`, 4);
+        const here = parseHandbackHere(reply.text);
+        if (!here) throw new Refusal(`the bridge answered handback in words this service does not read: ${reply.text.slice(0, 200)}`, 5);
+        return { text: handbackHereLines(here).join("\n"), here };
+      }
+      const from = whole(p.from, "from (the first object of the page, from 0)", 0, 1_000_000);
+      const reply = await d.bridge("handback", { player, ...(from !== undefined ? { from } : {}) }, signal);
+      if (!reply.ok) throw new Refusal(`the bridge refused handback: ${reply.text || "no reason given"}`, 4);
+      const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
+      if (!ev) throw new Refusal(`the game did not answer handback for ${player} within ${Math.round(d.resultWaitMs / 1000)} s (is ${player} online?)`, 4);
+      if (ev.ok === false) throw new Refusal(`the game did not read ${player}: ${ev.detail || "no reason given"}`, 4);
+      const read = parseHandbackPlayer(ev.detail ?? "");
+      if (!read) throw new Refusal(`the game answered handback in words this service does not read: ${(ev.detail ?? "").slice(0, 200)}`, 5);
+      return { text: handbackPlayerLines(read).join("\n"), player: read };
+    },
+  };
+}
+
+export type BridgeTen = ReturnType<typeof createBridgeTen>;

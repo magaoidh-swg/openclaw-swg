@@ -1139,10 +1139,11 @@ bridge 9 sends no `lease` and its attack reactions carry no `only`, which bridge
 
 1. **The service first**, a release that renews the lease on every game server process (each pid
    of `game enumerate`, and a new one as it appears), sends `only` with every attack reaction, and
-   has the bridge 10 entries of `BRIDGE_SINCE` and `BRIDGE_ANSWERS_SINCE`. It must still work
-   against the bridge 9 game it is deployed beside: it sends `lease` only to a game whose `hello`
-   lists the verb.
-2. **Then the game image** with bridge 10.
+   has the bridge 10 entries of `BRIDGE_SINCE` and `BRIDGE_ANSWERS_SINCE`. That service speaks
+   bridge 10 only: it is not written to run on bridge 9. Beside the bridge 9 game for the minutes
+   until the game image follows, it sends no `lease` (only a game whose `hello` lists the verb is
+   leased), and its pages, `status` and `--bridge-check` say the game must run bridge 10.
+2. **Then the game image** with bridge 10, in the same pass.
 
 Never the game image before the service.
 

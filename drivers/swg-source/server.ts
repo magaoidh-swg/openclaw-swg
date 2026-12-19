@@ -35,6 +35,7 @@ import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import type { TellIntakeMode } from "../../packages/core/intake.js";
 import { createTailer } from "./tail.js";
+import { createLease, LEASE_OFF_KEY, notLeased, type Lease } from "./lease.js";
 import { HERALD_ID } from "../../packages/core/attendance.js";
 import {
   CHAT_NOISE,
@@ -215,7 +216,7 @@ const GONE_ACTORS_MAX = 500;
 const ACTOR_GONE_KINDS: readonly string[] = ["defeated", "expired", "left_scene"];
 export const SCENE_WAIT_DEFAULT_S = 20;
 export const SCENE_WAIT_MAX_S = 50;
-const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "ask", "waypoint"];
+const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "ask", "waypoint", "interest", "effect", "handback"];
 
 export interface NgeBackup extends BackupRecordBase {
   /** expdp exited 0 and reported the job successfully completed. */
@@ -262,6 +263,8 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   resources: Resources;
   /** The game's war score categories, from its own table; empty when it cannot be read. Never throws. */
   warRegions(signal?: AbortSignal): Promise<WarRegion[]>;
+  /** The service's lease on each game server process (bridge 10, lease.ts): renewed by the clock, given up at a stop. */
+  lease: Lease;
 }
 
 function clip(text: string, max = 1500): string {
@@ -494,7 +497,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
       // an event's herald (near, left, heard) and every logout: the attendance of the events that count it (#325)
       // a walk away from a phase's character that offers a story (#500): its open offer's Yes then starts nothing
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")))) || ev.type === "answer" || ev.type === "report");
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || ev.type === "logout" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard" || ((ev.kind === "near" || ev.kind === "left") && HERALD_ID.test(ev.scene ?? "")) || (ev.kind === "left" && OFFERS_ID.test(ev.scene ?? "")) || ev.kind === "held")) || ev.type === "answer" || ev.type === "report" || ev.type === "interest");
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -555,7 +558,19 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     }
   }
 
+  /**
+   * One bridge call. A reply that refuses for want of the lease (bridge 10: world place, lair place) renews the lease on
+   * every game server once and sends the call once more, with a new id; a second refusal is answered as it came.
+   */
   async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, target = "any"): Promise<BridgeReply> {
+    const reply = await bridgeOnce(method, params, signal, target);
+    if (reply.ok || method === "lease" || !notLeased(reply.text)) return reply;
+    if (!(await lease.renewNow(signal).catch(() => false))) return reply;
+    const { id: _id, ...again } = params;
+    return bridgeOnce(method, again, signal, target);
+  }
+
+  async function bridgeOnce(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, target = "any"): Promise<BridgeReply> {
     await requireRunning(signal);
     const { id: wanted, ...rest } = params;
     const id = typeof wanted === "string" && REQUEST_ID.test(wanted) ? wanted : newId();
@@ -636,6 +651,30 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     return seen.get(id);
   }
 
+  /** The lease on each game server process: what the game answered since this service started; the switch is a setting. */
+  const lease: Lease = createLease({
+    enumerate: async (signal) => {
+      await requireRunning(signal);
+      gameServers = { at: clock.now(), rows: parseEnumerate(await consoleRaw("game enumerate", signal)) };
+      return gameServers.rows;
+    },
+    send: (pid, params, signal) => bridgeOnce("lease", params, signal, pid),
+    info: (signal) => gm().bridgeInfo(signal),
+    off: async () => {
+      const kept = (await (await store()).settings())[LEASE_OFF_KEY];
+      if (!kept?.value) return undefined;
+      let why = "switched off";
+      try {
+        why = String((JSON.parse(kept.value) as { why?: unknown }).why ?? why);
+      } catch {
+        // a value that is not ours still switches it off
+      }
+      return { why, by: kept.by, at: kept.updated };
+    },
+    now: () => clock.now(),
+    log: (line) => console.error(`[swg-gamemaster] ${line}`),
+  });
+
   let gmInstance: Gm | undefined;
   const gm = () =>
     (gmInstance ??= createGm({
@@ -653,6 +692,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         }
       },
       waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
+      renewLease: (signal) => lease.renewNow(signal),
+      leaseView: () => lease.view(),
       actorGone: (oid) => goneActors.get(oid),
       findResult,
       exec: async (cmd, opts, signal) => {
@@ -743,6 +784,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         });
         // What the game's bridge said it is (the hello verb): its version, and what this service uses that it lacks.
         await part("bridge", () => gm().bridgeStatus(signal));
+        // the lease on each game server process (bridge 10): without it the game observes nobody and keeps nothing placed
+        for (const line of await lease.lines(signal).catch(() => [])) lines.push("  " + line);
         // which zones are up, in the words every tool uses for one that is not
         for (const line of await gm().zoneLines(signal).catch(() => [])) lines.push("  " + line);
         await part("online", async () => {
@@ -1005,6 +1048,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     gameBoot,
     waitForResult,
     sceneEvents,
+    lease,
 
     onEvents(listener) {
       listeners.push(listener);

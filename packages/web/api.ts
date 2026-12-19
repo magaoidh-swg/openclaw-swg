@@ -511,6 +511,15 @@ export interface WebOptions {
     set?: (text: string | undefined) => Promise<{ text: string; isError: boolean }>;
     arc?: (on: boolean) => Promise<void>;
   };
+  /**
+   * The GM bridge's lease on each game server process (bridge 10, #539), for the Setup page: `view` reads it; `set`, the
+   * operator's action (SWG_MCP_WEB_ACTIONS), switches the game master on or off in the game (off: the lease is given up
+   * on every process, and the game observes no player and removes what the bridge placed). Unset: this server has no
+   * bridge.
+   */
+  bridgeLease?: { view: () => Promise<unknown>; set?: (on: boolean, why: string | undefined) => Promise<unknown> };
+  /** What the GM bridge left in the game (#540): server-wide, or on one online character a page at a time. Read only. Unset: no bridge. */
+  handback?: (player: string | undefined, from: number | undefined) => Promise<unknown>;
   now?: () => number;
 }
 
@@ -828,6 +837,21 @@ export function createWeb(o: WebOptions): WebHandler {
       await store.setSetting(SETUP_DONE_KEY, body.done ? "done" : undefined, "operator", new Date(now()).toISOString());
       const s = await setupState();
       return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access, reach });
+    }
+
+    // The game master switched on or off in the game (#539): the bridge's lease given up on every game server, or taken again.
+    if (path === "/api/lease" && req.method === "POST") {
+      if (!o.bridgeLease) return json(res, 404, { error: "this server has no GM bridge to lease" });
+      if (!o.bridgeLease.set) return json(res, 403, { error: "this server does not let the web application change the game (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.on !== "boolean") return json(res, 400, { error: "on: false to switch the game master off in the game (the lease given up on every game server), true to switch it on again" });
+      const why = typeof body.why === "string" ? body.why.trim().slice(0, 300) : "";
+      if (!body.on && !why) return json(res, 400, { error: "why: say in a few words why the game master is switched off in the game; the Setup page shows it to whoever switches it on again" });
+      try {
+        return json(res, 200, await o.bridgeLease.set(body.on, why || undefined));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
     }
 
     // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
@@ -2069,6 +2093,24 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))), names });
     }
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
+    if (path === "/api/lease") {
+      if (!o.bridgeLease) return json(res, 404, { error: "this server has no GM bridge to lease" });
+      return json(res, 200, { lease: await o.bridgeLease.view(), actions: o.bridgeLease.set !== undefined });
+    }
+    // What the bridge left (#540), read only: server-wide, or one online character's page (from).
+    if (path === "/api/handback") {
+      if (!o.handback) return json(res, 404, { error: "this server has no GM bridge" });
+      const player = text(q, "player", /^[A-Za-z][A-Za-z'-]{1,39}$/);
+      if (q.get("player") && !player) return json(res, 400, { error: "player: a character's first name" });
+      const rawFrom = q.get("from");
+      const from = rawFrom === null || rawFrom === "" ? undefined : Number(rawFrom);
+      if (from !== undefined && (!Number.isInteger(from) || from < 0 || from > 1_000_000)) return json(res, 400, { error: "from: a whole number from 0, as the last page said" });
+      try {
+        return json(res, 200, await o.handback(player?.toLowerCase(), from));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
     if (path === "/api/setup") {
       const s = await setupState();
       return json(res, 200, { ...s, offered: setupOffered(s), open: access === "open", access, reach });

@@ -122,10 +122,13 @@ import { arcBudgetLine, arcCost, dayStart, fmt, left, mostValuable, payoutAt, re
 import type { GameEvent, Gift } from "../../packages/core/store.js";
 import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
-import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, missingAnswer, missingVerb } from "./hello.js";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, interestCap, missingAnswer, missingVerb, requiredSentence } from "./hello.js";
 import { closeSentence, readClose, readTimer, timerSentence } from "./countdown.js";
 import { readWarScore, warScoreText } from "./warscore.js";
 import { createVerbs } from "./verbs.js";
+import { LEASE_LAPSED, LEASE_OFF_KEY, leaseOffValue, notLeased, type LeaseView } from "./lease.js";
+import { createBridgeTen, EFFECT_TABLE } from "./bridge10.js";
+import { createInterests } from "./interests.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
 import { reasonQuestion, reportOf } from "../../packages/core/report.js";
@@ -296,6 +299,13 @@ export interface GmDeps {
   scriptDirs: { src: string; data: string };
   /** Wait for the `result` event with this id; undefined when none arrives in time. */
   waitResult: (id: string, timeoutMs: number, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
+  /**
+   * The lease on every game server renewed now, once (bridge 10, lease.ts): true when the game took it, so a verb it
+   * refused for want of the lease is sent once more. Unset: no lease is kept (a test's game with no bridge 10).
+   */
+  renewLease?: (signal?: AbortSignal) => Promise<boolean>;
+  /** The lease as the pages show it: the switch, and each game server process. Unset: nothing to show. */
+  leaseView?: () => Promise<LeaseView>;
   /** Look the `result` event with this id up in the whole events file (late results). */
   findResult: (id: string, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
   /** Why an actor is known to be gone (defeated, expired, left_scene); undefined when it is not known to be. */
@@ -571,6 +581,7 @@ export function createGm(d: GmDeps) {
     // (not while the ruleset's reward caps and budgets are off, #426)
     const problems: string[] = (await capsNow()) ? [...planRewardProblems(plan)] : [];
     const refs = planRefs(plan);
+    const noticed = everyQuest(plan).flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "notice" ? [step] : [])));
     // a scene that names a cast entry: the entry, its creature and its planet (#498), the same reading a world change uses
     const cast = await storyCastProblems(plan, async (id) => (await (await stories()).getContent(id)) ?? undefined);
     problems.push(...cast.problems);
@@ -587,8 +598,16 @@ export function createGm(d: GmDeps) {
         ...rewardRefs(everyQuest(plan).flatMap((quest) => [...quest.rewards, ...(quest.choose ?? [])])),
         ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
         ...refs.templates.map((name) => ({ kind: "template" as const, name })),
+        // a notice step waits on a step of one of the game's own quests (#556): the quest must be one of the game's
+        ...noticed.flatMap((step) => (step.notice === "task" ? [{ kind: "quest" as const, name: step.quest }] : [])),
       ])),
     );
+    // the game notices only on bridge 10 (interest); the step would wait for ever on an older bridge
+    // (a game that is not up is not judged: the step is refused with a sentence when it opens)
+    if (noticed.length) {
+      const info = await verbs.bridgeInfo().catch(() => undefined);
+      if (info && !hasVerb(info, "interest")) problems.push(`the plan has ${noticed.length} notice step(s), and the game's bridge cannot be asked to notice anything (interest): ${requiredSentence(info)}`);
+    }
     // A scene is played, and a thing to find is put, at the step's own point: a player must be able to stand there.
     const steps = everyQuest(plan).flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "scene" || step.kind === "find" ? [step] : [])));
     for (const planet of new Set(steps.map((step) => step.planet))) {
@@ -1413,12 +1432,28 @@ export function createGm(d: GmDeps) {
     signal?: AbortSignal,
     meaning?: (ev: AgentEvent) => string,
   ): Promise<Placed> {
-    const reply = await d.bridge(method, params, signal);
+    let reply = await d.bridge(method, params, signal);
     accepted(method, reply);
-    const e = record({ t: d.iso(), id: reply.id, ...entry });
-    const ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
+    let e = record({ t: d.iso(), id: reply.id, ...entry });
+    let ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
     applyResult(e, ev);
+    // bridge 10: a game server with no lease refuses what would be placed (scene, prop, spawn). The lease is renewed once and
+    // the call sent once more, with a new id; a second refusal is reported as it is, with the sentence that says why.
+    let lapsed = false;
+    if (ev?.ok === false && notLeased(ev.detail) && d.renewLease) {
+      lapsed = true;
+      if (await d.renewLease(signal).catch(() => false)) {
+        const { id: _id, ...again } = params;
+        reply = await d.bridge(method, again, signal);
+        accepted(method, reply);
+        e = record({ t: d.iso(), id: reply.id, ...entry });
+        ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
+        applyResult(e, ev);
+        lapsed = ev?.ok === false && notLeased(ev.detail);
+      }
+    }
     const lines = [`${method} ${reply.id} accepted: ${entry.detail}`];
+    if (lapsed) lines.push(LEASE_LAPSED);
     if (ev) lines.push(`result: ${formatEvent(ev)}`);
     if (ev && meaning) lines.push(meaning(ev));
     else if (!ev) {
@@ -1807,6 +1842,37 @@ export function createGm(d: GmDeps) {
     guardProtected,
   });
 
+  /** What the game is asked to notice for a story's notice step (bridge 10 interest; interests.ts, #556, #558). */
+  const interests = createInterests({
+    bridge: d.bridge,
+    waitResult: d.waitResult,
+    resultWaitMs: s.resultWaitMs,
+    need: verbs.need,
+    cap: async (signal) => interestCap(await verbs.bridgeInfo(signal)),
+    renewLease: d.renewLease,
+    store: () => stories(),
+    now: () => d.now?.() ?? Date.parse(d.iso()),
+  });
+
+  /** The game's immediate effects and what the bridge left (bridge 10 effect and handback; bridge10.ts, #542, #540). */
+  const tens = createBridgeTen({
+    bridge: d.bridge,
+    bridgeAt: d.bridgeAt,
+    waitResult: d.waitResult,
+    resultWaitMs: s.resultWaitMs,
+    need: verbs.need,
+    guardProtected,
+    record,
+    iso: d.iso,
+    now: () => d.now?.() ?? Date.parse(d.iso()),
+    readTable: async (signal) => {
+      if (!d.mainPath) return undefined;
+      const r = await d.exec(["cat", "--", d.mainPath(EFFECT_TABLE)], { allowFail: true }, signal);
+      return r.code === 0 ? r.stdout : undefined;
+    },
+    scenes: d.scenes,
+  });
+
   /** A chronicle's reward with a choice: its window, its answer, opened again, and its lapse (reward-choice.ts, #402). */
   const choices = createRewardChoices({
     store: () => stories(),
@@ -2100,6 +2166,9 @@ export function createGm(d: GmDeps) {
       await verbs.sendAsk(player, id, "ok", title, text, undefined);
       return true;
     },
+    // a notice step (#556, #558): the game notices its fact and writes an interest event; set again at every login
+    notice: (player, key, run, step) => interests.add(player, key, run, step),
+    unnotice: (player, key) => interests.clear(player, key),
   });
 
   /**
@@ -3385,6 +3454,11 @@ export function createGm(d: GmDeps) {
       const who = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";
       for (const r of alone) await store.setSetting(pausedKey(r.name), pauseValue(`Stop everything: ${why}`), who, now);
       if (alone.length) out.push(`paused what ${alone.map((r) => `the ${r.name} mode`).join(" and ")} may do alone: a person resumes it on the Agents page or the Now page.`);
+      // #539: the game master is switched off in the game. The lease is given up on every game server: no player is
+      // observed there, and what the bridge placed removes itself within 30 seconds. A person switches it on again.
+      await store.setSetting(LEASE_OFF_KEY, leaseOffValue(`Stop everything: ${why}`), who, now);
+      await d.renewLease?.(signal).catch(() => false);
+      out.push("switched the game master off in the game: the lease is given up on every game server, so no player is observed there and what the game master placed removes itself within 30 seconds. A person switches it on again on the Setup page.");
       // every scene that can still be alive: staged in the last three hours, and not ended since
       const ended = new Set(journal.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
       // Its own minutes are in what was journalled ("…, 30 min"); an actor the game reported gone is not counted.
@@ -3730,7 +3804,10 @@ export function createGm(d: GmDeps) {
           if (signal.aborted || newsStopping) break;
           // switched off, and still up: the terminals go back to the game's headline. Nothing is sent to a zone that is down.
           const off = !view.usable(planet);
-          const text = off ? "" : editionForGame(planet, edition(all, planet, now));
+          const heads = off ? [] : edition(all, planet, now);
+          const text = off ? "" : editionForGame(planet, heads);
+          // the newest headline's id: a NewsNet terminal calls out a stamp once to each player who passes (bridge 10, #395)
+          const stamp = heads[0]?.id;
           const last = newsSent.get(planet);
           // held by this run of the planet's own server: one that was started again alone has lost its edition
           const mark = markFor(view, boot, planet);
@@ -3761,7 +3838,7 @@ export function createGm(d: GmDeps) {
           } else if (held && held.text === text && now - held.at < NEWS_RESEND_MS) continue;
           let reply: BridgeReply;
           try {
-            reply = await d.bridgeAt(planet, "news", text ? { action: "set", scene: planet, title: editionTitle(planet), text, ttl: NEWS_TTL_S } : { action: "clear", scene: planet }, signal);
+            reply = await d.bridgeAt(planet, "news", text ? { action: "set", scene: planet, title: editionTitle(planet), text, ttl: NEWS_TTL_S, stamp } : { action: "clear", scene: planet }, signal);
           } catch (e) {
             did.push(`${planet}: the edition was not sent (${e instanceof Error ? e.message : String(e)})`);
             continue;
@@ -4148,6 +4225,16 @@ export function createGm(d: GmDeps) {
         if (p.text !== undefined && p.text !== null && p.text !== "") params.text = oneLine(p.text, "text", ACTOR_TEXT_MAX);
         if (!params.then && !params.text) throw new Refusal("react needs text (the line to say), then (the action to take), or both");
         if (params.when === "defeated" && params.then) throw new Refusal("when=defeated takes only text: a defeated actor cannot act");
+        // bridge 10 (#549): a reaction that attacks names the one character it may attack. target names them; without it,
+        // the character the actor's scene was placed for. An actor placed for nobody in particular gets no attacking reaction.
+        if (params.then === "attack") {
+          const only = target ?? (await actorPlaced(oid, signal))?.player;
+          if (!only) throw new Refusal(`then=attack needs the one character the reaction may attack, and actor ${oid} was not placed for one character by a scene of this server (a world change's character, or one placed in an earlier run of the game): give target=<that character's first name>, or start the fight with do=attack target=<the character>. Nothing was sent`);
+          guardProtected(only, `a reaction of actor ${oid} that attacks ${only}`);
+          params.only = only;
+        }
+        // the bridge takes only the fields of the action (bridge 10): a reaction has no target of its own
+        delete params.target;
       }
       return readVerb("actor", params, signal, `actor ${oid} did not answer: it no longer exists (defeated, expired or removed) or the id is not an actor's. Nothing happened.`);
     },
@@ -4352,6 +4439,8 @@ export function createGm(d: GmDeps) {
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
       // an event's herald and every logout: presences at the events that count attendance (#325)
       await eventsOf.seen(events);
+      // a logout drops the character's interests in the game, and an interest event is spent there: kept so here too
+      await interests.seen(events);
       for (const ev of events) {
         if (ev.type === "answer") {
           // a chronicle's reward with a choice (rc-<oid>) is answered here and nowhere else
@@ -4590,6 +4679,31 @@ export function createGm(d: GmDeps) {
     async placeLines(planet: string, x: number, z: number, signal?: AbortSignal): Promise<string> {
       const verdict = await api.checkPlace(planet, x, z, signal);
       return `[place] ${planet} ${verdict.x}, ${verdict.z}: ${placeSentence(verdict)}`;
+    },
+
+    /** effect (#542): one of the game's immediate storyteller effects at a player or a place, or the list of them. */
+    effect: (p: Record<string, unknown>, signal?: AbortSignal): Promise<string> => tens.effect(p, signal),
+
+    /** handback (#540): what the bridge left, server-wide or on one character. Read only. */
+    handback: async (p: Record<string, unknown>, signal?: AbortSignal): Promise<string> => (await tens.handback(p, signal)).text,
+
+    /** handback for the Setup page (#540): what was read, typed. */
+    handbackView: (p: Record<string, unknown>, signal?: AbortSignal) => tens.handback(p, signal),
+
+    /** The lease of the bridge on each game server process (#539): the Setup page and the overview. */
+    leaseView: async () => d.leaseView?.(),
+
+    /**
+     * The game master switched on or off in the game (#539), by a person on the Setup page: off gives the lease up on
+     * every game server process now (the game observes no player and removes what the bridge placed within 30 s), on
+     * takes it again. Answers the lease as it is after.
+     */
+    async setLease(on: boolean, why: string | undefined, by: string, signal?: AbortSignal): Promise<LeaseView | undefined> {
+      const store = await stories();
+      if (!on && !why?.trim()) throw new Refusal("why: say why the game master is switched off in the game");
+      await store.setSetting(LEASE_OFF_KEY, on ? undefined : leaseOffValue(why ?? ""), by, d.iso());
+      await d.renewLease?.(signal).catch(() => false);
+      return d.leaseView?.();
     },
 
     /**

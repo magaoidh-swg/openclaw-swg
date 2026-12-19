@@ -31,7 +31,11 @@ describe("what the bridge says it is", () => {
     expect(BRIDGE_ANSWERS_SINCE.gcwStatus).toBe(9);
     // an edition that ends by itself (news set ttl) and news action=get, from bridge 9 (issue #394): an answer, not a verb
     expect(BRIDGE_ANSWERS_SINCE.newsEnds).toBe(9);
-    expect(BRIDGE_NEWEST).toBe(9);
+    // bridge 10 (#539, #540, #542, #556, #558, #549, #538): the lease, interests, effects, what the bridge left; react's only and hello's lease
+    for (const verb of ["lease", "interest", "effect", "handback"] as const) expect(BRIDGE_SINCE[verb]).toBe(10);
+    expect(BRIDGE_ANSWERS_SINCE.reactOnly).toBe(10);
+    expect(BRIDGE_ANSWERS_SINCE.helloLease).toBe(10);
+    expect(BRIDGE_NEWEST).toBe(10);
   });
 
   it("reads builder= and builderCredits= from bridge 8's hello, and knows nothing of them from an older one (issue #267)", () => {
@@ -113,7 +117,7 @@ describe("what the bridge says it is", () => {
     const zero = bridgeZero(BOOT);
     expect(zero).toMatchObject({ hello: false, bridge: 0 });
     expect(zero.verbs).toEqual(BRIDGE_METHODS.filter((v) => BRIDGE_SINCE[v] === 0));
-    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday", "weather", "lair", "timer_close"]);
+    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday", "weather", "lair", "timer_close", "lease", "interest", "effect", "handback"]);
   });
 
   it("a missing verb is one sentence that names both versions", () => {
@@ -126,7 +130,7 @@ describe("what the bridge says it is", () => {
   it("status gets one line: the bridge, and what this service uses that the game lacks", () => {
     const full = parseHello(`protocol=2 bridge=1 verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine`, BOOT);
     expect(full && bridgeSummary(full)).toBe(`bridge 1, protocol 2, ${BRIDGE_METHODS.length} verbs, eval on`);
-    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change; the countdown bar \(narrate how=timer and how=timer_close\) \(bridge 9 has them: update the game's scripts\)$/);
+    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change; the countdown bar \(narrate how=timer and how=timer_close\); the lease .*; the list of what the bridge left that the game keeps \(handback\) \(bridge 10 has them: update the game's scripts\)$/);
   });
 
   it("a later answer of a verb is refused on an older bridge in one sentence that names both versions (issues #396, #499)", () => {

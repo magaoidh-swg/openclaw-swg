@@ -39,7 +39,7 @@ import {
   type JournalEntry,
   forGameChat,
 } from "./bridge.js";
-import { answers, asksOk, BRIDGE_ANSWERS_SINCE, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingAnswer, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_REQUIRED, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, interestCap, lacking, missingAnswer, missingVerb, parseHello, requiredSentence, reservedWarnings, speaksRequired, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
@@ -813,15 +813,39 @@ export function createVerbs(d: VerbDeps) {
 
   return {
     bridgeInfo,
-    /** One line about the bridge for `status`. */
+    /** One line about the bridge for `status`, and a warning line for each name the game does not reserve (#538). */
     async bridgeStatus(signal?: AbortSignal): Promise<string> {
       const info = await bridgeInfo(signal);
-      return info ? bridgeSummary(info) : "unknown (the game does not answer)";
+      return info ? [bridgeSummary(info), ...reservedWarnings(info).map((w) => `warning: ${w}`)].join("\n  ") : "unknown (the game does not answer)";
     },
     /** The bridge for the Now page: what it is, and what this service uses that it lacks. Undefined while the game is not up. */
     async bridgeView(
       signal?: AbortSignal,
-    ): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; detached: boolean; builder?: boolean; builderCredits?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
+    ): Promise<
+      | {
+          text: string;
+          bridge: number;
+          hello: boolean;
+          protocol: number;
+          eval?: boolean;
+          detached: boolean;
+          builder?: boolean;
+          builderCredits?: boolean;
+          verbs: string[];
+          lacks: Array<{ verb: string; since: number; use: string }>;
+          /** The bridge this service speaks, and whether the game runs it (bridge 10). */
+          required: number;
+          speaks: boolean;
+          /** bridge 10's hello: the lease of the game server that answered, the interests a character keeps, the reserved names. */
+          lease?: boolean;
+          leaseLeft?: number;
+          interestCap?: number;
+          reserved?: { gm: boolean; support: boolean };
+          /** Plain sentences of what is wrong and what to do: an older bridge, a name the game does not reserve (#538). */
+          warnings: string[];
+        }
+      | undefined
+    > {
       const info = await bridgeInfo(signal).catch(() => undefined);
       return info
         ? {
@@ -836,6 +860,13 @@ export function createVerbs(d: VerbDeps) {
             ...(info.builderCredits !== undefined ? { builderCredits: info.builderCredits } : {}),
             verbs: info.verbs,
             lacks: lacking(info),
+            required: BRIDGE_REQUIRED,
+            speaks: speaksRequired(info),
+            ...(info.lease !== undefined ? { lease: info.lease } : {}),
+            ...(info.leaseLeft !== undefined ? { leaseLeft: info.leaseLeft } : {}),
+            ...(info.interestCap !== undefined ? { interestCap: interestCap(info) } : {}),
+            ...(info.reserved ? { reserved: info.reserved } : {}),
+            warnings: [...(speaksRequired(info) ? [] : [`${requiredSentence(info).replace(/^t/, "T")}.`]), ...reservedWarnings(info)],
           }
         : undefined;
     },
