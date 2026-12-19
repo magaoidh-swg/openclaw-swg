@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkPhases } from "./arc.ts";
 import { CHRONICLES_MAX, decide, OFFER_PURPOSE, OFFER_REST_MS, OFFER_REST_NO_MS, offerPurpose, offerWindow, restAfter, type OfferFacts } from "./offers.ts";
+import { everyQuest, pathIndex, type Plan } from "./plan.ts";
 import { checkWorldSpec, OFFERS_ID, worldIdFor, worldText } from "./world.ts";
 
 const now = Date.parse("2026-12-19T12:00:00Z");
@@ -24,6 +25,7 @@ describe("whether a character offers its story (#500)", () => {
     expect(why({ finished: true })).toBe("kira finished this story in this phase already: it counts once");
     expect(why({ who: { is: "out", why: "is imperial, not side rebel" } })).toBe("kira is imperial, not side rebel");
     expect(why({ who: { is: "unknown", missing: "side" } })).toBe("the game could not say kira's side, and the arc is not for everyone");
+    expect(why({ held: "it stages a fight that others nearby can join, and the rule lets nobody ask for it" })).toBe("it stages a fight that others nearby can join, and the rule lets nobody ask for it");
     expect(why({ over: ["over the character's day"] })).toBe("its rewards are over for kira: over the character's day");
     expect(why({ chronicles: undefined })).toBe("the game could not say how many quests kira has in their journal");
     expect(why({ chronicles: 4 })).toBe("kira has 4 of the game's 4 quests in their journal");
@@ -38,6 +40,17 @@ describe("whether a character offers its story (#500)", () => {
     expect(long.title).toHaveLength(60);
     expect(long.text).toHaveLength(1000);
     expect(long.text).toMatch(/… It goes in your journal/);
+  });
+
+  it("finds a quest of the plan, or a branch of it, where everyQuest lists it: what an acceptance reserved for it", () => {
+    const step = { kind: "go", title: "Go", text: "Go.", planet: "naboo", x: 1, z: 2, place: "There" };
+    const choice = { kind: "choice", title: "Which", text: "Which way?", question: "Which way?", options: [{ label: "Left", steps: [step] }, { label: "Stay", steps: [] }, { label: "Right", steps: [step] }] };
+    const plan = { quests: [{ title: "One", text: "t", steps: [choice], rewards: [] }, { title: "Two", text: "t", steps: [step], rewards: [] }] } as unknown as Plan;
+    const all = everyQuest(plan).map((q) => q.title);
+    expect(all).toHaveLength(4);
+    expect([pathIndex(plan, 0), pathIndex(plan, 0, 0), pathIndex(plan, 0, 2), pathIndex(plan, 1)]).toEqual([0, 1, 2, 3]);
+    expect(pathIndex(plan, 0, 1)).toBe(-1);
+    expect(pathIndex(plan, 2)).toBe(-1);
   });
 
   it("rests longer after a No", () => {

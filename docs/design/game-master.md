@@ -3055,8 +3055,10 @@ A phase may place a character that offers one of the phase's playable stories to
 word near it: `offers: {story, word}` on an `npc` world change of the phase's `world`. The service
 answers the word itself: it checks the speaker, opens the game's own yes/no window made of words a
 person approved, and starts the story only on that player's Yes. No agent is woken and no model
-writes anything. No bridge change and no store migration: the character is placed with `listens`,
-which reports every line said near it as a `heard` event (bridge 1), and the window is `ask`.
+writes anything. No bridge change and no store migration: while the switch is on the character is
+placed with `listens`, which reports every line said near it as a `heard` event (bridge 1), and the
+window is `ask`. **The service decides**: an event line from the game is input it checks (whose
+character, which window, when), never proof.
 
 ```mermaid
 sequenceDiagram
@@ -3065,75 +3067,141 @@ sequenceDiagram
     participant S as Game master service
     participant D as Store
     P->>G: says "Any crate work?" near Dravis
-    G->>S: event scene heard (wo-..., who kira, the line)
-    Note over S: switch on, the phase running and naming the story, the line under 30 s old, the word in it
-    S->>D: rest, open records, finished in this phase, runs
-    S->>G: inspect and chronicle status (who the arc is for, quests in the journal)
-    Note over S: decide, then the reward table and the budgets with the arc's
+    G->>S: event scene heard (wo-..., who kira, who_oid, the line)
+    Note over S: switch on, the change and its word, the line under 30 s old, no refusal of a moment ago
+    S->>D: rest, the open windows, the player's open records and their runs, finished in this phase
+    S->>G: inspect and chronicle status (who the arc is for, a fight under forSelf, the budgets, the journal)
+    S->>G: world check (the change's keeper and the actor that heard)
+    S->>D: the question with its binding (stage open), then the open list
     S->>G: ask yesno (qo-..., the story's title, its first quest's words)
-    S->>D: the question, what it is bound to, a line in the arc's log
     P->>G: Yes
-    G->>S: event answer (qo-..., kira, yes)
-    Note over S: the answer is kira's, every check again, the start claimed once
-    S->>G: chronicle (the story's first quest), as the service
-    S->>D: the run, and a line in the arc's log
+    G->>S: event answer (qo-..., kira, oid, kind yesno, ts)
+    S->>D: open to answered and accepted, in one step only one answer wins
+    S->>D: accepted to starting, in one step only one caller wins
+    Note over S: every check again, the keeper and the actor, online
+    S->>D: the arc's check and the promise of the whole story, one step for the arc
+    S->>G: chronicle (the first quest, with the arc), as the service, online only
+    S->>D: the run (with the arc and the question), stage started, a line in the arc's log
 ```
 
-**How it runs, step by step** (`drivers/swg-source/offers.ts`, the decision in `packages/core/offers.ts`):
+```mermaid
+stateDiagram-v2
+    [*] --> open: the binding kept, then the window sent
+    open --> no_answer: closed, No, or its time over
+    open --> accepted: the speaker's Yes
+    accepted --> starting: one caller claims it
+    starting --> started: the run made (it carries the question's id)
+    starting --> refused: a check fails, or the start throws
+    accepted --> starting: resumed after a restart
+    starting --> started: resumed, the run found by the question's id
+    no_answer --> [*]
+    started --> [*]
+    refused --> [*]
+```
+
+**How it runs, step by step** (`drivers/swg-source/offers.ts`, the decision in `packages/core/offers.ts`,
+the question in `verbs.ts`):
 
 1. A `heard` event of a change whose id is `wo-` (or `wv-`, a character that also answers) reaches
-   `gameEvents`. With the switch "Characters that offer stories" off (the default, World page),
-   nothing else happens: no window, no log line.
-2. The change must be in the game, belong to the arc's running phase, and offer a story that phase
-   names and the lore holds approved, written for nobody in particular. A line older than 30 s is
-   not answered: the service reads the event file from where it stopped after a restart.
-3. The line must hold the word, as a word of its own, in any case (`saysWord`, as a herald's).
-4. `decide` takes the first reason that holds: a window of this server already open for them; their
-   rest (60 s after a window ends, 10 minutes after a No); a story the server runs for them now (one
-   at a time); five open story records; this story finished in this phase already (it counts once);
-   outside who the arc is for, or the game cannot say; the story's rewards and the game's own
-   experience over the reward table or a budget, the arc's included; the game cannot say how many
-   quests are in their journal, or four are. On a reason the character says nothing and the arc's
-   log says why, once a minute for a character.
+   `gameEvents`; so does a `left` event of one (the event reader hands those on as it does a
+   herald's). With the switch "Characters that offer stories" off (the default, World page),
+   nothing else happens: no window, no log line, and a character that only offers is placed
+   without `listens`, so nothing said near it reaches the service at all. Turning the switch on or
+   off places such characters again (`syncWorld` reads which way each was placed); a character that
+   also answers by itself keeps listening either way.
+2. **Cheapest first.** The switch (read again at most every five seconds on this path), the change
+   and its word (one read; a line without the word goes no further, also from a character that
+   answers), the line's age (older than 30 s is not answered: the service reads the event file from
+   where it stopped after a restart), and a refusal of the same speaker at the same character in the
+   last minute (kept for at most 2,000 pairs; nothing is read and nothing is logged again). Then the
+   change must be in the game, belong to the arc's running phase, and offer a story that phase names
+   and the lore holds approved, written for nobody in particular. A line that does not say who
+   spoke (`who_oid`) offers nothing.
+3. `decide` takes the first reason that holds, and each fact is read only when every reason before
+   it passed: a window of this server already open for them (one read of the open list); their rest
+   (60 s after a window ends or could not be opened, 10 minutes after a No); a story the server runs
+   for them now (their open story records, at most five, and the run of each: not every run); five
+   open story records; this story finished in this phase already (it counts once); outside who the
+   arc is for, or the game cannot say; `forSelf` for a story that stages a fight (below); the
+   story's rewards and the game's own experience over the reward table or a budget, the arc's
+   included; the game cannot say how many quests are in their journal, or four are. On a reason the
+   character says nothing and the arc's log says why.
+4. The character that heard must be the change's in the game now: the game's `world check` of the
+   change's keeper and of the actor. The keeper puts back a character that is gone with a new id;
+   the new one is the one that counts. Then the switch and the phase again, after the game was asked.
 5. The window: the story's title, its first quest's title and text, and one fixed sentence ("It
    goes in your journal (you have N of 4 quests there). Will you take it?"). It stays three minutes.
-   Kept with it: the change, the story, the arc, the phase and the actor that heard. A `left` event
-   of that actor for that player is kept against it.
-6. The answer must be the player's the window was opened for (`answered` in `verbs.ts` records no
-   other character's answer to it). No, closing it, or no answer: nothing is written to the game,
-   and the player rests.
-7. Yes: the start is claimed once (in the process and in the store, before anything is sent). Then
-   everything again: the switch, the change still in the game with the same actor, the phase still
-   running and naming the story, the player online and not walked away, and `decide` (but the open
-   window, which is this one). Then `runner.start` as the service. If it cannot start, nothing is
-   started, the arc's log says why, and the game shows the reason in a window with an OK button
-   (bridge 8; nothing on an older one).
+   Its binding is written with the question **before the window is sent**: the change, the story,
+   the arc, the phase, the actor that heard and the speaker's object id, stage `open`. The question
+   goes on the open list (`asks:open`, one entry for each question whose handling is not over, never
+   cut to a length; the history `asks:index` keeps 60 for `ask action=list`). Both lists are written
+   in a store step that fails when another writer changed them, and read again then. A `left` event
+   for that player at that change is kept against the open offer.
+6. An answer counts only when it names the player the window was opened for (an answer that names
+   nobody is not recorded, for every question), and for an offer only from the speaker's object id,
+   to a `yesno` window, timed within the question's life. It is recorded in one store step (`kvSwap`)
+   that only one answer wins; an offer's Yes moves its stage to `accepted` in that same step. No,
+   closing it, or no answer: nothing is written to the game, and the player rests.
+7. Yes: one caller moves `accepted` to `starting` (another answer handler, or the sweep, finds it
+   claimed). Then everything again: the Yes not older than ten minutes, the switch, the phase still
+   running and naming the story, the player not walked away, the keeper and the actor, online. Then,
+   **one step for each arc at a time**, every check of `decide` (but the open window, which is this
+   one) and the promise of the whole story: what each quest of it may pay (`everyQuest`, its rewards,
+   its most valuable reward to choose and the game's own experience), promised with the arc under
+   `offer:<question>:<k>`. Two Yeses at once are never both inside the same remaining amount. Then
+   the switch, the phase and online again, and the runner's online-only start (`startNow`: never
+   queued for a later login), as the service, with the arc, the question's id and what was promised.
+   The run carries the arc: each quest it writes promises and pays with the arc, and lets go what
+   was promised for it at the Yes; the run's end lets go the rest (a branch not taken). Finishing
+   the story puts the player in the phase's ledger, as any story the phase names; a quest of it does
+   not by itself. Stage `started`. If it cannot start, nothing is started, the promise is let go,
+   the arc's log says why, and the game shows the reason in a window with an OK button (bridge 8;
+   nothing on an older one).
+8. **A restart** between the Yes and the start: the question is still on the open list, at
+   `accepted` or `starting`. The sweep (every minute, and whenever an answer is read) hands it on
+   again: `accepted` is claimed and started as above; `starting` looks for a run that carries the
+   question's id among the player's latest stories and records it as started, or starts it.
 
 **What holds it.** The start is the service's own (`asService`, through the runner) on the player's
-explicit Yes, of a story a person approved that a person's arc names. No agent and no turn is in it,
-so the ruleset's switches that hold an agent's call in a player's turn are not asked: `forSelf`
-(#548 holds a story start that stages fights there, because an agent asked by a player could start
-any approved story; here the player can take only the one a person placed for the phase),
-`forOthers` (the start acts on the speaker alone), `forWorld` (the character was placed by the
-phase, by the arc's own path) and `askedGifts` (nobody asked an agent to give anything; what the
-story pays is fixed by a person's approval and earned by finishing it). `agentGives` would allow it
-either way: a quest's own reward is earned. What does hold it: the switch "Characters that offer
-stories", off until a person turns it on; `caps` (the reward table and the budgets, the arc's
-included, are checked before the window and again on Yes, and refuse rather than park, since no
-person is there to approve while a player waits; with `caps` off nothing is over); and who the arc is
-for. A protected character is guarded against others only: the speaker is the only character an
+explicit Yes, of a story a person approved that a person's arc names. `forOthers` is not asked (the
+start acts on the speaker alone), nor `forWorld` (the character was placed by the phase, by the
+arc's own path). **`forSelf` holds a story that stages a fight** (`stagesFight`: a hunt that spawns,
+a scene whose cast fights or ambushes), as it holds any start of one (#548): the creatures are in
+shared space, and others nearby can fight them, whoever approved the story. Under `nobody` such a
+story is not offered; under `team` only to a character of the team (the game's admin flag); under
+`everyone` to anyone. When it holds, the character says nothing and the arc's log says why: no
+window. A story with no fight is offered under every ruleset. `askedGifts: never` does not hold it:
+nobody asked an agent to give anything; what the story pays is fixed by a person's approval and
+earned by finishing it. `agentGives` would allow it either way: a quest's own reward is earned. What
+also holds it: the switch "Characters that offer stories", off until a person turns it on; `caps`
+(the reward table and the budgets, the arc's included, checked before the window and again on Yes,
+where the arc's check and the promise are one serialised step; refused rather than parked, since no
+person is there to approve while a player waits; with `caps` off nothing is over); and who the arc
+is for. A protected character is guarded against others only: the speaker is the only character an
 offer acts on, so a protected character's own word and Yes start it (the owner's decision on #500).
 A character placed by hand offers nothing (`world` refuses `offers`); a phase's character offers
 only a story the phase names (refused at the arc's save).
 
+**What #549 is to cover for it.** The arc's serialised step lives in one process, and the promise
+is gift rows by ref: the reservation of queued story starts (#549, `story_start`) is the one place
+this belongs once it holds an arc. It must take, for an offer: the arc (its total counted against
+`budgetArc` with the promises and payouts), the whole path's worth (`everyQuest`, the most valuable
+choice, the game's experience for each quest), a key that is the offer's question, an online-only
+start that never queues, its release as each quest is written and the rest at the run's end or on a
+refusal, and an atomic check-and-insert against the arc's remaining amount in the store, so that two
+processes cannot both pass.
+
 | Question | Answer |
 |---|---|
-| Where is it kept? | The offer in the change's `spec` (JSON); the switch, the question (`ask:qo-…`), what it is bound to (`offer:of:…`), the player's open offer, rest and the claim in the store's key-value table; the run and the arc's log as before. No migration |
-| What survives a restart of the service? | Everything written. A window open across it is answered as before: its answer is read from the event file. A word said while the service was down is not answered (older than 30 s). A Yes read twice is claimed once |
-| What survives a restart of the game? | The character is placed again by the world sync, as another actor: a window opened at the actor before starts nothing on its Yes ("not the one in the game now"); the player says the word again |
+| Where is it kept? | The offer in the change's `spec` (JSON); the switch, the question with its binding and stage (`ask:qo-…`), the open list, the rest, a walk away (`offer:left:…`) and which way an offer-only character was placed (`offer:listens:…`) in the store's key-value table; what a Yes promised in `gift` (ref `offer:<question>:<k>`, with the arc); the run (with its arc, question and promise) and the arc's log as before. No migration |
+| What survives a restart of the service? | Everything written. A window open across it is answered as before: its answer is read from the event file. A word said while the service was down is not answered (older than 30 s). A Yes recorded before the stop is started once by the sweep; a start made before the stop is found by the question's id and not made again |
+| What survives a restart of the game? | The character is placed again by the world sync, keeper and actor anew: a window opened at the actor before starts nothing on its Yes ("not the one in the game now"); the player says the word again |
+| The keeper puts back a character that was gone? | The new actor answers to the word, and its Yes starts the story; a window of the one that is gone does not |
 | The phase ends with a window open? | The character is taken out with the phase's world, and the Yes starts nothing: the phase that offered it is over |
-| The switch is turned off with a window open? | Its Yes starts nothing |
-| One account, many characters? | Each character may be offered it and paid, as an agent could start it for each: bounded by the reward table and each character's day. Not held by account |
+| The switch is turned off with a window open? | Its Yes starts nothing, and the character no longer listens |
+| The player logs out while their Yes is checked? | Nothing starts, and nothing is queued for their next login |
+| One account, many characters? | Each character may be offered it and paid, as an agent could start it for each: bounded by the reward table, each character's day and the arc's budget. Not held by account |
+| At 500 players online? | A line said near such a character costs one read of the switch (cached) and one of the change; a refusal of a moment ago, none more. The open list is one read for every window check, whatever the number of windows |
 
 The conversation window of #397 would be a second way to the same rule (a topic marked "offers"
 in place of a typed word); `createOffers` is the one place that decides.

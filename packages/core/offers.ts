@@ -5,12 +5,18 @@
  *
  *   a player says the word near the character (a `heard` scene event of a `wo-`/`wv-` change, under 30 s old)
  *     → the server's switch "Characters that offer stories" is on, the phase is running and names the story
- *     → decide(): no window of this server already open, no rest, no story the server runs for them, fewer than 5 open
- *       story records, the story not finished in this phase, who the arc is for, the reward table and the budgets
- *       (the arc's too), and at most 3 of the game's 4 Chronicles in their journal
- *     → the game's own yes/no window, made only of words a person approved (the story's and its first quest's)
- *   Yes, from the player the window was opened for → every check again, then the start, claimed once, as the service
+ *     → decide(), cheapest first: no window of this server already open, no rest, no story the server runs for them,
+ *       fewer than 5 open story records, the story not finished in this phase, who the arc is for, `forSelf` for a story
+ *       that stages a fight, the reward table and the budgets (the arc's too), and at most 3 of the game's 4 Chronicles
+ *     → the character that heard is still the keeper's (the game's `world check`)
+ *     → the offer's binding is kept with its question, then the game's own yes/no window, made only of words a person
+ *       approved (the story's and its first quest's)
+ *   Yes, from the speaker (name, object id, window kind, in the question's life) → the question moves to `accepted` in
+ *     one store step that only one answer wins → `starting` (one caller) → every check again, the arc's check and its
+ *     promise in one serialised step → the start, online only, as the service, carrying the arc → `started`
  *   No, closed, or no answer → nothing is written; a rest before the next window
+ *
+ *   A restart between `accepted` and `started` is resumed by the question's id (the run carries it).
  *
  * A protected character is guarded against others only: the speaker is the only character an offer acts on, so a
  * protected character's own word and Yes start it (the owner's decision on #500).
@@ -37,12 +43,38 @@ export const OFFER_PURPOSE = /^offer:(w[ov]-[a-z0-9]{8}):([a-z0-9-]{3,60})$/;
 export const offerPurpose = (change: string, story: string): `offer:${string}` => `offer:${change}:${story}`;
 /** The key under which a player's rest is kept: the time it ends. */
 export const OFFER_REST_KEY = (player: string) => `offer:rest:${player.toLowerCase()}`;
-/** The key that claims an offer's start: written once, before the start. */
-export const OFFER_CLAIM_KEY = (question: string) => `offer:claim:${question}`;
+/**
+ * Where an offer's question stands, kept with the question itself (verbs.ts `Question.offer`), written before its
+ * window is sent: open (the window), accepted (the speaker's Yes, recorded in the same store step as the answer),
+ * starting (one caller claimed the start), started or refused (final).
+ */
+export type OfferStage = "open" | "accepted" | "starting" | "started" | "refused";
+/** An offer's binding: the change whose character offered, the actor that heard, the speaker's object id, the arc and its phase, and the story. */
+export interface OfferBound {
+  change: string;
+  story: string;
+  arc: string;
+  phase: number;
+  actor: string;
+  /** The object id of the character who said the word (the `heard` event's who_oid): only its answer counts. */
+  speaker: string;
+  stage: OfferStage;
+  /** When the Yes was recorded, and the story record a start made. */
+  accepted?: string;
+  run?: string;
+}
+/** The ref prefix of what an acceptance promises for the offered story's quests (`${ref}:<k>`, k from `everyQuest`), until each is written or the run ends. */
+export const OFFER_RESERVE_REF = (question: string) => `offer:${question}`;
+/** An accepted start not resumed within this is refused: the player has long moved on. */
+export const OFFER_RESUME_MS = 10 * 60_000;
+/** After a refusal or a window that could not be opened, the same character's word to the same character is not looked at again for this long. */
+export const OFFER_QUIET_MS = 60_000;
+/** Most pairs of speaker and character that quiet is kept for at once: the oldest goes first. */
+export const OFFER_QUIET_MAX = 2000;
 /** The key under which a player's walking away from an offer's character is kept, by its question. */
 export const OFFER_LEFT_KEY = (question: string) => `offer:left:${question}`;
 
-/** What the driver read before it decides; every field is about the speaker now. */
+/** What the driver read before it decides; every field is about the speaker now. A field not read yet is given its passing value (`PASSING`), so the driver can stop at the first reason. */
 export interface OfferFacts {
   /** A window of this server is open for them now (not asked on their Yes: it is that window). */
   window: boolean;
@@ -57,11 +89,16 @@ export interface OfferFacts {
   finished: boolean;
   /** Who the arc is for, against them; undefined when the arc is for everyone. */
   who?: WhoVerdict;
+  /** Why the ruleset's `forSelf` holds this story for them: it stages a fight others nearby can join (#500, #548); undefined when it does not. */
+  held?: string;
   /** Why the story's rewards are over the reward table or a budget for them; empty when inside, or the caps are off. */
   over: readonly string[];
   /** The Chronicles in their journal now; undefined when the game could not say. */
   chronicles: number | undefined;
 }
+
+/** The passing value of every fact: what decide() is given for a fact not read yet. */
+export const PASSING = { window: false, open: 0, finished: false, over: [] as readonly string[], chronicles: 0 } as const;
 
 export type OfferVerdict = { offer: true } | { offer: false; why: string };
 
@@ -75,6 +112,7 @@ export function decide(f: OfferFacts, player: string): OfferVerdict {
   if (f.finished) return no(`${player} finished this story in this phase already: it counts once`);
   if (f.who?.is === "out") return no(`${player} ${f.who.why}`);
   if (f.who?.is === "unknown") return no(`the game could not say ${player}'s ${f.who.missing}, and the arc is not for everyone`);
+  if (f.held) return no(f.held);
   if (f.over.length) return no(`its rewards are over for ${player}: ${f.over.join("; ")}`);
   if (f.chronicles === undefined) return no(`the game could not say how many quests ${player} has in their journal`);
   if (f.chronicles >= CHRONICLES_MAX) return no(`${player} has ${f.chronicles} of the game's ${CHRONICLES_MAX} quests in their journal`);

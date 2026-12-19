@@ -273,7 +273,8 @@ export function OffersCard() {
             <CardDescription>
               A phase of an arc can place a character that offers one of the phase&apos;s playable stories to whoever says its word near it, such as &quot;Bounty&quot;. With this on, this application checks the player first: who the arc is for, the reward table and the budgets (the
               arc&apos;s too), a story they already play or finished in this phase, and room in their journal. Then the game&apos;s own yes/no window asks them, with the story&apos;s approved words, and only their Yes starts it. When a check fails the character says
-              nothing, and the arc&apos;s log says why. No agent is woken and no model writes anything. A character placed by hand offers nothing.
+              nothing, and the arc&apos;s log says why. A story that puts creatures others nearby can fight into the world is offered only to those the Rules let ask for themselves. While this is off, such a character does not listen at all.
+              No agent is woken and no model writes anything. A character placed by hand offers nothing.
             </CardDescription>
           </CardHeader>
           <CardContent>
