@@ -31,12 +31,14 @@ source for how Strands is used, and this skill does not repeat it.
   `offered` in `forms.py`), and on such a turn the Writer does not hold `draft`. The agent still never saves and
   never approves. A page that changes in the middle of a turn brings its own tools: `FormTurn.moved` swaps them into
   the agent's registry (`PageTools.swap`) and tells the Writer what the page is from `pages.json`.
-- **Only the Writers' room's turn saves** (#481). `tools_for(..., saves=...)` in `forms.py` gives the role's tools as
-  they are only to a turn whose request names a route of `DRAFTS_ON` in `page.py` (`/author`,
-  `/author/:conversation`). Every other turn (the panel on any page, a form's turn, a request with no page) holds
+- **The explicit write action saves** (#576). An authenticated request to `/studio/write` is the
+  action sent by the composer in the Writers' room and grants the author role's tools. A reported route gives the model
+  context. Every read turn at `/studio/chat` holds
   only `LOOKING`: tools whose handler is a pure read, and of `story`, `news`, `arc` and `resources` only the actions that are (each handler read: `story brief`, `approval`, `arc list`/`read` and `resources refresh`/`richest` write, so they are not there) (`Looking`
   refuses another action before it reaches the service). A tool the role gains is withheld from those turns until it
   is listed there as one that looks; a tool that writes is never listed.
+- **A conversation has one active turn.** The browser runtime supplies its owner ID. A different
+  owner gets a conflict while a turn is active. Only that turn's owner can send its page tool answer.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
   and file tools). The authoring chat gives it its stored conversation as messages. The runner's
   turns keep theirs with Strands' own `SnapshotSessionManager` over `ServiceStorage` and summarise
@@ -164,7 +166,8 @@ Studio's side, a headless browser on the page's).
 
 - **What the page posts.** `useDataStreamRuntime` posts `tools: {name: {description, parameters}}`
   for the frontend tools registered on its runtime (`runtime.registerModelContextProvider`, entry
-  `type: "frontend"` with an `execute`), and the Writer's provider
+  `type: "frontend"` with an `execute`). The Studio service uses the names from that payload and resolves
+  their descriptions and schemas from its generated registry. The Writer's provider
   (`apps/web/src/components/writer-provider.tsx`; the body is `turnOf` in
   `apps/web/src/lib/writer-panel.ts`) adds `form: {kind, entry, fields}` and the `job`
   the form is for (`story`, `arc`, else `chat`) while a form is open. `kind` is a kind of lore entry, or `news` for a

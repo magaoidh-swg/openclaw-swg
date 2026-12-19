@@ -6,6 +6,10 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Writer draft intent and shared conversations** (#576). The composer in the Writers' room sends an
+  explicit write action. The panel uses read tools and the page tools defined by the service. A second tab
+  gets a conflict while the Writer is working on the conversation in the first tab. The tab
+  keeps its owner ID through a reload, and both Writer endpoints require that ID.
 - **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
   and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
   reservation on first start. Capped starts check character, agent and arc budgets atomically

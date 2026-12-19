@@ -20,6 +20,7 @@ export interface FormShown {
 
 /** A request with a job and tools of its own, in place of the form's: a suggestion for one field. */
 export interface OwnTurn extends OwnJob {
+  field: string;
   tools: readonly FormTool[];
 }
 

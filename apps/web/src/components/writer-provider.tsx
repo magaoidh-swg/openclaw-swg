@@ -1,5 +1,5 @@
 // One conversation with the Writer above the pages (#481): a single runtime in place of one in each form's box and
-// one in the Studio page. The panel shows its thread beside every page and the Studio page shows it at full width.
+// one in the Writers' room. The panel shows its thread beside every page and the Writers' room shows it at full width.
 // A form a person has open lends it the form's tools, which run here in the page on the form's own state; the
 // Writer saves nothing and approves nothing. Which conversation it talks in is kept by the browser, never by a
 // server: the Studio stores conversations as it did. The rules are lib/writer-panel.ts.
@@ -19,7 +19,7 @@ import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
 import { toThread, type StoredMessage } from "@/lib/stored-thread";
 import { WriterContext, type FormAt, type OwnTurn, type WriterForm, type Writing } from "@/lib/writer";
-import { KEPT_KEY, askLine, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, type Kept } from "@/lib/writer-panel";
+import { KEPT_KEY, askLine, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, writerOwner, type Kept } from "@/lib/writer-panel";
 import { SeasonForm } from "@/pages/season-form";
 
 /** What this browser kept of the panel. A browser that keeps nothing (a private window) starts closed, every time. */
@@ -50,6 +50,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const atStudio = !panelOn(pathname);
+  const [owner] = useState(() => writerOwner(() => window.sessionStorage));
   const [first] = useState(kept);
   const [open, setOpenState] = useState(first.open);
   const [focus, setFocus] = useState(false);
@@ -198,14 +199,15 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     }
     onForm.current = Boolean(held);
     if (!talking.current) talk((await studio.create("New conversation")).id);
-    const lent = own ? undefined : held && heldHere(held) ? held : undefined;
-    const shown = lent?.form();
+    const lent = held && heldHere(held) ? held : undefined;
+    const form = lent?.form();
+    const shown = form && own ? { ...form, suggestion: own.field } : form;
     offer.current = { path: where.current, ...(lent && shown ? { form: { kind: shown.kind, ...(shown.entry !== undefined ? { entry: shown.entry } : {}) } } : {}) };
     const page = pageOf(where.current, [...facts.current.values()], shown, offeredNow(own, held).map((tool) => tool.name));
-    return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) });
-  }, [talk]);
+    return { owner, ...turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) }) };
+  }, [owner, talk]);
   const runtime = useDataStreamRuntime({
-    api: "/studio/chat",
+    api: atStudio ? "/studio/write" : "/studio/chat",
     protocol: "data-stream",
     credentials: "same-origin",
     body,
@@ -329,7 +331,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   );
 
   // The Studio's own word of itself and what can be chosen: asked when the server has it, and again whenever the
-  // panel or the Studio page is opened, so that a model saved on the Settings page is there without a reload.
+  // panel or the Writers' room is opened, so that a model saved on the Settings page is there without a reload.
   const shown = has && (open || atStudio);
   useEffect(() => {
     if (!has) return;
@@ -349,7 +351,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
 
   // The conversation this browser talked in last is read once; one that is gone is forgotten without a word.
   useEffect(() => {
-    // the Studio page opens the one its address names, and it asked first
+    // the Writers' room opens the one its address names, and it asked first
     if (!has || !first.conversation || talking.current || reads.current) return;
     const id = first.conversation;
     void openConversation(id).then((found) => {
