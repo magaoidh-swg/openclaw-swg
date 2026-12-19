@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { BUILDER_BRIDGE, BUILDER_TONE, bridgeWords, builderWords, DETACHING_BRIDGE, loginKept, loginNow, scriptsWords } from "../../apps/web/src/lib/login.ts";
+import { builderFitsRules } from "../../apps/web/src/lib/rules.ts";
+import { webRuleset } from "../core/ruleset-now.ts";
+import { OFFICIAL, PRESETS } from "../core/ruleset.ts";
+import { CUSTOM_BASE } from "../core/ruleset.fixture.ts";
 
 describe("the login message card of the News page", () => {
   it("says what players read at login, or why that cannot be said", () => {
@@ -40,7 +44,7 @@ describe("the bridge line of the Now page", () => {
   });
 });
 
-describe("the character builder's line of the Now page and the Settings page", () => {
+describe("the character builder's line of Home", () => {
   it("warns when the game was started with the character builder on, the most when it hands out credits, and says not known on an older bridge (issue #267)", () => {
     const credits = builderWords({ bridge: 8, hello: true, builder: true, builderCredits: true });
     expect(credits?.level).toBe("credits");
@@ -58,5 +62,21 @@ describe("the character builder's line of the Now page and the Settings page", (
     // the strongest tone is for credits
     expect(BUILDER_TONE.credits).toContain("red");
     expect(BUILDER_TONE.on).toContain("amber");
+  });
+
+  it("warns under Official and a strict Custom, and not under Personal or Testing, which fit the builder (#511)", () => {
+    const on = { bridge: 8, hello: true, builder: true, builderCredits: true };
+    const level = (ruleset: "official" | "personal" | "testing" | "custom", switches = ruleset === "custom" ? CUSTOM_BASE : PRESETS[ruleset]) => builderWords(on, builderFitsRules(webRuleset({ ruleset, switches, from: "saved" })))?.level;
+    expect([level("official"), level("personal"), level("testing"), level("custom")]).toEqual(["credits", "fits", "fits", "credits"]);
+    // a Custom that lets every player ask for themselves and gives when asked fits it too
+    expect(level("custom", { ...CUSTOM_BASE, forSelf: "everyone" })).toBe("fits");
+    expect(level("custom", { ...OFFICIAL, forSelf: "everyone" })).toBe("credits");
+    const fits = builderWords(on, true);
+    expect(fits?.text).toBe("This game was started with the character builder switched on, and it hands out credits. That fits this server's rules: every player may ask for themselves, and gifts are given when asked");
+    expect(BUILDER_TONE.fits).toBe("text-muted-foreground");
+    // a builder that is off, or not known, reads the same whatever the rules; a ruleset that could not be read warns
+    expect(builderWords({ ...on, builder: false }, true)?.level).toBe("off");
+    expect(builderWords({ bridge: 7, hello: true }, true)?.level).toBe("unknown");
+    expect(builderWords(on, builderFitsRules(undefined))?.level).toBe("credits");
   });
 });

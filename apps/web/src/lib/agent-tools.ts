@@ -35,7 +35,7 @@ export interface AgentToolsView {
   access?: "password" | "private" | "open";
   /** Custom is this server's profile: the choices are held. Under any other they are kept, and not read. */
   held: boolean;
-  /** The profile this server has now: "Relaxed". */
+  /** The profile this server has now: "Testing". */
   profile: string;
   /** How many tools the kept choices switch off: what choosing Custom takes away. */
   kept: number;

@@ -94,7 +94,7 @@ export interface SwgSettings {
   /** Lua API reference directory in the server container (globals.json, index.json, classes/). Optional. */
   luaApiDir?: string;
   /** Each mode's approval policy from the settings file, and `default` for every mode; a person's choice on the Agents page wins. */
-  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, developer, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
+  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, personal, testing, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
   ruleset?: Ruleset;
   /** Under the configuration's Custom: a value for each switch; a switch left out is Official's. */
   rules?: Partial<Record<SwitchId, string>>;

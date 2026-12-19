@@ -6,7 +6,7 @@
  * character it acts on as `player`, so a mode's target rule reads it; what is given goes through
  * the gift keeper (packages/core/gifts.ts) and is held to the cap, the bulk count and the budgets.
  */
-import { NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { NeedsApproval, needsPerson, ownRequest } from "../../packages/core/approvals.js";
 import type { GiftKeeper } from "../../packages/core/gifts.js";
 import { rulesetNow } from "../../packages/core/ruleset-now.js";
 import { capsHeld } from "../../packages/core/ruleset.js";
@@ -138,8 +138,10 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
     return d;
   }
 
+  // A protected character waits for a person, but for what it asked for itself in a turn its own tell started (#511):
+  // the ruleset's "What a player may ask for themselves" decided that before the tool ran, as for any player.
   const guard = (name: string, what: string) => {
-    if (isProtected(settings, name)) needsPerson(`${name} is a protected character, and this is ${what}`);
+    if (isProtected(settings, name) && !ownRequest(name)) needsPerson(`${name} is a protected character, and this is ${what}`);
   };
 
   function tool(def: Omit<ToolDefinition, "execute">, run: (p: Record<string, unknown>, signal?: AbortSignal) => Promise<string>): ToolDefinition {
@@ -181,7 +183,7 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
           "Change where a character stands, or bring them back. The character must be online.",
           "- warp: to x, y outdoors (the ground height is found by the game), on the planet they are on, or on planet when it names another one the server has loaded (naboo, tatooine, corellia, …). The server is asked first whether it can: a planet it has not loaded, or a server that cannot move between planets, is refused and nobody is moved.",
           "- revive: full health, action and mind, wounds gone, standing; also for a character who is not dead.",
-          "A change to a protected character waits for a person.",
+          "A change to a protected character waits for a person, but for what it asked for itself.",
         ].join("\n"),
         parameters: {
           type: "object",

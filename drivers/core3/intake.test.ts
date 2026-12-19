@@ -1,7 +1,8 @@
 // The Core3 server's staff tells and mail, answered inside (issue #240, part 3): a made-up Core3
 // server plays the REST inbox and the reply endpoint (an HTTP server here) and the console behind
 // the fake Docker engine (fake-core3.ts); the test plays the Studio's runner through the turn desk.
-import { AS_BEFORE, OFFICIAL } from "../../packages/core/ruleset.ts";
+import { OFFICIAL } from "../../packages/core/ruleset.ts";
+import { CUSTOM_BASE } from "../../packages/core/ruleset.fixture.ts";
 import { tellRules, type TellRules } from "../../packages/core/route.ts";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -175,7 +176,7 @@ describe("the Core3 inbox, read by this service", () => {
     expect(await (await store()).turns({ limit: 10 })).toEqual([]);
     expect(game.console).toEqual([]);
     // as before (Custom, upgraded), the same tell is a turn
-    const before = await boot({ rules: async () => tellRules({ ruleset: "custom", switches: AS_BEFORE }, ["staff"]) });
+    const before = await boot({ rules: async () => tellRules({ ruleset: "custom", switches: CUSTOM_BASE }, ["staff"]) });
     before.rest.say("Ann", "Spawn two rancors around me", 2);
     await before.intake.round();
     expect((await (await before.store()).turns({ limit: 10 })).map((t) => t.mode)).toEqual(["staff"]);

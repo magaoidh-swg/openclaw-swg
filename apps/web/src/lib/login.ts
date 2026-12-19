@@ -62,12 +62,19 @@ export function scriptsWords(bridge: { bridge?: number; hello?: boolean; detache
 export const BUILDER_BRIDGE = 8;
 
 /**
- * Whether this game was started with the character builder switched on (issue #267), for the Now page's Server card and
- * the Settings page: `credits` (it hands out credits too) is the strongest warning, `on` a warning, `off` and `unknown`
- * are plain. Undefined when the service said nothing of the bridge (an older service, or the game is down).
+ * Whether this game was started with the character builder switched on (issue #267), for Home's Server card: `credits` (it hands out credits too) is the strongest warning, `on` a warning, `off`, `fits` and
+ * `unknown` are plain. `fits`: the server's ruleset lets every player ask for themselves and gives when asked (Personal,
+ * Testing, or a Custom that sets both, #511), so a builder that is on is no warning. Undefined when the service said
+ * nothing of the bridge (an older service, or the game is down).
  */
-export function builderWords(bridge: { bridge?: number; hello?: boolean; builder?: boolean; builderCredits?: boolean } | null | undefined): { level: "credits" | "on" | "off" | "unknown"; text: string } | undefined {
+export function builderWords(
+  bridge: { bridge?: number; hello?: boolean; builder?: boolean; builderCredits?: boolean } | null | undefined,
+  fits = false,
+): { level: "credits" | "on" | "fits" | "off" | "unknown"; text: string } | undefined {
   if (!bridge) return undefined;
+  if (fits && bridge.builder === true) {
+    return { level: "fits", text: `This game was started with the character builder switched on${bridge.builderCredits === true ? ", and it hands out credits" : ""}. That fits this server's rules: every player may ask for themselves, and gifts are given when asked` };
+  }
   const fix = "Switch [CharacterBuilder] builderEnabled off in the game's configuration and restart the game, with nobody online and after a backup, unless you want that";
   if (bridge.builder === true && bridge.builderCredits === true) {
     return { level: "credits", text: `This game was started with the character builder switched on, and it hands out credits: any player who reaches a builder terminal, or holds a blue frog, can take credits, items and skills, and nothing of it is counted against a budget or recorded here. ${fix}` };
@@ -83,9 +90,10 @@ export function builderWords(bridge: { bridge?: number; hello?: boolean; builder
 }
 
 /** The colour of the builder's sentence: the strongest warning when it hands out credits. */
-export const BUILDER_TONE: Record<"credits" | "on" | "off" | "unknown", string> = {
+export const BUILDER_TONE: Record<"credits" | "on" | "fits" | "off" | "unknown", string> = {
   credits: "rounded-md border border-red-500/50 bg-red-500/10 p-3 font-medium text-red-700 dark:text-red-300",
   on: "rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-300",
+  fits: "text-muted-foreground",
   off: "text-muted-foreground",
   unknown: "text-muted-foreground",
 };

@@ -152,17 +152,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Ruleset",
         means:
-          "What this server allows at all, for everyone: its agents, the people who run it, and programs connected to it. One choice on the Rules page, its profile: Official, Relaxed, Developer or Custom. This application holds it on every call; it is never a sentence in a prompt. Example: a community server chooses Official, so nobody, the owner included, is given what they did not earn; five friends choose Relaxed. A server updated from before rulesets is Custom, with every switch as it behaved.",
+          "What this server allows at all, for everyone: its agents, the people who run it, and programs connected to it. One choice on the Rules page, its profile by the kind of server: Official, Personal, Testing or Custom. This application holds it on every call, by who a request affects: the one who asks, another player, or everyone; it is never a sentence in a prompt. Example: a community server chooses Official, so nobody, the owner included, is given what they did not earn; five friends choose Personal.",
       },
       {
         word: "Switch (of the ruleset)",
         means:
-          "One rule of the ruleset, such as what a player may ask for themselves or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"What a player may ask for themselves\" set to The team.",
+          "One rule of the ruleset, such as what a player may ask for themselves or whether a person's grant is held like an agent's. Official, Personal and Testing set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"What a player may ask for themselves\" set to The team.",
       },
       {
-        word: "Profile (Official, Relaxed, Developer, Custom)",
+        word: "Profile (Official, Personal, Testing, Custom)",
         means:
-          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Game Master for things for themselves, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
+          "The four choices of the ruleset, by the kind of server. Official: run as the original official servers were; nothing is given because someone asked, the people who run the server included, and a change for everyone is the team's to ask for; it is for a game without the character builder. Personal: one to five friends with no rules; the Game Master does what anyone asks, for themselves, another player or everyone, with no reward caps or budgets; the character builder may be on or off. Testing: like the official Test Center; every player may ask for themselves, with no caps, and only the team for another player or for everyone; it is for a game started with the character builder on. Custom: each switch chosen, starting from the profile it was chosen from. Under every profile everything given is recorded, and a change to a protected character that someone else asked for, or nobody did, waits for a person. Nothing chosen reads as Official. Example: on a Testing server kira's \"teleport me to Mos Eisley\" is done, and her \"teleport tobin to me\" is refused unless she is on the team.",
       },
       {
         word: "Grant by hand",
@@ -478,7 +478,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Protected character",
         means:
-          "A character no agent changes by itself, such as the owner's own. Any change to one waits for a person, whatever the agent's approval policy; reading one does not wait. The list is in this server's settings file. Example: an agent asked to heal a protected character waits on the Approvals page.",
+          "A character guarded against others, such as the owner's own: a change to it that another player asked for, or that an agent makes with nobody asking, waits for a person, whatever the agent's approval policy; reading one does not wait. What it asks for itself, in its own tell, is decided by the Rules as anyone's is, so the owner can play a story and be given what the server gives anyone. The list is in this server's settings file. Example: another player asks the Game Master to heal the owner's character: it waits on the Approvals page; the owner asks to be healed on a Testing server: done.",
       },
       {
         word: "Cap (of a grant)",
@@ -654,7 +654,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Character builder",
-        means: "The game's tool for testers: a builder terminal, or a blue frog in an inventory, gives whoever uses it items and skills, and credits when that part is on. It works only on a game started with it switched on ([CharacterBuilder] builderEnabled, and creditsEnabled for credits), and what it gives is not counted against any budget here. A game with bridge 8 says whether it is on: Home warns when it is. For example: This game was started with the character builder switched on, and it hands out credits.",
+        means: "The game's tool for testers: a builder terminal, or a blue frog in an inventory, gives whoever uses it items and skills, and credits when that part is on. It works only on a game started with it switched on ([CharacterBuilder] builderEnabled, and creditsEnabled for credits), and what it gives is not counted against any budget here. A game with bridge 8 says whether it is on: Home warns when it is and the Rules do not fit it (Official, or a Custom whose gift switches are strict); under Personal and Testing it fits, and Home says so plainly. For example: This game was started with the character builder switched on, and it hands out credits.",
       },
     ],
   },

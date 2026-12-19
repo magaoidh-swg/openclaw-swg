@@ -52,7 +52,7 @@ Examples:
 Change where a character stands, or bring them back. The character must be online.
 - warp: to x, y outdoors (the ground height is found by the game), on the planet they are on, or on planet when it names another one the server has loaded (naboo, tatooine, corellia, …). The server is asked first whether it can: a planet it has not loaded, or a server that cannot move between planets, is refused and nobody is moved.
 - revive: full health, action and mind, wounds gone, standing; also for a character who is not dead.
-A change to a protected character waits for a person.
+A change to a protected character waits for a person, but for what it asked for itself.
 Use when: When a member of the team asks to be moved on their planet or to another one, or revived.
 Examples:
 - "Put me at x 3500, y -4800." → {"action":"warp","player":"Ann","x":3500,"y":-4800}

@@ -1,9 +1,11 @@
 /**
  * The ruleset of the server (issue #322, docs/proposals/rulesets-and-agents.md section 4): what this
- * server allows at all, for everyone. One choice of four profiles (#426): Official, Relaxed, Developer
- * or Custom, and under Custom one value for each switch. Official gives nobody what they did not earn,
- * the people who run the server included; Relaxed is for a small private server or testing; Developer
- * sets every switch to its loosest, the reward caps and the budgets included; Custom sets each switch.
+ * server allows at all, for everyone. One choice of four profiles by the kind of server it is (#511):
+ * Official (run as the original official servers were: nothing is given because it was asked),
+ * Personal (a few friends: the Game master does what anyone asks, no caps), Testing (a test server:
+ * every player may ask for themselves, and only the team for another player or for everyone), or
+ * Custom, one value for each switch. Who a call affects decides: the one who asked (`forSelf`),
+ * another player (`forOthers`), or everyone (`forWorld`).
  *
  * Pure: no I/O, no clock. The rows it reads are the store's `setting` rows `ruleset` and
  * `ruleset.<switch>` (ruleset-now.ts reads and writes them); the places that hold each boundary ask
@@ -12,24 +14,44 @@
  */
 
 /** The four profiles, strictest first; Custom is each switch on its own. */
-export const RULESETS = ["official", "relaxed", "developer", "custom"] as const;
+export const RULESETS = ["official", "personal", "testing", "custom"] as const;
 export type Ruleset = (typeof RULESETS)[number];
 
-/** A profile as a person reads it: its name, and one line saying who it is for. */
-export const RULESET_WORDS: Record<Ruleset, { label: string; means: string }> = {
-  official: { label: "Official", means: "A community server, run as the original official servers were" },
-  relaxed: { label: "Relaxed", means: "A small private server, or testing" },
-  developer: { label: "Developer", means: "Everything unlocked" },
-  custom: { label: "Custom", means: "Choose each switch" },
+/**
+ * A profile as a person reads it: its name, one line on the kind of server it is for, and one on whether the game's
+ * character builder (the blue frogs) fits it.
+ */
+export const RULESET_WORDS: Record<Ruleset, { label: string; means: string; builder: string }> = {
+  official: {
+    label: "Official",
+    means: "A server run as the original official servers were: what a character has comes from playing",
+    builder: "For a game without the character builder: a frog would hand out what nobody here gives",
+  },
+  personal: {
+    label: "Personal",
+    means: "One to five friends with no rules: the Game master does what anyone asks, with no caps",
+    builder: "Fits a game with the character builder on or off",
+  },
+  testing: {
+    label: "Testing",
+    means: "A test server: every player may ask for themselves, and only the team for others or for everyone",
+    builder: "Fits a game started with the character builder on",
+  },
+  custom: {
+    label: "Custom",
+    means: "Choose each switch",
+    builder: "Fits the character builder when every player may ask for themselves and gifts are given when asked",
+  },
 };
 
 /**
- * What no profile lifts, Developer included: the Rules page lists it on the Developer card. Held by each driver's
- * guard of its protected characters and by the gift keeper (packages/core/gifts.ts), never by a switch. That an agent
- * asked by a player acts on that player only is the switch `forOthers` (#510): every profile holds it, and a Custom
- * ruleset a person chose may lift it for the team or for everyone.
+ * What no profile lifts, Personal included: the Rules page lists it on the Personal card. A protected character is
+ * guarded against others: another player's request that touches it, and an agent acting on it with nobody asking (#511).
+ * What it asks for itself, in a turn its own tell started, is held by `forSelf` as anyone's is. Held by each driver's
+ * guard of its protected characters (`ownRequest` in packages/core/approvals.ts) and by the gift keeper
+ * (packages/core/gifts.ts), never by a switch.
  */
-export const ALWAYS_HELD: readonly string[] = ["A change to a protected character waits for a person", "Everything given is recorded"];
+export const ALWAYS_HELD: readonly string[] = ["A change to a protected character that someone else asked for, or nobody did, waits for a person", "Everything given is recorded"];
 
 /**
  * One value of a switch: what it is called, what it means for this server, and one short phrase for
@@ -225,66 +247,51 @@ export type Switches = { [K in (typeof SWITCHES)[number] as K["id"]]: K["values"
 
 export const SWITCH_IDS: readonly SwitchId[] = SWITCHES.map((s) => s.id);
 
-/** What Official sets. */
-export const OFFICIAL: Switches = { forSelf: "nobody", forOthers: "nobody", forWorld: "everyone", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", caps: "held", code: "test", rehearsals: "off", testList: "held" };
 /**
- * What Relaxed sets (#426): a small private server, or testing. The team may ask the Game master for things for
- * themselves, gifts are given when asked, a person's grant is free and a draft may be rehearsed; other players may not
- * ask for themselves, and the Developer key changes test characters only.
+ * What Official sets (#511): like the original official servers. Nothing is given because someone asked, the people who
+ * run the server included: what a character has comes from playing. The Game master runs stories and events, and a
+ * change for everyone is the team's to ask for.
  */
-export const RELAXED: Switches = { forSelf: "team", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "test", rehearsals: "on", testList: "free" };
+export const OFFICIAL: Switches = { forSelf: "nobody", forOthers: "nobody", forWorld: "team", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", caps: "held", code: "test", rehearsals: "off", testList: "held" };
 /**
- * What Developer sets: every switch at its loosest, the reward caps and the budgets off, but for one: an agent asked by
- * a player acts on that player only (`forOthers`), as it always did under Developer. Only a Custom ruleset a person
- * chose lets a player's turn touch another player.
+ * What Personal sets (#511): one to five friends, no rules. The Game master does what anyone asks, for themselves, for
+ * another player or for everyone, with no caps and no budgets. A protected character still waits for a person when
+ * someone else asks (`ALWAYS_HELD`).
  */
-export const DEVELOPER: Switches = { forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" };
+export const PERSONAL: Switches = { forSelf: "everyone", forOthers: "everyone", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" };
 /**
- * How a server behaved before rulesets: requests for oneself (the Sandbox's, merged into the Game master in #510) for the team, gifts when asked,
- * a person's grant free, the admin level counts, everything an agent's tools give, code on,
- * the caps and budgets held, rehearsals off (there were none), the test list as any setting. A running server is upgraded to
- * Custom with these (store migration 35), never to another profile by itself.
+ * What Testing sets (#511): like the official Test Center. Every player has tester powers for themselves (gifts,
+ * spawns, a teleport, with no caps), no player affects another player or the world, and the team does anything. The
+ * Developer key changes test characters only: the characters on a test server are the testers'.
  */
-export const AS_BEFORE: Switches = { forSelf: "team", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "off", testList: "free" };
-
-/**
- * What the profile named Relaxed set until 0.49, with the caps held as they then always were: store migration 43
- * writes exactly these as a Custom ruleset for a server that had saved it, so its upgrade changes nothing.
- */
-export const RELAXED_BEFORE: Switches = { forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "on", testList: "free" };
+export const TESTING: Switches = { forSelf: "everyone", forOthers: "team", forWorld: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "test", rehearsals: "on", testList: "free" };
 
 /** Are gifts held to the reward caps and the budgets? Asked by every place that cuts, parks or refuses for one. */
 export const capsHeld = (now: Pick<RulesetNow, "switches"> | undefined): boolean => now?.switches.caps !== "off";
 
+/**
+ * Does the game's character builder fit these switches (#511)? It hands any player items and skills for themselves, so
+ * it fits a server where every player may ask for themselves and gifts are given when asked: Personal and Testing, and a
+ * Custom that sets both. Home warns about a builder that is on only where it does not fit.
+ */
+export const builderFits = (switches: Pick<Switches, "forSelf" | "askedGifts">): boolean => switches.forSelf === "everyone" && switches.askedGifts === "yes";
+
 export type Preset = Exclude<Ruleset, "custom">;
-export const PRESETS: Record<Preset, Switches> = { official: OFFICIAL, relaxed: RELAXED, developer: DEVELOPER };
+export const PRESETS: Record<Preset, Switches> = { official: OFFICIAL, personal: PERSONAL, testing: TESTING };
 
 /** The setting row of the ruleset, and of each switch under Custom. */
 export const RULESET_KEY = "ruleset";
 export const switchKey = (id: SwitchId): string => `${RULESET_KEY}.${id}`;
 
-/** Who saved the rows a running server's upgrade wrote. */
-export const UPGRADE_BY = "upgrade";
-
 /**
- * The row that says an upgrade rewrote a saved profile (#426, store migration 43): its value is the
- * name the profile was saved under. A server that had chosen Relaxed while Relaxed set every switch to
- * its loosest is Custom now, with every switch as it was (`RELAXED_BEFORE`): no profile of today sets
- * exactly those. Taken away by the next profile a person chooses.
+ * What the service logs at its start when the configuration names no profile (SWG_MCP_RULESET, or `ruleset` in the
+ * settings file): which value, and that the strictest stands. Undefined when it names one, or nothing.
  */
-export const RENAMED_KEY = `${RULESET_KEY}.was`;
-
-/**
- * `relaxed` in the configuration (SWG_MCP_RULESET, or `ruleset` in the settings file) names today's Relaxed (#426).
- * Until 0.49 the name set every switch to its loosest; today's is stricter in two switches (requests for oneself from the team,
- * the Developer key on test characters only) and looser in none, so a server is never opened by the name. The service
- * says so in its log at the start, and the Rules page while the configuration is the source.
- */
-export const CONFIGURED_RELAXED_NOTE =
-  "The configuration says relaxed (SWG_MCP_RULESET). Up to version 0.49 that name unlocked everything; it now names the Relaxed profile: requests for oneself from the team alone, and the Developer key on test characters only. The profile with everything unlocked is developer.";
-
-/** What to say about the configuration's ruleset name, when the name changed its meaning; undefined for every other. */
-export const configuredNote = (ruleset: unknown): string | undefined => (typeof ruleset === "string" && ruleset.trim().toLowerCase() === "relaxed" ? CONFIGURED_RELAXED_NOTE : undefined);
+export function unknownRulesetNote(ruleset: unknown): string | undefined {
+  if (ruleset === undefined || ruleset === null || (typeof ruleset === "string" && !ruleset.trim())) return undefined;
+  if (isRuleset(typeof ruleset === "string" ? ruleset.trim().toLowerCase() : ruleset)) return undefined;
+  return `The configuration's ruleset (SWG_MCP_RULESET) is ${JSON.stringify(String(ruleset).slice(0, 40))}, which is no profile: the profiles are ${RULESETS.join(", ")}. Until a person chooses one on the Rules page, Official stands.`;
+}
 export const isRuleset = (v: unknown): v is Ruleset => typeof v === "string" && (RULESETS as readonly string[]).includes(v);
 
 const def = (id: SwitchId): SwitchDef => SWITCHES.find((s) => s.id === id) as SwitchDef;
@@ -312,8 +319,6 @@ export interface RulesetNow {
   at?: string;
   /** What the configuration says, when it says something: shown beside what was saved. */
   configured?: Ruleset;
-  /** The name the profile was saved under before an upgrade wrote it out as Custom (store migration 43): `relaxed`. */
-  renamedFrom?: string;
 }
 
 /** A setting row, as the store keeps it. */
@@ -350,8 +355,8 @@ export function rulesetConfig(ruleset: unknown, rules: unknown): RulesetConfig {
 }
 
 /**
- * The ruleset as it stands: what was saved (by a person, or by a running server's upgrade), else
- * the configuration's, else Official: nothing chosen reads as the strictest.
+ * The ruleset as it stands: what was saved, else the configuration's, else Official: nothing chosen reads as the
+ * strictest, and so does a saved row that names no profile of today (Relaxed and Developer went in #511).
  */
 export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config: RulesetConfig = {}): RulesetNow {
   const configured = config.ruleset ? { configured: config.ruleset } : {};
@@ -359,9 +364,7 @@ export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config:
   if (row && isRuleset(row.value)) {
     const ruleset = row.value;
     const switches = ruleset === "custom" ? customOf((id) => saved[`${RULESET_KEY}.${id}`]?.value) : PRESETS[ruleset];
-    const was = saved[RENAMED_KEY];
-    const renamed = ruleset === "custom" && was?.by === UPGRADE_BY ? { renamedFrom: was.value } : {};
-    return { ruleset, switches, from: "saved", by: row.by, at: row.updated, ...configured, ...renamed };
+    return { ruleset, switches, from: "saved", by: row.by, at: row.updated, ...configured };
   }
   if (config.ruleset) {
     const switches = config.ruleset === "custom" ? customOf((id) => (config.rules as Readonly<Record<string, string>> | undefined)?.[id]) : PRESETS[config.ruleset];
@@ -370,7 +373,7 @@ export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config:
   return { ruleset: "official", switches: OFFICIAL, from: "unset" };
 }
 
-/** The switches that a change from `before` to `after` loosens: toward Developer's value. */
+/** The switches that a change from `before` to `after` loosens: toward the switch's last value. */
 export function loosened(before: Switches, after: Switches): SwitchId[] {
   return SWITCH_IDS.filter((id) => looseness(id, after[id]) > looseness(id, before[id]));
 }
@@ -407,9 +410,7 @@ export interface RulesetPlan {
  * with a sentence a person can act on.
  *
  * - `ruleset: null`: every row is taken away, and the configuration's ruleset (or Official) stands.
- * - Official, Relaxed or Developer: the row says so, and Custom's switch rows are taken away.
- * - A profile chosen takes away the row that says an upgrade wrote the profile out; a switch changed under
- *   Custom does not, so the note stays until a profile is chosen.
+ * - Official, Personal or Testing: the row says so, and Custom's switch rows are taken away.
  * - Custom from another ruleset: every switch starts from the ruleset it was made from, and the
  *   switches given change some of them.
  * - Switches alone: only under Custom.
@@ -420,7 +421,7 @@ export function planRuleset(now: RulesetNow, change: RulesetChange, config: Rule
   if (asked === null) {
     if (switchesGiven) throw new RulesetProblem("Give either the ruleset or its switches, not both, when you go back to the configuration's.");
     const after = rulesetFrom({}, config);
-    return { writes: [[RULESET_KEY, undefined], [RENAMED_KEY, undefined], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after: after.switches, ruleset: after.ruleset, loosens: loosened(now.switches, after.switches), cleared: true };
+    return { writes: [[RULESET_KEY, undefined], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after: after.switches, ruleset: after.ruleset, loosens: loosened(now.switches, after.switches), cleared: true };
   }
   if (asked !== undefined && !isRuleset(asked)) throw new RulesetProblem(`The ruleset is one of ${RULESETS.join(", ")}.`);
   const ruleset: Ruleset = asked ?? now.ruleset;
@@ -437,13 +438,13 @@ export function planRuleset(now: RulesetNow, change: RulesetChange, config: Rule
   }
   if (ruleset !== "custom") {
     const after = PRESETS[ruleset];
-    return { writes: [[RULESET_KEY, ruleset], [RENAMED_KEY, undefined], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after, ruleset, loosens: loosened(now.switches, after), cleared: false };
+    return { writes: [[RULESET_KEY, ruleset], ...SWITCH_IDS.map((id): [string, undefined] => [switchKey(id), undefined])], after, ruleset, loosens: loosened(now.switches, after), cleared: false };
   }
   if (now.ruleset !== "custom" || now.from !== "saved") given = { ...now.switches, ...given };
   if (!Object.keys(given).length && now.ruleset === "custom" && now.from === "saved") throw new RulesetProblem("Nothing to save: the ruleset is Custom already. Give the switches to change.");
   const after = { ...now.switches, ...given } as Switches;
   const writes: Array<[string, string | undefined]> = [];
-  if (now.ruleset !== "custom" || now.from !== "saved") writes.push([RULESET_KEY, "custom"], [RENAMED_KEY, undefined]);
+  if (now.ruleset !== "custom" || now.from !== "saved") writes.push([RULESET_KEY, "custom"]);
   for (const id of SWITCH_IDS) if (given[id] !== undefined) writes.push([switchKey(id), given[id]]);
   return { writes, after, ruleset, loosens: loosened(now.switches, after), cleared: false };
 }

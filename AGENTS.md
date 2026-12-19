@@ -78,9 +78,14 @@ One instance of the application serves one game server. A second server gets a s
    request for the one who asked (`forSelf`), a call that touches another player (`forOthers`), or a
    change for everyone (`forWorld`); a refused call names the rule and is never parked, and a request
    is made only in a turn a player's tell started (or an answer that continues it), never in one the
-   game or the clock started. A switch is looser only when a person chose Developer or a Custom
-   value, which asks for the password again (the profiles are Official, Relaxed, Developer and
-   Custom). A mode that does nothing but requests (`forStaff`: Core3's Game master, id `staff`) is
+   game or the clock started. The profiles are by the kind of server (#511): Official (nothing
+   because it was asked; a change for everyone is the team's), Personal (what anyone asks, no caps),
+   Testing (anyone for themselves, the team alone for another player or everyone) and Custom; a
+   profile or a Custom value that loosens a switch asks for the password again. A protected character
+   is guarded against others: a change another player asked for, or an agent made with nobody asking,
+   waits for a person (`needsPerson`); what it asks for itself in its own turn is held by `forSelf` as
+   anyone's is (`ownRequest` in `packages/core/approvals.ts`, which knows the asker from the service,
+   never from a call's text). A mode that does nothing but requests (`forStaff`: Core3's Game master, id `staff`) is
    bound no wider than `forSelf` lets it: `checkName` refuses a wider name and `routeTell` refuses a
    tell to a name that is wider than the ruleset allows. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
@@ -106,9 +111,9 @@ One instance of the application serves one game server. A second server gets a s
    the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
    table for the character's level or over a budget (a character's day, an agent's day, an arc)
    waits for a person, and an arc's payout stops at the arc's budget. One switch of the server's
-   ruleset lifts these caps and budgets, and only these: `caps`, held under Official and Relaxed,
-   off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
-   decision in #426, for a server where nothing is at stake). With it off nothing is cut, parked or
+   ruleset lifts these caps and budgets, and only these: `caps`, held under Official, off under
+   Personal and Testing or a Custom a person chose with the password again (`capsHeld`; the owner's
+   decisions in #426 and #511, for a server where nothing is at stake). With it off nothing is cut, parked or
    refused for its size, and everything given is still recorded and can still be undone; the asker rule
    and protected characters hold under every profile. Whatever cuts, parks or refuses by a cap or a
    budget asks that switch. The server's ruleset (`packages/core/ruleset.ts`) can also hold more: under Official an agent gives only what was earned and nothing because it was asked (`refusal`), and a person's grant waits like an agent's (`holdToBudget`). A new way of giving

@@ -119,7 +119,7 @@
   "/rules": {
     "name": "Rules",
     "group": "Team",
-    "about": "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom), each switch, and the test list."
+    "about": "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list."
   },
   "/activity": {
     "name": "Activity",

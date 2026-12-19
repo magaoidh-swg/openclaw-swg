@@ -1,6 +1,7 @@
-// Rules: what this server allows at all, for everyone (#322, #426). Four profiles, Official, Relaxed, Developer or
-// Custom, each a card with a tick for what it allows and a cross for what it refuses, and under Custom each switch
-// and each agent's tools (rules-tools.tsx, #427).
+// Rules: what this server allows at all, for everyone (#322, #426, #511). Four profiles by the kind of server, Official,
+// Personal, Testing or Custom, each a card with the kind of server it is for, whether the character builder fits it, a
+// tick for what it allows and a cross for what it refuses, and under Custom each switch and each agent's tools
+// (rules-tools.tsx, #427).
 // Every line comes from the service (packages/core/ruleset.ts): the page writes none of them. The service holds each
 // switch on every call; loosening asks for the web application's password again.
 import { useEffect, useState } from "react";
@@ -18,7 +19,7 @@ import { api, type ModeList } from "@/lib/api";
 import { useHas } from "@/lib/server";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, upgradeNote, type RuleLine, type RulesView } from "@/lib/rules";
+import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, type RuleLine, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
 import { AgentToolsSection } from "@/pages/rules-tools";
 
@@ -76,7 +77,7 @@ function Lines({ lines }: { lines: RuleLine[] }) {
   );
 }
 
-/** The four profiles, a card each: who it is for, what it allows and refuses, and the button that chooses it. */
+/** The four profiles, a card each: the kind of server it is for, the character builder, what it allows and refuses, and the button that chooses it. */
 export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
   const { save, busy } = useSave(onSaved);
   const v = useShownSwitches()(all);
@@ -93,9 +94,10 @@ export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesVi
                 {r.label}
                 {current ? <Badge>This server</Badge> : null}
               </CardTitle>
-              <CardDescription className="@min-[65rem]/main:min-h-10">{r.means}</CardDescription>
+              <CardDescription className="@min-[65rem]/main:min-h-16">{r.means}.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col gap-3">
+              {r.builder ? <p className="text-xs text-muted-foreground">{r.builder}.</p> : null}
               {lines.length ? <Lines lines={lines} /> : null}
               {r.holds?.length ? (
                 <div className="flex flex-col gap-1">
@@ -195,7 +197,7 @@ export function RulesPage() {
                     <p className={v.open ? "text-sm text-amber-600 dark:text-amber-400" : "text-xs text-muted-foreground"} role={v.open ? "note" : undefined}>
                       {looserLine(v)}
                     </p>
-                    {[upgradeNote(v), v.configNote, ...(v.notes ?? [])].filter((n): n is string => Boolean(n)).map((n) => (
+                    {(v.notes ?? []).map((n) => (
                       <p key={n} className="text-sm text-amber-600 dark:text-amber-400" role="note">
                         {n}
                       </p>

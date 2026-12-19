@@ -6,8 +6,8 @@
 import { sharedStore, type Store } from "./store.js";
 import {
   ALWAYS_HELD,
+  builderFits,
   changeLine,
-  configuredNote,
   lineOf,
   linesOf,
   OFFICIAL,
@@ -59,15 +59,14 @@ export interface WebRuleset {
   configured?: RulesetNow["ruleset"];
   /** What this server's driver says about the ruleset on it: on Core3, that the Game master is its only agent in game and does nothing but requests. */
   notes?: string[];
-  /** The name the profile was saved under before an upgrade wrote it out as Custom, every switch as it was. */
-  renamedFrom?: string;
-  /** While the configuration is the source and names a profile whose meaning changed: what changed, for the page to show. */
-  configNote?: string;
+  /** Whether the game's character builder fits the ruleset as it stands (#511): Home warns about one that is on only where it does not. */
+  builderFits: boolean;
   /**
-   * The profiles. `means`: who it is for, in one line. `lines`: what it allows (a tick) and refuses (a cross), one for
-   * each switch, from the values it sets; Custom has none. `holds`: on Developer, what no profile lifts.
+   * The profiles. `means`: the kind of server it is for, in one line; `builder`: whether the character builder fits it.
+   * `lines`: what it allows (a tick) and refuses (a cross), one for each switch, from the values it sets; Custom has
+   * none. `holds`: on Personal, the loosest, what no profile lifts.
    */
-  rulesets: Array<{ id: RulesetNow["ruleset"]; label: string; means: string; lines: RuleLine[]; holds?: string[] }>;
+  rulesets: Array<{ id: RulesetNow["ruleset"]; label: string; means: string; builder: string; lines: RuleLine[]; holds?: string[] }>;
   /** The headings the switches stand under, in the page's order. */
   groups: Array<{ id: string; title: string }>;
   switches: Array<{
@@ -94,9 +93,8 @@ export function webRuleset(now: RulesetNow, notes: readonly string[] = []): WebR
     ...(now.by ? { by: now.by } : {}),
     ...(now.at ? { at: now.at } : {}),
     ...(now.configured ? { configured: now.configured } : {}),
-    ...(now.renamedFrom ? { renamedFrom: now.renamedFrom } : {}),
-    ...(now.from === "configuration" && configuredNote(now.ruleset) ? { configNote: configuredNote(now.ruleset) } : {}),
-    rulesets: RULESETS.map((id) => ({ id, ...RULESET_WORDS[id], lines: id === "custom" ? [] : linesOf(PRESETS[id]), ...(id === "developer" ? { holds: [...ALWAYS_HELD] } : {}) })),
+    builderFits: builderFits(now.switches),
+    rulesets: RULESETS.map((id) => ({ id, ...RULESET_WORDS[id], lines: id === "custom" ? [] : linesOf(PRESETS[id]), ...(id === "personal" ? { holds: [...ALWAYS_HELD] } : {}) })),
     groups: SWITCH_GROUPS.map((g) => ({ ...g })),
     switches: SWITCHES.map((s) => ({
       id: s.id,
@@ -111,7 +109,7 @@ export function webRuleset(now: RulesetNow, notes: readonly string[] = []): WebR
         const line = lineOf(s.id, v.value);
         return { value: v.value, label: v.label, means: v.means, allowed: line.allowed, line: line.text };
       }),
-      sets: { official: PRESETS.official[s.id], relaxed: PRESETS.relaxed[s.id], developer: PRESETS.developer[s.id] },
+      sets: { official: PRESETS.official[s.id], personal: PRESETS.personal[s.id], testing: PRESETS.testing[s.id] },
     })),
   };
 }

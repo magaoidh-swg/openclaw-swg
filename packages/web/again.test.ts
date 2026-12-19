@@ -250,7 +250,7 @@ describe("declared private (#386): only the owner can reach it, so the owner's c
       },
       ruleset: {
         view: async () => view,
-        plan: async (change) => ({ writes: [], after: {}, ruleset: (change.ruleset ?? "custom") as RulesetPlan["ruleset"], loosens: change.ruleset === "relaxed" ? ["sandbox"] : [], cleared: false }) as unknown as RulesetPlan,
+        plan: async (change) => ({ writes: [], after: {}, ruleset: (change.ruleset ?? "custom") as RulesetPlan["ruleset"], loosens: change.ruleset === "testing" ? ["forSelf"] : [], cleared: false }) as unknown as RulesetPlan,
         save: async (change) => (done.push(`ruleset ${String(change.ruleset)}`), { view, line: "saved" }),
       },
       // one tool is off for Support: switching it back on is one of the nine (#427)
@@ -298,7 +298,7 @@ describe("declared private (#386): only the owner can reach it, so the owner's c
       { what: "a Tester key", path: async () => `agents/${await agentId("qa")}/connect`, body: {}, did: async (r) => /^swgm_/.test(String(r.body.token)) },
       { what: "an agent that acts with nobody asked", path: async () => "modes/gamemaster", body: { policy: "autonomous" }, did: async () => done.includes("gamemaster policy autonomous") },
       { what: "a prompt version made live", path: async () => "prompts/job/story/live", body: { version: 1 }, did: async () => (await liveText(store, "job:story"))?.version === 1 },
-      { what: "a looser ruleset", path: async () => "ruleset", body: { ruleset: "relaxed" }, did: async () => done.includes("ruleset relaxed") },
+      { what: "a looser ruleset", path: async () => "ruleset", body: { ruleset: "testing" }, did: async () => done.includes("ruleset testing") },
       { what: "a tool switched back on for an agent", path: async () => "agent-tools/support", body: { on: ["grant"] }, did: async () => done.includes('support tools on ["grant"]') },
       { what: "a test character the ruleset holds", path: async () => "modes/qa", body: { testCharacters: ["Kira"] }, did: async () => done.includes('test list ["Kira"]') },
       { what: "a grant by hand the ruleset held", path: async () => `approvals/${byHand.id}/approve`, body: {}, did: async () => done.includes(`approved ${byHand.id}`) },

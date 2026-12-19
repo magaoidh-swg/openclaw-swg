@@ -9,7 +9,10 @@ import { checkContent } from "./content.ts";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, waitForStore, STORY_ID, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
-import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
+import { OFFICIAL, rulesetFrom, SWITCH_IDS, type Switches } from "./ruleset.ts";
+
+/** What store migration 43 writes for a server that had saved the Relaxed of before 0.49 (a merged migration never changes). */
+const RELAXED_BEFORE: Switches = { forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "on", testList: "free" };
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -1152,9 +1155,9 @@ async function expectRenamed(s: Store): Promise<void> {
   expect(saved["ruleset.sandbox"]).toBeUndefined();
   expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
   expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-  // nothing is looser and nothing narrower than the server was held to, and the page is told what it had
-  expect(rulesetFrom(saved)).toMatchObject({ ruleset: "custom", switches: RELAXED_BEFORE, renamedFrom: "relaxed" });
-  expect(RELAXED_BEFORE.caps).toBe("held");
+  // read as the Custom it wrote; the row ruleset.was is read by nothing since #511
+  expect(rulesetFrom(saved)).toEqual({ ruleset: "custom", switches: RELAXED_BEFORE, from: "saved", by: "operator", at: kept.updated });
+  expect(rulesetFrom({ ruleset: { value: "relaxed", ...kept } }).switches).toEqual(OFFICIAL);
 }
 
 /** Rows as the release before #510 left them: the Sandbox's agent, its names, its switch, its policy, its tools switched off, a turn. */

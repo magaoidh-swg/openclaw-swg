@@ -116,7 +116,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { asService, callerNow, isService, needsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { asService, callerNow, isService, needsApproval, needsPerson, ownRequest } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME, type CallFacts } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift } from "../../packages/core/store.js";
@@ -1254,9 +1254,13 @@ export function createGm(d: GmDeps) {
     return entry;
   }
 
-  /** A protected character is changed only with a person behind the call: an agent's call waits for an approval. */
+  /**
+   * A protected character is changed only with a person behind the call: an agent's call waits for an approval. What
+   * the character asked for itself, in a turn its own tell started, does not wait for that (#511): the ruleset's
+   * "What a player may ask for themselves" decided it before the tool ran, as for any player.
+   */
   function guardProtected(player: string, what: string): void {
-    if (isNamed(s.protectedCharacters, player)) needsPerson(`${player} is a protected character, and this is ${what}`);
+    if (isNamed(s.protectedCharacters, player) && !ownRequest(player)) needsPerson(`${player} is a protected character, and this is ${what}`);
   }
 
   const budgets: Budgets = { characterDay: s.budgetCharacterDay, arc: s.budgetArc, agentDay: s.budgetAgentDay };
