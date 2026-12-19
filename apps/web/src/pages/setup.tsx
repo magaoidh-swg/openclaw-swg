@@ -10,8 +10,9 @@ import { Page } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api, studio, type NameList, type Overview, type StudioSettings } from "@/lib/api";
-import { bridgeWords } from "@/lib/login";
+import { api, studio, type HandbackView, type LeaseView, type NameList, type Overview, type StudioSettings } from "@/lib/api";
+import { bridgeWords, LEASE_TONE, leaseWords } from "@/lib/login";
+import { Input } from "@/components/ui/input";
 import { useLoad } from "@/lib/live";
 import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup";
 import { cn } from "@/lib/utils";
@@ -98,6 +99,122 @@ function AccessCard({ access, reach }: { access: WebAccess | undefined; reach?: 
   );
 }
 
+/**
+ * The GM bridge in the game (bridge 10): the game master switched on or off there (#539: the lease given up on every
+ * game server, or taken again), and what the bridge left (#540: read only, server-wide or one online character).
+ */
+function BridgeInGame() {
+  const lease = useLoad(() => api.get<{ lease: LeaseView | null; actions: boolean }>("lease").catch(() => undefined), []);
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [player, setPlayer] = useState("");
+  const [left, setLeft] = useState<HandbackView>();
+  const [reading, setReading] = useState(false);
+  if (!lease.data) return null;
+  const view = lease.data.lease;
+  const words = leaseWords(view);
+  const turn = async (on: boolean) => {
+    setBusy(true);
+    try {
+      await api.setLease(on, on ? undefined : why.trim());
+      toast.success(on ? "The game master is switched on in the game: the lease is taken on every game server." : "The game master is switched off in the game: the lease is given up on every game server.");
+      setWhy("");
+      lease.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const read = async (from?: number) => {
+    setReading(true);
+    try {
+      const who = player.trim().toLowerCase();
+      setLeft(await api.get<HandbackView>(`handback${who ? `?player=${encodeURIComponent(who)}${from !== undefined ? `&from=${from}` : ""}` : ""}`));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReading(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3 rounded-md border p-3">
+      <p className="font-medium">The game master in the game</p>
+      <p className="text-muted-foreground">
+        The game observes players (logins, reports, quests, scenes) and keeps what the game master places only while this service holds its lease on each game server: it is renewed every 5 minutes for 15. Switched off, the lease is given up on every game server: at once nothing is observed, and within 30 seconds nothing the game master placed stands; the weather, the war score and the login message the game master set are given back, and set again when it is switched on. The stop switch on the Home page switches it off too.
+      </p>
+      {words ? (
+        <div className={LEASE_TONE[words.level]}>
+          {words.head}.
+          {words.lines.length ? (
+            <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+              {words.lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-muted-foreground">There is no game to lease now.</p>
+      )}
+      {view?.giveBack ? (
+        <div>
+          <p>What the last switch-off gave back that the lease does not ({view.giveBack.at.slice(0, 16).replace("T", " ")}):</p>
+          <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+            {view.giveBack.done.length ? view.giveBack.done.map((l) => <li key={l}>{l}</li>) : <li>nothing to give back: this service had set no weather, war score or login message</li>}
+          </ul>
+          {view.giveBack.notDone.length ? (
+            <>
+              <p className="mt-1 text-amber-700 dark:text-amber-400" role="alert">
+                Not given back:
+              </p>
+              <ul className="list-disc pl-5 text-amber-700 dark:text-amber-400">
+                {view.giveBack.notDone.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {view && lease.data.actions ? (
+        view.on ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="max-w-md" placeholder="Why it is switched off (shown to whoever switches it on)" value={why} onChange={(e) => setWhy(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={busy || !why.trim()} onClick={() => void turn(false)}>
+              Switch off in the game
+            </Button>
+          </div>
+        ) : (
+          <div>
+            <Button size="sm" disabled={busy} onClick={() => void turn(true)}>
+              Switch on in the game
+            </Button>
+          </div>
+        )
+      ) : view ? (
+        <p className="text-muted-foreground">This web application does not change the game (SWG_MCP_WEB_ACTIONS): the switch is not offered here.</p>
+      ) : null}
+      <p className="font-medium">What the bridge left</p>
+      <p className="text-muted-foreground">
+        Before or after the bridge is taken out of the game (the bridge&apos;s guide, &quot;Take it out&quot;): what the game keeps of it. With no character: the login message. With an online character&apos;s name: the bridge&apos;s scripts and objvars on them and on what their inventory and datapad hold. It changes nothing.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="max-w-56" placeholder="A character (optional)" value={player} onChange={(e) => setPlayer(e.target.value)} />
+        <Button size="sm" variant="outline" disabled={reading} onClick={() => void read()}>
+          Read what the bridge left
+        </Button>
+        {left?.player?.more ? (
+          <Button size="sm" variant="ghost" disabled={reading} onClick={() => void read((left.player?.from ?? 0) + (left.player?.looked ?? 0))}>
+            Next page
+          </Button>
+        ) : null}
+      </div>
+      {left ? <pre className="whitespace-pre-wrap text-xs">{left.text}</pre> : null}
+    </div>
+  );
+}
+
 export function SetupPage() {
   const navigate = useNavigate();
   const overview = useLoad(() => api.get<Overview>("overview"), []);
@@ -150,6 +267,12 @@ export function SetupPage() {
                 <Link to="/">Home page</Link>.
               </p>
               {words?.lacks.length ? <p className="text-amber-700 dark:text-amber-400">Not in this game&apos;s bridge yet: {words.lacks.join("; ")}.</p> : null}
+              {(o?.bridge?.warnings ?? []).map((w) => (
+                <p key={w} className="text-amber-700 dark:text-amber-400" role="alert">
+                  {w}
+                </p>
+              ))}
+              <BridgeInGame />
               <div>
                 <Button size="sm" variant="outline" onClick={() => overview.reload()}>
                   Ask the game again

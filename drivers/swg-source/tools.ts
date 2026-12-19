@@ -63,6 +63,7 @@ import {
   WAYPOINT_COLORS,
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
+import { EFFECT_RANGE } from "./bridge10.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
@@ -592,6 +593,12 @@ const STEP_FIELDS = {
   z: { type: "integer", minimum: -8000, maximum: 8000, description: "go, hunt, find, scene: north-south, looked up the same way." },
   place: { type: "string", description: "go, hunt, find, scene: the waypoint's name in the journal, up to 40 characters." },
   creature: { type: "string", description: "hunt: the creature to defeat (catalog kind=creature)." },
+  notice: { type: "string", enum: ["task", "group", "collection"], description: "notice: what the game is to notice. task: a step of one of the game's own ground quests completed (quest, task). group: the player in a group with another player present (with, or anyone). collection: a collection slot of the player's reaching a value (slot, value)." },
+  quest: { type: "string", description: "notice: with notice=task, one of the game's own ground quests (catalog kind=quest), such as quest/naboo_theed_herald." },
+  task: { type: ["string", "integer"], description: "notice: with notice=task, the quest's step, its number from 0 to 15 or its TASK_NAME." },
+  with: { type: "string", description: "notice: with notice=group, another character's first name who must be in the group, within 100 m. Leave it out for anyone." },
+  slot: { type: "string", description: "notice: with notice=collection, a collection slot the game shows players (collection action=status lists a collection's slots)." },
+  value: { type: "integer", minimum: 1, maximum: 1000000, description: "notice: with notice=collection, the value to reach. Default: the slot's top (complete)." },
   count: { type: "integer", minimum: 1, maximum: 30, description: "hunt: how many." },
   name: { type: "string", description: "hunt: the name shown over them. Optional." },
   level: { type: "integer", minimum: 1, maximum: 90, description: "hunt: their level. Default: the character's own." },
@@ -950,6 +957,55 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
     tool(
       server,
       {
+        name: "effect",
+        label: "Effect",
+        description: [
+          "Play one of the game's own immediate effects once (an explosion, an artillery strike, smoke, sparks): the storyteller table's st_ie_ effects, as players of the game's storyteller see them. Nothing stays in the world: it plays and is gone.",
+          "- list (the default with no name): the game's immediate effects, read from its table, each with its effect file.",
+          `- play: name (one of the list), at player=<first name> (where they stand, for the players near them), or at planet with x and z. range: the metres around it that see it, ${EFFECT_RANGE.min} to ${EFFECT_RANGE.max} (default ${EFFECT_RANGE.default}).`,
+          `At a player or at a place, the game shows it to every player within its range, so it is held by the rule for what touches everyone, and at a character other than the one who asked by the rule for another player too, as the Rules say. ${protectedNote} Journalled, not undoable. Bridge 10.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            action: { type: "string", enum: ["list", "play"] },
+            name: { type: "string", description: "play: the effect, st_ie_... (effect action=list)." },
+            player: { ...PLAYER, description: "play: the character it plays at (where they stand), or leave it out and give planet, x and z." },
+            planet: { type: "string", description: "play at a place: the planet, which must have a game server running." },
+            x: { type: "integer", minimum: -8000, maximum: 8000, description: "play at a place: east-west (catalog kind=place, situation)." },
+            z: { type: "integer", minimum: -8000, maximum: 8000, description: "play at a place: north-south." },
+            range: { type: "integer", minimum: EFFECT_RANGE.min, maximum: EFFECT_RANGE.max, description: "Metres around it that see it." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.effect(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "handback",
+        label: "What the bridge left",
+        description: [
+          "Read-only. What the GM bridge left in the game, so that its removal can be checked (bridge/README.md, Uninstalling). Bridge 10.",
+          "- With no player: what the bridge changed that the game keeps for everyone (the login message).",
+          "- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says.",
+          "Not journalled.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            player: { ...PLAYER, description: "An online character to read. Leave it out for what the bridge left server-wide." },
+            from: { type: "integer", minimum: 0, maximum: 1000000, description: "player: the first object of the page, from 0 (the answer names the next)." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.handback(p, signal),
+    ),
+    tool(
+      server,
+      {
         name: "lots",
         label: "Housing lots",
         description: [
@@ -1159,6 +1215,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- hunt: {kind, title, text, planet, x, z, place, creature, count}: defeat count of that creature there. The server keeps them standing there while the step is open. level and name are optional.",
           "- find: {kind, title, text, planet, x, z, place, thing: {name, text, letter}}: something to find there; text is shown when it is opened, letter (up to 1000 characters) in a window after it. Use it for a note, a body's belongings, proof.",
           "- scene: {kind, title, text, planet, x, z, place, cast, beats}: the player travels there, then the cast is placed next to them and the beats play in order. cast is up to six groups {id, creature or cast, name, count (up to 12), level, toughness, fights, enters}; creature is a creature name, or cast is the id of an approved cast entry of the lore (never both): the character appears as that entry's creature, under its title unless the group gives a name, with its bearing. enters is start (there on arrival) or ambush (appears later, and fights). beats are, in order: {actor, say}, {actor, emote} (laugh, nod, shake_head, shrug, bow, wave, point), {narrate} (a line of narration the player reads), {wait} (seconds), {ambush} (a cast id). When the beats are done every group with fights=true attacks, and the step ends when all of them are defeated; with no fighters it ends after the last beat.",
+          "- notice: {kind, title, text, notice, ...}: the story waits until the game itself reports something the player does, never on a guess: notice=task with quest and task (a step of one of the game's own ground quests completed: catalog kind=quest), notice=group with with or none (the player in a group with that character, or anyone, present), notice=collection with slot and value (a collection slot of theirs reaching the value; leave value out for complete). When the game already says it holds as the step opens (the quest step done, the slot there), the step is done at once. It needs bridge 10 (the game's interest); a character keeps at most eight such things the game watches. The game forgets them at logout and the server sets them again at each login.",
           "- choice: {kind, title, text, question, options}: a window asks the question and the player picks one of 2 to 8 options {label, steps, title, text, rewards, ends}. A choice is the LAST step of its quest. The option's steps (any kind but another choice) are the branch: they are written into the journal as a quest of their own when the player picks it, and after them the story goes on with the next quest, or ends when the option says ends=true. An option with no steps goes straight on. No model runs: the answer picks the branch.",
           `A reward with a choice: a quest (or a branch with steps) may have choose, 2 to ${ASK_CHOICES_MAX} rewards {label, kind, name, count} besides its rewards. When it is done the player picks one in a list window (the game's quest reward window cannot be used for these quests), and the server pays that one, once. Each option is held to the reward table with the quest's rewards. Write each label as a player reads it ("A field medic's kit"), never an item's code name. A choice step is for where the story goes; choose is for what it pays.`,
           "Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.",
@@ -1643,7 +1700,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- name: change the display name.",
           "- move: walk to target, or dx/dz metres from where it stands; run=true to run. follow / stay. face: turn to target.",
           "- attack: fight target (the actor can now be hurt). calm: stop fighting, safe from attack again. flee: run away and vanish after 20 s.",
-          `- react: load a reaction in advance so it happens at once, with no call from you: when = ${REACT_WHEN.join(", ")}; text = the line to say; then = ${REACT_THEN.join(", ")}.`,
+          `- react: load a reaction in advance so it happens at once, with no call from you: when = ${REACT_WHEN.join(", ")}; text = the line to say; then = ${REACT_THEN.join(", ")}. then=attack attacks one character only: target, or with no target the character its scene was placed for; never whoever else brings the moment about (a pet, an NPC, another player: then nothing happens, and scene_events reports it held). An attacking reaction with no one character to name (a scene for a group) is refused.`,
           "- leave: remove the actor.",
           "The engine fights for the actor; you decide when a fight starts and stops. Not journalled. A defeated, expired or removed actor cannot act: the call says so.",
         ].join("\n"),

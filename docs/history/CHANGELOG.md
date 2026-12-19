@@ -97,6 +97,54 @@ new claim record.
 - **Read-back.** A partial batch records what the game made and reports what is missing. The service looks for
   new item ids in the player's inventory and for placed world objects on their planet.
 
+### GM bridge 10: the service speaks it, and only it (#539, #556, #558, #542, #540, #538, #395)
+
+No store migration. No backwards compatibility: the service speaks GM bridge 10 only. A game on an older bridge is
+told on the Home page, the Setup page and in `status` to install the bridge release gm-bridge-10, compile and
+restart; every send but `hello`, `ping` and `whois` is refused before it goes out with that one sentence, and no
+lease is held there.
+
+- **The lease (#539).** Every minute the service lists the game server processes (`game enumerate`) and leases each
+  one with `lease action=renew ttl=900`, renewed every 5 minutes: a planet started later, or a process started again,
+  is leased within a minute. Only the lease-gated calls refused in the game's exact words renew it (`world` and
+  `lair` place, `scene`, `prop`, `spawn`, `interest add`), on the refusing process (for a player verb, each process
+  that holds none), one renewal at a time and not again within 15 s; the call is sent once more, and a second refusal says why in plain words. A person
+  switches the game master off in the game on the Setup page (with a reason), and so does the stop switch. Off is a
+  latch set before any other shutdown work: no renewal starts after it, and `lease action=off` goes to every
+  process after its renewal in flight, inside one deadline (the last known processes when listing them stalls); the
+  answer names the processes that confirmed `lease=0` apart from those that did not. A switch that cannot be read
+  counts as off, and the log and the overview say so. A graceful stop gives the lease up the same way. The lease of
+  each process is on the Home page, the Setup page and in `status`.
+- **Off gives back what the lease does not take (#539).** At an explicit off and a graceful stop the weather this
+  service set goes back to what the game said was there, a war score push gets the same points for the other side,
+  and the login message it set is cleared; none is set again while off, and all are set again when it is switched
+  on. What could not be given back is said in the answer and on the Setup page.
+- **A story step that waits for what the game notices (#556, #558).** A playable story's new step kind `notice`
+  waits for a step of one of the game's own quests (`quest`, `task`), the player joining a group (with a named
+  character, or anyone: `with`), or a collection slot crossing a value (`slot`, `value`). The game is asked with
+  `interest` and writes one event when it happens. Each add carries a new revision in its `run`; an event moves
+  the story only when it matches the registration the game confirmed (player, key, revision, kind and subject), and
+  anything else is dropped and logged. Adds for one character go one at a time; one never confirmed is tried again
+  when the lease is back and by the clock, and a closed story clears every key that may be live. The game keeps
+  interests in memory only, so they are set again at every login. At most 8 a character: a ninth is refused with a
+  sentence. A fact the game's own read says holds already finishes the step at once, so a restage of a notice step
+  is held as an advance. The story's log says only the fact the step waits for; a story with a notice step is read in
+  a player's turn by its own player only, and one started on a named player from outside a turn waits for a person.
+- **An effect of the game's own (#542).** A new tool `effect` plays one of the game's immediate storyteller effects
+  (the names read from its table) at a player or at a place. Everyone near sees it, so it is held by the rule for
+  everyone (`forWorld`) wherever it plays and whoever asks.
+- **What the bridge left (#540).** A new read tool `handback`, and a section on the Setup page: the login message
+  server-wide, or one character's scripts, objvars and objects that carry the bridge's, a page at a time. "Nothing
+  of the bridge is left" is said only of a whole read; a page says what it read.
+- **Attacking reactions name the one character** they may attack (`only`): the target, or the character the actor's
+  scene was placed for; an actor placed for nobody gets none, with a sentence. A scene's `held` event is shown only:
+  it moves no story and wakes nobody.
+- **Reserved names (#538).** A game that does not reserve `gm` or `support` is a warning on the Home page, the
+  Setup page and in `status`, with what to do.
+- **NewsNet call-out (#395).** Each planet's edition carries the newest headline's id as its stamp: a terminal calls
+  it out once to each player who passes, while the service holds the lease and the edition's time is not over. A
+  new stamp sends the edition again, even with the same words.
+
 ### Rule profiles by the kind of server (#511)
 
 No store migration. No backwards compatibility: a store or a configuration that names Relaxed or Developer reads

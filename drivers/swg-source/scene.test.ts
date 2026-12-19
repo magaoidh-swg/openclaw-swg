@@ -6,6 +6,7 @@ import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { createServer } from "./server.ts";
 import { answerQuestRead } from "./quest-items.fixture.js";
+import { helloTen } from "./hello.fixture.ts";
 import { resolveSettings } from "./tools.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -44,10 +45,14 @@ async function boot(result: (c: Call) => Record<string, unknown> | null = (c) =>
         if (!m) return { code: 0, stdout: "" };
         const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
         const call = { method: m[1] ?? "", params };
+        // the bridge this service speaks; not one of the calls a test counts
+        if (call.method === "hello") return { code: 0, stdout: `${helloTen(params.id)}\n` };
         if (call.method === "eval" && params.xp_rates === "1") {
           append({ type: "result", id: params.id, ok: true, detail: "xpRates=1,15,none" });
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
+        // the ping that asks whether the game is up before its hello: not one of the calls a test counts
+        if (call.method === "ping") return { code: 0, stdout: `OK ${params.id} pong\n` };
         calls.push(call);
         const r = result(call);
         if (r) append({ type: "result", id: params.id, ...r });

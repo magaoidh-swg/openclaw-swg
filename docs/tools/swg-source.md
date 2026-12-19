@@ -21,6 +21,8 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`collection`](#collection) | For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (badge). |
 | [`objvar`](#objvar) | For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists. |
 | [`inventory`](#inventory) | To see what a character carries: to check a grant arrived, to find an object's id, or to answer "did I lose my item". Read-only. |
+| [`effect`](#effect) | For a moment a player should see happen, with nothing left behind: an explosion where a story's bomb goes off, an artillery strike on a camp an arc's phase names, smoke where a ship came down. The names are the game's own (action=list). |
+| [`handback`](#handback) | After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only. |
 | [`lots`](#lots) | When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed. |
 | [`broadcast`](#broadcast) | To announce something to many players: an event starting nearby, a planned restart. For one player use tell. |
 | [`player`](#player) | To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server. |
@@ -435,6 +437,53 @@ Examples:
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 
+## effect
+
+**Effect**
+
+```text
+Play one of the game's own immediate effects once (an explosion, an artillery strike, smoke, sparks): the storyteller table's st_ie_ effects, as players of the game's storyteller see them. Nothing stays in the world: it plays and is gone.
+- list (the default with no name): the game's immediate effects, read from its table, each with its effect file.
+- play: name (one of the list), at player=<first name> (where they stand, for the players near them), or at planet with x and z. range: the metres around it that see it, 16 to 165 (default 80).
+At a player or at a place, the game shows it to every player within its range, so it is held by the rule for what touches everyone, and at a character other than the one who asked by the rule for another player too, as the Rules say. A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled, not undoable. Bridge 10.
+Use when: For a moment a player should see happen, with nothing left behind: an explosion where a story's bomb goes off, an artillery strike on a camp an arc's phase names, smoke where a ship came down. The names are the game's own (action=list).
+Examples:
+- "Which effects can the game play?" → {"action":"list"}
+- "An explosion beside kira as the bomb goes off." → {"action":"play","name":"st_ie_explosion_01","player":"kira"}
+- "An artillery strike on the camp outside Anchorhead, for everyone within 120 m." → {"action":"play","name":"st_ie_artillery_strike_01_01","planet":"tatooine","x":60,"z":-5340,"range":120}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `list` / `play` |  |  |
+| `name` | string |  | play: the effect, st_ie_... (effect action=list). |
+| `player` | string |  | play: the character it plays at (where they stand), or leave it out and give planet, x and z. |
+| `planet` | string |  | play at a place: the planet, which must have a game server running. |
+| `x` | integer |  | play at a place: east-west (catalog kind=place, situation). |
+| `z` | integer |  | play at a place: north-south. |
+| `range` | integer |  | Metres around it that see it. |
+
+## handback
+
+**What the bridge left**
+
+```text
+Read-only. What the GM bridge left in the game, so that its removal can be checked (bridge/README.md, Uninstalling). Bridge 10.
+- With no player: what the bridge changed that the game keeps for everyone (the login message).
+- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says.
+Not journalled.
+Use when: After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only.
+Examples:
+- "Did the bridge leave anything server-wide?" → {}
+- "What did the bridge leave on kira?" → {"player":"kira"}
+- "The next page of kira's inventory." → {"player":"kira","from":1000}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string |  | An online character to read. Leave it out for what the bridge left server-wide. |
+| `from` | integer |  | player: the first object of the page, from 0 (the answer names the next). |
+
 ## lots
 
 **Housing lots**
@@ -636,6 +685,7 @@ data.level (1 to 90): the level the story is written for, beside quests in the s
 - hunt: {kind, title, text, planet, x, z, place, creature, count}: defeat count of that creature there. The server keeps them standing there while the step is open. level and name are optional.
 - find: {kind, title, text, planet, x, z, place, thing: {name, text, letter}}: something to find there; text is shown when it is opened, letter (up to 1000 characters) in a window after it. Use it for a note, a body's belongings, proof.
 - scene: {kind, title, text, planet, x, z, place, cast, beats}: the player travels there, then the cast is placed next to them and the beats play in order. cast is up to six groups {id, creature or cast, name, count (up to 12), level, toughness, fights, enters}; creature is a creature name, or cast is the id of an approved cast entry of the lore (never both): the character appears as that entry's creature, under its title unless the group gives a name, with its bearing. enters is start (there on arrival) or ambush (appears later, and fights). beats are, in order: {actor, say}, {actor, emote} (laugh, nod, shake_head, shrug, bow, wave, point), {narrate} (a line of narration the player reads), {wait} (seconds), {ambush} (a cast id). When the beats are done every group with fights=true attacks, and the step ends when all of them are defeated; with no fighters it ends after the last beat.
+- notice: {kind, title, text, notice, ...}: the story waits until the game itself reports something the player does, never on a guess: notice=task with quest and task (a step of one of the game's own ground quests completed: catalog kind=quest), notice=group with with or none (the player in a group with that character, or anyone, present), notice=collection with slot and value (a collection slot of theirs reaching the value; leave value out for complete). When the game already says it holds as the step opens (the quest step done, the slot there), the step is done at once. It needs bridge 10 (the game's interest); a character keeps at most eight such things the game watches. The game forgets them at logout and the server sets them again at each login.
 - choice: {kind, title, text, question, options}: a window asks the question and the player picks one of 2 to 8 options {label, steps, title, text, rewards, ends}. A choice is the LAST step of its quest. The option's steps (any kind but another choice) are the branch: they are written into the journal as a quest of their own when the player picks it, and after them the story goes on with the next quest, or ends when the option says ends=true. An option with no steps goes straight on. No model runs: the answer picks the branch.
 A reward with a choice: a quest (or a branch with steps) may have choose, 2 to 8 rewards {label, kind, name, count} besides its rewards. When it is done the player picks one in a list window (the game's quest reward window cannot be used for these quests), and the server pays that one, once. Each option is held to the reward table with the quest's rewards. Write each label as a player reads it ("A field medic's kit"), never an item's code name. A choice step is for where the story goes; choose is for what it pays.
 Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.
@@ -1060,7 +1110,7 @@ Make one actor of a scene do one thing. Actions (do):
 - name: change the display name.
 - move: walk to target, or dx/dz metres from where it stands; run=true to run. follow / stay. face: turn to target.
 - attack: fight target (the actor can now be hurt). calm: stop fighting, safe from attack again. flee: run away and vanish after 20 s.
-- react: load a reaction in advance so it happens at once, with no call from you: when = near, attacked, half, low, defeated; text = the line to say; then = attack, calm, flee, leave.
+- react: load a reaction in advance so it happens at once, with no call from you: when = near, attacked, half, low, defeated; text = the line to say; then = attack, calm, flee, leave. then=attack attacks one character only: target, or with no target the character its scene was placed for; never whoever else brings the moment about (a pet, an NPC, another player: then nothing happens, and scene_events reports it held). An attacking reaction with no one character to name (a scene for a group) is refused.
 - leave: remove the actor.
 The engine fights for the actor; you decide when a fight starts and stops. Not journalled. A defeated, expired or removed actor cannot act: the call says so.
 Use when: During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after scene for anything that must happen at once, such as what an actor shouts at half health.
@@ -1089,7 +1139,7 @@ Examples:
 
 ```text
 Read-only. What the actors of a scene have sensed since your last call for that scene; waits up to wait_seconds (default 20, at most 50) for the first event. Each event is returned once.
-Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), expired, left_scene.
+Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), held (a reaction for one character did not run: someone else brought the moment about, who can be a pet or an NPC, or the character was out of reach; or an attack held for one character stood down; shown here only, it moves no story and wakes nobody), expired, left_scene.
 Several actors near the same player each report what they hear, so one spoken line can appear once per actor.
 Call it in a loop while a scene is live: read, decide, act with actor, read again.
 Use when: While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly).

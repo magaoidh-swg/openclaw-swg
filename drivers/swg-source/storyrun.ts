@@ -18,6 +18,8 @@
  *   scene     travel there, then the scene         cast placed, lines said in order its fighters are defeated,
  *                                                                                   or the last line is said
  *   choice    a task only this server completes    a window asks the question       the player picks an answer
+ *   notice    a task only this server completes    the game is asked to notice      the game's interest event
+ *                                                  one fact (bridge 10 interest)    says it happened
  *
  * A choice is the last step of its quest (packages/core/plan.ts says why). The answer is an event of
  * the game; the task is completed for the player, the quest completes, and the branch of that
@@ -30,15 +32,23 @@
  * Closing it any other way completes nothing: the message stays the step, and is shown again by the same three. A player
  * who logs out with it open sends nothing, and it is shown again at their next login.
  *
+ * A notice step (#556, #558) waits on something the game itself decides: a step of one of the game's own quests done,
+ * the player joining a group (with a named character, or anyone), a collection slot crossing a value. The game keeps
+ * the interest in its memory only, so it is set again at every login of the player (the game reports one on every
+ * planet change too) and by story action=restage; nothing assumes one survived. The step is done only on the game's
+ * `interest` event for this run's open step, or at once when the game's own read at the add says the fact holds
+ * already (the quest step already complete, the slot already there); never on a guess (interests.ts).
+ *
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
 import { castAppearance, castIds, castTitles, storyCastProblems, type CastAppearance } from "../../packages/core/cast.js";
-import { branchQuest, choiceOf, everyQuest, pathIndex, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
+import { branchQuest, choiceOf, everyQuest, noticeLine, pathIndex, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
 import { STORY_START_DAYS, storyStartCutoff, type Content, type Store, type StoryStart } from "../../packages/core/store.js";
 import type { Giver } from "../../packages/core/gifts.js";
 import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, playerArg, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
 import { knowsOf } from "./voice.js";
+import { INTEREST_REFRESH_MS, INTEREST_TTL_S, NOTICE_RETRY_MS, noticeKey, noticeRun, noticeSaid, parseNotice, type AddOutcome, type InterestNotice, type Subject } from "./interests.js";
 import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../packages/core/zones.js";
 
 /** A comm relic that is a plain window: a message with no speaker's face. */
@@ -63,6 +73,8 @@ export const REHEARSAL_TARGET = "gm_rehearsal";
 export const REHEARSAL_HELD_TASK = { relic: RELIC_FIND, title: "The rehearsal ends here", text: "A rehearsal pays nothing: this quest is taken out of your journal.", count: 1, target: REHEARSAL_TARGET } as const;
 /** The target of a choice's journal task: completed by this server when the player has answered. */
 export const CHOICE_TARGET = "gm_choice";
+/** The target of a notice step's journal task: completed by this server when the game reports what it was asked to notice. */
+export const NOTICE_TARGET = "gm_notice";
 /** A window that was closed is opened again at most this often when the player speaks. */
 export const CHOICE_ASK_GAP_MS = 60_000;
 /** Most creatures a hunt keeps standing at once; the rest come as these are defeated. */
@@ -139,6 +151,12 @@ export interface RunState {
     /** A choice's question, or a plain message's OK window (bridge 8): its id, when its window was last opened, and how it stands. */
     ask?: { id: string; at: string; state: "open" | "closed" | "answered" };
     scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean; fallen?: string[] };
+    /**
+     * A notice step's interest (bridge 10): its key; the registration the game CONFIRMED (`run`, the run with its
+     * revision as the game carries it back, and `at`, when); an add sent that the game has not confirmed (`trying`: in
+     * flight, or its result lost, so possibly live); when an add was last tried and why the last did not take.
+     */
+    notice?: { key: string; run?: string; at?: string; trying?: { run: string; at: string }; tried?: string; why?: string };
   };
 }
 
@@ -206,6 +224,20 @@ export interface StoryRunDeps {
    * record, or nothing. Unset: no arc hears of it.
    */
   finished?: (run: RunState) => Promise<string | undefined>;
+  /**
+   * Ask the game to notice one fact for a player once (interests.ts `add`): kept, or the game's own read says it holds
+   * already. Throws a sentence when it is refused. Unset: no notice step can be played.
+   */
+  notice?: (player: string, key: string, run: string, step: Extract<PlanStep, { kind: "notice" }>) => Promise<AddOutcome>;
+  /** Take an interest back (a step left, a story ended): any key that may be live. Best effort. */
+  unnotice?: (player: string, key: string) => Promise<void>;
+  /**
+   * Whether an interest event matches a registration the game confirmed exactly (interests.ts `accept`): its subject, or
+   * undefined (dropped and logged there, nothing consumed). Unset: no event moves a step.
+   */
+  noticeAccept?: (n: InterestNotice) => Promise<Subject | undefined>;
+  /** A confirmed registration done with, after its event was accepted (interests.ts `consume`). */
+  noticeConsume?: (player: string, key: string, run: string) => Promise<void>;
 }
 
 /** What a verb the runner sends answered (#543): the tool's text, whether the game's result said it was done (undefined: no result came), and the objects that result reported. */
@@ -227,9 +259,11 @@ export const stagesFight = (step: PlanStep): boolean =>
 
 /**
  * Can setting a step up again complete its task by itself (#543): a plain message (its window on an older bridge, or a
- * journal that holds the game's own window), or a scene with nobody to defeat? A restage of it is held as an advance is.
+ * journal that holds the game's own window), a scene with nobody to defeat, or a notice step (the game's read at the add
+ * can say its fact holds already, and the step is done at once)? A restage of it is held as an advance is. The runner's
+ * own setting up (an opened task, a login, the clock) is the service's, from the game's verified word, and is not a call.
  */
-export const stepCompletes = (step: PlanStep): boolean => (step.kind === "message" && !step.speaker) || (step.kind === "scene" && !step.cast.some((c) => c.fights));
+export const stepCompletes = (step: PlanStep): boolean => (step.kind === "message" && !step.speaker) || (step.kind === "scene" && !step.cast.some((c) => c.fights)) || step.kind === "notice";
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
 export const SCENE_ID_VOICED = /^sv-/;
@@ -284,6 +318,10 @@ export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
     }
     if (step.kind === "choice") {
       tasks.push({ relic: RELIC_FIND, ...head, count: 1, target: CHOICE_TARGET });
+      continue;
+    }
+    if (step.kind === "notice") {
+      tasks.push({ relic: RELIC_FIND, ...head, count: 1, target: NOTICE_TARGET });
       continue;
     }
     const where = { planet: step.planet, x: step.x, z: step.z, place: step.place };
@@ -464,6 +502,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     try {
       if (staged.world) await d.worldDrop(staged.world);
       if (staged.prop) await d.destroy([staged.prop]);
+      // any key that may be live in the game: confirmed, or an add whose result never came
+      if (staged.notice) await d.unnotice?.(run.player, staged.notice.key);
       // The defeated lie where they fell, for the game to clear in its own time (a body can be searched).
       // Whoever still stands walks off a little later: a scene that vanishes with its last word looks broken.
       const fallen = new Set(staged.scene?.fallen ?? []);
@@ -665,6 +705,94 @@ export function createStoryRunner(d: StoryRunDeps) {
     await advance(run, task);
   }
 
+  /** A revision new at every add of an interest, carried in its run: an event of an earlier add never matches the new one. */
+  let revs = 0;
+  const revision = (): string => `${Date.parse(d.iso()).toString(36)}${(++revs).toString(36)}`;
+
+  /**
+   * A notice step: ask the game to notice its fact for the player (bridge 10 interest), with a run of a fresh revision.
+   * Done at once when the game's own read says it holds already; otherwise the step waits for the game's interest event
+   * of the confirmed registration. The registration confirmed before stays the step's until a new one is confirmed: an
+   * add refused or unanswered leaves the game keeping what it kept. Refused, unanswered or the player away: the story's
+   * log says so, and it is tried again at the player's next login, by the clock (`retryNotices`) and by restage.
+   */
+  async function watch(run: RunState, task: number, step: Extract<PlanStep, { kind: "notice" }>): Promise<void> {
+    const key = noticeKey(run.story, run.quest, run.branch, task);
+    const before = run.staged?.task === task && run.staged.notice?.key === key ? run.staged.notice : undefined;
+    const kept = before?.run && before.at ? { run: before.run, at: before.at } : {};
+    const tag = noticeRun(run.story, run.quest, run.branch, task, revision());
+    const tried = d.iso();
+    if (!d.notice) {
+      run.staged = { task, notice: { key, ...kept, tried, why: "this server does not ask the game to notice anything" } };
+      await save(run);
+      await note(run.story, "run", `"${step.title}" cannot be watched: this server does not ask the game to notice anything. story action=restage story=${run.story} tries again.`);
+      return;
+    }
+    if (!(await d.online(run.player))) {
+      // set at the player's next login
+      run.staged = { task, notice: { key, ...kept, ...(before?.trying ? { trying: before.trying } : {}), tried, why: `${run.player} was away` } };
+      await save(run);
+      return;
+    }
+    run.staged = { task, notice: { key, ...kept, trying: { run: tag, at: tried }, tried } };
+    await save(run);
+    let out: AddOutcome;
+    try {
+      out = await d.notice(run.player, key, tag, step);
+    } catch (e) {
+      // refused: the game keeps what it kept before under this key
+      run.staged = { task, notice: { key, ...kept, ...(before?.trying ? { trying: before.trying } : {}), tried, why: says(e) } };
+      await save(run);
+      await note(run.story, "run", `"${step.title}" could not be watched: ${says(e)}. It is tried again by the clock, at ${run.player}'s next login and by story action=restage story=${run.story}.`);
+      return;
+    }
+    if (out.state === "lost") {
+      // possibly live in the game, never confirmed: an event of it is not accepted; it is cleared with the story and tried again
+      run.staged = { task, notice: { key, ...kept, trying: { run: tag, at: tried }, tried, why: out.why } };
+      await save(run);
+      await note(run.story, "run", `"${step.title}": ${out.why}; it is not counted as watched, and it is tried again by the clock and at ${run.player}'s next login.`);
+      return;
+    }
+    if (out.state === "holds") {
+      run.staged = { task };
+      await save(run);
+      await note(run.story, "run", `"${step.title}": ${out.why}, so the step is done`);
+      await advance(run, task);
+      return;
+    }
+    run.staged = { task, notice: { key, run: tag, at: d.iso(), tried } };
+    await save(run);
+    await note(run.story, "run", `"${step.title}": the game watches for it (${noticeLine(step)})`);
+  }
+
+  /**
+   * Every notice step the game is not confirmed to watch (refused, unanswered, the player was away or the lease was not
+   * held), of a player online now, whose last add is at least `gapMs` old: added again. The clock calls it every minute
+   * (gap NOTICE_RETRY_MS), and the lease when a game server holds it again (a short gap). Never throws.
+   */
+  async function retryNotices(gapMs: number): Promise<void> {
+    try {
+      const now = Date.parse(d.iso());
+      for (const id of await active()) {
+        const peek = await load(id);
+        if (!peek || peek.state !== "running") continue;
+        const notice = peek.staged?.task === peek.task ? peek.staged.notice : undefined;
+        if (notice?.run || (notice?.tried && now - Date.parse(notice.tried) < gapMs)) continue;
+        const at = stepOfTask(questOf(peek) as PlanQuest, peek.task);
+        if (at?.step.kind !== "notice" || at.journey) continue;
+        await inTurn(id, async () => {
+          const run = await load(id);
+          const again = run?.state === "running" ? stepOfTask(questOf(run) as PlanQuest, run.task) : undefined;
+          const kept = run?.staged?.task === run?.task ? run?.staged?.notice : undefined;
+          if (!run || again?.step.kind !== "notice" || again.journey || kept?.run || !(await d.online(run.player))) return;
+          await watch(run, run.task, again.step);
+        });
+      }
+    } catch (e) {
+      console.error(`[swg-gamemaster] the notice steps were not looked at: ${says(e)}`);
+    }
+  }
+
   /** A task has opened: put into the game what its step needs. `restage`: a person or an agent asked for it again. */
   async function open(run: RunState, task: number, restage = false): Promise<void> {
     const quest = questOf(run);
@@ -705,6 +833,8 @@ export function createStoryRunner(d: StoryRunDeps) {
         void playScene(run.story, task);
       } else if (step.kind === "choice") {
         await askChoice(run, task, step);
+      } else if (step.kind === "notice") {
+        await watch(run, task, step);
       }
     } catch (e) {
       await note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. story action=restage story=${run.story} tries again.`);
@@ -825,13 +955,16 @@ export function createStoryRunner(d: StoryRunDeps) {
       // One opened less than a minute ago is left alone: the same login can have just opened it (a story started at login).
       const fresh = staged?.ask?.state === "open" && Date.parse(d.iso()) - Date.parse(staged.ask.at) < CHOICE_ASK_GAP_MS;
       const unshown = at.step.kind === "message" && !at.step.speaker && run.messages === "service" && only.player !== undefined && !fresh;
-      const needs = waiting !== undefined || unasked || unshown || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
+      // The game keeps an interest in memory only: dropped at logout and with a planet's restart, so it is set again at
+      // every login of the player (the game reports one on every planet change too). Nothing assumes one survived.
+      const watched = at.step.kind === "notice" && only.player !== undefined;
+      const needs = waiting !== undefined || unasked || unshown || watched || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
       if (!needs) return;
       // what a step places is placed for a player who is there to see it
       if (only.player === undefined && !(await d.online(run.player))) return;
       await clear(run, true);
       await open(run, run.task);
-      if (!run.waiting) await note(run.story, "run", `"${at.step.title}" was set up again ${only.player !== undefined ? "for the returning player" : `now that ${planet ?? "its planet"} is up`}`);
+      if (!run.waiting && !watched) await note(run.story, "run", `"${at.step.title}" was set up again ${only.player !== undefined ? "for the returning player" : `now that ${planet ?? "its planet"} is up`}`);
     });
   }
 
@@ -1087,6 +1220,11 @@ export function createStoryRunner(d: StoryRunDeps) {
         if (run.waiting) out.push(`WAITING since ${run.waiting.since}: ${waitSentence(run.waiting.zone, run.waiting.why)}. The step is set up when ${run.waiting.zone} is up; nothing is tried until then.`);
         const scene = run.staged?.scene;
         if (scene) out.push(scene.played ? `the scene is played; ${scene.fighters.length} still to defeat` : "the scene is being played");
+        const notice = run.staged?.notice;
+        if (notice && at?.step.kind === "notice") {
+          if (notice.run) out.push(`the game watches for it since ${notice.at} (${noticeLine(at.step)}); the step is done when the game reports it`);
+          else out.push(`the game is not confirmed to watch for it now (${notice.why ?? (notice.trying ? "no answer yet" : `${run.player} was away`)}): it is tried again by the clock every ${NOTICE_RETRY_MS / 60_000} minutes while ${run.player} is online, at their next login, and by story action=restage`);
+        }
       }
       return out;
     },
@@ -1278,10 +1416,23 @@ export function createStoryRunner(d: StoryRunDeps) {
       });
     },
 
-    /** The service's clock: a rehearsal past its time is ended. Never throws. */
+    /** The service's clock: a rehearsal past its time is ended; an interest near its ttl is set again. Never throws. */
     async tick(): Promise<void> {
       try {
         const now = Date.parse(d.iso());
+        // an interest near its ttl is set again; one the game does not confirm to watch is tried again
+        for (const id of await active()) {
+          const peek = await load(id);
+          const notice = peek?.staged?.notice;
+          if (!peek || peek.state !== "running" || !notice?.run || !notice.at || now - Date.parse(notice.at) < INTEREST_TTL_S * 1000 - INTEREST_REFRESH_MS) continue;
+          await inTurn(id, async () => {
+            const run = await load(id);
+            const at = run?.state === "running" && run.staged?.notice?.key === notice.key ? stepOfTask(questOf(run) as PlanQuest, run.task) : undefined;
+            if (!run || at?.step.kind !== "notice" || at.journey || !(await d.online(run.player))) return;
+            await watch(run, run.task, at.step);
+          });
+        }
+        await retryNotices(NOTICE_RETRY_MS);
         for (const id of (await active()).filter(isRehearsal)) {
           await inTurn(id, async () => {
             const run = await load(id);
@@ -1294,6 +1445,9 @@ export function createStoryRunner(d: StoryRunDeps) {
     },
 
     run: load,
+
+    /** The notice steps the game is not confirmed to watch, added again (`retryNotices`); `gapMs` since each one's last add. */
+    retryNotices,
 
     /** Zones came up, went away or were started again (packages/core/zones.ts): the steps on them wait, or are set up. Never throws. */
     async onZones(changes: readonly ZoneChange[]): Promise<void> {
@@ -1436,6 +1590,41 @@ export function createStoryRunner(d: StoryRunDeps) {
                   }
                 }
               });
+            }
+          } else if (ev.type === "interest") {
+            // What the game was asked to notice happened: the run that set it, and only while its run tag is the run's
+            // open step, does its step. Anything else (a story ended, moved on or restaged since) is dropped and logged.
+            const n = parseNotice(ev);
+            if (!n) {
+              console.error(`[swg-gamemaster] an interest event that cannot be read was dropped: ${ev.raw.slice(0, 200)}`);
+              continue;
+            }
+            // only an event that matches a registration the game confirmed (player, key, revision, kind, subject) counts;
+            // anything else is dropped and logged once there, and nothing is consumed
+            const subject = d.noticeAccept ? await d.noticeAccept(n) : undefined;
+            if (!subject) continue;
+            let taken = false;
+            for (const id of await active()) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                const notice = run?.staged?.notice;
+                if (!run || run.state !== "running" || run.player !== n.player || notice?.key !== n.key || notice.run !== n.run) return;
+                const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+                if (at?.step.kind !== "notice") return;
+                taken = true;
+                run.staged = { task: run.task };
+                await save(run);
+                await d.noticeConsume?.(n.player, n.key, n.run);
+                // only the fact that moves the step: never who else was there
+                await note(run.story, "run", `"${at.step.title}": ${noticeSaid(n, subject)}`);
+                await advance(run, run.task);
+              });
+              if (taken) break;
+            }
+            if (!taken) {
+              // the game wrote it and forgot it: so does this service
+              await d.noticeConsume?.(n.player, n.key, n.run);
+              console.error(`[swg-gamemaster] interest ${n.key} (run ${n.run}) for ${n.player} dropped: no running story waits for it now (ended, moved on or set up again since)`);
             }
           } else if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
             for (const id of await active()) {

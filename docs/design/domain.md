@@ -531,6 +531,7 @@ Every field `data` may hold, part by part. A field that is not listed is refused
 | cast | `id`, `creature`, `cast`, `name`, `count`, `level`, `toughness`, `fights`, `enters` |
 | beat | `actor`, `say`, `emote`, `narrate`, `wait`, `ambush` |
 | choice | `kind`, `title`, `text`, `question`, `options` |
+| notice | `kind`, `title`, `text`, `notice`, `quest`, `task`, `with`, `slot`, `value` |
 | option | `label`, `title`, `text`, `steps`, `rewards`, `choose`, `ends` |
 <!-- /fields:story -->
 
