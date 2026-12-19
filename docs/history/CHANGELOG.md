@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Native conversation and theater studies** (#397, #398). The [conversation study](../proposals/actor-conversation.md) traces custom lines and answer labels through stock prose. The [theater study](../proposals/theater-set-pieces.md) specifies the placement and cleanup checks needed to offer a stock set piece.
+
 - **Story payout reservations** (#570). **Reset the game master's store on upgrade** to clear old offer promises
   and reservations that lack an arc. Store migration 50 adds the arc and offer question to the shared
   reservation on first start. Capped starts check character, agent and arc budgets atomically

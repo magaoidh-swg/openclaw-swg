@@ -11,6 +11,8 @@ Study for [#554](https://github.com/magaoidh-swg/swg-gamemaster/issues/554) · 1
 Two later studies check these limits against bridge 10. [Fishing](fishing.md) separates
 junk from a verified catch. [Gambling](gambling.md) follows the bank's reply back to
 one machine and explains why to omit the announcement.
+[Actor conversations](actor-conversation.md) follows stock prose all the way to the NGE window.
+[Theater set pieces](theater-set-pieces.md) follows native placement, ownership and cleanup.
 
 ## How to check the findings
 
