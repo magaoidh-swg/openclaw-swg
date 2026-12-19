@@ -71,7 +71,7 @@ export interface LeaseWordsIn {
   note?: string;
   /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
   unreadable?: string;
-  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "handback"; at: string; left?: number; why?: string }>;
+  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost" | "handback"; at: string; left?: number; why?: string }>;
 }
 
 /**
@@ -81,8 +81,11 @@ export interface LeaseWordsIn {
 export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.now()): { level: "on" | "off" | "partial" | "none"; head: string; lines: string[] } | undefined {
   if (!lease) return undefined;
   const lines = lease.processes.map((p) => {
+    // what the game last answered, and how long ago: never a time left counted down here (a lease can end from outside)
     const age = Math.max(0, Math.round((now - Date.parse(p.at)) / 1000));
-    if (p.state === "leased") return `${p.scene} (process ${p.pid}): leased, ${Math.max(0, (p.left ?? 0) - age)} s left`;
+    const ago = age < 120 ? `${age} s ago` : `${Math.round(age / 60)} min ago`;
+    if (p.state === "leased") return `${p.scene} (process ${p.pid}): leased; the game said ${p.left ?? 0} s left, ${ago}`;
+    if (p.state === "lost") return `${p.scene} (process ${p.pid}): not leased; the game said so ${ago} (${p.why ?? "it holds no lease"}), and it is being renewed`;
     if (p.state === "off") return `${p.scene} (process ${p.pid}): no lease, switched off`;
     if (p.state === "refused") return `${p.scene} (process ${p.pid}): not leased, the game refused: ${p.why ?? "no reason given"}`;
     // handback mode ended the lease there (#566): nothing is renewed until it ends and the game master is switched on

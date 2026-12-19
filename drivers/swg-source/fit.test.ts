@@ -96,7 +96,7 @@ describe("what fits, and why (issue #557)", () => {
       "  factory: yes: the template itself: createObject makes it with every script its template lists (gm_bridge.java world, gm_bridge_player.java grant and prop)",
       "  use: yes: it is a container, which does nothing a player can take anything from; only staff can move it (moveFlags MF_gm)",
       "  place: yes: a player can stand at tatooine 3470, -4850, no player's building or city reaches it, and no region there blocks a story's props",
-      "  read-back: yes: after it is placed, the service asks the planet's game server whether it holds the new object (world action=check answers alive=<id>). Its cell, exact position and owner tag are not read back: that needs a bridge verb that reads one object (not in bridge 9)",
+      "  read-back: yes: after it is placed, the service reads the new object back from the planet's game server (world action=read, bridge 10): whether it holds it, where it stands (outdoors, the cell or the container that holds it), how far from where it was placed, and the change and the lease it is tagged with",
     ]);
   });
 

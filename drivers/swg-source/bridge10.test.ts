@@ -9,7 +9,7 @@ import { parseEventLine, type AgentEvent, type BridgeMethod, type BridgeReply, t
 import { createBridgeTen, EFFECT_RANGE, handbackCleanLines, handbackModeLine, handbackWaitMs, sweepView, handbackPlayerLines, parseEffectTable, parseHandbackClean, parseHandbackHere, parseHandbackMode, parseHandbackPlayer, parsePlayedAt, parsePlayedHere } from "./bridge10.ts";
 import { BRIDGE_REQUIRED, bridgeCheck, interestCap, parseHello, requiredSentence, reservedWarnings, speaksRequired } from "./hello.ts";
 import { addParams, createInterests, holdsAlready, type InterestNotice, noticeKey, noticeRun, noticeSaid, parseAdded, parseNotice } from "./interests.ts";
-import { createLease, HANDBACK_REFUSAL, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseLine, leaseRefused, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS } from "./lease.ts";
+import { createLease, HANDBACK_REFUSAL, LEASE_GATED, LEASE_LAPSED, LEASE_RENEW_MS, LEASE_TTL_S, leaseConfirmed, leaseLine, leaseRefused, NOT_LEASED, NOT_LEASED_INTEREST, NOT_LEASED_PLACED, parseLeaseReply, RECOVER_GAP_MS, saysNotLeased } from "./lease.ts";
 import type { GameServerRow } from "./parse.ts";
 import { gracefulStop } from "./stop.ts";
 
@@ -87,6 +87,8 @@ function cluster(start: Array<[string, string, string]> = [["4", "280", "databas
       if (!g || silent.has(pid)) throw new Error("the bridge did not answer (no reply line)");
       const action = String(params.action);
       const gate = action === "renew" ? held.get(pid) : undefined;
+      // the next renewal only: one sent after it is not held
+      if (gate) held.delete(pid);
       if (gate) await gate;
       const wait = slow.get(pid);
       if (wait) await new Promise((r) => setTimeout(r, wait));
@@ -301,6 +303,60 @@ describe("the lease on each game server process (#539)", () => {
     expect(c.renewals()).toEqual(["10", "13", "10", "13"]);
   });
 
+  it("one renewal in flight per process whoever asks: a loss recovery beside the clock's renewal waits for it, and an off that renewal outlives is sent again", async () => {
+    const c = cluster();
+    await c.lease.round();
+    c.advance(LEASE_RENEW_MS);
+    // the clock's renewal of tatooine is on its way; then a verb's answer says tatooine holds no lease
+    const letGo = c.hold("13");
+    const renewing = c.lease.round();
+    await tick();
+    const recovering = c.lease.lost(`${NOT_LEASED}; nothing removed`, "13");
+    await tick();
+    // no second renewal beside the one under way
+    expect(c.renewals()).toEqual(["10", "13", "10", "13"]);
+    // switched off; the off's deadline passes while the clock's renewal is still out
+    const report = await c.lease.switchOff(undefined, c.now() + 40);
+    expect(report.confirmed).toEqual(["naboo (process 10)"]);
+    expect(report.unanswered).toEqual(["tatooine (process 13): no answer by the deadline"]);
+    // the renewal lands after the off was asked: the off is sent again at once, and the game holds nothing
+    letGo();
+    await renewing;
+    expect(await recovering).toBe(false);
+    await tick();
+    expect(c.done.slice(-2)).toEqual(["13 renew", "13 off"]);
+    expect(c.leases.size).toBe(0);
+    expect(c.logs).toContain("lease: tatooine (process 13): a renewal answered after the game master was switched off; the off was sent again: confirmed lease=0");
+    // and off stays off: no renewal from the clock or a loss until a person switches it on
+    c.advance(LEASE_RENEW_MS);
+    await c.lease.round();
+    expect(await c.lease.lost(NOT_LEASED_PLACED, "13")).toBe(false);
+    expect(c.renewals()).toEqual(["10", "13", "10", "13"]);
+    expect(c.leases.size).toBe(0);
+  });
+
+  it("a refusal whose process is unknown asks every process not confirmed since it: another refusal's recovery is never reused", async () => {
+    const c = cluster();
+    await c.lease.round();
+    // tatooine's lease ends; a player verb's refusal names no process
+    c.leases.delete("13/300");
+    c.sent.length = 0;
+    expect(await c.lease.recover()).toBe(true);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "13 renew"]);
+    // five seconds on, naboo's lease ends and another player's verb is refused there: asked again, not the last answer
+    c.advance(5_000);
+    c.leases.delete("10/297");
+    c.sent.length = 0;
+    expect(await c.lease.recover()).toBe(true);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "10 renew"]);
+    expect(c.leases.has("10/297")).toBe(true);
+    // refusals heard together: one question to each process, and one renewal of the one that holds none
+    c.leases.delete("13/300");
+    c.sent.length = 0;
+    expect(await Promise.all([c.lease.recover(), c.lease.recover(), c.lease.recover()])).toEqual([true, true, true]);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "13 renew"]);
+  });
+
   it("a graceful stop latches for good: off to each, the renewal under way first, and nothing renews after, not even the switch", async () => {
     const c = cluster();
     await c.lease.round();
@@ -400,6 +456,62 @@ describe("the lease on each game server process (#539)", () => {
     expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "10 renew"]);
   });
 
+  it("a status read is what the game last answered and how long ago: a lease ended from outside is never shown as held by the service's clock", async () => {
+    const c = cluster();
+    await c.lease.round();
+    // the lease ends in the game, from outside the service (an off by hand); the service has not heard
+    c.leases.clear();
+    c.advance(90_000);
+    const lines = await c.lease.lines();
+    expect(lines).toEqual([
+      "lease: renewed every 5 minutes for 15 minutes on each game server",
+      "  naboo (process 10): leased: the game answered lease=1 with 900 s left, 90 s ago",
+      "  tatooine (process 13): leased: the game answered lease=1 with 900 s left, 90 s ago",
+    ]);
+    expect(lines.join("\n")).not.toContain("810 s left");
+    expect(leaseLine({ pid: "13", ospid: "300", scene: "tatooine", state: "leased", at: "2026-12-19T10:00:00.000Z", left: 900 }, Date.parse("2026-12-19T10:05:00Z"))).toBe("tatooine (process 13): leased: the game answered lease=1 with 900 s left, 5 min ago");
+  });
+
+  it("any answer that says the bridge is not leased marks that process lost at once and renews it then, not at the next round", async () => {
+    const c = cluster();
+    await c.lease.round();
+    // a recovery a moment ago: its gap must not hold back a renewal of a process the game now says it does not lease
+    expect(await c.lease.recover(undefined, "13")).toBe(true);
+    c.leases.clear();
+    c.sent.length = 0;
+    c.advance(5_000);
+    // a verb that is not gated says it, in its own words after the game's
+    const said = `${NOT_LEASED}; nothing removed`;
+    expect(saysNotLeased(said)).toBe(true);
+    expect(saysNotLeased("player offline")).toBe(false);
+    const renewing = c.lease.lost(said, "13");
+    // marked lost before the renewal has answered
+    expect((await c.lease.view()).processes.find((p) => p.pid === "13")).toMatchObject({ state: "lost", left: 0, why: said });
+    expect(c.logs.at(-1)).toBe(`lease: tatooine (process 13): not leased: the game said so 0 s ago (${said}); renewed at once, or by the next round within a minute`);
+    expect(await renewing).toBe(true);
+    expect(c.sent).toEqual([{ pid: "13", params: { action: "renew", ttl: 900 } }]);
+    expect((await c.lease.view()).processes.map((p) => `${p.scene}:${p.state}`)).toEqual(["naboo:leased", "tatooine:leased"]);
+    // a player verb's result names no process: each is asked, only one that holds none is renewed, and the one asked is marked so
+    c.advance(RECOVER_GAP_MS);
+    c.leases.delete("10/297");
+    c.sent.length = 0;
+    expect(await c.lease.lost(NOT_LEASED_INTEREST)).toBe(true);
+    expect(c.sent.map((s) => `${s.pid} ${s.params.action}`)).toEqual(["10 get", "13 get", "10 renew"]);
+    expect(c.logs).toContain("lease: naboo (process 10): not leased: the game said so 0 s ago (lease action=get answered lease=0); renewed at once, or by the next round within a minute");
+  });
+
+  it("gives the overview the lease as the game last confirmed it, with when: never the start-up hello's", async () => {
+    const c = cluster();
+    expect(leaseConfirmed(await c.lease.view())).toBeUndefined();
+    await c.lease.round();
+    const at = new Date(c.now()).toISOString();
+    expect(leaseConfirmed(await c.lease.view())).toEqual({ lease: true, leaseLeft: 900, leaseAt: at });
+    c.advance(60_000);
+    void c.lease.lost(NOT_LEASED_PLACED, "13");
+    expect(leaseConfirmed(await c.lease.view())).toMatchObject({ lease: false, leaseLeft: 0, leaseAt: at });
+    expect(leaseConfirmed({ on: false, processes: [{ pid: "10", ospid: "1", scene: "naboo", state: "leased", at, left: 900 }] })).toMatchObject({ lease: false });
+  });
+
   it("says a process that does not answer, and tries it again in the next round", async () => {
     const c = cluster();
     c.silent.add("10");
@@ -455,7 +567,10 @@ describe("the lease on each game server process (#539)", () => {
     const now = Date.parse("2026-12-19T10:01:00Z");
     const at = "2026-12-19T10:00:00.000Z";
     const on = leaseWords({ on: true, processes: [{ pid: "10", scene: "naboo", state: "leased", at, left: 900 }] }, now);
-    expect(on).toEqual({ level: "on", head: "The game master holds its lease on every game server (1): renewed every 5 minutes for 15", lines: ["naboo (process 10): leased, 840 s left"] });
+    // what the game said and how long ago: never 840 s counted down here
+    expect(on).toEqual({ level: "on", head: "The game master holds its lease on every game server (1): renewed every 5 minutes for 15", lines: ["naboo (process 10): leased; the game said 900 s left, 60 s ago"] });
+    const lost = leaseWords({ on: true, processes: [{ pid: "10", scene: "naboo", state: "lost", at, left: 0, why: NOT_LEASED_PLACED }] }, now);
+    expect(lost).toMatchObject({ level: "partial", lines: [`naboo (process 10): not leased; the game said so 60 s ago (${NOT_LEASED_PLACED}), and it is being renewed`] });
     const partial = leaseWords({ on: true, processes: [{ pid: "10", scene: "naboo", state: "leased", at, left: 900 }, { pid: "13", scene: "tatooine", state: "unanswered", at }] }, now);
     expect(partial?.level).toBe("partial");
     expect(partial?.head).toMatch(/^1 of 2 game servers hold no lease/);

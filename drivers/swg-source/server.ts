@@ -35,7 +35,7 @@ import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import type { TellIntakeMode } from "../../packages/core/intake.js";
 import { createTailer } from "./tail.js";
-import { createLease, LEASE_OFF_KEY, leaseRefused, type Lease } from "./lease.js";
+import { createLease, LEASE_OFF_KEY, leaseRefused, saysNotLeased, type Lease } from "./lease.js";
 import { HERALD_ID } from "../../packages/core/attendance.js";
 import {
   CHAT_NOISE,
@@ -450,6 +450,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       return;
     }
     if (ev.type !== "result" || !ev.id) return;
+    // any result that says the bridge is not leased: the lease is renewed at once (lease.ts lost), whoever waits for it
+    if (ev.ok === false && saysNotLeased(ev.detail)) void lease.lost(ev.detail ?? "").catch(() => false);
     seen.set(ev.id, ev);
     while (seen.size > SEEN_RESULTS_MAX) seen.delete(seen.keys().next().value as string);
   }
@@ -562,12 +564,15 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   /**
    * One bridge call. A reply that is the game's exact refusal for want of the lease (bridge 10: `world` and `lair`
    * `action=place`, lease.ts LEASE_GATED) renews the lease on the process that refused it, once, and sends the call once
-   * more with a new id; a second refusal, and any other refusal, is answered as it came.
+   * more with a new id; a second refusal, and any other refusal, is answered as it came. Any reply that says the bridge
+   * is not leased, of any verb, marks the lease lost on that process and renews it at once (lease.ts `lost`).
    */
   async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, target = "any"): Promise<BridgeReply> {
     const reply = await bridgeOnce(method, params, signal, target);
-    if (reply.ok || !leaseRefused(method, params, "reply", reply.text)) return reply;
-    if (!(await lease.recover(signal, target === "any" ? undefined : target).catch(() => false))) return reply;
+    if (reply.ok || !saysNotLeased(reply.text)) return reply;
+    const renewed = lease.lost(reply.text, target, signal).catch(() => false);
+    if (!leaseRefused(method, params, "reply", reply.text)) return reply;
+    if (!(await renewed)) return reply;
     const { id: _id, ...again } = params;
     return bridgeOnce(method, again, signal, target);
   }

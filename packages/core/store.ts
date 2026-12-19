@@ -555,6 +555,29 @@ export interface Approval {
   turn?: number;
 }
 
+/** A call as its approvals are found: its role, tool and agent. */
+export interface ApprovalOfCall {
+  role: string;
+  tool: string;
+  agent?: string;
+}
+
+/** What `approvalsOfCall` may do to the approvals of one call, inside its lock. */
+export interface ApprovalTx {
+  of(call: ApprovalOfCall, states: readonly ApprovalState[]): Promise<Approval[]>;
+  get(id: number): Promise<Approval | undefined>;
+  /** How many of a role's approvals wait. */
+  waiting(role: string): Promise<number>;
+  /** A new waiting approval. */
+  add(a: Pick<Approval, "role" | "client" | "agent" | "tool" | "args" | "reason" | "expires" | "turn">, now: string): Promise<Approval>;
+  /** As `Store.closeApproval`: waiting to expired, decided by `by`, with `result`; false when it was not waiting. */
+  close(id: number, by: string, result: string, now: string): Promise<boolean>;
+  /** One that `by` closed with exactly `was`: its result now says `result`. False when it is not that any more. */
+  reword(id: number, by: string, was: string, result: string, now: string): Promise<boolean>;
+  /** One that `by` closed with exactly `was` waits again, as it was. False when it is not that any more. */
+  reopen(id: number, by: string, was: string, now: string): Promise<boolean>;
+}
+
 /** Which approvals to list. `unasked`: true, only the calls that ran without asking; false, none of them. `since`: created at or after (ISO). */
 export interface ApprovalFilter {
   states?: readonly ApprovalState[];
@@ -1045,6 +1068,20 @@ export interface Store {
   finishApproval(id: number, state: "done" | "failed", result: string, now: string): Promise<void>;
   /** Waiting approvals whose time is over become `expired`. Returns how many. */
   expireApprovals(now: string): Promise<number>;
+  /**
+   * A waiting approval the service closes before its time, with why (the rules that asked for it no longer apply): it
+   * becomes `expired`, decided by `by`, and never runs. False when it was not waiting any more: then nothing changed.
+   */
+  closeApproval(id: number, by: string, result: string, now: string): Promise<boolean>;
+  /** The approvals of one call's role, tool and agent (none: a key of the configuration) in these states, newest first. Its arguments are matched by the caller. */
+  callApprovals(call: ApprovalOfCall, states: readonly ApprovalState[]): Promise<Approval[]>;
+  /**
+   * Work on the approvals of one call alone (`key` names the call: approvals.ts `callKey`): on PostgreSQL in one
+   * transaction under a lock of that call that every other such work waits for; on SQLite one such work at a time. What
+   * it reads and writes through `tx` cannot interleave with another call's same work; a person's decision
+   * (`decideApproval`) is not under the lock, and every write of `tx` is conditional on the state it read.
+   */
+  approvalsOfCall<T>(key: string, work: (tx: ApprovalTx) => Promise<T>): Promise<T>;
   /** Approved calls that never reported an end (the service stopped while one ran) become `failed`. Returns how many. */
   failInterruptedApprovals(now: string, result: string): Promise<number>;
   /** Open a support ticket: it is `raised`. */
@@ -2462,6 +2499,37 @@ function toApproval(r: ApprovalRow): Approval {
   };
 }
 
+/** The approvals' writes of `approvalsOfCall`, on the database or on one transaction of it. */
+function approvalTx(h: Pick<Db, "run" | "all">): ApprovalTx {
+  const get = async (id: number) => (Number.isInteger(id) ? (await h.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM} where p.n = ?`, [id])).map(toApproval)[0] : undefined);
+  const changed = async (sql: string, params: unknown[]) => (await h.all<{ n: number | string }>(`${sql} returning n`, params)).length === 1;
+  return {
+    async of(call, states) {
+      if (!states.length) return [];
+      const rows = await h.all<ApprovalRow>(
+        `select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM} where p.role = ? and p.tool = ? and coalesce(p.agent, '') = ? and p.state in (${states.map(() => "?").join(", ")}) order by p.n desc limit 500`,
+        [call.role, call.tool, call.agent ?? "", ...states],
+      );
+      return rows.map(toApproval);
+    },
+    get,
+    async waiting(role) {
+      const rows = await h.all<{ c: number | string }>("select count(*) as c from approval where state = 'waiting' and role = ?", [role]);
+      return Number(rows[0]?.c ?? 0);
+    },
+    async add(a, now) {
+      const rows = await h.all<{ n: number | string }>(
+        "insert into approval (created, role, client, agent, tool, args, reason, state, expires, updated, turn) values (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?) returning n",
+        [now, a.role, a.client, a.agent ?? null, a.tool, a.args, a.reason, a.expires, now, a.turn ?? null],
+      );
+      return (await get(Number(rows[0]?.n))) as Approval;
+    },
+    close: (id, by, result, now) => changed("update approval set state = 'expired', decided_by = ?, decided_at = ?, result = ?, updated = ? where n = ? and state = 'waiting'", [by, now, clip(result), now, id]),
+    reword: (id, by, was, result, now) => changed("update approval set result = ?, updated = ? where n = ? and state = 'expired' and decided_by = ? and result = ?", [clip(result), now, id, by, clip(was)]),
+    reopen: (id, by, was, now) => changed("update approval set state = 'waiting', decided_by = null, decided_at = null, result = null, updated = ? where n = ? and state = 'expired' and decided_by = ? and result = ?", [now, id, by, clip(was)]),
+  };
+}
+
 // Never the hash itself: only whether there is one.
 const AGENT_COLUMNS = `id, name, role, created, last_used, revoked, defined, off, off_by, case when token_hash like '${NO_KEY}%' then 0 else 1 end as keyed`;
 type AgentRow = { id: string; name: string; role: string; created: string; last_used: string | null; revoked: string | null; defined: string | null; off: string | null; off_by: string | null; keyed: number | string };
@@ -2770,6 +2838,8 @@ function sqliteDb(file?: string): Db {
   if (file) mkdirSync(dirname(file), { recursive: true });
   const db = new mod.DatabaseSync(file ?? ":memory:");
   type Param = null | number | bigint | string;
+  /** Work under keys, one at a time: its statements are one each, and another's await could otherwise come between them. */
+  let queue: Promise<unknown> = Promise.resolve();
   return {
     async run(sql, params = []) {
       db.prepare(sql).run(...(params as Param[]));
@@ -2777,8 +2847,11 @@ function sqliteDb(file?: string): Db {
     async all<T>(sql: string, params: unknown[] = []) {
       return db.prepare(sql).all(...(params as Param[])) as unknown as T[];
     },
-    async alone(work) {
-      return work(this);
+    async alone(work, keys) {
+      if (keys === undefined) return work(this);
+      const turn = queue.then(() => work(this));
+      queue = turn.catch(() => undefined);
+      return turn;
     },
     async close() {
       db.close();
@@ -4223,6 +4296,18 @@ function build(db: Db, kind: string, where: string): Store {
 
     async expireApprovals(now) {
       return (await db.all("update approval set state = 'expired', updated = ? where state = 'waiting' and expires <= ? returning n", [now, now])).length;
+    },
+
+    async closeApproval(id, by, result, now) {
+      return approvalTx(db).close(id, by, result, now);
+    },
+
+    async callApprovals(call, states) {
+      return approvalTx(db).of(call, states);
+    },
+
+    async approvalsOfCall(key, work) {
+      return db.alone((h) => work(approvalTx(h)), [key]);
     },
 
     async failInterruptedApprovals(now, result) {

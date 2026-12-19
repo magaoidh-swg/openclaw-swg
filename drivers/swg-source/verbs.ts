@@ -404,10 +404,20 @@ export function createVerbs(d: VerbDeps) {
     }
   }
 
+  /** Told after any question of this server ended and left the open list (gm.ts: a reward's window held back by it opens). */
+  const questionEnded: Array<(q: Question) => Promise<unknown>> = [];
+
   /** Tell whoever the question was for, then take it off the open list, unless it is an offer whose start is not over (it is resumed). */
   async function close(q: Question): Promise<void> {
     await ended(q);
     if (!pending(await loadQuestion(q.id))) await forgetOpen(q.id);
+    for (const fn of questionEnded) {
+      try {
+        await fn(q);
+      } catch (e) {
+        console.error(`[swg-gamemaster] the end of question ${q.id} was not passed on: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   }
 
   /** Is this answer to an offer's window the speaker's own (#500): the object id of the character who said the word, the yes/no window, and a time within the question's life. */
@@ -882,9 +892,7 @@ export function createVerbs(d: VerbDeps) {
           /** The bridge this service speaks, and whether the game runs it (bridge 10). */
           required: number;
           speaks: boolean;
-          /** bridge 10's hello: the lease of the game server that answered, the interests a character keeps, the reserved names. */
-          lease?: boolean;
-          leaseLeft?: number;
+          /** bridge 10's hello: the interests a character keeps, the reserved names. Its lease is not here: gm.ts adds the one last confirmed. */
           interestCap?: number;
           reserved?: { gm: boolean; support: boolean };
           /** Plain sentences of what is wrong and what to do: an older bridge, a name the game does not reserve (#538). */
@@ -911,8 +919,6 @@ export function createVerbs(d: VerbDeps) {
             lacks: lacking(info),
             required: BRIDGE_REQUIRED,
             speaks: speaksRequired(info),
-            ...(info.lease !== undefined ? { lease: info.lease } : {}),
-            ...(info.leaseLeft !== undefined ? { leaseLeft: info.leaseLeft } : {}),
             ...(info.interestCap !== undefined ? { interestCap: interestCap(info) } : {}),
             ...(info.reserved ? { reserved: info.reserved } : {}),
             warnings: [...(speaksRequired(info) ? [] : [`${requiredSentence(info).replace(/^t/, "T")}.`]), ...reservedWarnings(info)],
@@ -931,6 +937,8 @@ export function createVerbs(d: VerbDeps) {
     notice,
     /** Set who is told that an offer's question ended (offers.ts). */
     onOfferEnded: (fn: (q: Question) => Promise<void>) => void (offerEnded = fn),
+    /** Add who is told that any question ended (answered, closed, or its time over), after its own handler. */
+    onQuestionEnded: (fn: (q: Question) => Promise<unknown>) => void questionEnded.push(fn),
     answered,
     sweepAsks,
     question: loadQuestion,

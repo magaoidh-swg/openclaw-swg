@@ -19,7 +19,8 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
+import { asCaller, decidedFirstText, NeedsApproval, type AgentRef, type ApprovalCall, type ApprovalPolicy, type Caller, type Claim } from "./approvals.js";
+import type { Approval } from "./store.js";
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 import { TURN_TOKEN_PREFIX } from "./turns.js";
 import type { TurnOf } from "./roles.js";
@@ -80,8 +81,8 @@ export interface ApprovalGate {
   policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
   /** Does this call change something that waits for a person under the policy `all`? */
   changes?(tool: string, args: Record<string, unknown>, role: string): boolean;
-  /** Keep the call for a person; returns what the agent reads. */
-  park(call: ApprovalCall, reason: string): Promise<string>;
+  /** Keep the call for a person (with what `claim` claimed for it); returns what the agent reads. */
+  park(call: ApprovalCall, reason: string, claimed?: Claim): Promise<string>;
   /** A person made a risky call themselves; it ran. */
   ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
   /**
@@ -91,6 +92,13 @@ export interface ApprovalGate {
   autonomy?(role: string, tool: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A call ran without asking, by its mode's autonomy. */
   ranUnasked?(call: ApprovalCall, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
+  /**
+   * Before an agent's call runs: an approval of the same call that waits is claimed (closed, so no person can approve it
+   * any more), or a person's decision of it is returned, and then the call does not run. Decided before anything is sent.
+   */
+  claim?(call: ApprovalCall): Promise<Claim>;
+  /** The claimed call ran: each claimed approval says what it answered, and stays closed. */
+  settle?(call: ApprovalCall, claim: Claim, result: { text: string; isError: boolean }): Promise<void>;
 }
 
 export interface HttpOptions {
@@ -237,6 +245,13 @@ export function toolName(tools: readonly { name: string }[], sent: string): stri
   return bare !== sent && tools.some((t) => t.name === bare) ? bare : sent;
 }
 
+/** A person decided the same call first (`ApprovalGate.claim`): the call is not made by itself. */
+class DecidedFirst extends Error {
+  constructor(readonly approval: Approval) {
+    super(`approval ${approval.id} was decided first`);
+  }
+}
+
 export async function runTool(
   o: McpOptions,
   sent: string,
@@ -285,6 +300,8 @@ export async function runTool(
   // callerNow() knows no turn, and an approval without its turn wakes nobody when a person decides (#248).
   const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) };
   let content: Array<{ type: "text"; text: string }>;
+  /** What the claim of the same call's approvals came to, for an agent's call (never a person's, never an approved run). */
+  let claim: Claim | undefined;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.
     content = [{ type: "text", text: `${ERROR_PREFIX}unknown tool ${name}` }];
@@ -301,12 +318,23 @@ export async function runTool(
       if (caller.person === undefined && caller.policy === "autonomous") {
         caller.autonomy = gate?.autonomy ? await gate.autonomy(role, name, args).catch(() => ({ ok: false as const, why: "what this mode may do alone cannot be read now" })) : { ok: false, why: "this server does not keep what a mode may do alone" };
       }
+      // One execution of a call a person was asked about: an approval of this same call still waiting from rules that no
+      // longer apply is claimed before the call is made, so a person can no longer approve it beside this run; one a
+      // person decided first is their decision, and this call is not made by itself.
+      if (gate?.claim && by.person === undefined && by.approval === undefined) {
+        claim = await gate.claim(asked);
+        if ("decided" in claim) throw new DecidedFirst(claim.decided);
+      }
       content = (await asCaller(caller, () => tool.execute(by.id, args, by.signal))).content;
     } catch (e) {
       let said: string;
-      if (e instanceof NeedsApproval) {
+      if (e instanceof DecidedFirst) {
+        said = decidedFirstText(e.approval);
+        claim = undefined;
+      } else if (e instanceof NeedsApproval) {
         // Parked: the call stopped before anything was sent to the game, and the service keeps it for a person.
-        said = gate ? await gate.park(asked, e.reason).catch((x: unknown) => `${ERROR_PREFIX}${x instanceof Error ? x.message : String(x)}`) : `${ERROR_PREFIX}${e.message}, and this server keeps no approvals`;
+        said = gate ? await gate.park(asked, e.reason, claim).catch((x: unknown) => `${ERROR_PREFIX}${x instanceof Error ? x.message : String(x)}`) : `${ERROR_PREFIX}${e.message}, and this server keeps no approvals`;
+        claim = undefined;
       } else {
         said = `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}`;
       }
@@ -323,6 +351,10 @@ export async function runTool(
   const unasked = caller.unasked?.length ? caller.unasked : undefined;
   if (gate?.ranUnasked && unasked) {
     await gate.ranUnasked(asked, unasked, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ran without asking: ${e instanceof Error ? e.message : String(e)}`));
+  }
+  // The claimed approvals say what the call that ran instead answered; they stay closed whatever it said.
+  if (gate?.settle && claim && "claimed" in claim && claim.claimed.length) {
+    await gate.settle(asked, claim, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot say why an approval was closed: ${e instanceof Error ? e.message : String(e)}`));
   }
   const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {
