@@ -6,16 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
-### A quest step that waits for a signal can be woken (needs GM bridge 9, which is not in a game yet)
-
 - **Wake a quest step that waits for a signal** (#391). Needs the GM bridge at swgsource-dsrc `gm-bridge-9` or later;
   an older game refuses the action before anything is sent. `quest action=status` lists each step of a ground
   quest that waits for a signal (its signal names and how many it has); `quest action=signal name=<quest>
   signal_name=<name>` applies one signal inline. A step that needs several gains one count.
-  When its requirement is met, the game completes the step and runs what follows. Refused when the quest does not wait for that name, or when another
-  waiting step of the character listens for it too (the game would wake them all). Journalled, not undoable,
-  guarded for protected characters; Support may propose it in a ticket's plan, which a person approves. A player stuck on a waiting step
-  keeps the rest of the quest, where `complete` skipped it.
+  When its requirement is met, the game completes the step and runs what follows. The bridge refuses the
+  signal if the named quest has no step waiting for it or another step also listens for it. The service
+  journals the call, guards protected characters, and allows Support to propose it in a ticket plan for
+  approval. The signal has no undo.
 
 - **Storyteller and dungeon sequencer studies** (#399, #401). Documents the scenery template checks, player-owned token rules, immediate effects, and why scene waves use cast and beats. The game map identifies the separate dungeon, cutscene and quest wave systems.
 

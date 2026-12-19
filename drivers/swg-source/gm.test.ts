@@ -306,7 +306,7 @@ describe("inspect and quests", () => {
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
     result = { ok: false, detail: refusal };
     expect(await server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).toContain(refusal);
-    expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: false });
+    expect(server.gm.journalEntries().at(-1)).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: false });
   });
 
   it("a failed read is a refusal with the game's reason; bad arguments never reach the bridge", async () => {

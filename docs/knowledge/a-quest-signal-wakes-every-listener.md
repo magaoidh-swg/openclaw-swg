@@ -1,7 +1,7 @@
 # A quest signal wakes every step that listens for it
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [A quest signal wakes every step that listens for it](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/a-quest-signal-wakes-every-listener.md). Read it there. This note
+kept in the shared skill: [A quest signal wakes every step that listens for it](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/a-quest-signal-wakes-every-listener.md). Read it there. This note
 keeps what is specific to this product.
 
 **Seen with this product.** Read in the scripts for issue #391; not yet seen in game (GM bridge 9
