@@ -68,8 +68,9 @@ speakers, `relic_goto_tato` for places on Tatooine, `relic_destroy_tusken` for a
 
 A perform relic needs a game bridge that reports `chroniclePerform=1`. The task's `what` selects
 any performance (0, the default), dance (1), music (2), or juggling (3). The waypoint guides the
-player to the venue. The game's location check uses the cell name. Give `planet`, `x`, `z` and
-`place` for the Darklighter Estate relic because its row has no usable waypoint.
+player to the venue. The game's location check uses the cell name. Give a verified waypoint
+(`planet`, `x`, `z` and `place`) for Darklighter Estate and for the cantinas of Kaadara, Keren,
+Moenia, Theed and Wayfar. Their relic rows have a missing waypoint or suspect building ID.
 
 The game has no handler that completes a retrieve relic. Use `find: true` and place an object
 with `prop` when the objective is to recover something.

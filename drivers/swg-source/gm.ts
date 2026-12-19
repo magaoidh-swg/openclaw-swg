@@ -415,6 +415,16 @@ interface ChronicleRecord {
 }
 
 
+/** Stock perform relics with a missing waypoint or a suspect building id in collection.tab. */
+const PERFORM_NEEDS_WAYPOINT = new Set([
+  "relic_perform_darklighter_estate",
+  "relic_perform_kaadara_cantina",
+  "relic_perform_keren_cantina",
+  "relic_perform_moenia_cantina",
+  "relic_perform_theed_cantina",
+  "relic_perform_wayfar_cantina",
+]);
+
 /** The options of a reward with a choice as the budgets read them. */
 const chooseGifts = (choose: readonly ChronicleChoice[] | undefined) => choose?.map((c) => ({ label: c.label, gifts: rewardGifts([c]) }));
 
@@ -1267,8 +1277,8 @@ export function createGm(d: GmDeps) {
       }
       if (relic.startsWith("relic_perform_")) {
         out.what = wholeIn(t.what, `${n} what (performance type)`, 0, 3, 0);
-        if (relic === "relic_perform_darklighter_estate" && ![t.planet, t.x, t.z, t.place].every((v) => v !== undefined && v !== null)) {
-          throw new Refusal(`${n}: this perform relic has no waypoint. Give planet, x, z and place.`);
+        if (PERFORM_NEEDS_WAYPOINT.has(relic) && ![t.planet, t.x, t.z, t.place].every((v) => v !== undefined && v !== null)) {
+          throw new Refusal(`${n}: this perform relic needs its own waypoint. Give planet, x, z and place.`);
         }
       } else if (t.what !== undefined) {
         throw new Refusal(`${n} what: only a perform relic takes a performance type`);

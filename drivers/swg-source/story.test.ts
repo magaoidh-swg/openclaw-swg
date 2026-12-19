@@ -2996,7 +2996,9 @@ describe("names checked against the game", () => {
     await expect(server.gm.chronicle(quest)).rejects.toThrow(/chroniclePerform=1.*the game runs bridge 10/);
     await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, what: 4 }] })).rejects.toThrow(/whole number from 0 to 3/);
     await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "relic_comm_message_box", what: 2 }] })).rejects.toThrow(/only a perform relic/);
-    await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "relic_perform_darklighter_estate" }] })).rejects.toThrow(/has no waypoint/);
+    for (const relic of ["relic_perform_darklighter_estate", "relic_perform_kaadara_cantina"]) {
+      await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic }] })).rejects.toThrow(/needs its own waypoint/);
+    }
     await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "saga_test_retrieve_item_01" }] })).rejects.toThrow(/never completes a retrieve relic.*find=true/);
     await expect(server.gm.chronicle({
       ...quest, tasks: [{ ...task, relic: "relic_comm_message_box", message: "Welcome." }], then: quest,
