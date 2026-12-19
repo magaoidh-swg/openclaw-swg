@@ -10,6 +10,9 @@ a release gives that heading its version and starts an empty one.
   value of one roll. When a game bridge advertises `lootGrant=1`, direct grants reserve
   the higher of the game and service values for the most valuable drop on each roll. The
   service enforces each table’s roll limit and accounts for the drops the game reports.
+- **Chronicle relics** (#393). Retrieve gives instructions for using a find task. The driver
+  validates performance types and can write Perform tasks when the game's bridge advertises
+  `chroniclePerform=1`. The driver identifies Perform and Retrieve by the relic collection.
 
 - **The Agents page's names, prompts and lessons use the shared table** (#489). Each agent's names in game, the names kept from before, a name's prompt versions, its latest runs, and its lessons are the shared list or table inside the agent's tab: just their rows while they fit on one page, and a text filter, selects, a sort and pages once they do not. The Writer's job prompts and lesson scopes are the same. Read whole: names, versions and lessons are written by people, not by the game's traffic. No store migration. Nothing in the game.
 

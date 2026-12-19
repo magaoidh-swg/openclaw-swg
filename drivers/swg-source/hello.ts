@@ -136,6 +136,8 @@ export interface BridgeInfo {
   builderCredits?: boolean;
   /** The bridge can validate and roll a direct loot grant. */
   lootGrant?: boolean;
+  /** The game can complete a perform relic from a bridge-written Chronicle. */
+  chroniclePerform?: boolean;
 }
 
 /** A game that does not answer `hello`: the verbs every bridge had before the scripts carried a version. */
@@ -161,6 +163,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const builder = flag(field("builder"));
   const builderCredits = flag(field("builderCredits"));
   const lootGrant = flag(field("lootGrant"));
+  const chroniclePerform = flag(field("chroniclePerform"));
   return {
     boot,
     hello: true,
@@ -173,6 +176,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     ...(builder !== undefined ? { builder } : {}),
     ...(builderCredits !== undefined ? { builderCredits } : {}),
     ...(lootGrant !== undefined ? { lootGrant } : {}),
+    ...(chroniclePerform !== undefined ? { chroniclePerform } : {}),
   };
 }
 
