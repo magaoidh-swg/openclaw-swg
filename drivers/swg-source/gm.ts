@@ -184,6 +184,8 @@ import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
 import { createTemplateReader } from "./templates.js";
+import { createFit } from "./fit.js";
+import { deliveryLine, deliveryOf, fitLines, GRANT_UNSETTLED_MS, type FitUse } from "../../packages/core/fit.js";
 import { checkHoliday, HOLIDAYS } from "../../packages/core/holidays.js";
 import { sentence as conditionText } from "../../packages/core/conditions.js";
 import type { TypeView } from "../../packages/core/resources.js";
@@ -504,6 +506,17 @@ export function createGm(d: GmDeps) {
   const lookup = createLookup({ exec: d.exec, mainPath: d.mainPath, names, now: d.now });
   /** What an object template does, from the game's own files (templates.ts): the roles refuse a working one. */
   const templateClass = createTemplateReader({ exec: d.exec, mainPath: d.mainPath, now: d.now });
+  /** What fits a use and a place, and why (fit.ts, #557): catalog kind=fit, a gift's object, a world object's place. */
+  const fit = createFit({
+    exec: d.exec,
+    mainPath: d.mainPath,
+    now: d.now,
+    checkPlace: async (planet, x, z, signal) => (await checkPlaces(planet, [{ x, z }], signal))[0] ?? unchecked(x, z, "the game did not answer for this point"),
+    cityHalls: async (planet, read, signal) => {
+      const map = (read ? await maps(false, signal) : await storedMaps()).find((m) => m.planet === planet);
+      return map ? { read: map.read, halls: map.places.filter((p) => p.category === "cityhall").map((p) => ({ name: p.name, x: p.x, z: p.z })) } : undefined;
+    },
+  });
   /** Whether this call places the template with its scripts kept (scripts=keep): the developer's mode, for a template that does something. */
   const keepScriptsOf = async (template: string | undefined, signal?: AbortSignal): Promise<boolean> =>
     !!template && !isService() && callerNow()?.role === DEVELOPER_NAME && keepsScripts(true, await templateClass(template, signal).catch(() => undefined));
@@ -659,6 +672,23 @@ export function createGm(d: GmDeps) {
     return warScoreText(score);
   }
 
+  /**
+   * Does the planet's game server hold the objects a world change just made (#557)? world action=check answers the ones
+   * still there. The cell, the exact position and the owner tag are not read: that needs a verb that reads one object.
+   */
+  async function worldReadBack(planet: string, oids: readonly string[], signal?: AbortSignal): Promise<string> {
+    try {
+      const r = await worldCall(planet, { action: "check", oids: oids.join(",") }, signal);
+      const alive = r.ok ? /alive=([0-9,]*)/.exec(r.text)?.[1] : undefined;
+      if (alive === undefined) return `read back: not known (${r.text || "the game did not say which objects it holds"})`;
+      const held = new Set(alive.split(",").filter(Boolean));
+      const gone = oids.filter((o) => !held.has(o));
+      return gone.length ? `read back: the game does not hold ${gone.join(", ")} on ${planet}` : `read back: the game holds ${oids.join(", ")} on ${planet}`;
+    } catch (e) {
+      return `read back: not known (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`;
+    }
+  }
+
   /** Put one change into the game, and remember what the game made for it. */
   async function putIn(store: Store, c: WorldChange, spec: WorldSpec, boot: string, signal?: AbortSignal): Promise<string> {
     const now = d.iso();
@@ -700,6 +730,13 @@ export function createGm(d: GmDeps) {
           if (!ground.keepsClear(spec.planet ?? "", kind, at.x, at.z)) throw new Refusal(`not placed: ${free.text}, and the place check moved it back towards them (${at.text})`);
         }
         notes.push(free.text, free.same ? "" : at.text);
+        // Is an object allowed there (#557): not in a player's building or a player city, nor where the game blocks a story's props
+        if (spec.kind === "object" && at.action !== "unchecked") {
+          // the game's answer for the point is used again when the point was not moved; a moved point is asked about once more
+          const site = await fit.siteCheck(spec.planet ?? "", at.x, at.z, signal, at.action === "ok" ? at.verdict : undefined);
+          // a "no" refuses; what is not known places it as before (catalog kind=fit says it, and refuses there)
+          if (site.answer === "no") throw new Refusal(`not placed: ${site.why}`);
+        }
         placeNote = notes.filter(Boolean).join("; ");
         const { x, z } = at;
         reply = await worldCall(
@@ -732,6 +769,11 @@ export function createGm(d: GmDeps) {
       if (!reply.ok) throw new Refusal(reply.text);
       const objects = /objects=([0-9,]+)/.exec(reply.text)?.[1]?.split(",").filter(Boolean) ?? [];
       const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
+      // Read back that the game holds what it made (#557): the planet's own game server answers for its objects
+      if (spec.kind === "object" && objects.length) {
+        const back = await worldReadBack(spec.planet ?? "", objects, signal);
+        placeNote = placeNote ? `${placeNote}; ${back}` : back;
+      }
       // Its place on the planetary map, when the change asks for one: added after it is placed, and looked at.
       const mapNote = spec.onMap ? await verbs.mapAdd(spec.planet, objects[0], spec.onMap, signal) : "";
       if (mapNote) placeNote = placeNote ? `${placeNote}; ${mapNote}` : mapNote;
@@ -1315,6 +1357,73 @@ export function createGm(d: GmDeps) {
     return seen.length ? `the game reported ${seen.length} thing(s) they did since the phase began` : undefined;
   }
 
+  /** The key a grant sent with no result in time is kept under (#557): the same grant is not sent again until it is read. */
+  const UNSETTLED_GRANT = (player: string, kind: string, name: string | undefined, amount: number) => `grant:unsettled:${player.toLowerCase()}:${kind}:${name ?? ""}:${amount}`;
+  interface UnsettledGrant {
+    id: string;
+    t: string;
+  }
+
+  /**
+   * A call of a grant that was sent before and whose result never came (#557): read that result now. Not there: refused,
+   * since sending again could give it twice. There: the promise it was counted as is settled by what the game made, and
+   * the answer says so; nothing is sent. Undefined: there is no such grant, and this one is sent as usual.
+   */
+  async function settleUnsent(key: string, player: string, item: GiftItem, detail: string, signal?: AbortSignal): Promise<string | undefined> {
+    const store = await stories();
+    let was: UnsettledGrant | undefined;
+    try {
+      was = JSON.parse((await store.kvGet(key)) ?? "null") as UnsettledGrant | undefined;
+    } catch {
+      was = undefined;
+    }
+    if (!was?.id) return undefined;
+    const ref = `grant:${was.id}`;
+    const promised = (await store.gifts({ player, states: ["promised"], limit: 200 })).find((g) => g.ref === ref);
+    // what the events file holds now: read once more, then looked for anywhere in it
+    const ev = (await d.waitResult(was.id, 0, signal).catch(() => undefined)) ?? (await d.findResult(was.id, signal).catch(() => undefined));
+    if (!ev) {
+      // too old to wait for: the game will not answer it now. Its promise stays counted; a person reads the journal.
+      if (Date.parse(d.iso()) - Date.parse(was.t) > GRANT_UNSETTLED_MS) {
+        await store.kvDelete(key);
+        return undefined;
+      }
+      throw new Refusal(`not sent again: the same grant (${detail}) was sent at ${was.t} as request ${was.id}, and its result has not arrived. Sending it again could give it twice. Read journal or events types=result for ${was.id}, and call again once its result is in: the call then settles it and sends nothing`);
+    }
+    await store.kvDelete(key);
+    const delivery = deliveryOf(item.amount, ev.ok !== false, ev.detail, ev.objects);
+    const made = delivery.made ?? item.amount;
+    if (promised) {
+      if (delivery.state === "partial") {
+        await store.settleGift(promised.n, "dropped", d.iso());
+        await recordGift(player, { ...item, amount: made }, "given", { source: "tool", ref, text: detail });
+      } else await store.settleGift(promised.n, made > 0 ? "given" : "dropped", d.iso());
+    }
+    const lines = [`not sent again: this grant (${detail}) was sent at ${was.t} as request ${was.id}, and its result has arrived since: ${formatEvent(ev)}`];
+    lines.push(made > 0 ? `recorded as given: ${made} of ${item.amount}` : "the game gave nothing, and nothing is recorded as given");
+    const partial = deliveryLine(delivery, `${item.kind} ${item.name ?? ""}`.trim(), player);
+    if (partial) lines.push(partial);
+    if (ev.ok !== false && ev.objects?.length) lines.push(await inventoryReadBack(player, ev.objects, signal));
+    return lines.join("\n");
+  }
+
+  /** Are a grant's new objects in the character's inventory now (#557): the bridge's inventory lists the first 60. */
+  async function inventoryReadBack(player: string, ids: readonly string[], signal?: AbortSignal): Promise<string> {
+    try {
+      const text = await readVerb("inventory", { player: playerArg(player) }, signal);
+      const listed = /inventory (\d+) item\(s\):(.*)/.exec(text);
+      if (!listed) return `read back: ${player}'s inventory answered in words this server does not read, so where the ${ids.length} new object(s) are is not known`;
+      const have = new Set([...(listed[2] ?? "").matchAll(/(\d+)=/g)].map((m) => m[1]));
+      const there = ids.filter((id) => have.has(id));
+      const missing = ids.filter((id) => !have.has(id));
+      const more = Number(listed[1]) > 60;
+      if (!missing.length) return `read back: all ${ids.length} new object(s) are in ${player}'s inventory (${ids.join(", ")})`;
+      return `read back: ${there.length} of ${ids.length} new object(s) are in ${player}'s inventory; ${missing.join(", ")} ${more ? "are not among the first 60 objects the game lists, so where they are is not known" : "are not there (moved, used or destroyed since)"}`;
+    } catch (e) {
+      return `read back: ${player}'s inventory could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so whether the ${ids.length} new object(s) arrived is not known`;
+    }
+  }
+
   /**
    * Something given through the game's own systems rather than by grant (#510, #543): a quest granted or completed (what
    * its tables say the game pays), a badge, a collection's slots. Held to the reward table and the budgets before it is
@@ -1400,7 +1509,7 @@ export function createGm(d: GmDeps) {
     }
     if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
     else lines.push("journalled (not undoable)");
-    return { text: lines.join("\n"), ...(ev ? { ok: ev.ok !== false } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
+    return { text: lines.join("\n"), id: reply.id, ...(ev ? { ok: ev.ok !== false } : {}), ...(ev?.detail ? { detail: ev.detail } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
   }
 
   /** What a call that fills `out` answered (#543): the caller reads the typed result there. */
@@ -1655,9 +1764,10 @@ export function createGm(d: GmDeps) {
   }
 
   /** One point, and what to do with it before something is placed there. */
-  async function placeFor(planet: string, x: number, z: number, signal?: AbortSignal): Promise<PlaceDecision> {
-    const [verdict] = await checkPlaces(planet, [{ x, z }], signal);
-    return decidePlace(verdict ?? unchecked(x, z, "the game did not answer for this point"), planet);
+  async function placeFor(planet: string, x: number, z: number, signal?: AbortSignal): Promise<PlaceDecision & { verdict: PlaceVerdict }> {
+    const [answer] = await checkPlaces(planet, [{ x, z }], signal);
+    const verdict = answer ?? unchecked(x, z, "the game did not answer for this point");
+    return { ...decidePlace(verdict, planet), verdict };
   }
 
   /** Which planets' maps are remembered. */
@@ -2243,6 +2353,11 @@ export function createGm(d: GmDeps) {
 
     templateClass,
 
+    /** The answer of catalog kind=fit (#557): whether a name may be placed or given, and here, with the reason of each step. */
+    async fitLines(name: string, use: FitUse, at: { planet: string; x: number; z: number } | undefined, signal?: AbortSignal): Promise<string> {
+      return fitLines(await fit.answer(name, use, at, signal));
+    },
+
     /** The places on the planets' own maps, as last read (a support plan's warp must go to one, or to a place of the lore). */
     async mapPlaces(signal?: AbortSignal): Promise<Array<{ planet: string; x: number; z: number }> | undefined> {
       try {
@@ -2312,24 +2427,50 @@ export function createGm(d: GmDeps) {
         if (count > s.bulkCount && (await capsNow())) needsPerson(`${count} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
       }
       guardProtected(player, `a grant to ${player}`);
+      // What the object is (#557): a datapad object, a creature's or a structure's template, a terminal, or something only
+      // staff can move is not a gift an agent's call makes. The developer's mode gives what it chooses.
+      if (!from && name && k === "template" && callerNow()?.role !== DEVELOPER_NAME) {
+        const no = await fit.giveRefusal(k, name, signal);
+        if (no) throw new Refusal(no);
+      }
       const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
+      const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
+      // The same grant sent before and never answered (#557): never sent again until its result is read
+      const unsettled = UNSETTLED_GRANT(player, k, name, item.amount);
+      if (!from && k !== "badge") {
+        const settled = await settleUnsent(unsettled, player, item, detail, signal);
+        if (settled) return settled;
+      }
       // A reward that was promised was held to the budgets when its quest was written; a payout, when its arc was started and again before it is paid.
       if (!from) await holdToBudget(player, [{ what: "this grant", gifts: [item] }], undefined, signal);
       const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
-      const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
-      let out: string;
+      let sent: Placed;
       try {
         // a badge is the game's own verb badge (badge.grantBadge), given through here so that it is counted and recorded
-        out = k === "badge" ? await asyncVerb("badge", { player, action: "grant", name }, { tool: "grant", player, detail, undoable: false }, signal) : await asyncVerb("grant", { player, kind: k, name, count }, { tool: "grant", player, detail, undoable }, signal);
+        sent = k === "badge" ? await sentVerb("badge", { player, action: "grant", name }, { tool: "grant", player, detail, undoable: false }, signal) : await sentVerb("grant", { player, kind: k, name, count }, { tool: "grant", player, detail, undoable }, signal);
       } catch (e) {
         if (from?.promise !== undefined) await (await stories()).settleGift(from.promise, "dropped", d.iso()).catch(() => undefined);
         throw e;
       }
+      const lines = [sent.text];
       // The game said no: nothing was given. No answer in time: it was sent, and is counted.
-      const failed = /^result: \S+ \S+ \S+ FAILED\b/m.test(out);
+      const failed = sent.ok === false;
       if (from?.promise !== undefined) await (await stories()).settleGift(from.promise, failed ? "dropped" : "given", d.iso()).catch(() => undefined);
-      else if (!failed) await recordGift(player, item, "given", from);
-      return out;
+      else if (sent.ok === undefined && !from && k !== "badge" && sent.id) {
+        // counted while it is not known, as a promise; the same grant waits for this one's result rather than going twice
+        await (await stories()).kvSet(unsettled, JSON.stringify({ id: sent.id, t: d.iso() } satisfies UnsettledGrant));
+        await recordGift(player, item, "promised", { source: "tool", ref: `grant:${sent.id}`, text: `${detail}: sent, no result yet` });
+        lines.push(`not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown: call it again to read that result and settle it`);
+      } else if (!failed) {
+        // what the game made, when it says (#557): a partial batch is recorded as what was made
+        const delivery = (ITEM_GRANTS as readonly string[]).includes(k) ? deliveryOf(item.amount, true, sent.detail, sent.objects) : undefined;
+        const made = delivery && delivery.made !== undefined ? delivery.made : item.amount;
+        if (made > 0) await recordGift(player, { ...item, amount: made }, "given", from);
+        const partial = delivery ? deliveryLine(delivery, `${k} ${name ?? ""}`.trim(), player) : "";
+        if (partial) lines.push(partial);
+        if (sent.objects.length && (k === "static_item" || k === "template")) lines.push(await inventoryReadBack(player, sent.objects, signal));
+      }
+      return lines.join("\n");
     },
 
     async player(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {

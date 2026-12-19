@@ -392,7 +392,7 @@ export interface NearPlace {
 }
 
 export type PlaceVerdict =
-  | { state: "ok"; x: number; z: number; height?: number; unknown: string[]; cautions?: string[]; notChecked?: string[] }
+  | { state: "ok"; x: number; z: number; height?: number; unknown: string[]; cautions?: string[]; notChecked?: string[]; building?: PlaceFacts["building"] }
   | { state: "bad"; x: number; z: number; reasons: string[]; near?: NearPlace; searched: boolean }
   | { state: "unchecked"; x: number; z: number; why: string };
 
@@ -405,7 +405,8 @@ export function judgePlace(answer: PlaceAnswer): PlaceVerdict {
     if (unknown.length === 4) return { state: "unchecked", x: f.x, z: f.z, why: "the game answered none of the questions about this point" };
     const cautions = placeCautions(f);
     const notChecked = placeNotChecked(f);
-    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown, ...(cautions.length ? { cautions } : {}), ...(notChecked.length ? { notChecked } : {}) };
+    // the building whose bounds reach the point: a player's own is a private lot (packages/core/fit.ts)
+    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown, ...(cautions.length ? { cautions } : {}), ...(notChecked.length ? { notChecked } : {}), ...(f.building ? { building: f.building } : {}) };
   }
   const n = answer.near;
   if (n !== undefined && n !== "none" && n !== "late" && !placeProblems(n).length) {

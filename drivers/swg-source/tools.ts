@@ -68,6 +68,7 @@ import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
 import { LOOKUP_QUERY, rowLines, type LookupKind } from "../../packages/core/catalog.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
+import { FIT_USES, type FitUse } from "../../packages/core/fit.js";
 import { MAP_CATEGORIES } from "../../packages/core/places.js";
 import { PLAN_STEP_KINDS } from "../../packages/core/plan.js";
 import { ASK_WAIT_DEFAULT_S, ASK_WAIT_MAX_S } from "./verbs.js";
@@ -607,6 +608,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.",
           ...Object.entries(LISTED_KINDS).map(([k, use]) => `- ${k}: ${use}`),
           "These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.",
+          "kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. world and grant hold the same rules: a gift the use step says no to is refused, and a world object is refused in a player's building, a player city or a blocked region.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -614,12 +616,24 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["query"],
           properties: {
             query: { type: "string", description: "Text to find, e.g. rifle, krayt, medic, stimpack." },
-            kind: { type: "string", enum: [...Object.keys(CATALOG_KINDS), "quest_item", ...Object.keys(LISTED_KINDS)], description: "Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named." },
+            kind: { type: "string", enum: [...Object.keys(CATALOG_KINDS), "quest_item", ...Object.keys(LISTED_KINDS), "fit"], description: "Which table, or fit (whether one name may be placed or given, and why). Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named." },
             max: { type: "integer", minimum: 1, maximum: 200, description: `Most rows to return. Default ${CATALOG_DEFAULT}.` },
+            use: { type: "string", enum: [...FIT_USES], description: "fit: place (world kind=object, prop) or give (grant). Default place." },
+            at: { type: "string", description: "fit: where it would be placed, planet x z, such as tatooine 3470 -4850. Without it, only the object is judged." },
           },
         },
       },
       fromTheAsker(async (s, p, signal) => {
+        // one name, for one use: may it be placed or given, here, and why (#557)
+        if (p.kind === "fit") {
+          if (typeof p.query !== "string" || !/^[A-Za-z0-9_./-]{2,160}$/.test(p.query.trim())) throw new Refusal("query: one exact name, an object template (object/tangible/…/x.iff) or a static item's key (weapon_pistol_02_01)");
+          const use = p.use === undefined || p.use === "" ? "place" : p.use;
+          if (!(FIT_USES as readonly unknown[]).includes(use)) throw new Refusal(`use must be one of ${FIT_USES.join(", ")}`);
+          const at = p.at === undefined || p.at === "" ? undefined : pointQuery(String(p.at));
+          if (p.at !== undefined && p.at !== "" && !at) throw new Refusal("at: a planet and a point, planet x z, such as tatooine 3470 -4850");
+          if (at && use !== "place") throw new Refusal("at is for use=place: a gift goes into an inventory, not to a point");
+          return s.gm.fitLines(p.query.trim(), use as FitUse, at, signal);
+        }
         // a point instead of a search: can a player stand there
         const point = p.kind === "place" && typeof p.query === "string" ? pointQuery(p.query) : undefined;
         if (point) return s.gm.placeLines(point.planet, point.x, point.z, signal);

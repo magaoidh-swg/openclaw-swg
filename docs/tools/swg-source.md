@@ -210,6 +210,7 @@ kind=quest_item: which items a ground quest gives, asks for, counts or pays, fro
 - quest: the game's own ground quests → quest name=<name>
 - mood: animation moods the game's own tables use (not every mood the client has) → a placed character's mood
 These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.
+kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. world and grant hold the same rules: a gift the use step says no to is refused, and a world object is refused in a player's building, a player city or a blocked region.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name grant or spawn needs. Always look the name up; do not guess it.
 Examples:
 - "What rifles can I hand out?" → {"query":"rifle","kind":"item"}
@@ -218,13 +219,17 @@ Examples:
 - "Which item did the quest A Speeder For Me give kira, and may support give it back?" → {"query":"A Speeder For Me","kind":"quest_item"}
 - "Which lair types are there for a bantha hunting ground?" → {"query":"bantha","kind":"lair"}
 - "What tent can a phase of an arc place?" → {"query":"tent","kind":"prop","max":20}
+- "May I put this crate beside the cantina in Mos Eisley?" → {"query":"object/tangible/container/drum/large_plain_crate_s01.iff","kind":"fit","use":"place","at":"tatooine 3470 -4850"}
+- "Can kira be given this pistol, and why?" → {"query":"weapon_pistol_02_01","kind":"fit","use":"give"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` / `fit` |  | Which table, or fit (whether one name may be placed or given, and why). Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
+| `use` | `place` / `give` |  | fit: place (world kind=object, prop) or give (grant). Default place. |
+| `at` | string |  | fit: where it would be placed, planet x z, such as tatooine 3470 -4850. Without it, only the object is judged. |
 
 ## grant
 

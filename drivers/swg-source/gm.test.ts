@@ -194,7 +194,8 @@ describe("bridge calls", () => {
   it("encodes the query, waits for the result, journals object ids", async () => {
     const { server, calls, engine } = await boot();
     const text = await server.gm.grant({ player: "Kira", kind: "static_item", name: "weapon_rifle_dlt20_x", count: 2 });
-    expect(calls).toHaveLength(1);
+    // the grant, then the inventory read for what it made (#557)
+    expect(calls.map((c) => c.method)).toEqual(["grant", "inventory"]);
     expect(calls[0]).toMatchObject({ method: "grant", params: { player: "kira", kind: "static_item", name: "weapon_rifle_dlt20_x", count: "2" } });
     const id = calls[0]?.params.id ?? "";
     expect(text).toContain(`grant ${id} accepted: static_item weapon_rifle_dlt20_x x2 to kira`);

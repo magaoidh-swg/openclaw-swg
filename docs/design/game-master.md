@@ -1569,6 +1569,70 @@ flowchart TD
     K --> H
 ```
 
+### What fits a use and a place (#557)
+
+A name that resolves can still be the wrong thing to place or give: a working terminal, a datapad's control
+device, a crate only staff can move, a point in a player's house. `catalog kind=fit` answers four questions for one
+name and one use, and says why at each step; the world and grant paths hold the same rules. The rules are
+`packages/core/fit.ts` (no I/O); the reads are `drivers/swg-source/fit.ts`; the design input is
+[How the service can learn what fits](../proposals/game-systems-and-hooks.md#how-the-service-can-learn-what-fits).
+
+| Step | What is read | A no, or not known |
+|---|---|---|
+| name | The compiled template the game loads (`data/…/x.iff`, and its time as the build), or the static item's `master_item.tab` row and the compiled table | No source and no compiled file: no. A source with no compiled file: not known |
+| factory | The shape of the name: a world object (`object/static/`, `object/tangible/`), another template (in an inventory), a static item (its factory), a datapad object (`object/intangible/`), a creature, a structure | A datapad object, a creature or a structure: no. A game system makes it with its owner and state, which the service cannot rebuild |
+| use | What the template does (`templateClass`), its chain's `moveFlags` (who may move it), `noTrade`; for a static item its unique, level and skill columns and the no-trade tables | To place: working, or not a world object. To give: a terminal, or only staff can move it (`MF_gm`): it would be stuck in the inventory. moveFlags not set anywhere in its chain: not known |
+| place | The place check, the building whose bounds reach the point, the planet's region table, the player cities' halls on the remembered map, and how far a city reaches (`city_rank.tab`) | Under water or too steep, inside a player's building (`object/building/player/`, `faction_perk/`), within the widest city radius of a player city's hall, in a `storytellerblocked` region: no. A region table, a map or a city table that could not be read: not known |
+| read-back | What the service checks after it made the object | A world object: `world action=check` on its planet. A gift: the count the game made and the inventory |
+
+A step that is not known refuses: the answer is `not known: refused` with the reason, never a guess. A city of the
+game's own (a region with `municipal` set) is no player's, and a prop stands in its streets as its decorations do.
+
+```mermaid
+flowchart TD
+    A["catalog kind=fit query=name use=place or give at=planet x z"] --> B["name: compiled template or item row"]
+    B --> C["factory: by the shape of the name"]
+    C --> D["use: scripts, type, moveFlags, noTrade"]
+    D --> E{"use=place and a point given?"}
+    E -- yes --> F["place: check, player building, region, player city"]
+    E -- no --> G["read-back: how arrival is checked"]
+    F --> G
+    G --> H{"every step yes?"}
+    H -- yes --> I["allowed"]
+    H -- "a no" --> J["refused, with the step and its reason"]
+    H -- "a not known" --> K["not known: refused, with the reason"]
+```
+
+**The same rules where things are made.**
+
+- `world action=place kind=object`: after the place check and the clearance from players' structures, the place
+  step is asked with the map as remembered (not read for it). A no refuses; a step it cannot answer places it as
+  before, as a point the place check could not ask about is (`catalog kind=fit` refuses it, and says why). After
+  it is placed, `world action=check` reads back that the planet's game server holds the new objects.
+- `grant kind=template`: what the use step says no to is refused for every mode but the developer's (a datapad
+  object, a creature's or a structure's template, a terminal, an object only staff can move). A static item goes
+  through the game's own factory and is not judged here.
+- `grant` of objects: the game's result says how many it made (`granted <kind> <name> x<made> of <asked>`). Only
+  what was made is recorded as given; a partial batch says how many are missing and not to send the whole grant
+  again. The new objects are looked for in the inventory (the first 60 the game lists).
+- A grant whose result does not arrive in time is recorded as promised (counted against the budgets) and kept as
+  unsettled in the store under its request. The same grant called again reads that result: not there, it is
+  refused and nothing is sent; there, the promise is settled by what was made and nothing is sent. After an hour
+  with no result the key is dropped and the promise stays counted.
+
+**What needs a bridge verb.** A read of one object's cell, exact position, template and owner tag after it is
+placed, and of `getCityAtLocation` and `isInStorytellerBlockedRegion` at a point on its planet's game server, need
+a read-only verb that bridge 9 does not have: a `world action=read oids=<id>` answering `scene`, `cell`, `x y z`,
+`template` and the `gm_world` tag, and the place verb answering the city id and the blocked region of each point.
+Until then the player city is judged from the planet's map and the widest city radius, and the blocked region from
+the region table.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The unsettled grants (`grant:unsettled:<player>:<kind>:<name>:<count>` in the store's key-value table) and the promised gifts. What was read of templates and tables is kept ten minutes in memory and read again |
+| And a restart or a new build of the game? | Each answer names the compiled file and its time, so a new build shows. What is kept in memory is read again within ten minutes |
+| What does it cost? | A few short commands in the cluster container (`stat`, `cat`, `awk`) per name, kept ten minutes, and the place check of one point |
+
 ### A name is checked before anything is sent
 
 A tool that names something of the game (a creature, an item, a relic, a quest) used to find out

@@ -139,7 +139,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -171,6 +171,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
   let file = Buffer.alloc(0);
+  // the results world.grantLost held back reach the events file at last
+  world.release = () => {
+    file = Buffer.concat([file, ...world.lostResults.splice(0).map((l) => Buffer.from(l))]);
+  };
   const cluster: FakeContainer = {
     status: "running",
     startedAt: "2026-12-16T06:00:00.000000000Z",
@@ -458,8 +462,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const where = m[1] === "inspect" && params.player === "kira" && more.stands ? ` scene=naboo x=-4890 y=12 z=4100 indoors=${more.stands === "indoors" ? 1 : 0}` : "";
         // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
         if (m[1] === "inventory") {
-          const items = world.inventory.get(params.player ?? "") ?? [];
-          const detail = `inventory ${items.length} item(s):${items.map((item, i) => ` ${8000 + i}=${item}`).join("")}`;
+          // what a test put there counts from 8000; what a grant made (world.grantMakes) carries the ids the grant answered
+          const items: Array<[string, string]> = [...(world.inventory.get(params.player ?? "") ?? []).map((item, i): [string, string] => [String(8000 + i), item]), ...(world.given.get(params.player ?? "") ?? [])];
+          const detail = `inventory ${items.length} item(s):${items.map(([id, item]) => ` ${id}=${item}`).join("")}`;
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
@@ -468,7 +473,17 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         // world.grantFails: the game refuses every grant (its inventory is full, say)
         // world.abandonFails: the game cannot take a quest out of a journal now (the player is not in the world)
         const shown = !(m[1] === "narrate" && world.noWindow) && !(m[1] === "grant" && world.grantFails) && !(m[1] === "chronicle" && params.action === "abandon" && world.abandonFails);
-        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects })}\n`)]);
+        // world.grantMakes: a grant of objects answers as gm_bridge_player.java doGrant does, making at most that many (#557):
+        // "granted <kind> <name> x<made>[ of <asked> (…)]" and the new objects' ids, which the inventory then lists
+        const grantsObjects = m[1] === "grant" && world.grantMakes !== undefined && ["static_item", "template"].includes(params.kind ?? "");
+        const asked = Number(params.count ?? 1);
+        const madeIds = grantsObjects ? Array.from({ length: Math.min(asked, world.grantMakes ?? 0) }, () => String(++world.next)) : undefined;
+        if (madeIds) world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...madeIds.map((id): [string, string] => [id, params.name ?? ""])]);
+        const said = madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
+        const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? objects })}\n`;
+        // world.grantLost: the game did the grant, and its result is not in the events file until the test puts it there
+        if (m[1] === "grant" && world.grantLost) world.lostResults.push(resultLine);
+        else file = Buffer.concat([file, Buffer.from(resultLine)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
       // a script written, compiled and tidied away in the container (eval, and the reader of the planets' maps)
@@ -3489,12 +3504,13 @@ describe("places checked against the game", () => {
     expect(lake).toContain("NOT in the game: not placed: 100, 100 on tatooine is under water (1.4 m deep). The game found no good point within 40 m");
     expect(placedAt(calls)).toEqual(["-4903 4100"]);
 
-    // open ground is placed where it was asked for, with nothing more said
-    expect(await place(server, tent(-4895, 4106))).toContain("in the game now. It is put back after a restart");
+    // open ground is placed where it was asked for, with nothing more said than the read-back of what was made (#557)
+    expect(await place(server, tent(-4895, 4106))).toMatch(/in the game now \(read back: the game holds \d+ on naboo\)\. It is put back after a restart/);
     expect(placedAt(calls)).toEqual(["-4903 4100", "-4895 4106"]);
     // a push on the war score is not a place to stand
     await place(server, { action: "place", kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: -5200, z: 4150 });
-    expect(asked(calls).map((c) => c.params.pts)).toEqual(["-4900,4100", "-5200,4150", "100,100", "-4895,4106"]);
+    // the point it was moved to is asked about once more, for what may stand there (#557); a point not moved is not
+    expect(asked(calls).map((c) => c.params.pts)).toEqual(["-4900,4100", "-4903,4100", "-5200,4150", "100,100", "-4895,4106"]);
   });
 
   it("a story with a scene inside a building is refused as a draft, with the point to use instead", async () => {
@@ -3573,7 +3589,7 @@ describe("places checked against the game", () => {
     // a game whose checker answers nothing that can be read
     world.silent = true;
     const placed = await place(server, tent(-4900, 4100));
-    expect(placed).toContain("in the game now (place not checked: not an answer about places: accepted)");
+    expect(placed).toMatch(/in the game now \(place not checked: not an answer about places: accepted; read back: the game holds \d+ on naboo\)/);
     expect(placedAt(calls)).toEqual(["-4900 4100"]);
     expect(await server.gm.checkPlace("naboo", -5200, 4150)).toMatchObject({ state: "unchecked", x: -5200, z: 4150 });
     expect(await server.gm.draft(backRoom({ x: -5200, z: 4150 }, { x: -4900, z: 4100 }))).toContain("saved (story, version 1)");
@@ -4337,7 +4353,8 @@ describe("approvals: a risky action waits for a person", () => {
       world.tablesDown = false;
       // the developer's mode places what it is asked to
       expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).not.toContain("working object");
-      expect(sent("world")).toHaveLength(1);
+      // placed, then read back on its planet (#557)
+      expect(sent("world").map((c) => c.params.action)).toEqual(["place", "check"]);
     });
 
     for (const [age, more, bridge, detached] of [
@@ -6665,7 +6682,7 @@ describe("a world change on the planetary map", () => {
     const { server, calls, world, cluster } = await boot(file);
     const placed = await asPerson("operator", () => server.gm.world(tent));
     const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
-    expect(placed).toContain(`on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp)\nin the game now. It is put back after a restart`);
+    expect(placed).toContain(`on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp)\nin the game now (read back: the game holds 9001 on tatooine). It is put back after a restart`);
     // on the planet's own game server: the object, then its place on the map, then a look that it is there
     expect(maps(calls)).toEqual(["13 world place", `13 map add 9001 "The raiders' camp" camp`, "13 map check 9001"]);
     expect(calls.find((c) => c.method === "map")?.params).toMatchObject({ scene: "tatooine", oid: "9001" });
@@ -6683,7 +6700,7 @@ describe("a world change on the planetary map", () => {
     // the game restarted: it kept neither the object nor the place, and both are put back
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
     world.map.clear();
-    expect(await server.gm.syncWorld()).toEqual([`put back ${id}: ${tent.template} on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp)`]);
+    expect(await server.gm.syncWorld()).toEqual([`put back ${id}: ${tent.template} on tatooine at 64 -5104; listed on the map as "The raiders' camp" (Camp) (read back: the game holds 9002 on tatooine)`]);
     expect(world.map.get("9002")).toEqual({ name: "The raiders' camp", category: "camp" });
 
     // taken out: off the map first, then the object
@@ -6702,11 +6719,11 @@ describe("a world change on the planetary map", () => {
     const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
     const resultOf = async () => (await store.getWorldChange(id))?.result ?? "";
     const look = async () => JSON.parse((await store.kvGet(`world.map.${id}`)) ?? "null") as { on: boolean | null; at: string } | null;
-    expect(await resultOf()).toBe('placed; sent to the map as "The raiders\' camp" (Camp), not there yet: looked at again in a minute');
+    expect(await resultOf()).toBe('placed; read back: the game holds 9001 on tatooine; sent to the map as "The raiders\' camp" (Camp), not there yet: looked at again in a minute');
     expect(await look()).toBeNull();
     // the next look: the game has it now, the result says so, and the look is kept with its time
     expect(await server.gm.syncWorld()).toEqual([]);
-    expect(await resultOf()).toBe('placed; on the map as "The raiders\' camp" (Camp)');
+    expect(await resultOf()).toBe('placed; read back: the game holds 9001 on tatooine; on the map as "The raiders\' camp" (Camp)');
     expect(await look()).toMatchObject({ on: true });
     expect(await server.gm.world({ action: "list" })).not.toContain("not there yet");
     // the place is lost, and put back late: the look says it is not there, with a newer time
@@ -6716,7 +6733,7 @@ describe("a world change on the planetary map", () => {
     expect(await server.gm.syncWorld()).toEqual([]);
     expect(await look()).toMatchObject({ on: false });
     expect((await look())?.at).not.toBe(first);
-    expect(await resultOf()).toBe('placed; on the map as "The raiders\' camp" (Camp)');
+    expect(await resultOf()).toBe('placed; read back: the game holds 9001 on tatooine; on the map as "The raiders\' camp" (Camp)');
   });
 
   it("names one of the game's map categories, belongs to a character or an object, and on a game without the verb the change is placed and says it is not on the map", async () => {
@@ -6729,7 +6746,7 @@ describe("a world change on the planetary map", () => {
 
     const old = await boot(undefined, ["kira"], false, { bridge0: true });
     const placed = await asPerson("operator", () => old.server.gm.world(tent));
-    expect(placed).toContain(`in the game now (NOT on the map: ${NEEDS_ONE})`);
+    expect(placed).toContain(`in the game now (read back: the game holds 9001 on tatooine; NOT on the map: ${NEEDS_ONE})`);
     expect(old.calls.filter((c) => c.method === "map")).toEqual([]);
     expect(await old.server.gm.syncWorld()).toEqual([]);
   });
@@ -7027,7 +7044,8 @@ describe("zones that come and go", () => {
     expect(did).toHaveLength(1);
     expect(did[0]).toMatch(new RegExp(`^put back ${a}: `));
     expect(placeCalls(calls)).toEqual(["10 naboo 64 -5104", "13 tatooine 64 -5104", "21 naboo 64 -5104"]);
-    expect(checks().slice(before)).toEqual(["13"]);
+    // tatooine's object is looked at; naboo's new one is read back once it is placed (#557)
+    expect(checks().slice(before)).toEqual(["13", "21"]);
     // it went away and the look saw it: the change waits; then it is back, and is placed
     delete world.zones.naboo;
     await server.gm.syncWorld();
@@ -8637,5 +8655,97 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     expect(sentOf(calls)).toEqual([]);
     // the other ways of narrate are as before
     expect(await server.gm.narrate({ player: "kira", how: "box", title: "A note", text: "Meet me at the well." })).toContain("result:");
+  });
+});
+
+describe("what was made, read back, and a grant that never goes twice (#557)", () => {
+  const BOX = "object/tangible/npe/npe_generic_uniform_box.iff";
+
+  it("a whole batch is recorded as given and read back in the inventory", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 5;
+    const out = await asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 2 }));
+    expect(out).toMatch(/granted static_item item_stimpack_a_02_01 x2 objects=9001,9002/);
+    expect(out).toContain("read back: all 2 new object(s) are in kira's inventory (9001, 9002)");
+    expect(out).not.toContain("partial");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.kind} ${g.name} ${g.amount} ${g.state}`)).toEqual(["static_item item_stimpack_a_02_01 2 given"]);
+  });
+
+  it("a partial batch is recorded as what the game made, says so, and is not sent again whole", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world, calls } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 2;
+    const out = await asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 5 }));
+    expect(out).toContain("granted static_item item_stimpack_a_02_01 x2 of 5 (inventory full or create failed)");
+    expect(out).toContain("partial: the game made 2 of 5 static_item item_stimpack_a_02_01 for kira (an inventory that is full, or an object the game could not make); only 2 are recorded as given. Do not send the whole grant again: if the rest is still wanted, grant count=3 once there is room");
+    expect(out).toContain("read back: all 2 new object(s) are in kira's inventory (9001, 9002)");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.amount} ${g.state}`)).toEqual(["2 given"]);
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+  });
+
+  it("a retry after a lost reply never grants twice: it is refused until the result is read, then settles it and sends nothing", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world, calls } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 3;
+    world.grantLost = true;
+    const grant = () => asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 3 }));
+    const first = await grant();
+    expect(first).toMatch(/no result within 0 s; it may still arrive/);
+    expect(first).toContain("not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.amount} ${g.state}`)).toEqual(["3 promised"]);
+    const id = calls.find((c) => c.method === "grant")?.params.id ?? "";
+    // the reply is still lost: the same grant is refused, and nothing is sent
+    await expect(grant()).rejects.toThrow(new RegExp(`^not sent again: the same grant \\(static_item item_stimpack_a_02_01 x3 to kira\\) was sent at \\S+ as request ${id}, and its result has not arrived\\. Sending it again could give it twice`));
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    // the result arrives: the next call reads it, settles the promise by what was made, and still sends nothing
+    world.release();
+    const settled = await grant();
+    expect(settled).toMatch(new RegExp(`^not sent again: this grant \\(static_item item_stimpack_a_02_01 x3 to kira\\) was sent at \\S+ as request ${id}, and its result has arrived since: .* ok granted static_item item_stimpack_a_02_01 x3 objects=9001,9002,9003`));
+    expect(settled).toContain("recorded as given: 3 of 3");
+    expect(settled).toContain("read back: all 3 new object(s) are in kira's inventory (9001, 9002, 9003)");
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(1);
+    expect((await store.gifts({ player: "kira" })).map((g) => `${g.amount} ${g.state}`)).toEqual(["3 given"]);
+    // settled: the same grant asked for once more is a new one, and goes
+    world.grantLost = false;
+    expect(await grant()).toContain("granted static_item item_stimpack_a_02_01 x3");
+    expect(calls.filter((c) => c.method === "grant")).toHaveLength(2);
+  });
+
+  it("a lost reply of a partial batch settles as what was made", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-fit-")), "stories.db");
+    const { server, world } = await boot(file, ["kira"], false, { resultWaitMs: 300 });
+    world.grantMakes = 1;
+    world.grantLost = true;
+    const grant = () => asPerson("operator", () => server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01", count: 4 }));
+    await grant();
+    world.release();
+    const settled = await grant();
+    expect(settled).toContain("recorded as given: 1 of 4");
+    expect(settled).toContain("partial: the game made 1 of 4");
+    const store = await sharedStore({ file }, {});
+    expect((await store.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).map((g) => `${g.amount} ${g.state}`).sort()).toEqual(["1 given", "4 dropped"]);
+  });
+
+  it("a gift of a bare template that is a datapad's control device is refused before anything is sent; the developer's mode gives it", async () => {
+    const { server, calls } = await boot();
+    const device = "object/intangible/vendor/generic_vendor_control_device.iff";
+    await expect(asPerson("operator", () => server.gm.grant({ player: "kira", kind: "template", name: device }))).rejects.toThrow(/^object\/intangible\/vendor\/generic_vendor_control_device\.iff is not given: a game system, in context: a datapad object/);
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+  });
+
+  it("a world object is read back on its planet after it is placed", async () => {
+    const { server } = await boot();
+    const out = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: BOX, planet: "tatooine", x: 1260, z: -790 }));
+    expect(out).toMatch(/read back: the game holds \d+ on tatooine/);
+  });
+
+  it("catalog kind=fit answers through the tool, and says what it could not read", async () => {
+    const { server } = await boot();
+    const text = await server.gm.fitLines("object/tangible/terminal/terminal_bank.iff", "place", { planet: "tatooine", x: 3470, z: -4850 });
+    expect(text.split("\n")[0]).toMatch(/^\[fit\] object\/tangible\/terminal\/terminal_bank\.iff: (refused|not known: refused) \(/);
   });
 });

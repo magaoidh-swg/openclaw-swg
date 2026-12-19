@@ -106,6 +106,8 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Which item did the quest A Speeder For Me give kira, and may support give it back?", args: { query: "A Speeder For Me", kind: "quest_item" } },
       { ask: "Which lair types are there for a bantha hunting ground?", args: { query: "bantha", kind: "lair" } },
       { ask: "What tent can a phase of an arc place?", args: { query: "tent", kind: "prop", max: 20 } },
+      { ask: "May I put this crate beside the cantina in Mos Eisley?", args: { query: "object/tangible/container/drum/large_plain_crate_s01.iff", kind: "fit", use: "place", at: "tatooine 3470 -4850" } },
+      { ask: "Can kira be given this pistol, and why?", args: { query: "weapon_pistol_02_01", kind: "fit", use: "give" } },
     ],
   },
   grant: {

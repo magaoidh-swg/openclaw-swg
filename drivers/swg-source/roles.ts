@@ -447,7 +447,7 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
  */
 export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   logs: ["source"],
-  catalog: ["kind"],
+  catalog: ["kind", "use"],
   lore: ["kind", "planet"],
   guide: ["topic"],
   quest: ["state"],
