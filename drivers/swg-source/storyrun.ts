@@ -657,7 +657,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const quest = questOf(run);
     if (!quest) return;
     // A rehearsal's quest is written with no rewards and for no story record: nothing is promised, paid or kept.
-    if (run.rehearsal && quest.rewards.length) await note(run.story, "run", `"${quest.title}" not paid: rehearsal (${quest.rewards.length} reward(s) left out)`);
+    if (run.rehearsal && (quest.rewards.length || quest.choose)) await note(run.story, "run", `"${quest.title}" not paid: rehearsal (${quest.rewards.length} reward(s)${quest.choose ? " and the reward to choose" : ""} left out)`);
     const text = await d.chronicle({
       player: run.player,
       action: "create",
@@ -667,6 +667,8 @@ export function createStoryRunner(d: StoryRunDeps) {
       by: run.plan.by ?? d.agentName,
       tasks: run.rehearsal?.held ? [...questTasks(quest), REHEARSAL_HELD_TASK] : questTasks(quest),
       rewards: run.rehearsal ? [] : quest.rewards,
+      // a reward with a choice: the chronicle asks for the pick in a list window when the quest completes (#402)
+      ...(run.rehearsal || !quest.choose ? {} : { choose: quest.choose }),
     });
     const oid = oidsIn(text)[0];
     if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${text.split("\n")[0] ?? ""}`);

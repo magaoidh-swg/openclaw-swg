@@ -2734,6 +2734,201 @@ describe("chronicle rewards and chains", () => {
   });
 });
 
+describe("a reward with a choice (#402)", () => {
+  const camp = {
+    player: "kira",
+    action: "create",
+    title: "Eyes on the Camp",
+    text: "Find the raider camp. Dravis lets you pick your pay.",
+    by: "Dravis",
+    tasks: [{ relic: "relic_goto_global_generic", title: "Find the camp", text: "Get close.", planet: "tatooine", x: 120, z: -5200, place: "Raider camp" }],
+    rewards: [{ kind: "credits", count: 500 }],
+    choose: [
+      { label: "A medical stimpack", kind: "static_item", name: "item_stimpack_a_02_01" },
+      { label: "Three hundred credits", kind: "credits", count: 300 },
+      { label: "Combat experience", kind: "xp", name: "quest_combat", count: 2000 },
+    ],
+  };
+  const event = (kind: string, oid = "700") => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid, kind, title: "x", tasks: 1 };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+  const heard = () => {
+    const raw = { ts: "2026-12-16T12:30:00Z", type: "scene", kind: "heard", scene: "w-pell", actor: "9001", who: "Kira", text: "hello" };
+    return { ...raw, raw: JSON.stringify(raw) } as never;
+  };
+  const login = () => {
+    const raw = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
+    return { ...raw, raw: JSON.stringify(raw) } as never;
+  };
+  const made = async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-choose-")), "stories.db");
+    const game = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const story = /story (\S+) opened/.exec(await game.server.gm.story({ action: "open", player: "kira", title: "The Camp", brief: BRIEF }))?.[1] ?? "";
+    const grants = () => game.calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name ?? ""} ${c.params.count ?? ""}`.replace(/\s+/g, " ").trim());
+    const asks = () => game.calls.filter((c) => c.method === "ask").map((c) => c.params);
+    // in the order they were written
+    const gifts = async () => (await store.gifts({ player: "kira", states: ["promised", "given", "dropped"] })).sort((a, b) => a.n - b.n).map((g) => `${g.state} ${g.kind} ${g.value} "${g.text}"`);
+    return { ...game, file, store, story, grants, asks, gifts };
+  };
+
+  it("promises the most valuable option, opens the list window when the quest completes, and pays the one picked, once", async () => {
+    const { server, store, story, grants, asks, gifts } = await made();
+    const started = await server.gm.chronicle({ ...camp, story });
+    expect(started).toContain('when it completes this server pays 500 credits and asks kira in a list window to choose one of "A medical stimpack" (item_stimpack_a_02_01), "Three hundred credits" (300 credits), "Combat experience" (2000 quest_combat xp), and pays the one chosen, with no agent needed');
+    // promised: the rewards, then the option worth the most (an item counts 1,000; 300 credits 300; 2,000 xp 200)
+    expect(await gifts()).toEqual(['promised credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"']);
+    expect(await store.giftSum({ player: "kira" })).toBe(1500);
+    expect(asks()).toEqual([]);
+
+    await server.gm.gameEvents([event("complete")]);
+    // the rewards are paid, and one window asks, by the quest's own id
+    expect(grants()).toEqual(["credits 500"]);
+    expect(asks()).toMatchObject([{ player: "kira", ask: "rc-700", kind: "list", title: "Eyes on the Camp", text: '"Eyes on the Camp" is complete. Choose one reward:', choices: "A medical stimpack|Three hundred credits|Combat experience" }]);
+    expect(await server.gm.playerHistory({ player: "kira" })).toContain('REWARDS TO CHOOSE (promised at the worth of the most valuable option until they pick)\n"Eyes on the Camp" (chronicle 700): 1. A medical stimpack; 2. Three hundred credits; 3. Combat experience; its window opened');
+
+    await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1, text: "Three hundred credits" })]);
+    expect(grants()).toEqual(["credits 500", "credits 300"]);
+    // the pick is recorded as given, and the promise that held the most valuable option is let go: the budgets count what was paid
+    expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+    expect(await store.giftSum({ player: "kira" })).toBe(800);
+    const log = await server.gm.story({ action: "read", story });
+    expect(log).toContain('"Eyes on the Camp" complete; rewards: 500 credits paid; the window to choose a reward was opened');
+    expect(log).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; paid');
+    expect(await server.gm.playerHistory({ player: "kira" })).not.toContain("REWARDS TO CHOOSE");
+
+    // answered again, another line, or replayed after a restart of the reader: nothing more is paid, and no window opens
+    await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 }), answerEvent("rc-700", "choice", { index: 1 }), event("complete"), login()]);
+    expect(grants()).toEqual(["credits 500", "credits 300"]);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it("a closed window pays nothing and opens again when they speak after a minute and at their next login, also after a restart of the service", async () => {
+    const { server, file, grants, asks, gifts, story } = await made();
+    const T0 = tick;
+    try {
+      await server.gm.chronicle({ ...camp, story });
+      await server.gm.gameEvents([event("complete")]);
+      await server.gm.gameEvents([answerEvent("rc-700", "closed")]);
+      expect(grants()).toEqual(["credits 500"]);
+      expect(await server.gm.story({ action: "read", story })).toContain("the window to choose its reward was closed without a pick. It opens again when kira next logs in, or speaks near one of this server's characters");
+      expect(await server.gm.playerHistory({ player: "kira" })).toContain("its window was closed without a pick");
+      // a word at once is not a reason to open it again; after a minute it is
+      await server.gm.gameEvents([heard()]);
+      expect(asks()).toHaveLength(1);
+      tick += 120_000;
+      await server.gm.gameEvents([heard()]);
+      expect(asks()).toHaveLength(2);
+      // still open: speaking again does not stack a second window on it
+      tick += 120_000;
+      await server.gm.gameEvents([heard()]);
+      expect(asks()).toHaveLength(2);
+
+      // the service restarts: the choice is in the store, and the login after it opens the window again
+      const second = await boot(file);
+      await second.server.gm.gameEvents([login()]);
+      expect(second.calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-700"]);
+      await second.server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
+      expect(second.calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name}`)).toEqual(["static_item item_stimpack_a_02_01"]);
+      // the first service sees the same answer: it is settled in the store, so it pays nothing
+      await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
+      expect(grants()).toEqual(["credits 500"]);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', 'given static_item 1000 "Eyes on the Camp: chose "A medical stimpack""']);
+    } finally {
+      tick = T0;
+    }
+  });
+
+  it("a choice not made in 14 days lapses: nothing is paid, and its promise stops counting", async () => {
+    const { server, store, grants, asks, gifts, story } = await made();
+    const T0 = tick;
+    try {
+      await server.gm.chronicle({ ...camp, story });
+      await server.gm.gameEvents([event("complete")]);
+      expect(asks()).toHaveLength(1);
+      // a day short of it: nothing lapses
+      tick += 13 * 86_400_000;
+      expect(await server.gm.sweepChoices()).toBe(0);
+      tick += 2 * 86_400_000;
+      expect(await server.gm.sweepChoices()).toBe(1);
+      expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": no reward was chosen in 14 days, so none is paid');
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+      expect(await store.giftSum({ player: "kira" })).toBe(500);
+      // an answer after that, and a login: nothing
+      await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 }), login()]);
+      expect(grants()).toEqual(["credits 500"]);
+      expect(asks()).toHaveLength(1);
+      expect(await store.kvGet("reward-choices")).toBe("[]");
+    } finally {
+      tick = T0;
+    }
+  });
+
+  it("a player who is offline when it completes gets the window at their next login", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-choose-")), "stories.db");
+    const { server, calls } = await boot(file, []);
+    // a chronicle of theirs that is about to complete (the made-up game writes none for a player who is offline)
+    const store = await sharedStore({ file }, {});
+    await store.kvSet("chronicle:800", JSON.stringify({ player: "kira", spec: { title: "Eyes on the Camp", rewards: [], choose: camp.choose } }));
+    await server.gm.gameEvents([event("complete", "800")]);
+    // sent, and refused by the game: the player is not in it
+    expect(calls.filter((c) => c.method === "ask")).toHaveLength(1);
+    expect(await server.gm.playerHistory({ player: "kira" })).toContain("its window is not up");
+    const again = await boot(file, ["kira"]);
+    await again.server.gm.gameEvents([login()]);
+    expect(again.calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-800"]);
+  });
+
+  it("refuses a choice that is not a list of 2 to 8 labelled rewards of the game, and holds every option to the reward table", async () => {
+    const { server, calls, levels } = await boot();
+    const make = (choose: unknown) => server.gm.chronicle({ ...camp, choose });
+    await expect(make([camp.choose[0]])).rejects.toThrow(/choose: a list of 2 to 8 rewards the player picks one of/);
+    await expect(make([{ ...camp.choose[0], label: "A | B" }, camp.choose[1]])).rejects.toThrow(/choose 1 label: it cannot hold the character \|/);
+    await expect(make([camp.choose[0], { ...camp.choose[1], label: "a medical STIMPACK" }])).rejects.toThrow(/choose 2 label: "a medical STIMPACK" is there twice/);
+    await expect(make([{ kind: "credits", count: 5 }, camp.choose[1]])).rejects.toThrow(/choose 1 label \(the line the player picks in the window\): one line of 1 to 80 characters/);
+    await expect(make([{ label: "A skill", kind: "skill", name: "x" }, camp.choose[1]])).rejects.toThrow(/choose 1: reward 1 kind must be one of static_item, credits, xp, buff/);
+    // an item the game does not have: refused with the reason, before anything is sent
+    await expect(make([{ label: "A made-up thing", kind: "static_item", name: "item_made_up" }, camp.choose[1]])).rejects.toThrow(/the game has no item named "item_made_up"/);
+    // above the table for the character's level, with the quest's rewards: parked for a person, each option on its own
+    levels.kira = 12;
+    await expect(make([camp.choose[0], { label: "A fortune", kind: "credits", count: 2400 }])).rejects.toThrow(/the quest "Eyes on the Camp" with the reward "A fortune" pays 2,900 credits to kira \(level 12\): the game's own quests pay at most 2,544 there/);
+    expect(calls.filter((c) => c.method === "chronicle" || c.method === "grant")).toEqual([]);
+  });
+
+  it("a story's quest offers a choice: checked at save, the window when the quest completes, the pick paid", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-choose-story-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const crate = (choose: unknown, level = 30) => ({
+      kind: "story",
+      title: "The Lost Crate",
+      summary: "Dravis lost a crate, and lets the finder pick a reward.",
+      text: "Dravis lost a crate at the starport. Whoever finds it picks a reward.",
+      data: { by: "Dravis", level, quests: [{ title: "The Lost Crate", text: "Dravis lost a crate.", steps: [{ kind: "go", title: "To the starport", text: "Look at the starport.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" }], rewards: [], choose }] },
+    });
+    // checked when it is saved: an item the game does not have, an option above the table for its level
+    await expect(server.gm.draft(crate([{ label: "A made-up thing", kind: "static_item", name: "item_made_up" }, camp.choose[1]]))).rejects.toThrow(/the game has no item named "item_made_up"/);
+    await expect(server.gm.draft(crate([camp.choose[0], { label: "A fortune", kind: "credits", count: 5000 }], 5))).rejects.toThrow(/quest 1 \("The Lost Crate"\) with the reward "A fortune" pays 5,000 credits to a character \(level 5\): the game's own quests pay at most 1,335 there/);
+    await expect(server.gm.draft(crate([camp.choose[0]]))).rejects.toThrow(/quest 1 choose: a list of 2 to 8 rewards/);
+    const saved = await server.gm.draft(crate(camp.choose));
+    expect(saved).toContain('And one reward the player picks in a list window when it is done: a) "A medical stimpack" (item_stimpack_a_02_01); b) "Three hundred credits" (300 credits); c) "Combat experience" (2000 quest_combat xp)');
+    const plan = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    await store.setContentState(plan, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await server.gm.story({ action: "start", plan, player: "kira" });
+    const quest = (kind: string, extra: Record<string, unknown> = {}) => {
+      const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "The Lost Crate", tasks: 1, ...extra };
+      return { ...raw, raw: JSON.stringify(raw) };
+    };
+    // written with its choice, promised at the most valuable option
+    expect((await store.gifts({ player: "kira", states: ["promised"] })).map((g) => g.text)).toEqual(["The Lost Crate: the reward to choose"]);
+    await server.gm.gameEvents([quest("task", { task: 1 }), quest("complete")]);
+    expect(calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-700"]);
+    await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 2 })]);
+    expect(calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name} ${c.params.count}`)).toEqual(["xp quest_combat 2000"]);
+  });
+});
+
 describe("situation full", () => {
   it("asks the bridge for the fuller picture only when told to", async () => {
     const { server, calls } = await boot();

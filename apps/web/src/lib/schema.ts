@@ -88,6 +88,8 @@ export function keepShown(properties: Record<string, FieldSpec>, required: reado
 
 /** "tasks" is a list of things each called a "task". */
 export function oneOf(listName: string): string {
+  // a quest's rewards the player picks one of (#402): "choose" is a verb, not a plural
+  if (listName === "choose") return "reward to choose";
   const name = listName.replaceAll("_", " ");
   if (name.endsWith("ies")) return `${name.slice(0, -3)}y`;
   return name.endsWith("s") && !name.endsWith("ss") ? name.slice(0, -1) : name;

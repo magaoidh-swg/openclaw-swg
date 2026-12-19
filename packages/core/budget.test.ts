@@ -13,6 +13,7 @@ import {
   insideFloor,
   left,
   LEVEL_MAX,
+  mostValuable,
   overBudget,
   payoutAt,
   rewardGifts,
@@ -164,5 +165,17 @@ describe("totals of what was given", () => {
 
   it("numbers are written for a person", () => {
     expect(fmt(1_234_567.4)).toBe("1,234,567");
+  });
+});
+
+describe("a reward with a choice (#402)", () => {
+  it("is counted at its most valuable option until the player picks: the first of equals, none for none", () => {
+    const item = { label: "A stimpack", gifts: [{ kind: "static_item", name: "item_stimpack_a_02_01", amount: 1 }] };
+    const credits = { label: "300 credits", gifts: [{ kind: "credits", amount: 300 }] };
+    const xp = { label: "2,000 xp", gifts: [{ kind: "xp", name: "quest_combat", amount: 2000 }] };
+    expect(mostValuable([credits, item, xp])).toBe(item);
+    expect(mostValuable([credits, { label: "Also 300", gifts: [{ kind: "credits", amount: 300 }] }])).toBe(credits);
+    expect(mostValuable([])).toBeUndefined();
+    expect(mostValuable(undefined)).toBeUndefined();
   });
 });
