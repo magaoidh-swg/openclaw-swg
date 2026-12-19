@@ -91,6 +91,8 @@ export interface ApprovalGate {
   autonomy?(role: string, tool: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A call ran without asking, by its mode's autonomy. */
   ranUnasked?(call: ApprovalCall, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
+  /** The call ran, decided under the rules in force now: an approval of the same call that still waits is closed, never run. */
+  ranAgain?(call: ApprovalCall, result: { text: string; isError: boolean }): Promise<unknown>;
 }
 
 export interface HttpOptions {
@@ -276,6 +278,8 @@ export async function runTool(
   // callerNow() knows no turn, and an approval without its turn wakes nobody when a person decides (#248).
   const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) };
   let content: Array<{ type: "text"; text: string }>;
+  /** The call passed the view's limits and the policy under the rules in force now and went to the tool: it was allowed. */
+  let allowed = false;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.
     content = [{ type: "text", text: `${ERROR_PREFIX}unknown tool ${name}` }];
@@ -290,10 +294,12 @@ export async function runTool(
       if (caller.person === undefined && caller.policy === "autonomous") {
         caller.autonomy = gate?.autonomy ? await gate.autonomy(role, name, args).catch(() => ({ ok: false as const, why: "what this mode may do alone cannot be read now" })) : { ok: false, why: "this server does not keep what a mode may do alone" };
       }
+      allowed = true;
       content = (await asCaller(caller, () => tool.execute(by.id, args, by.signal))).content;
     } catch (e) {
       let said: string;
       if (e instanceof NeedsApproval) {
+        allowed = false;
         // Parked: the call stopped before anything was sent to the game, and the service keeps it for a person.
         said = gate ? await gate.park(asked, e.reason).catch((x: unknown) => `${ERROR_PREFIX}${x instanceof Error ? x.message : String(x)}`) : `${ERROR_PREFIX}${e.message}, and this server keeps no approvals`;
       } else {
@@ -312,6 +318,11 @@ export async function runTool(
   const unasked = caller.unasked?.length ? caller.unasked : undefined;
   if (gate?.ranUnasked && unasked) {
     await gate.ranUnasked(asked, unasked, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ran without asking: ${e instanceof Error ? e.message : String(e)}`));
+  }
+  // An agent's call that ran now, under today's rules: an approval of the same call still waiting from rules that no
+  // longer apply is closed with why, so it can never run a second time (a person's own call and an approved run are not)
+  if (gate?.ranAgain && by.person === undefined && by.approval === undefined && allowed && (gate.changes?.(name, args, role) ?? true)) {
+    await gate.ranAgain(asked, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot close a stale approval: ${e instanceof Error ? e.message : String(e)}`));
   }
   const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {

@@ -175,6 +175,6 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
     return undefined;
   };
   const limits: McpOptions["limits"] = async (tool, args, signal, by) => (await options.limits?.(tool, args, signal, by)) ?? developerLimits(tool, args, signal, by);
-  gated = { ...options, limits, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked } };
+  gated = { ...options, limits, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked, ranAgain: approvals.ranAgain } };
   return { options: gated, approvals, plans: desk, whenDecided: (fn) => void (decidedHook = fn) };
 }

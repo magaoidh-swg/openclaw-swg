@@ -58,6 +58,19 @@ function kept(name: string, open: () => Promise<Store>, reopen?: () => Promise<S
       expect((await s.approvals({ role: base.role, unasked: false })).map((a) => `${a.created} ${a.how ?? "-"}`)).toEqual([`${at(3)} -`, `${at(2)} -`]);
     });
 
+    it("a waiting approval the rules no longer ask for is closed by the service with why, once, and never after a decision", async () => {
+      const s = await get();
+      const a = await ask(s, '{"n":"closed"}');
+      expect(await s.closeApproval(a.id, "the service", "the rules in force changed", at(3))).toBe(true);
+      expect(await s.getApproval(a.id)).toMatchObject({ state: "expired", decidedBy: "the service", decidedAt: at(3), result: "the rules in force changed", updated: at(3) });
+      expect(await s.closeApproval(a.id, "the service", "again", at(4))).toBe(false);
+      expect(await s.decideApproval(a.id, "approved", "operator", at(5))).toBe(false);
+      const b = await ask(s, '{"n":"decided"}');
+      await s.decideApproval(b.id, "approved", "operator", at(5));
+      expect(await s.closeApproval(b.id, "the service", "too late", at(6))).toBe(false);
+      expect((await s.getApproval(b.id))?.state).toBe("approved");
+    });
+
     it("is decided once: the second decision changes nothing", async () => {
       const s = await get();
       const a = await ask(s, '{"n":1}');
@@ -294,6 +307,78 @@ describe("from parked to done, refused or expired", () => {
     expect(a.result).toContain("the service stopped while this call ran");
     await expect(approvals.approve(n, "operator")).rejects.toThrow(/is failed, not waiting/);
     expect(reached).toEqual([]);
+  });
+});
+
+describe("a waiting approval when the rules that asked for it change", () => {
+  // a tool whose call needs a person under the Official ruleset's cap, and not under Testing's
+  async function setup() {
+    const store = await openStore({});
+    const rules = { ruleset: "Official", cap: 100 as number | undefined };
+    const reached: Array<Record<string, unknown>> = [];
+    const pay: ToolDefinition = {
+      name: "pay",
+      description: "Pays credits.",
+      parameters: { type: "object", properties: {} },
+      execute: (_id, p) => {
+        if (rules.cap !== undefined && Number(p.count) > rules.cap) needsPerson(`${String(p.count)} credits is above the cap of ${rules.cap} of this server's ruleset (${rules.ruleset})`);
+        reached.push(p);
+        return textResult(`paid ${String(p.count)}`);
+      },
+    };
+    let approvals: Approvals | undefined;
+    const options: McpOptions = {
+      name: "test",
+      version: "0.0.0",
+      instructions: "",
+      tools: [pay],
+      approvals: {
+        policy: () => "risky",
+        changes: (tool) => tool === "pay",
+        park: (call, reason) => (approvals as Approvals).park(call, reason),
+        ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result),
+        ranAgain: (call, result) => (approvals as Approvals).ranAgain(call, result),
+      },
+    };
+    approvals = createApprovals({ store: async () => store, policy: () => "risky", hours: () => 24, now: () => T0, run: async () => ({ text: "ran", isError: false }) });
+    const agent = (args: Record<string, unknown>) => runTool(options, "pay", args, { id: "1", client: "an-agent" });
+    const id = (text: string) => Number(/waiting for approval (\d+)/.exec(text)?.[1]);
+    return { store, rules, reached, agent, id, approvals };
+  }
+
+  it("a call the rules in force now allow runs, and the approval the old rules asked for is closed with why, never run", async () => {
+    const { store, rules, reached, agent, id } = await setup();
+    const parked = await agent({ player: "kira", count: 500 });
+    const old = id(parked.text);
+    expect(parked.text).toContain("Why: 500 credits is above the cap of 100 of this server's ruleset (Official).");
+    // the ruleset is now Testing: no cap. The same call is decided under today's rules: it runs, not "waiting for approval"
+    rules.ruleset = "Testing";
+    rules.cap = undefined;
+    const again = await agent({ player: "kira", count: 500 });
+    expect(again.text).toBe("paid 500");
+    expect(reached).toEqual([{ player: "kira", count: 500 }]);
+    const closed = await store.getApproval(old);
+    expect(closed).toMatchObject({ state: "expired", decidedBy: "the service" });
+    expect(closed?.result).toMatch(/^the rules in force changed: the same call was made again at .*, needed no person under the rules of that moment, and ran \(it answered: paid 500\)\. This approval is not run$/);
+    expect(approvalText(closed as Approval)).toContain("Closed by the service at");
+    expect((await store.approvals({ states: ["waiting"] })).map((a) => a.id)).not.toContain(old);
+  });
+
+  it("a call that still needs a person is shown with today's reason: a new approval, and the old one closed, pointing at it", async () => {
+    const { store, rules, agent, id } = await setup();
+    const old = id((await agent({ player: "kira", count: 500 })).text);
+    // the same call again under the same rules is the same approval
+    expect(id((await agent({ player: "kira", count: 500 })).text)).toBe(old);
+    rules.ruleset = "Testing";
+    rules.cap = 200;
+    const now = await agent({ player: "kira", count: 500 });
+    const fresh = id(now.text);
+    expect(fresh).not.toBe(old);
+    expect(now.text).toContain("Why: 500 credits is above the cap of 200 of this server's ruleset (Testing).");
+    expect(now.text).not.toContain("Official");
+    expect(await store.getApproval(old)).toMatchObject({ state: "expired", decidedBy: "the service" });
+    expect((await store.getApproval(old))?.result).toContain(`Approval ${fresh} asks for it with that reason; this one is not run`);
+    expect((await store.approvals({ states: ["waiting"] })).map((a) => a.id)).toEqual([fresh]);
   });
 });
 

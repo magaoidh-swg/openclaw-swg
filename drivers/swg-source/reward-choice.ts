@@ -12,6 +12,10 @@
  * changed since it was read (`kvSwap`): two answers, a reopen and an answer, a sweep and an answer can overlap (the
  * event intake is not waited for), and only one of them moves the choice from where it stood.
  *
+ * The window opens when the quest completes, unless a window of this server is up for the player then (an agent's
+ * question, a story's offer, choice or message): never two of ours at once. One held back so opens as soon as that
+ * window ends (answered, closed, or its time over: `freed`), and at the next login as the last resort.
+ *
  * The window itself lives only in the game's memory: it is gone at a logout or a restart of the game, and is opened
  * again at the player's next login, or when they speak near one of the game master's characters after closing it.
  * Nothing is ever chosen for the player. A choice not made in REWARD_CHOICE_DAYS lapses: nothing is paid, and its
@@ -94,7 +98,7 @@ export interface RewardChoiceDeps {
    * Whether another window of this server is up for the player (an agent's question, a story's choice or message), or
    * is about to be opened again at this login: a list window opened now would cover it, and its answer would be lost.
    */
-  busy?: (player: string, why: "due" | "login" | "spoke") => Promise<boolean>;
+  busy?: (player: string, why: Why) => Promise<boolean>;
   /** Pay one reward through `grant` as the service, with where it comes from; returns the grant's text. */
   pay: (player: string, reward: { kind: string; name?: string; count?: number }, from: GiftFrom, signal?: AbortSignal) => Promise<string>;
   /** A line in the story's log, when the chronicle is a story's. */
@@ -104,6 +108,11 @@ export interface RewardChoiceDeps {
 }
 
 type Opened = "opened" | "busy" | "not";
+/**
+ * Why a window is opened: due (the quest completed), login (the game closed every window at the logout), spoke (they
+ * spoke near one of this server's characters after closing it), freed (a window of this server that held it back ended).
+ */
+export type Why = "due" | "login" | "spoke" | "freed";
 
 export function createRewardChoices(d: RewardChoiceDeps) {
   const key = (oid: string) => `chronicle:${oid}`;
@@ -152,12 +161,14 @@ export function createRewardChoices(d: RewardChoiceDeps) {
   const says = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   /** Open the window, or open it again. Never throws: a window that cannot be opened waits for the next login. */
-  async function offer(oid: string, why: "due" | "login" | "spoke", signal?: AbortSignal): Promise<Opened> {
+  async function offer(oid: string, why: Why, signal?: AbortSignal): Promise<Opened> {
     const record = await load(oid);
     const choose = record?.spec.choose;
     if (!record || !choose?.length || !isPending(record.choice?.state)) return "not";
-    // another window of theirs is up: this one would cover it. It waits for the next login or word after that one.
+    // another window of ours is up: this one would cover it. It waits until that one ends (freed), or the next login.
     if (d.busy && (await d.busy(record.player, why))) return "busy";
+    // another reward's window of theirs is up (at a login the game closed them all, and each is opened again)
+    if (why !== "login" && (await openElsewhere(record.player, oid))) return "busy";
     const at = d.iso();
     // marked open before it is sent: its answer cannot arrive before the record says so
     const moved = await step(oid, "offer", (was) => ({ at, shown: (was.shown ?? 0) + 1 }));
@@ -172,6 +183,14 @@ export function createRewardChoices(d: RewardChoiceDeps) {
     }
     d.journal(record.player, rewardChoiceId(oid), `asked ${record.player} to choose the reward of "${record.spec.title}": ${choose.map((c) => c.label).join(" | ")}`);
     return "opened";
+  }
+
+  /** Whether another reward's window is up for this player now. */
+  async function openElsewhere(player: string, oid: string): Promise<boolean> {
+    for (const other of await rows(player.toLowerCase())) {
+      if (other !== oid && (await load(other))?.choice?.state === "open") return true;
+    }
+    return false;
   }
 
   /** The choices due and not settled, from their rows: a player's (in lower case), or everyone's. */
@@ -196,7 +215,7 @@ export function createRewardChoices(d: RewardChoiceDeps) {
         return opened === "opened"
           ? "; the window to choose a reward was opened"
           : opened === "busy"
-            ? "; the window to choose a reward waits: another window of theirs is up, and it opens at their next login or when they speak after that one"
+            ? "; the window to choose a reward waits: another window of this server is up for them, and it opens as soon as that one is answered, closed or its time is over (at their next login at the latest)"
             : "; the window to choose a reward was NOT opened: it opens at their next login";
       } catch (e) {
         console.error(`[swg-gamemaster] a reward choice was not set up: ${says(e)}`);
@@ -256,9 +275,11 @@ export function createRewardChoices(d: RewardChoiceDeps) {
 
     /**
      * Open again the windows this player has not answered. `login`: every one (the game closed them at the logout).
-     * `spoke`: only one they closed, or that is waiting, and not within a minute of the last. Never throws.
+     * `spoke`: only one they closed, or that is waiting, and not within a minute of the last. `freed`: a window of this
+     * server that was up for them ended, so one that waits for it (never opened, or held back) opens now; one they
+     * closed waits for their word or login. One window at a time. Never throws.
      */
-    async reopen(player: string, why: "login" | "spoke", signal?: AbortSignal): Promise<number> {
+    async reopen(player: string, why: "login" | "spoke" | "freed", signal?: AbortSignal): Promise<number> {
       let n = 0;
       try {
         const now = Date.parse(d.iso());
@@ -266,6 +287,7 @@ export function createRewardChoices(d: RewardChoiceDeps) {
           const c = (await load(oid))?.choice;
           if (!c || !isPending(c.state) || c.state === "paying") continue;
           if (why === "spoke" && (c.state === "open" || (c.at && now - Date.parse(c.at) < REWARD_CHOICE_GAP_MS))) continue;
+          if (why === "freed" && c.state !== "waiting") continue;
           const opened = await offer(oid, why, signal);
           if (opened === "busy") break; // one window at a time: the rest wait with it
           if (opened === "opened") n += 1;
@@ -332,8 +354,13 @@ export function createRewardChoices(d: RewardChoiceDeps) {
           out.push(`"${record.spec.title}" (chronicle ${oid}): "${record.spec.choose[c.picked ?? 0]?.label ?? "?"}" was chosen and is being paid`);
           continue;
         }
-        const window = c.state === "open" ? `its window opened ${c.at?.slice(0, 16) ?? "?"}Z` : c.state === "closed" ? "its window was closed without a pick" : "its window is not up";
-        out.push(`"${record.spec.title}" (chronicle ${oid}): ${record.spec.choose.map((x, i) => `${i + 1}. ${x.label}`).join("; ")}; ${window}; it opens again at their next login; nothing is paid if none is chosen by ${until}Z`);
+        const window =
+          c.state === "open"
+            ? `its window opened ${c.at?.slice(0, 16) ?? "?"}Z; it opens again at their next login`
+            : c.state === "closed"
+              ? "its window was closed without a pick; it opens again at their next login, or when they speak near one of this server's characters"
+              : "its window is not up: it opens as soon as no other window of this server is up for them (an open question's answer or end), or at their next login";
+        out.push(`"${record.spec.title}" (chronicle ${oid}): ${record.spec.choose.map((x, i) => `${i + 1}. ${x.label}`).join("; ")}; ${window}; nothing is paid if none is chosen by ${until}Z`);
       }
       return out;
     },

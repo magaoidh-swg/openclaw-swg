@@ -103,7 +103,7 @@ in `swgsource-src`.
 | [A quest signal wakes every step that listens for it](a-quest-signal-wakes-every-listener.md) | One signal counts on every waiting step of every quest that lists the name: send one only when the step you mean is the only listener |
 | [A quest item is what a task gives, and most quests give none](a-quest-item-is-what-a-task-gives.md) | Only a `give_item` task puts an item into the inventory; a retrieved object is counted, a reward is paid; a journal title is a UTF-16 string |
 | [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |
-| [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task |
+| [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task; what completes a message task (a message six seconds after it activates, or OK in the plain window; never the comm window) |
 | [Ordinary speech is heard at 50 m](ordinary-speech-is-heard-at-50-m.md) | `heard` is the chat volume used as a sphere: 50 m by default, 100 for a shout, 16 m only for `near` and `left` |
 | [A /report carries no reason](a-report-carries-no-reason.md) | The harassment window's text never reaches a script; the command takes a name, and text only after a `\|` |
 

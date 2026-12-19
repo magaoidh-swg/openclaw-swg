@@ -1045,6 +1045,11 @@ export interface Store {
   finishApproval(id: number, state: "done" | "failed", result: string, now: string): Promise<void>;
   /** Waiting approvals whose time is over become `expired`. Returns how many. */
   expireApprovals(now: string): Promise<number>;
+  /**
+   * A waiting approval the service closes before its time, with why (the rules that asked for it no longer apply): it
+   * becomes `expired`, decided by `by`, and never runs. False when it was not waiting any more: then nothing changed.
+   */
+  closeApproval(id: number, by: string, result: string, now: string): Promise<boolean>;
   /** Approved calls that never reported an end (the service stopped while one ran) become `failed`. Returns how many. */
   failInterruptedApprovals(now: string, result: string): Promise<number>;
   /** Open a support ticket: it is `raised`. */
@@ -4223,6 +4228,11 @@ function build(db: Db, kind: string, where: string): Store {
 
     async expireApprovals(now) {
       return (await db.all("update approval set state = 'expired', updated = ? where state = 'waiting' and expires <= ? returning n", [now, now])).length;
+    },
+
+    async closeApproval(id, by, result, now) {
+      const rows = await db.all<{ n: number | string }>("update approval set state = 'expired', decided_by = ?, decided_at = ?, result = ?, updated = ? where n = ? and state = 'waiting' returning n", [by, now, clip(result), now, id]);
+      return rows.length === 1;
     },
 
     async failInterruptedApprovals(now, result) {

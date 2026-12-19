@@ -212,6 +212,11 @@ export interface Approvals {
   ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
   /** Record a risky call that ran without asking, by its mode's autonomy: the Approvals page lists it, and the counts read it. */
   ranUnasked(call: ApprovalCall, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
+  /**
+   * The same call ran now, decided under the rules in force now, which no longer asked for a person: an approval of it
+   * that still waits is closed (never run), with why. Returns the approvals closed.
+   */
+  ranAgain(call: ApprovalCall, result: { text: string; isError: boolean }): Promise<number[]>;
   get(id: number): Promise<Approval | undefined>;
   list(filter?: ApprovalFilter): Promise<Approval[]>;
   /** A person says yes: the parked call runs now, once, with its parked arguments. */
@@ -228,6 +233,12 @@ export interface Approvals {
 export function withdrawnText(a: Pick<Approval, "id" | "agent" | "agentName" | "agentWithdrawn">): string {
   return `approval ${a.id} was asked for by the agent ${a.agentName ?? a.agent ?? "?"}, whose token was withdrawn at ${a.agentWithdrawn ?? "?"}: it is not run. Refuse it, or let it expire`;
 }
+
+/** Who closes a waiting approval the rules no longer ask for (`Store.closeApproval`): the service, never a person. */
+export const APPROVAL_CLOSER = "the service";
+
+/** The first line of a call's answer, short: what a closed approval says the call answered. */
+const firstLine = (text: string) => (text.split("\n")[0] ?? "").slice(0, 200);
 
 /** A sentence's end, when the text has none. */
 const ended = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
@@ -254,6 +265,7 @@ export function approvalText(a: Approval): string {
     case "refused":
       return [head, why, `Refused by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"}${a.result ? `: ${ended(a.result)}` : "."} It was not done and will not be. Do not ask again unless the person asks you to.`].join("\n");
     case "expired":
+      if (a.decidedBy === APPROVAL_CLOSER && a.result) return [head, why, `Closed by ${a.decidedBy} at ${a.decidedAt ?? "?"}, before anybody decided: ${ended(a.result)} It was not done under this approval.`].join("\n");
       return [head, why, `Nobody decided before ${a.expires}. It was not done. Ask again only if it is still wanted.`].join("\n");
     case "done":
       if (a.how === "autonomy") return [head, `What would have made it wait: ${ended(a.reason)}`, `Nobody was asked: it ran at ${a.decidedAt ?? "?"} by ${a.decidedBy ?? "its mode's autonomy"}. The call answered:`, a.result ?? ""].join("\n");
@@ -275,11 +287,25 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
     const store = await o.store();
     await store.expireApprovals(iso());
     const waiting = await store.approvals({ states: ["waiting"], role: call.role, limit: 500 });
-    // The same call asked again is the same approval: an agent that retries does not fill the page.
+    // The same call asked again, for the same reason, is the same approval: an agent that retries does not fill the page.
     const same = waiting.find((a) => a.tool === call.tool && a.args === args && a.agent === call.agent?.id);
-    if (same) return same;
-    if (waiting.length >= APPROVALS_WAITING_MAX) {
-      throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (approval action=list)`);
+    if (same && (same.reason === reason || same.ticket !== undefined)) return same;
+    // The same call, asked for another reason: the rules that asked for the waiting one no longer apply (the ruleset, a
+    // policy, a budget changed). The approval shown carries today's reason, and the old one is closed with why, never run.
+    if (same) {
+      const fresh = await addFor(call, reason, waiting.length - 1);
+      await store.closeApproval(same.id, APPROVAL_CLOSER, `the rules in force changed: the same call was decided again at ${iso()} and still needs a person, for another reason (${reason.replace(/[.\s]+$/, "")}). Approval ${fresh.id} asks for it with that reason; this one is not run`, iso());
+      return fresh;
+    }
+    return addFor(call, reason, waiting.length);
+  };
+
+  /** A new waiting approval of this call, unless the role has too many waiting already. */
+  const addFor = async (call: ApprovalCall, reason: string, waitingCount: number): Promise<Approval> => {
+    const args = JSON.stringify(call.args);
+    const store = await o.store();
+    if (waitingCount >= APPROVALS_WAITING_MAX) {
+      throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waitingCount} approvals of yours are waiting already: no more are kept until a person has decided some (approval action=list)`);
     }
     const hours = o.hours(call.role);
     const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
@@ -299,6 +325,19 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       const store = await o.store();
       const t = iso();
       await store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: person, result: result.text });
+    },
+
+    async ranAgain(call, result) {
+      const store = await o.store();
+      const args = JSON.stringify(call.args);
+      const t = iso();
+      const closed: number[] = [];
+      for (const a of await store.approvals({ states: ["waiting"], role: call.role, limit: 500 })) {
+        if (a.ticket !== undefined || a.tool !== call.tool || a.args !== args || a.agent !== call.agent?.id) continue;
+        const said = `the rules in force changed: the same call was made again at ${t}, needed no person under the rules of that moment, and ran${result.isError ? ", and failed" : ""} (it answered: ${firstLine(result.text)}). This approval is not run`;
+        if (await store.closeApproval(a.id, APPROVAL_CLOSER, said, t)) closed.push(a.id);
+      }
+      return closed;
     },
 
     async ranUnasked(call, reasons, result) {

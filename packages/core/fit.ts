@@ -315,7 +315,7 @@ export function arrivalStep(use: FitUse): FitStep {
   if (use === "place") {
     return yes(
       "arrival",
-      "after it is placed, the service asks the planet's game server whether it holds the new object (world action=check answers alive=<id>). Its cell, exact position and owner tag are not read back: that needs a bridge verb that reads one object (not in bridge 9)",
+      "after it is placed, the service reads the new object back from the planet's game server (world action=read, bridge 10): whether it holds it, where it stands (outdoors, the cell or the container that holds it), how far from where it was placed, and the change and the lease it is tagged with",
     );
   }
   return yes("arrival", "after it is given, the service compares what the game made with what was asked (the result's count and object ids), records only what was made, and reads the character's inventory for each new id (the first 60 items); a reply that never came is not sent again");

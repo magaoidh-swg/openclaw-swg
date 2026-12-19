@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Bridge 10 trial fixes** (#566, #402). Changed meaning, no upgrade path: the overview's `bridge.lease`
+  and `bridge.leaseLeft` are now the lease as the game last confirmed it (with `bridge.leaseAt`), not the
+  start-up `hello`; and a waiting approval can now be closed by the service (shown as closed, not run).
+  - A reward-choice window held back by another window of ours (a story offer's yes/no question) opens as
+    soon as that question is answered or its time is over, not only at the next login. Two windows of ours
+    are never up for one player at once.
+  - The read-back after a world object is placed uses bridge 10's `world action=read` (three ids a call):
+    whether the game holds the object, where it stands (outdoors, the cell or container), how far from where
+    it was placed, and its change tag and lease stamp. The fit check no longer says the read needs a verb
+    the bridge lacks.
+  - The same tool call under a new ruleset is decided under the rules in force now. If it runs, the old
+    waiting approval is closed with a reason a person understands; if it still needs a person for another
+    reason, a fresh approval carries today's reason and the old one is closed pointing at it.
+  - `status`, the pages and the overview show what each game server process last answered about the lease,
+    and how long ago, never a time counted down on the service's clock.
+  - Any answer of any verb that says the bridge is not leased on that game server marks that process's lease
+    lost at once and renews it then, not at the next round.
+  - [What completes a Message chronicle task](../knowledge/comm-call-face.md#what-completes-a-message-task),
+    from the game's scripts; why the trial's task did not complete is not established.
 - **The Writer proposes a job's model on Settings** (#481, step 5). The panel can now act on the Settings
   page's model for each job: `fill_form` proposes a job's provider, model and effort beside the saved ones, the
   person takes each with **Use** and saves the job with its own **Save**. A model or an effort changes what the

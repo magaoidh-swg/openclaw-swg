@@ -452,7 +452,8 @@ export interface LeaseView {
   note?: string;
   /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
   unreadable?: string;
-  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered"; at: string; left?: number; why?: string }>;
+  /** Each process as the game last answered about its lease (`at`), with the seconds left it said then: never counted down. */
+  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost"; at: string; left?: number; why?: string }>;
   /** What the last switch-off gave back that the lease does not (the weather, the war score, the login message), and what it could not. */
   giveBack?: { at: string; done: string[]; notDone: string[] };
 }
@@ -487,9 +488,14 @@ export interface Overview {
     /** The bridge this service speaks (10), and whether the game runs it. */
     required?: number;
     speaks?: boolean;
-    /** bridge 10's hello: the lease of the game server that answered, the interests a character keeps, the reserved names. */
+    /**
+     * The lease as the service last confirmed it with the game (bridge 10): held on every game server process, the seconds
+     * left the game said in the oldest of those answers, and when that answer came. Left out until a process has answered.
+     */
     lease?: boolean;
     leaseLeft?: number;
+    leaseAt?: string;
+    /** bridge 10's hello: the interests a character keeps, the reserved names. */
     interestCap?: number;
     reserved?: { gm: boolean; support: boolean };
     /** Plain sentences of what is wrong and what to do (an older bridge, a name the game does not reserve). */

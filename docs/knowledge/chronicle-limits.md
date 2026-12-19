@@ -20,7 +20,9 @@ master writes quests with. Its limits:
   kill credit (`script/library/xp.java:738–741,835–842`).
 - **Level and planet requirements are display only.** They stop nobody.
 - **A message task does not survive a logout**: the six-second completion of a comm call and an
-  open window are lost. `advance` recovers each.
+  open window are lost. `advance` recovers each. A comm call's task is completed by a message
+  sent when it activates, never by its window; one was seen not to complete while its window
+  stayed open, cause not established ([what completes it](comm-call-face.md#what-completes-a-message-task)).
 - **The quest carries the player's own account id.** The game decides "someone else's quest" by
   comparing account ids, and for someone else's quest it opens a rating window whose payout goes
   to the author's object id, which is the player. With the player's own id there is no rating and
