@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_METHODS } from "./bridge.ts";
-import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, builderSummary, detachesScripts, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, builderSummary, detachesScripts, hasVerb, lacking, missingAnswer, missingVerb, parseHello } from "./hello.ts";
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
@@ -25,6 +25,10 @@ describe("what the bridge says it is", () => {
     expect(BRIDGE_ANSWERS_SINCE.askOk).toBe(8);
     expect(BRIDGE_ANSWERS_SINCE.builder).toBe(8);
     expect(BRIDGE_ANSWERS_SINCE.questSignal).toBe(9);
+    // the countdown bar and the war score read, from bridge 9 (issues #396, #499): timer_close is a verb, the others answers
+    expect(BRIDGE_SINCE.timer_close).toBe(9);
+    expect(BRIDGE_ANSWERS_SINCE.narrateTimer).toBe(9);
+    expect(BRIDGE_ANSWERS_SINCE.gcwStatus).toBe(9);
     expect(BRIDGE_NEWEST).toBe(9);
   });
 
@@ -107,7 +111,7 @@ describe("what the bridge says it is", () => {
     const zero = bridgeZero(BOOT);
     expect(zero).toMatchObject({ hello: false, bridge: 0 });
     expect(zero.verbs).toEqual(BRIDGE_METHODS.filter((v) => BRIDGE_SINCE[v] === 0));
-    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday", "weather", "lair"]);
+    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday", "weather", "lair", "timer_close"]);
   });
 
   it("a missing verb is one sentence that names both versions", () => {
@@ -120,7 +124,17 @@ describe("what the bridge says it is", () => {
   it("status gets one line: the bridge, and what this service uses that the game lacks", () => {
     const full = parseHello(`protocol=2 bridge=1 verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine`, BOOT);
     expect(full && bridgeSummary(full)).toBe(`bridge 1, protocol 2, ${BRIDGE_METHODS.length} verbs, eval on`);
-    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change \(bridge 5 has them: update the game's scripts\)$/);
+    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change; the countdown bar \(narrate how=timer and how=timer_close\) \(bridge 9 has them: update the game's scripts\)$/);
+  });
+
+  it("a later answer of a verb is refused on an older bridge in one sentence that names both versions (issues #396, #499)", () => {
+    const eight = parseHello(`protocol=2 bridge=8 verbs=${BRIDGE_METHODS.filter((v) => v !== "timer_close").join(",")} eval=0`, BOOT);
+    const nine = parseHello(`protocol=2 bridge=9 verbs=${BRIDGE_METHODS.join(",")} eval=0`, BOOT);
+    expect(eight && answers(eight, "narrateTimer")).toBe(false);
+    expect(eight && answers(eight, "gcwStatus")).toBe(false);
+    expect(nine && answers(nine, "narrateTimer") && answers(nine, "gcwStatus")).toBe(true);
+    expect(eight && missingAnswer("narrate how=timer", "narrateTimer", eight)).toBe("narrate how=timer needs bridge 9; the game runs bridge 8: update the game's scripts");
+    expect(eight && missingVerb("timer_close", eight)).toBe("this needs bridge 9; the game runs bridge 8: update the game's scripts");
   });
 });
 

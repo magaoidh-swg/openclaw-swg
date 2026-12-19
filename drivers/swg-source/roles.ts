@@ -80,7 +80,7 @@ export const ROLES: readonly Role[] = [
       eval: { arg: "mode", values: ["read", "change"], absent: "change" },
       story: { arg: "action", values: ["read", "list"] },
       arc: { arg: "action", values: ["list", "read"] },
-      world: { arg: "action", values: ["list"], absent: "list" },
+      world: { arg: "action", values: ["list", "gcw_status"], absent: "list" },
     },
     limits: [
       within("A call that changes something must name a character on the test list."),
@@ -389,7 +389,8 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
     arg: "action",
     values: { list: "read", read: "read", note: "read", roadmap: "read", start: "world", count: "world", credit: "world", advance: "world", suspend: "world", resume: "world", cancel: "world", schedule: "world", unschedule: "world", release: "world" },
   },
-  world: { arg: "action", values: { list: "read", place: "world", remove: "world", sync: "world" }, absent: "read" },
+  // gcw_status reads who holds a war region from the game's own score, and changes nothing (#499)
+  world: { arg: "action", values: { list: "read", gcw_status: "read", place: "world", remove: "world", sync: "world" }, absent: "read" },
   // the game master's storytelling: a story of the lore started or restaged, a quest it writes, words, a window, an actor directed
   story: {
     arg: "action",
@@ -397,7 +398,8 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
     values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "read", archive: "read", start: "story", restage: "story", rehearse: "request", rehearsal: "request" },
   },
   chronicle: { arg: "action", values: { status: "read", create: "story", advance: "story", abandon: "story" } },
-  narrate: { arg: "how", values: { message: "story", box: "story", comm: "story", mail: "story" } },
+  // the countdown bar (#396) is shown to the one character it names, as a box or a comm call is: storytelling for them
+  narrate: { arg: "how", values: { message: "story", box: "story", comm: "story", mail: "story", timer: "story", timer_close: "story" } },
   ask: { arg: "action", values: { open: "story", answer: "read", list: "read" }, absent: "story" },
   // directs an actor a scene placed (which was held when it was placed); a target other than the asker is another player
   actor: {

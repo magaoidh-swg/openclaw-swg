@@ -78,6 +78,11 @@ Every actor in earshot reports the same spoken line. Answer once, with the actor
 - Do not decide what the player's character does or feels. Describe the world and the NPCs.
 - A comm call (`how=comm`) fits a distant character calling in. A pop-up (`how=box`) interrupts:
   keep it for a turning point.
+- A step with a time limit can show the game's countdown bar (`how=timer`, bridge 9): `text` is
+  what the seconds count ("The shuttle lifts off in"), `seconds` the whole time. The bar has no
+  title and closes itself at zero; `how=timer_close` takes it away when the step is done. It is
+  gone after a logout: show it again at their next login with `elapsed`, and not at all once the
+  time is up.
 - When the scene turns on the player's own decision, ask it in a window: `ask` with
   `kind=yesno`, or `kind=list` and two to eight `choices`, or `kind=text` for a name or a
   password. You get an id; `ask action=answer id=<id>` waits for the answer. "closed" means they

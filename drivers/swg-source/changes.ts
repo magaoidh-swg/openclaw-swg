@@ -51,7 +51,7 @@ const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   chronicle: ["status"],
   story: ["open", "note", "read", "list", "brief", "close", "archive"],
   arc: ["list", "read", "note", "roadmap"],
-  world: ["list"],
+  world: ["list", "gcw_status"],
   news: ["read", "login_read"],
   // A question's answer, and the list of a datapad's waypoints, are read.
   ask: ["answer", "list"],
