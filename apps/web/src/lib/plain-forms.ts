@@ -7,6 +7,7 @@ import { ACCESS, ACCESS_WORDS, LIMIT_WORDS } from "./names";
 import type { PlainField, PlainForm, PlainGroup } from "./page-form";
 import { datesProblem } from "./roadmap";
 import { loosens, type RulesView } from "./rules";
+import { teamTitle } from "./team";
 import { CLOSED_AS } from "./tickets";
 
 /** How wide each choice of who may use a name is: a wider one loosens the server. */
@@ -82,7 +83,14 @@ export const JOB_PARTS = ["provider", "model", "effort"] as const;
  */
 function jobFields(job: JobShown, providers: readonly ProviderShown[]): PlainField[] {
   return [
-    { name: jobField(job.job, "provider"), label: `${job.label}: provider`, type: "choice", choices: PROPOSED_PROVIDERS.map((id) => ({ value: id, label: providers.find((p) => p.id === id)?.label ?? id })) },
+    {
+      name: jobField(job.job, "provider"),
+      label: `${job.label}: provider`,
+      type: "choice",
+      choices: PROPOSED_PROVIDERS.map((id) => ({ value: id, label: providers.find((p) => p.id === id)?.label ?? id })),
+      // a job or an agent saved on Ollama: the proposal line names it as the select does (#586)
+      shown: Object.fromEntries(providers.map((p) => [p.id, p.label])),
+    },
     {
       name: jobField(job.job, "model"),
       label: `${job.label}: model`,
@@ -186,6 +194,53 @@ const HOSTED_NAMES: Readonly<Record<(typeof PROPOSED_PROVIDERS)[number], string>
 /** The Settings form as the service defines its tool: the schedule and every job, with the hosted providers. */
 export const settingsDefinition = (): PlainForm =>
   settingsForm({ schedule: true, jobs: STUDIO_JOBS, providers: PROPOSED_PROVIDERS.map((id) => ({ id, label: HOSTED_NAMES[id], ready: true, hosted: true, efforts: EFFORTS })) });
+
+/**
+ * The agents answered in game that may have a model of their own (`AGENT_ROLES` in
+ * apps/studio/src/studio/models.py). The page draws the form from what the Studio lists.
+ */
+export const STUDIO_AGENTS: readonly JobShown[] = [
+  { job: "support", label: "Support" },
+  { job: "gamemaster", label: "Game Master" },
+  { job: "staff", label: "Game Master" },
+];
+
+/**
+ * The Agents page's form of each in-game agent's own model (#586): the same three fields as a job on
+ * Settings, one proposal per agent. A page lends the Writer one form at a time: while a name's form is
+ * open the page lends that, and otherwise this.
+ */
+export function agentsForm(o: { agents: readonly JobShown[]; providers: readonly ProviderShown[] }): PlainForm {
+  return {
+    kind: "agents",
+    fields: o.agents.flatMap((a) => jobFields(a, o.providers)),
+    groups: o.agents.map((a) => jobGroup(a, o.providers)),
+  };
+}
+
+/** What the Agents page reads from the Studio, as far as its agents' models go. */
+export interface AgentsRead {
+  agents?: readonly { role: string; provider: string; model: string; effort: string }[];
+  providers: SettingsRead["providers"];
+}
+
+/**
+ * The Agents form drawn from what the Studio holds, and what is saved in it: each agent answered in
+ * game. Only an id, a label, two yes-or-no and the efforts of each provider go into it.
+ */
+export function agentsOf(read: AgentsRead | undefined): { form: PlainForm; saved: Record<string, string> } {
+  const agents = read?.agents ?? [];
+  const form = agentsForm({
+    agents: agents.map((a) => ({ job: a.role, label: teamTitle(a.role) })),
+    providers: (read?.providers ?? []).map((p) => ({ id: p.id, label: p.label, ready: providerReady(p), hosted: p.hosted, efforts: [...p.efforts] })),
+  });
+  const saved = Object.fromEntries(agents.flatMap((a) => [[jobField(a.role, "provider"), a.provider], [jobField(a.role, "model"), a.model], [jobField(a.role, "effort"), a.effort]]));
+  return { form, saved };
+}
+
+/** The Agents form as the service defines its tool: every agent that may have a model of its own. */
+export const agentsDefinition = (): PlainForm =>
+  agentsForm({ agents: STUDIO_AGENTS, providers: PROPOSED_PROVIDERS.map((id) => ({ id, label: HOSTED_NAMES[id], ready: true, hosted: true, efforts: EFFORTS })) });
 
 /** One arc's dates on the roadmap (pages/roadmap.tsx): every date is proposed, and checked with the other two. */
 export function datesForm(entry: string): PlainForm {
