@@ -76,6 +76,10 @@ export interface Agent {
   /** What a defined agent is for, and where it runs. */
   about?: string;
   runs?: "here" | "outside";
+  /** Players reach it in game, by a tell to one of its names (#510); an agent without it is external. */
+  inGame?: boolean;
+  /** For an external agent: where it is reached, as a tell to its name is answered. */
+  reached?: string;
   /** It has a connection key made on the Agents page. */
   keyed: boolean;
   /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
@@ -212,7 +216,8 @@ export interface TurnDetail {
 
 /** The ruleset's switches about names. */
 export interface NameRules {
-  sandbox?: "nobody" | "team" | "everyone";
+  /** What a player may ask for themselves (#510): the widest a name of an agent that does nothing but requests may be. */
+  forSelf?: "nobody" | "team" | "everyone";
   adminLevel?: "yes" | "no";
 }
 
@@ -230,10 +235,12 @@ export interface NameList {
   eventKinds?: Array<{ kind: string; label: string; means: string }>;
   /** The modes whose names may be set to start words only, and the role such a name's turns run as (#326): `{ gamemaster: "narrator" }`. */
   words?: Record<string, string>;
-  /** The ruleset's switches about names (the Rules page): the widest a Sandbox name may be, and whether a name may be the team's alone. */
+  /** The ruleset's switches about names (the Rules page): the widest a name of an agent that does nothing but requests may be, and whether a name may be the team's alone. */
   rules?: NameRules;
-  /** Every name the game's chat server writes tells for (the service's setting chatNames). */
+  /** Every name the game's chat server writes tells for, as the service's setting chatNames says: it cannot read the game's configuration. */
   chatNames?: string[];
+  /** The names (lower case) a tell from the game has come for, with when the newest came (#510): the game hands those over. */
+  heard?: Record<string, string>;
   names: TellName[];
 }
 
@@ -290,6 +297,9 @@ export interface UseLine {
   unpriced_calls: number;
 }
 
+/** The runs of one model at one effort (#505). `effort` is as the Studio stored it: "default" is the provider's own. */
+export type ModelUseLine = UseLine & { provider?: string; model?: string; effort?: string };
+
 /** A job whose newest runs all failed. */
 export interface FailingJob {
   job: string;
@@ -305,7 +315,8 @@ export interface ModelUse {
   total: UseLine;
   by_day: UseLine[];
   by_job: UseLine[];
-  by_model: UseLine[];
+  /** A line for each model and effort that was used (#505). A Studio before 0.55 has one line a model, with no effort. */
+  by_model: ModelUseLine[];
   /** The runner's turns by the in-game name they answered for: the page adds them up by agent (#328). Absent from an older Studio. */
   by_name?: UseLine[];
   /** The same by name and model (#363): which model each agent answered on. Absent from a Studio before 0.45. */
@@ -341,7 +352,12 @@ export interface Character {
 // An arc's fields are described in a file of their own, which the form's change functions read too.
 export { REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPhase, type ArcReward, type WorldSpec } from "./arc-fields";
 
-export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+/** The seven kinds a new entry may have (CONTENT_KINDS in packages/core/store.ts, #482). */
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "arc"] as const;
+/** The three template kinds, retired (#482): an entry of them is archived and read only. */
+export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_template"] as const;
+/** Every kind the store holds, in the order the Lore list sorts them. */
+export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
 
 /** Where a story the server runs stands. */
 export interface StoryRun {
@@ -367,12 +383,29 @@ export interface StoryRun {
   outline?: string;
 }
 export type ContentKind = (typeof CONTENT_KINDS)[number];
+export type RetiredKind = (typeof RETIRED_KINDS)[number];
+/** The kind of an entry as the store holds it: a retired one too. */
+export type StoredKind = (typeof STORED_KINDS)[number];
+export const isRetired = (kind: string): kind is RetiredKind => (RETIRED_KINDS as readonly string[]).includes(kind);
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
 export type ContentState = (typeof CONTENT_STATES)[number];
 
+/** Who and where an entry is for, as the service keeps it (packages/core/scope.ts). A word left out is everyone. */
+export interface Scope {
+  /** None is everywhere. */
+  planets: string[];
+  /** rebel, imperial, neutral; left out, every side. */
+  sides?: string[];
+  /** Both ends counted, 1 to 90; left out, every level. */
+  levels?: { min: number; max: number };
+}
+
+/** Who and where as a form sends it: either end of the levels may be left out (the lowest, the highest). */
+export type ScopeSent = Omit<Scope, "levels"> & { levels?: { min?: number; max?: number } };
+
 export interface Content {
   id: string;
-  kind: ContentKind;
+  kind: StoredKind;
   title: string;
   summary: string;
   text: string;
@@ -381,12 +414,16 @@ export interface Content {
   author: string;
   starts?: string;
   ends?: string;
-  /** Where it applies: the planets it is for. Unset: everywhere (packages/core/scope.ts). */
-  scope?: { planets: string[] };
+  /** Who and where it is for: its planets, sides and levels. Unset: everyone, everywhere. */
+  scope?: Scope;
   /** The planets it applies on as the service reads them: its scope, a place's planet, a story's steps. Empty: everywhere. */
   planets?: string[];
   /** A draft arc: what its dates overlap of what runs or is on the roadmap, in sentences (#318). Warnings, never refusals. */
   warnings?: string[];
+  /** A server event or a theme in the lore: whether it is in force now, in a few words ("in force until 2027-01-06"; packages/core/when.ts, themes.ts). */
+  when?: string;
+  /** A theme: how it stands, its switch and its time in words (#486). */
+  theme?: ThemeView;
   created: string;
   updated: string;
   version: number;
@@ -587,6 +624,25 @@ export interface Participation {
   what: string;
   amount: number;
   text: string;
+}
+
+/** Where a row of an arc's ledger stands with its payout (issue #489). */
+export type LedgerPaid = "none" | "owed" | "paid" | "cut" | "over" | "problem";
+
+/** One character in one phase of an arc's ledger, as the service pages it (`/api/ledger`, issue #489). */
+export interface LedgerLine {
+  n: number;
+  arc: string;
+  /** Counted from 0. */
+  phase: number;
+  player: string;
+  amount: number;
+  entries: number;
+  ts: string;
+  /** The newest notes, at most three. */
+  notes: string[];
+  paid: LedgerPaid;
+  payout?: { rewards: string; paid?: string; result?: string };
 }
 
 /** What a player is owed for a phase; paid when they are online. */
@@ -801,6 +857,9 @@ export interface ScheduleView {
   running: number;
   /** Whether this page may change them. */
   actions?: boolean;
+  /** How many themes are in force on one planet at once (#486), and the most it may be set to. */
+  themesAtOnce: number;
+  themesAtOnceMax: number;
 }
 
 /** An arc of the lore with its run, when it has been started. */
@@ -823,6 +882,52 @@ export interface RoadmapBar {
   warnings?: string[];
 }
 
+/** How a theme stands now (packages/core/themes.ts): in force, off, waiting for room, coming, out of its time, over, or unknown. */
+export type ThemeState = "in_force" | "off" | "waiting" | "coming" | "out" | "over" | "unknown";
+
+/** A theme's standing as the pages read it: its state, its switch, its time in words, and why it is in force or not. */
+export interface ThemeView {
+  state: ThemeState;
+  on: boolean;
+  switchedBy?: string;
+  switchedAt?: string;
+  /** Its time as its fields say it: "every year from 20 December to 6 January"; "always" for none. */
+  time: string;
+  why: string;
+}
+
+/** One span of a theme's time on the roadmap. */
+export interface ThemeSpan {
+  from?: number;
+  to?: number;
+}
+
+/** A theme on the roadmap's lane: the spans its dates and its event give in the year shown and the next, and how it stands. */
+export interface RoadmapTheme extends ThemeView {
+  id: string;
+  title: string;
+  /** The entry's own state: approved, draft, ended, archived. */
+  entry: ContentState;
+  planets: string[];
+  /** How it stands, in a few words: "in force until 2027-01-06", "off: out of its time until 2027-12-20". */
+  words: string;
+  spans: ThemeSpan[];
+  next: ThemeSpan[];
+  /** It also waits for something no date says (an arc, a fact of the game): the spans are the most it can be. */
+  open: boolean;
+  problem?: string;
+}
+
+/** One window of a server event on the roadmap. `repeat`: it comes back every year. `ended`: the event is ended. */
+export interface RoadmapEvent {
+  id: string;
+  title: string;
+  from: number;
+  to?: number;
+  repeat?: boolean;
+  ended?: boolean;
+}
+
 /** The roadmap of a year (issue #191, slice 5). */
 export interface RoadmapView {
   actions: boolean;
@@ -831,20 +936,41 @@ export interface RoadmapView {
   schedule: { on: boolean; atOnce: number; held?: { why: string; by: string; since: string } };
   counts: { running: number; scheduled: number; waiting: number };
   bars: RoadmapBar[];
-  events: Array<{ id: string; title: string; from: number; to?: number }>;
+  /** A server event's windows that touch the year shown: one for dates that do not repeat, one a year for those that do (packages/core/when.ts). */
+  events: RoadmapEvent[];
+  /** The windows that begin the year after: what comes back. */
+  eventsNext: RoadmapEvent[];
   conflicts: string[];
   /** For an arc, the approved arcs that follow it (and those that follow them): what "Arm the chain" offers. */
   chains: Record<string, string[]>;
   /** The ended, cancelled and missed arcs of the year, not archived yet. */
   archivable: string[];
+  /** The themes, each on the lane with its spans and its switch (#486). */
+  themes: RoadmapTheme[];
+  /** How many themes are in force on one planet at once. */
+  themesAtOnce: number;
+}
+
+/** A playable story a phase of an arc names (#497). */
+export interface NamedStory {
+  phase: number;
+  phaseTitle: string;
+  story: string;
+  title?: string;
+  /** Why it is not an approved playable story now: "archived, not in the lore". Unset when it is one. */
+  gone?: string;
 }
 
 export interface ArcView {
-  /** Who the arc is for, when it is not for everyone. */
+  /** A line of who the arc is for, kept from before an entry said its sides and levels: told as written, held by nothing. */
   audience?: string;
+  /** The sides and levels the service holds the arc to, in words, when it names any (#496). */
+  who?: string;
   arc: Content;
   run?: ArcRun;
   phases: ArcPhase[];
+  /** The playable stories its phases name (#497), each with why it is not an approved story of the lore now, when it is not. */
+  stories?: NamedStory[];
   /** The ways it can end; none when it names none. */
   outcomes: ArcOutcome[];
   /** An arc pattern: what it drafts, in a sentence. It is never started itself. */
@@ -859,8 +985,6 @@ export interface ArcView {
   armed?: ArcScheduleRow;
   place?: RoadmapPlace;
   log?: Array<{ ts: string; kind: string; text: string }>;
-  ledger?: Participation[];
-  payouts?: Payout[];
   world?: WorldChange[];
   /** The arc's budget for all it gives, and what it has given or promised. */
   budget?: BudgetLeft;
@@ -1072,6 +1196,8 @@ export interface ApprovalList {
 export interface Mode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): its tab is on In-game agents, any other's on External agents. */
+  inGame?: boolean;
   summary: string;
   purpose: string;
   tools: string[];
@@ -1206,11 +1332,13 @@ export const api = {
   me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open"; reach?: Reach }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
-  saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),
+  saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) => post<Content>("/api/content", content),
   /** What the service would refuse of an entry, and the game names it could not confirm. Saves nothing (#433). */
-  checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) =>
+  checkContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: ScopeSent | null }) =>
     post<{ ok: boolean; saved: false; problems: string[]; unconfirmed: Array<{ kind: string; name: string; why: string }> }>("/api/content/check", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
+  /** A theme's switch (#486): Off takes it out of force at once and keeps its time and its text; On brings it back. */
+  switchTheme: (id: string, on: boolean) => post<Content>(`/api/content/${id}/switch`, { on }),
   /** Close an event that counts attendance before its end (#325): it pays every account that came, once. */
   closeEvent: (id: string) => post<{ text: string }>(`/api/events/${id}/close`, {}),
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
@@ -1218,7 +1346,7 @@ export const api = {
   correctOutcome: (arc: string, outcome: string) => post<ArcRun>(`/api/arcs/${arc}/outcome`, { outcome }),
   /** The schedule's settings: whether arcs start and end by their schedules, how many at once, and whether Stop everything holds it. */
   schedule: () => request<ScheduleView>("/api/schedule"),
-  saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
+  saveSchedule: (change: { on?: boolean; atOnce?: number; themesAtOnce?: number }) => post<ScheduleView>("/api/schedule", change),
   /** Feedback, newest first: open unless a state (or all) is asked; one subject's when it is named. */
   feedback: (f: { state?: string; kind?: string; subject?: string; limit?: string } = {}) =>
     request<Feedback[]>(`/api/feedback?${new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string")).toString()}`),

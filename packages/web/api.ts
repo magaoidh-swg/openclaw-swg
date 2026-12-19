@@ -32,18 +32,24 @@ import { readSession, sessionParts } from "../core/sessions.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
-import { checkContent, ContentProblem } from "../core/content.js";
-import { arcPhases, checkDraft, type CheckDeps, type NameAsker } from "../core/content-check.js";
-import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
+import { checkContent, configSettingTold, ContentProblem, retiredRefusal } from "../core/content.js";
+import { forceWords, inForce, whenOf, windows } from "../core/when.js";
+import { standingState, standingWords, THEMES_AT_ONCE_KEY, THEMES_AT_ONCE_MAX, themeProblemsIn, themeRefusal, themesAtOnce, themesNow, themeSpans, timeWords, type ThemeStanding } from "../core/themes.js";
+import type { ResourceFacts } from "../core/arc.js";
+import { KIND_WORDS } from "../core/kind-fields.js";
+import { arcPhases, checkDraft, storyRefusal, type CheckDeps, type NameAsker } from "../core/content-check.js";
+import { checkScope, entryPlanets, matchesScope, matchesSide, namesWho, ScopeProblem, SIDES, whoWords, type SideFilter } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
+import { namedStories, storyProblemsIn } from "../core/arc-stories.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkNewsDraft, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
 import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
+import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, EVENT_SORTS, GIFT_SORTS, GIFT_SOURCES, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -57,11 +63,12 @@ import { fixedRows, isLookupKind, LOOKUP_ID, LOOKUP_KIND, LOOKUP_KINDS, LOOKUP_L
 import { parseAllow, parseProxies, seenFrom, type AllowList } from "../core/reach.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
 
-/** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
-function outlineOf(kind: string, data: string): string | undefined {
+/** A story's plan as an outline a person reads; undefined for anything that is not a complete story. A cast entry is named by its title (#524). */
+async function outlineOf(store: Store, kind: string, data: string): Promise<string | undefined> {
   if (kind !== "story") return undefined;
   try {
-    return planOutline(checkPlan(JSON.parse(data)));
+    const plan = checkPlan(JSON.parse(data));
+    return planOutline(plan, await castTitles(plan, (id) => store.getContent(id)));
   } catch {
     return undefined;
   }
@@ -95,7 +102,7 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
       scene: run.staged?.scene ? { played: run.staged.scene.played, toDefeat: run.staged.scene.fighters.length } : undefined,
       // the open step's zone is not up, or is switched off: nothing is placed until it is
       waiting: run.state === "running" && run.waiting && run.waiting.task === run.task ? { zone: run.waiting.zone, why: run.waiting.why, since: run.waiting.since } : undefined,
-      outline: planOutline(run.plan),
+      outline: planOutline(run.plan, await castTitles(run.plan, (id) => store.getContent(id))),
     };
   } catch {
     return undefined;
@@ -218,6 +225,8 @@ export interface WebTool {
 export interface WebMode {
   name: string;
   title: string;
+  /** Players reach it in game by a tell (#510): this application's runner answers a name bound to it. */
+  inGame?: boolean;
   summary: string;
   /** Who it is for, and what for. */
   purpose: string;
@@ -308,6 +317,11 @@ export interface WebOptions {
   info: () => Promise<Record<string, unknown>>;
   /** The driver this instance runs: which kind of game server it serves. Shown, never asked about: what a page needs is in the features. */
   driver?: string;
+  /**
+   * The configuration's one line `setting` (#482, D1): told by `lore` and `situation` only while the lore has no
+   * approved setting for everywhere. The Lore page shows it as "from the configuration". Unset: the configuration has none.
+   */
+  setting?: string;
   /** Every tool of the server, for the pages that explain them. What this server has is read from their names (features.ts). */
   tools?: () => WebTool[];
   /** Run a tool as the operator. Undefined: the web application only reads and writes content. */
@@ -390,7 +404,9 @@ export interface WebOptions {
     chatName: string;
     chatNames?: string[];
     actions: boolean;
-    /** Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name. */
+    /**
+     * Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name.
+     */
     modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; folded?: string; prompt?: string; tools?: string[]; events?: boolean }>;
     /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. */
     words?: Readonly<Record<string, string>>;
@@ -460,6 +476,11 @@ export interface WebOptions {
    * planet, as aggregates that name nobody. Unset: this server has no report.
    */
   resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>>; classes?: () => Promise<Array<{ name: string; label: string; planets: string[] }>> };
+  /**
+   * The resource report's newest reading as a condition reads it, for a theme that is out of force when a fact of the
+   * game is true (#486). Unset, or no reading: such a theme is not in force, and its standing says why.
+   */
+  resourceFacts?: () => Promise<ResourceFacts | undefined>;
   /**
    * The game's names by kind, for the selects of the forms (#432, packages/core/catalog.ts): `search` answers the rows that
    * hold a text, `one` whether the game has one name, with nothing saved. Neither throws. Unset: this server has no game to read.
@@ -546,19 +567,72 @@ async function promptsView(store: Store, slot: string) {
  * events of the lore on their own lane, the conflicts the service can see, the chains a person may
  * arm at once, and the arcs the year can archive. Patterns are never started, so they are not on it.
  */
-async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean) {
+/**
+ * Whether a server event in the lore is in force now, in a few words for the Lore page: "in force until 2027-01-06",
+ * "begins 2026-12-20", "out of its time: comes back 2027-12-20". From the function every reader of an entry's time
+ * asks (packages/core/when.ts). A draft, an ended and an archived event say it with their state.
+ */
+function whenOfEntry(c: Content, nowMs: number, stands?: ReadonlyMap<string, ThemeStanding>): { when?: string; theme?: ThemeView } {
+  const canon = c.state === "approved" || c.state === "active";
+  // a theme (#486): how it stands, from the function every reader of a theme asks (packages/core/themes.ts), and its switch
+  const stand = c.kind === "theme" ? stands?.get(c.id) : undefined;
+  if (stand) return { ...(canon ? { when: standingWords(stand) } : {}), theme: themeView(stand) };
+  if (c.kind !== "event" || !canon) return {};
+  return { when: forceWords(inForce(c, nowMs)) };
+}
+
+/** A theme's standing as the pages read it: its state in a word, its switch, and its time in a sentence. */
+interface ThemeView {
+  state: ReturnType<typeof standingState>;
+  on: boolean;
+  switchedBy?: string;
+  switchedAt?: string;
+  /** Its time as its fields say it: "every year from 20 December to 6 January"; "always" for none. */
+  time: string;
+  why: string;
+}
+const themeView = (s: ThemeStanding, titles?: ReadonlyMap<string, string>): ThemeView => ({ state: standingState(s), on: s.on, ...(s.switchedBy ? { switchedBy: s.switchedBy } : {}), ...(s.switchedAt ? { switchedAt: s.switchedAt } : {}), time: timeWords(s.theme, titles), why: s.why });
+
+async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean, resource?: ResourceFacts) {
   const settings = scheduleSettings(await store.settings());
   const arcs = await roadmapArcs(store);
   const all = bars(arcs, nowMs);
   const shown = all.filter((b) => (withArchived || arcs.find((a) => a.id === b.id)?.state !== "archived") && (inYear(b, year) || (b.from === undefined && b.kind !== "ran")));
   // by when they start, those with no date last
   shown.sort((x, y) => (x.from ?? Number.POSITIVE_INFINITY) - (y.from ?? Number.POSITIVE_INFINITY) || x.title.localeCompare(y.title));
-  const events = (await store.listContent({ kind: "event" }))
-    .filter((e) => e.state !== "draft" && e.state !== "archived" && e.starts)
-    .map((e) => ({ id: e.id, title: e.title, from: Date.parse(e.starts as string), ...(e.ends ? { to: Date.parse(e.ends) } : {}) }))
-    .filter((e) => inYear(e, year));
+  // a server event's windows, from the function every reader of its time asks (when.ts): one for dates that do
+  // not repeat, one a year for those that do. The year shown, and the year after it for the list under it
+  const lore = (await store.listContent({ kind: "event" })).filter((e) => e.state !== "draft" && e.state !== "archived" && e.starts);
+  const eventsOf = (y: number) =>
+    lore
+      .flatMap((e) => {
+        const when = whenOf(e).when;
+        if (!when?.notBefore) return [];
+        return windows(when, Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1) - 1).flatMap((w) => (w.from === undefined ? [] : [{ id: e.id, title: e.title, from: w.from, ...(w.to !== undefined ? { to: w.to } : {}), ...(when.repeat ? { repeat: true } : {}), ...(e.state === "ended" ? { ended: true } : {}) }]));
+      })
+      .filter((e) => inYear(e, y))
+      .sort((x, y2) => x.from - y2.from || x.title.localeCompare(y2.title));
+  const events = eventsOf(year);
+  // a window over the new year is one window: it is this year's, and not said again as the next year's
+  const eventsNext = eventsOf(year + 1).filter((n) => !events.some((e) => e.id === n.id && e.from === n.from));
   const approved = new Set(arcs.filter((a) => a.state === "approved" && a.place?.state !== "armed" && !a.run).map((a) => a.id));
+  // the themes (#486): each on a lane with the spans its dates and its event give in the year shown, how it stands
+  // now and its switch. One with no date of its own (it goes with an arc) has no bar: its words say what it waits for
+  const allEvents = new Map((await store.listContent({ kind: "event" })).map((e) => [e.id, e]));
+  const titles = new Map([...arcs.map((a) => [a.id, a.title] as const), ...[...allEvents.values()].map((e) => [e.id, e.title] as const)]);
+  const themes = (await themesNow(store, nowMs, resource))
+    .filter((t) => t.theme.state !== "archived" || withArchived)
+    .map((t) => {
+      const spansOf = (y: number) => themeSpans(t.theme, allEvents, Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1) - 1);
+      const here = spansOf(year);
+      // a span over the new year is this year's, and not said again as the next year's
+      const next = spansOf(year + 1).spans.filter((n) => n.from !== undefined && !here.spans.some((x) => x.from === n.from));
+      return { id: t.theme.id, title: t.theme.title, entry: t.theme.state, planets: entryPlanets(t.theme), ...themeView(t, titles), words: standingWords(t), spans: here.spans, next, open: here.open, ...(here.problem ? { problem: here.problem } : {}) };
+    })
+    .sort((x, y) => (x.spans[0]?.from ?? Number.NEGATIVE_INFINITY) - (y.spans[0]?.from ?? Number.NEGATIVE_INFINITY) || x.title.localeCompare(y.title));
   return {
+    themes,
+    themesAtOnce: themesAtOnce(await store.settings()),
     year,
     now: nowMs,
     schedule: { on: settings.on, atOnce: settings.atOnce, ...(settings.held ? { held: settings.held } : {}) },
@@ -569,6 +643,7 @@ async function roadmapView(store: Store, year: number, nowMs: number, withArchiv
       return warnings.length ? { ...b, warnings } : b;
     }),
     events,
+    eventsNext,
     conflicts: conflicts(all, arcs, settings.atOnce, nowMs),
     // the approved arcs that follow each arc, and those that follow them: what "arm the chain" offers
     chains: Object.fromEntries(arcs.map((a) => [a.id, chainOf(a.id, arcs).filter((id) => approved.has(id))]).filter(([, c]) => c.length)),
@@ -581,7 +656,7 @@ async function scheduleView(store: Store) {
   const settings = scheduleSettings(await store.settings());
   const rows = await store.listArcSchedules(["armed"]);
   const running = (await store.listArcRuns(["running", "suspended"])).length;
-  return { ...settings, armed: rows.length, running };
+  return { ...settings, armed: rows.length, running, themesAtOnce: themesAtOnce(await store.settings()), themesAtOnceMax: THEMES_AT_ONCE_MAX };
 }
 
 export function createWeb(o: WebOptions): WebHandler {
@@ -622,16 +697,18 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** Are gifts held to the reward caps and the budgets (the ruleset's switch `caps`, #426)? A server with no ruleset: yes. */
   const capsOn = async (): Promise<boolean> => (await o.ruleset?.view())?.switches.find((s) => s.id === "caps")?.value !== "off";
-  /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
-  const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
+  /** The ruleset's switches about names (#324, #510): what a player may ask for themselves, and whether a name may be the team's alone. */
+  const nameRulesOf = async (): Promise<{ forSelf?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
     const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
-    const sandbox = of("sandbox");
+    const forSelf = of("forSelf");
     const adminLevel = of("adminLevel");
-    return { ...(sandbox === "nobody" || sandbox === "team" || sandbox === "everyone" ? { sandbox } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
+    return { ...(forSelf === "nobody" || forSelf === "team" || forSelf === "everyone" ? { forSelf } : {}), ...(adminLevel === "yes" || adminLevel === "no" ? { adminLevel } : {}) };
   };
 
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
+  /** The resource report's newest reading, for a theme's fact of the game; undefined when there is none. Never throws. */
+  const resourceNow = async (): Promise<ResourceFacts | undefined> => (o.resourceFacts ? o.resourceFacts().catch(() => undefined) : undefined);
   const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, names: o.confirmNames });
 
   const signedIn = (req: IncomingMessage): boolean => {
@@ -694,7 +771,7 @@ export function createWeb(o: WebOptions): WebHandler {
   const WHO = /^(a-[a-z0-9]{8}|[a-z]{1,20})$/;
   /** A name agents answer to in game, as a list is asked for it. */
   const CHAT_NAME = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
-  const ID = /^[a-z0-9-]{3,48}$/;
+  const ID = STORY_ID;
   const WHEN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
   return async (req, res, path) => {
@@ -799,8 +876,28 @@ export function createWeb(o: WebOptions): WebHandler {
     if (copyOf && req.method === "POST") {
       const old = await store.getContent(copyOf[1] ?? "");
       if (!old) return json(res, 404, { error: "no such content" });
+      // a retired kind is kept to be read, never written again (#482)
+      if (isRetired(old.kind)) return json(res, 400, { error: `It was not copied: ${retiredRefusal(old.kind)}.` });
       const id = storyId(old.title, Math.random());
       return json(res, 200, await store.saveContent({ id, kind: old.kind, title: old.title, summary: old.summary, text: old.text, data: old.data, author: old.author, starts: undefined, ends: undefined, scope: old.scope }, "operator", new Date(now()).toISOString()));
+    }
+    // A theme's switch (#486): On and Off, by a person. Off takes it out of force at once and keeps its time and its text;
+    // On brings it back with its time unchanged. It is not a field of the entry (a save would be a new version) and no
+    // tool of an agent's: the record is the store's theme_turn, and the switch is a line in the activity.
+    const switchOf = /^\/api\/content\/([a-z0-9-]{3,60})\/switch$/.exec(path);
+    if (switchOf && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true to switch the theme on, false to switch it off" });
+      const held = await store.getContent(switchOf[1] ?? "");
+      if (!held) return json(res, 404, { error: "no such content" });
+      if (held.kind !== "theme") return json(res, 400, { error: `Only a theme is switched on and off. ${held.title} is ${KIND_WORDS[held.kind]}: change its state, or for an arc its place on the roadmap.` });
+      const at = new Date(now()).toISOString();
+      await store.switchTheme(held.id, body.on, OPERATOR_ROLE, at);
+      const stand = (await themesNow(store, now(), await resourceNow())).find((t) => t.theme.id === held.id);
+      const text = `the theme "${held.title}" (${held.id}) is switched ${body.on ? "on" : "off"}${stand ? `: ${standingWords(stand)}` : ""}`;
+      await store.recordCall({ ts: at, role: OPERATOR_ROLE, client: "web", tool: "lore", args: JSON.stringify({ id: held.id, switch: body.on ? "on" : "off" }), result: text, isError: false, ms: 0 });
+      const content = await store.getContent(held.id);
+      return json(res, 200, { ...content, planets: entryPlanets(held), ...(stand ? { ...(held.state === "approved" || held.state === "active" ? { when: standingWords(stand) } : {}), theme: themeView(stand) } : {}) });
     }
     const stateOf = /^\/api\/content\/([a-z0-9-]{3,60})\/state$/.exec(path);
     if (stateOf && req.method === "POST") {
@@ -808,6 +905,10 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
       const held = await store.getContent(stateOf[1] ?? "");
       if (!held) return json(res, 404, { error: "no such content" });
+      // The state it already has: the entry as stored, and nothing is written (#529).
+      if (held.state === body.state) return json(res, 200, held);
+      // An entry of a retired kind stays archived (#482, store migration 46): it is read, never told again.
+      if (isRetired(held.kind) && body.state !== "archived") return json(res, 400, { error: `It stays archived: ${retiredRefusal(held.kind)}.` });
       // Where it applies is checked again as it is approved: the list of planets is the driver's, and may have changed.
       if (body.state === "approved" && held.scope) {
         try {
@@ -820,16 +921,22 @@ export function createWeb(o: WebOptions): WebHandler {
       if (body.state === "approved") {
         const outside = await scopeProblemsIn(store, held);
         if (outside.length) return json(res, 400, { error: `It is placed outside where it applies, so it was not approved. ${outside.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+        // The playable stories an arc's phases name (#497): still approved, and inside where it applies
+        const stories = await storyProblemsIn(store, held);
+        if (stories.length) return json(res, 400, { error: storyRefusal(stories, "it was not approved") });
       }
-      // A story is checked again as it is approved: a zone it needs may have been switched off since it was saved.
-      if (held.kind === "story" && body.state === "approved" && o.verifyStory) {
+      // A story is checked again as it is approved: a cast entry it names, and a zone it needs, as they are now.
+      if (held.kind === "story" && body.state === "approved") {
         let plan: Plan | undefined;
         try {
           plan = JSON.parse(held.data) as Plan;
         } catch {
           plan = undefined; // checkContent said what is wrong with it when it was saved
         }
-        const problems = plan ? await o.verifyStory(plan) : [];
+        // with a game, verifyStory reads the cast entries; without one, the store still can
+        const castProblems = !plan || o.verifyStory ? [] : (await storyCastProblems(plan, (id) => store.getContent(id))).problems;
+        const gameProblems = plan && o.verifyStory ? await o.verifyStory(plan) : [];
+        const problems = [...castProblems, ...gameProblems];
         if (problems.length) return json(res, 400, { error: `The story cannot be played on this server as it is now, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // An arc's world changes are placed for everyone when it starts: their places are asked of the game again as it is approved.
@@ -845,6 +952,11 @@ export function createWeb(o: WebOptions): WebHandler {
       if (held.kind === "arc" && body.state === "approved") {
         const problems = await scheduleProblemsIn(store, held, true);
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
+      }
+      // A theme's time names an event and arcs that exist (#486): one that named nothing real would never be in force.
+      if (held.kind === "theme" && body.state === "approved") {
+        const problems = await themeProblemsIn(store, held, true);
+        if (problems.length) return json(res, 400, { error: `It was not approved: ${themeRefusal(held.title, problems)}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
       // Not while the ruleset's reward caps and budgets are off (#426): then no budget holds an arc.
@@ -1276,12 +1388,16 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its settings (SWG_MCP_WEB_ACTIONS)" });
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
       const at = new Date(now()).toISOString();
-      if (body.on === undefined && body.atOnce === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once" });
+      if (body.on === undefined && body.atOnce === undefined && body.themesAtOnce === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once; themesAtOnce: how many themes are in force on one planet at once" });
+      // how many themes are in force on one planet at once (#486): over it, the ones that began first stay
+      const themes = body.themesAtOnce;
+      if (themes !== undefined && (typeof themes !== "number" || !Number.isInteger(themes) || themes < 1 || themes > THEMES_AT_ONCE_MAX)) return json(res, 400, { error: `themesAtOnce: a whole number from 1 to ${THEMES_AT_ONCE_MAX}` });
       if (body.on !== undefined && typeof body.on !== "boolean") return json(res, 400, { error: "on: true for arcs to start and end by their schedules, false to stop that" });
       const many = body.atOnce;
       if (many !== undefined && (typeof many !== "number" || !Number.isInteger(many) || many < 1 || many > ARCS_AT_ONCE_MAX)) return json(res, 400, { error: `atOnce: a whole number from 1 to ${ARCS_AT_ONCE_MAX}` });
       if (typeof body.on === "boolean") await store.setSetting(SCHEDULE_ON_KEY, body.on ? "on" : "off", "operator", at);
       if (typeof many === "number") await store.setSetting(ARCS_AT_ONCE_KEY, String(many), "operator", at);
+      if (typeof themes === "number") await store.setSetting(THEMES_AT_ONCE_KEY, String(themes), "operator", at);
       return json(res, 200, await scheduleView(store));
     }
     const closeOf = /^\/api\/events\/([a-z0-9-]{1,80})\/close$/.exec(path);
@@ -1504,7 +1620,14 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      const saved = await store.tellNames();
+      // which names the game hands over (#510): the service cannot read the game's chat configuration, only see a tell come
+      const heard: Record<string, string> = {};
+      for (const n of saved) {
+        const last = (await store.tells({ name: n.name, limit: 1 }))[0];
+        if (last) heard[n.name.toLowerCase()] = last.ts;
+      }
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], heard, modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: saved });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");
@@ -1645,28 +1768,38 @@ export function createWeb(o: WebOptions): WebHandler {
       );
     }
 
+    // The configuration's setting, and whether agents are told it now (#482): the fallback while no approved setting is for everywhere.
+    if (path === "/api/lore/setting") {
+      const text = o.setting?.trim() ? o.setting.trim() : null;
+      return json(res, 200, { text, told: text !== null && configSettingTold(await store.listContent({ kind: "setting", states: ["approved", "active"] })) });
+    }
     if (path === "/api/content") {
       const kind = q.get("kind");
       const state = q.get("state");
       // where: every entry (all), those for everywhere only, or those that apply on a planet (its own and those for everywhere)
       const planet = (q.get("planet") ?? "all").trim().toLowerCase();
       if (planet !== "all" && planet !== "everywhere" && !ZONE_NAME.test(planet)) return json(res, 400, { error: "planet: all, everywhere, or a planet's name such as tatooine" });
+      // who (#496): every entry (all), those for every side only (everyone), or those a side is told (its own and every side's)
+      const side = (q.get("side") ?? "all").trim().toLowerCase();
+      if (side !== "all" && side !== "everyone" && !(SIDES as readonly string[]).includes(side)) return json(res, 400, { error: `side: all, everyone, or one of ${SIDES.join(", ")}` });
       const rows = await store.listContent({
-        kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
+        kind: kind && (STORED_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
         states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
       });
       // a draft arc's dates against what runs or is on the roadmap (#318), read once for the list
       const draftArcs = rows.some((c) => c.kind === "arc" && c.state === "draft");
       const arcs = draftArcs ? await roadmapArcs(store) : [];
       const atOnce = draftArcs ? scheduleSettings(await store.settings()).atOnce : 0;
+      // how every theme stands (#486), asked once for the list
+      const stands = rows.some((c) => c.kind === "theme") ? new Map((await themesNow(store, now(), await resourceNow())).map((t) => [t.theme.id, t])) : undefined;
       return json(
         res,
         200,
         rows
-          .filter((c) => matchesScope(c, planet))
+          .filter((c) => matchesScope(c, planet) && matchesSide(c, side as SideFilter))
           .map((c) => {
             const warnings = c.kind === "arc" && c.state === "draft" ? draftOverlaps(c.id, arcs, atOnce, now()) : [];
-            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}) };
+            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(c, now(), stands) };
           }),
       );
     }
@@ -1675,7 +1808,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
       const warnings = await draftWarnings(store, content, now());
-      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
+      const stands = content.kind === "theme" ? new Map((await themesNow(store, now(), await resourceNow())).map((t) => [t.theme.id, t])) : undefined;
+      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}), ...whenOfEntry(content, now(), stands) }, history: await store.contentHistory(id), outline: await outlineOf(store, content.kind, content.data) });
     }
 
     if (path === "/api/runs") {
@@ -1931,7 +2065,18 @@ export function createWeb(o: WebOptions): WebHandler {
       const thisYear = new Date(now()).getUTCFullYear();
       const y = Number(q.get("year") ?? thisYear);
       const year = Number.isInteger(y) && y >= 2000 && y <= 2200 ? y : thisYear;
-      return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1")) });
+      return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1", await resourceNow())) });
+    }
+    if (path === "/api/ledger") {
+      // An arc's ledger, a page at a time (#489): a row for each character in each phase, with its payout. It grows
+      // with what players do in the arc, so the service pages it. `arc` and `player` are what the page asks within.
+      const arc = text(q, "arc", CONTENT_ID);
+      const player = text(q, "player", NAME);
+      const scope = { ...(arc ? { arc } : {}), ...(player ? { player } : {}) };
+      if (q.get("choices") === "1") return json(res, 200, await store.ledgerChoices(scope));
+      const page = paging(q, LEDGER_SORTS, { phase: /^([1-9]|[1-9]\d)$/, paid: LEDGER_PAID }, { arc: CONTENT_ID, player: NAME }, true);
+      if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
+      return json(res, 200, await store.ledgerPage(scope, { ...(page.narrow.phase ? { phase: Number(page.narrow.phase) - 1 } : {}), ...(page.narrow.paid ? { paid: page.narrow.paid as LedgerPaid } : {}) }, page.ask));
     }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
@@ -1940,13 +2085,15 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(
         res,
         200,
-        arcs.map((arc) => {
+        await Promise.all(arcs.map(async (arc) => {
           const run = runs.find((r) => r.arc === arc.id);
           const pattern = patternOf(arc);
           const phases = pattern ? patternPhases(arc) : phasesOf(arc);
           const armed = places.find((p) => p.arc === arc.id);
-          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
-        }),
+          // the playable stories its phases name (#497), and which of them the lore no longer holds
+          const stories = phases.some((ph) => ph.stories?.length) ? await namedStories(store, arc) : [];
+          return { arc, run, phases, ...(stories.length ? { stories } : {}), outcomes: outcomesOf(arc), audience: audienceOf(arc), ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
+        })),
       );
     }
     if (path.startsWith("/api/arcs/")) {
@@ -1965,6 +2112,8 @@ export function createWeb(o: WebOptions): WebHandler {
         armed,
         place: roadmapState(armed, arc, now()),
         phases,
+        // the playable stories its phases name (#497), and which of them the lore no longer holds
+        stories: await namedStories(store, arc),
         outcomes: outcomesOf(arc),
         // An arc pattern (#172): never started; a draft is written from it for each new resource type that fits.
         ...(pattern ? { pattern: patternText(pattern) } : {}),
@@ -1973,10 +2122,10 @@ export function createWeb(o: WebOptions): WebHandler {
         // An outcome can be corrected until an arc that follows this one has started.
         outcomeFixed: run?.outcome ? (await followersStarted(store, id)).length > 0 : undefined,
         audience: audienceOf(arc),
+        // the sides and levels the service holds the arc to (#496); the line above is one kept from before, told as written
+        ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}),
         standing: run ? standing(run, phases, now()) : undefined,
         log: await store.arcLog(id, 200),
-        ledger: await store.participation({ arc: id, limit: 1000 }),
-        payouts: await store.payouts({ arc: id }),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });
           // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout

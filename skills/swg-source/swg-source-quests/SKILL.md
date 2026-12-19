@@ -70,9 +70,9 @@ player talks to someone, uses an object or reaches a place. `quest action=status
 lists each such step of an active quest: `waits task=<n> signals=<name>(<got>/<needed>)`.
 
 When a player is stuck on one because its sender failed, `quest action=signal name=<quest>
-signal_name=<name>` wakes it the way the sender would: the game counts it, completes the step and
-runs what follows (the next step, a follow-on quest, its messages). That keeps the rest of the
-quest; `complete` would skip every remaining step.
+signal_name=<name>` applies one signal inline. A step that needs several signals gains one count. When the
+step's requirement is met, the game completes it and runs what follows (the next step, a
+follow-on quest, its messages).
 
 - **Find the sender first**: `find pattern=<signal name>` under
   `dsrc/sku.0/sys.server/compiled/game/script/`. The sender may also give an item, count a
@@ -80,8 +80,7 @@ quest; `complete` would skip every remaining step.
 - A signal still skips what the player was meant to do. Use it to unstick, not to hurry.
 - It is refused when the quest does not wait for that name, and when another waiting step of any
   quest of the character listens for the same name: the game would wake them all.
-- The game moves the step on a moment after the signal: read `status` again before saying it
-  worked. It needs GM bridge 9.
+- Read `status` again to check the count or see which step is active. Sending a signal needs GM bridge 9.
 
 ## Branches
 

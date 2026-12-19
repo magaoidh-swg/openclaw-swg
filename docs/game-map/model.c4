@@ -73,6 +73,24 @@ specification {
       color green
     }
   }
+  element loreKind {
+    style {
+      shape storage
+      color green
+    }
+  }
+  element record {
+    style {
+      shape cylinder
+      color green
+    }
+  }
+  element told {
+    style {
+      shape queue
+      color green
+    }
+  }
 
   tag ours
   tag game
@@ -91,6 +109,10 @@ specification {
   relationship reads {
     color gray
     line dotted
+  }
+  relationship proposed {
+    color gray
+    line dashed
   }
 }
 
@@ -357,6 +379,10 @@ model {
           #game
           description 'createNewItemFunction(name, container) builds an item from its master_item row. dsrc/script/library/static_item.java:16, 71'
         }
+        treasure = gameSystem 'Treasure maps' {
+          #game
+          description 'Nine static items item_treasure_map_<tier>: the map picks its planet and point, gives the waypoint, brings the guards and the chest and cleans up. dsrc/script/systems/treasure_map/base/treasure_map.java, dsrc/datatables/treasure_map/treasure_map.tab'
+        }
         money = gameSystem 'Credits (library.money, bank natives)' {
           #game
           description 'transferBankCreditsFromNamedAccount: credits come from a named account, never from nothing.'
@@ -458,6 +484,14 @@ model {
             #ours
             description 'NPCs kept at a place, objects, a push on a region war score, a lair. Nothing saved. gm_bridge.java:833-854, 1069-1082'
           }
+          v_weather = bridgeVerb 'verb weather' {
+            #ours
+            description 'get, set: clear, mild, heavy, severe. Must run on the game server of that planet. gm_bridge.java:654-706'
+          }
+          v_holiday = bridgeVerb 'verb holiday' {
+            #ours
+            description 'list, start, stop one of the four holidays the game ships; start is refused without the holiday key of the configuration. gm_bridge.java:708-761'
+          }
           v_place = bridgeVerb 'verb place' {
             #ours
             description 'Read-only: can a player stand at this point (water, slope, building, line of sight). gm_bridge.java:438-449'
@@ -532,6 +566,34 @@ model {
         }
       }
 
+      // ---------------------------------------------------------------- what the lore drives for everyone
+
+      world = gameSystem 'World systems the lore drives' {
+        #game
+        description 'What an arc phase and a server event change for every player on a planet. Section 7 of the README.'
+
+        creatures = gameSystem 'Creatures and objects' {
+          #game
+          description 'createObject for a thing; for characters an unseen keeper (gm.gm_world) that spawns creatures and puts back the defeated. Nothing is saved. gm_bridge.java:996-1046, gm_world.java:60-132'
+        }
+        lairs = gameSystem 'Lairs' {
+          #game
+          description 'object/tangible/lair/npc_lair.iff with a lair type of datatables/npc_lair/: spawns and respawns its creatures. Gone at once in a mission city. gm_bridge.java:1068-1156, theme_park/poi/poi_object.java:41-54'
+        }
+        weather = gameSystem 'Weather' {
+          #game
+          description 'setWeatherData: the weather of one planet. Not saved, every planet starts clear, no native reads it back. gm_bridge.java:654-706'
+        }
+        gcw = gameSystem 'War score' {
+          #game
+          description 'adjustGcwImperialScore, adjustGcwRebelScore on a category of datatables/gcw/gcw_score_category.tab. The game saves the score and lets it decay. gm_bridge.java:940-953'
+        }
+        holidays = gameSystem 'Holidays' {
+          #game
+          description 'Four shipped holidays: a universe-wide event brings each one buildout (decorations, vendors, characters); a [GameServer] key gates it. The list is not saved. script/event/holiday_controller.java:13-29, 41-44'
+        }
+      }
+
       // ---------------------------------------------------------------- game systems we do not use
 
       unused = gameSystem 'Game systems not used yet' {
@@ -552,15 +614,7 @@ model {
         }
         theater = gameSystem 'Theaters' {
           #game #unused-by-us
-          description 'A table of objects placed together as one set piece. dsrc/script/library/theater.java, dsrc/datatables/theater/'
-          style {
-            color gray
-            border dashed
-          }
-        }
-        treasure = gameSystem 'Treasure maps' {
-          #game #unused-by-us
-          description 'A map item that leads to a guarded chest. dsrc/script/systems/treasure_map/, dsrc/datatables/treasure_map/treasure_map.tab'
+          description 'The engine theater: every object of a table under one hidden master, destroyed with it, never saved (createTheater, dsrc/script/base_class.java:6816-6817; src/engine/server/library/serverGame/src/shared/object/IntangibleObject.cpp:238, 356-382). The event perk deeds place 24 such tables (dsrc/datatables/event_perk/perk_data.tab:36-96). The camps of dsrc/script/library/theater.java are another system, reached by a lair type (npc_lair.java:33-44).'
           style {
             color gray
             border dashed
@@ -568,11 +622,19 @@ model {
         }
         sequencer = gameSystem 'Dungeon sequencer' {
           #game #unused-by-us
-          description 'Timed, table-driven encounter sequences. dsrc/script/systems/dungeon_sequencer/, library/sequencer.java, dsrc/datatables/sequencer/'
+          description 'Authored instance and GCW invasion encounters. dsrc/script/systems/dungeon_sequencer/sequence_controller.java'
           style {
             color gray
             border dashed
           }
+        }
+        cutscene_sequencer = gameSystem 'Cutscene sequencer' {
+          #game #unused-by-us
+          description 'Stages registered actors from dsrc/datatables/sequencer/event_sequence/ through content_tools/sequencer_master_object.java and library/sequencer.java'
+        }
+        quest_waves = gameSystem 'Ground quest waves' {
+          #game #unused-by-us
+          description 'Spawns enemies from active ground quest task data. dsrc/script/quest/task/ground/wave_event_controller.java'
         }
       }
     }
@@ -663,7 +725,7 @@ model {
 
       tools = gmService 'Agent tools (swg-source driver)' {
         #ours
-        description 'The MCP tools of this driver: 53 in docs/tools/swg-source.md. 47 are defined in gm/drivers/swg-source/tools.ts; approval, ticket, notes, feedback, proposal and guide are the service's own. Only the ones this map is about are drawn.'
+        description 'The MCP tools of this driver: 53 in docs/tools/swg-source.md. 47 are defined in gm/drivers/swg-source/tools.ts; approval, ticket, notes, feedback, proposal and guide belong to the service itself. Only the ones this map is about are drawn.'
 
         t_news = gmTool 'news' {
           #ours
@@ -734,7 +796,7 @@ model {
 
       lore = store 'Lore' {
         #ours
-        description 'Ten kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc. States draft, approved, active, ended, archived. store.ts:225-228'
+        description 'Seven kinds: setting, theme, event, cast, place, story, arc (CONTENT_KINDS); three retired template kinds kept archived (RETIRED_KINDS). States draft, approved, active, ended, archived. gm/packages/core/store.ts'
       }
       runs = store 'Stories, story runs, arc runs' {
         #ours
@@ -750,6 +812,199 @@ model {
       }
     }
   }
+
+  // ------------------------------------------------------------------ the domain model (docs/design/domain.md)
+  // What the store holds about the world, entity by entity. Kept apart from gm.db so that the six views drawn
+  // before it stay as they are. Every relationship of these elements starts here, or ends here.
+
+  domain = gmService 'Domain model: the content of the world' {
+    #ours
+    description 'Every entity the game master keeps about the world. gm/docs/design/domain.md'
+
+    lore = store 'The lore (table content)' {
+      #ours
+      description 'Seven kinds of entry, each a title, a summary, a text, structured fields and a state: draft, approved, active, ended, archived. A person approves. gm/packages/core/store.ts'
+
+      setting = loreKind 'setting' {
+        #ours
+        description 'What is always true. No field of its own, no time. Its summary in situation, its whole text in lore and to a character that answers. The configuration line is told only while no approved setting is for everywhere. domain.md 4.1'
+      }
+      theme = loreKind 'theme' {
+        #ours
+        description 'What is true now: told only while its time and its switch put it in force, by the same rule as a setting. gm/packages/core/themes.ts; domain.md 4.2'
+      }
+      event = loreKind 'event' {
+        #ours
+        description 'A server event: dates, one of the game holidays, attendance with a herald and a token. Told 14 days ahead. gm/packages/core/content.ts appliesNow, holidays.ts, attendance.ts'
+      }
+      cast = loreKind 'cast' {
+        #ours
+        description 'A character: the creature it appears as (mobile), its mood, what it knows. gm/packages/core/content-form.ts otherFields'
+      }
+      place = loreKind 'place' {
+        #ours
+        description 'A named spot: planet, x, z. Found by name in catalog kind=place. gm/packages/core/spots.ts'
+      }
+      story = loreKind 'story' {
+        #ours
+        description 'A playable story for one character: up to 5 quests of up to 10 steps, checked whole. gm/packages/core/plan.ts'
+      }
+      arc = loreKind 'arc' {
+        #ours
+        description 'A story for the whole server in phases: world changes, what ends a phase, rewards, outcomes, a schedule. Or a pattern, filled for each new resource type. gm/packages/core/arc.ts, schedule.ts, pattern.ts'
+      }
+      templates = loreKind 'three retired templates' {
+        #ours
+        description 'story_template, scene_template, chronicle_template: retired, every entry archived by store migration 46 and read only. domain.md 4.7, G9'
+        style {
+          color gray
+          border dashed
+        }
+      }
+    }
+
+    records = store 'Records (the store other tables)' {
+      #ours
+      description 'What the lore makes when it runs. Written by a rule or a tool; nobody approves one. gm/packages/core/store.ts'
+
+      roadmap = record 'An arc on the roadmap' {
+        #ours
+        description 'armed, started, missed, disarmed: a person lets the clock start the arc. Table arc_schedule. gm/packages/core/arc-clock.ts armArc'
+      }
+      arc_run = record 'An arc run' {
+        #ours
+        description 'running, suspended, ended, cancelled: the phase it is in, its count, how it ended and with which outcome. Tables arc_run, arc_log. gm/packages/core/arc.ts tickArcs'
+      }
+      world_change = record 'A world change' {
+        #ours
+        description 'wanted, applied, failed, removed: npc, object, lair, weather, gcw, for a phase or by hand. Placed again after a restart of the game. Table world_change. gm/drivers/swg-source/gm.ts syncWorldNow'
+      }
+      ledger = record 'The ledger and payouts' {
+        #ours
+        description 'Who took part in a phase (counted, quest, credit), and what each is owed when it ends. Tables participation, payout, gift. gm/packages/core/arc.ts queuePayouts, budget.ts'
+      }
+      event_run = record 'An event run and its attendance' {
+        #ours
+        description 'waiting, open, closed: each character time within 16 m of the herald, the account as a keyed hash. Tables event_run, attendance. gm/drivers/swg-source/events.ts'
+      }
+      story_run = record 'A story record and its run' {
+        #ours
+        description 'One character, one story: the quest and task it is on, with its own copy of the plan. Table story and key-value rows run:<story>. gm/drivers/swg-source/storyrun.ts'
+      }
+      headline = record 'A headline' {
+        #ours
+        description 'Up to 200 characters, a planet, days it is news, its source: arc, story, operator, agent, resources. Table news. gm/packages/core/news.ts'
+      }
+      facts = record 'Facts of the game' {
+        #ours
+        description 'Read only: the resource types and how long each has left, which zones are up, who is online. Tables resource_reading, resource_change. gm/packages/core/resources.ts, zones.ts'
+      }
+    }
+
+    agents_told = gmService 'What agents are told' {
+      #ours
+      description 'Built on each read from the lore and the records. The service filters by state, time and planet.'
+
+      lore_read = told 'lore' {
+        #ours
+        description 'The whole canon: settings in full, themes by summary, events running or near, arcs with their phase, what starts within 7 days. gm/drivers/swg-source/gm.ts lore'
+      }
+      situation = told 'situation' {
+        #ours
+        description 'What is in force where one character stands: themes, arcs, events, the planet news, after the game own report. gm/drivers/swg-source/gm.ts situation'
+      }
+      voice = told 'A character that answers by itself' {
+        #ours
+        description 'Who it is (its cast entry), what it knows, what everyone knows (settings, themes), what happened here, the arc phase and the news. One line from the model. gm/drivers/swg-source/voice.ts, gm/packages/core/voice-world.ts'
+      }
+    }
+  }
+
+  // the lore: who writes it, and what refers to what
+  owner -> domain.lore 'writes, approves, archives (the Lore page)'
+  gm.studio.author -> domain.lore 'writes drafts (tool draft)'
+  gm.web.p_lore -> domain.lore 'POST /api/content, /api/content/<id>/state'
+  domain.lore.arc -> domain.lore.event 'schedule.during: runs while the event is in force'
+  domain.lore.arc -> domain.lore.cast 'a world change may name a cast entry'
+  domain.lore.event -> domain.lore.cast 'its herald may name a cast entry'
+  domain.records.facts -> domain.lore.arc 'a new resource type: a pattern writes a draft (draftPatternsOnce)'
+
+  // the lore to its records
+  owner -> domain.records.roadmap 'arms an approved arc'
+  domain.lore.arc -> domain.records.roadmap 'is armed as'
+  domain.records.roadmap -> domain.records.arc_run 'the clock starts it when its conditions are met (clockArcs)'
+  domain.lore.arc -> domain.records.arc_run 'runs as, one run at a time'
+  gm.core.arcclock -> domain.records.arc_run 'each minute: ends, holds, phases, starts'
+  domain.records.facts -> domain.records.arc_run 'a phase ends on a fact: a resource is gone (phaseOver)'
+  domain.records.arc_run -> domain.records.world_change 'the phase it is in wants its world changes (syncWorldNow)'
+  domain.records.world_change -> domain.lore.cast 'placed as its mobile, with its title and mood (putIn)'
+  domain.records.arc_run -> domain.records.ledger 'a phase ends: everyone in its ledger is owed its rewards (queuePayouts)'
+  domain.records.arc_run -> domain.records.headline 'arc begins, phase ends, count passes half: by rule (news.ts report)'
+  domain.records.arc_run -> domain.lore.arc 'an outcome lets a follower start; a yearly arc gets next year draft (yearlyDrafts)'
+  gm.core.tools.t_arc -> domain.records.ledger 'count, credit: an agent, with a reason the service can see or a person approval'
+  gm.core.tools.t_arc -> domain.records.arc_run 'start, suspend, resume, cancel, advance: a person approves'
+  domain.lore.event -> domain.records.event_run 'while it runs: a herald, and who came (syncEvents)'
+  domain.records.event_run -> domain.records.world_change 'its herald is a world change (wh-)'
+  domain.records.event_run -> domain.records.ledger 'at its end: each attendee is owed the token'
+  domain.lore.story -> domain.records.story_run 'started for one character by an agent or a person (story action=start)'
+  gm.core.storyrun -> domain.records.story_run 'moves it on the game events, with no model'
+  domain.records.story_run -> domain.records.headline 'a finished story: by rule'
+  domain.records.story_run -> domain.records.ledger 'its quests promise rewards, paid on complete'
+  domain.records.facts -> domain.records.headline 'a resource arrives, leaves, ends: by rule (resource-news.ts)'
+
+  // the records to the game
+  domain.records.world_change -[command]-> game.zone.bridge.gm_bridge.v_world 'npc, object, lair, gcw'
+  domain.records.world_change -[command]-> game.zone.bridge.gm_bridge.v_weather 'weather'
+  domain.records.world_change -[command]-> game.zone.bridge.gm_bridge.v_map 'onMap: listed on the planetary map'
+  domain.lore.event -[command]-> game.zone.bridge.gm_bridge.v_holiday 'data.holiday: started on starts, stopped on ends (syncHolidays)'
+  domain.records.headline -[command]-> game.zone.bridge.gm_bridge.v_news 'the newest 6 as the planet edition (syncNewsNow)'
+  domain.records.story_run -[command]-> game.zone.bridge.gm_bridge_player.v_chronicle 'each quest of the plan, as a Chronicle'
+  domain.records.ledger -[command]-> game.zone.bridge.gm_bridge_player.v_grant 'a payout, cut to the reward table and held to the arc budget (payNow)'
+  domain.records.ledger -[command]-> game.zone.bridge.gm_bridge_player.v_badge 'an event token that is a badge'
+  game.zone.bridge.gm_bridge.v_world -> game.zone.world.creatures 'createObject; the keeper spawns the characters'
+  game.zone.bridge.gm_bridge.v_world -> game.zone.world.lairs 'verb lair: the game lair object and its type'
+  game.zone.bridge.gm_bridge.v_world -> game.zone.world.gcw 'action=gcw: adds points to one side of a region'
+  game.zone.bridge.gm_bridge.v_weather -> game.zone.world.weather 'setWeatherData'
+  game.zone.bridge.gm_bridge.v_holiday -> game.zone.world.holidays 'startUniverseWideEvent, stopUniverseWideEvent'
+
+  // the game back to the records
+  game.zone.bridge.gm_actor -[event]-> domain.records.event_run 'near, left, heard at the herald, within 16 m (gm_actor.java:19, 50-86)'
+  game.zone.bridge.gm_chronicle -[event]-> domain.records.story_run 'task, complete, abandoned (gm_chronicle.java:80-90)'
+  game.zone.bridge.gm_chronicle -[event]-> domain.records.ledger 'complete of a quest an agent wrote for a running arc: a ledger line, by rule'
+  game.db -[reads]-> domain.records.facts 'resource types and the market, six constant queries (resources.ts)'
+
+  // what agents are told
+  domain.lore.setting -[reads]-> domain.agents_told.lore_read 'title and whole text'
+  domain.lore.theme -[reads]-> domain.agents_told.lore_read 'title, summary, id'
+  domain.lore.event -[reads]-> domain.agents_told.lore_read 'running, or upcoming 14 days ahead'
+  domain.lore.arc -[reads]-> domain.agents_told.lore_read 'running with its phase; coming within 7 days; approved; patterns'
+  domain.lore.cast -[reads]-> domain.agents_told.lore_read 'counted; lore kind=cast lists them'
+  domain.lore.place -[reads]-> domain.agents_told.lore_read 'counted; catalog kind=place finds them'
+  domain.lore.story -[reads]-> domain.agents_told.lore_read 'counted; story action=plan reads one'
+  domain.lore.templates -[reads]-> domain.agents_told.lore_read 'counted; lore kind=<kind> lists them'
+  domain.lore.setting -[reads]-> domain.agents_told.situation 'only one written for that planet: its summary'
+  domain.lore.theme -[reads]-> domain.agents_told.situation 'every theme on the planet: its summary'
+  domain.lore.event -[reads]-> domain.agents_told.situation 'event, upcoming event'
+  domain.records.arc_run -[reads]-> domain.agents_told.situation 'the running arcs on the planet, their phase'
+  domain.records.headline -[reads]-> domain.agents_told.situation 'the planet edition'
+  domain.records.facts -[reads]-> domain.agents_told.situation 'what is rare and what leaves; which zones are up'
+  domain.lore.setting -[reads]-> domain.agents_told.voice 'what everyone knows: title and text'
+  domain.lore.theme -[reads]-> domain.agents_told.voice 'title and summary, only when a setting applies there'
+  domain.lore.cast -[reads]-> domain.agents_told.voice 'who it is, and its knows'
+  domain.records.arc_run -[reads]-> domain.agents_told.voice 'the phase now; what happened here (ended arcs)'
+  domain.records.headline -[reads]-> domain.agents_told.voice 'the news as a terminal there shows it'
+  domain.agents_told.lore_read -> gm.studio.runner 'tool lore'
+  domain.agents_told.situation -> gm.studio.runner 'tool situation'
+  domain.agents_told.lore_read -> gm.studio.author 'tool lore'
+  gm.studio.runner -> domain.records.story_run 'starts a story, writes a quest, stages a scene (a model)'
+
+  // where six game systems not driven yet would sit (proposed: docs/design/domain.md, D6). Not built.
+  domain.records.world_change -[proposed]-> game.zone.unused.theater 'proposed (D6, #398): a world change of kind theater, after its spike'
+  domain.records.ledger -[proposed]-> game.zone.items.treasure 'proposed (D6, #400): a reward of kind treasure_map, its tier from the level of the character paid'
+  domain.lore.cast -[proposed]-> game.zone.ui.convo 'proposed (D6, #397): its greeting and topics, wherever it is placed, after the spike'
+  domain.records.arc_run -[proposed]-> game.zone.ui.sui_more 'proposed (D6, #396): the last hour of a phase that ends by days, as the countdown bar'
+  domain.records.headline -[proposed]-> game.zone.news.gm_news 'proposed (D6, #395): a new headline, the terminal calls out once (fly text)'
+  domain.records.headline -[proposed]-> game.zone.news.terminal 'proposed (D6, #394): the edition cleared when the service stops or a planet is switched off, so the war headline shows'
 
   // ------------------------------------------------------------------ relationships
   // -[command]-> goes into the game. -[event]-> comes out of it. -[reads]-> reads a file or table.
@@ -868,6 +1123,7 @@ model {
   gm.core.tools.t_grant -[command]-> game.zone.bridge.gm_bridge_player.v_grant 'bridge verb grant'
   game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.static_item 'static_item.createNewItemFunction(name, inventory)'
   game.zone.items.static_item -[reads]-> game.zone.items.master_item 'dataTableGetRow'
+  game.zone.items.static_item -> game.zone.items.treasure 'item_treasure_map_<tier>: the item made by grant kind=static_item carries the script that runs the hunt'
   game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.money 'transferBankCreditsFromNamedAccount(ACCT_BETA_TEST)'
   game.zone.bridge.gm_bridge_player.v_grant -> game.zone.items.xp_skill_buff 'grantExperiencePoints, skill.grant, buff.applyBuff'
   game.zone.bridge.gm_bridge_player.v_badge -> game.zone.items.collections 'collection slot natives'

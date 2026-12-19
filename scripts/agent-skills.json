@@ -17,8 +17,8 @@
     }
   ],
   "plugins": {
-    "marketplace": "magaoidh-swg/swg-server-skills",
-    "name": "swg-server-skills",
+    "marketplace": "magaoidh-swg/swg-agent-skills",
+    "name": "swg-agent-skills",
     "install": ["swg-source", "core3"]
   }
 }

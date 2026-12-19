@@ -226,17 +226,17 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   lore: {
-    when: "Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.",
+    when: "Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or an approved playable story to work from.",
     examples: [
       { ask: "What is going on in this world right now?", args: {} },
       { ask: "Who are the recurring characters?", args: { kind: "cast" } },
       { ask: "Read the Boonta Eve event in full.", args: { id: "boonta-eve-races-k3f9" } },
       { ask: "Which story arcs has the owner written?", args: { kind: "arc" } },
-      { ask: "Which scene templates fit a scene on Naboo?", args: { kind: "scene_template", planet: "naboo" } },
+      { ask: "Which recurring characters belong on Naboo?", args: { kind: "cast", planet: "naboo" } },
     ],
   },
   draft: {
-    when: "When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.",
+    when: "When a person asks you to write or revise content for their world (a setting, a theme, a server event, a character, a place, a playable story, an arc), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.",
     examples: [
       {
         ask: "Draft a weekend event around the Boonta Eve races.",
@@ -248,12 +248,11 @@ export const TOOL_DOCS: ToolDocs = {
           starts: "2026-12-19T18:00:00Z",
           ends: "2026-12-21T23:00:00Z",
           planets: ["tatooine"],
-          data: { city: "mos_espa" },
         },
       },
       {
         ask: "Keep Vess Tarkin as a recurring character.",
-        args: { kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.", text: "Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.", data: { creature: "commoner", planet: "tatooine", faction: "neutral" } },
+        args: { kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.", text: "Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.", planets: ["tatooine"], data: { mobile: "commoner", mood: "nervous", knows: ["Dravis pays the raiders to hit the caravans out of Bestine."] } },
       },
     ],
   },

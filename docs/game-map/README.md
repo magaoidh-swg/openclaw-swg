@@ -7,7 +7,7 @@ model and listed at the end of this note.
 | File | What it is |
 |---|---|
 | `model.c4` | The specification (element kinds, tags, arrow kinds) and the model: people, client, game, bridge, swg-gamemaster, and every relationship |
-| `views.c4` | Six views, one per question, and four step-by-step (dynamic) views |
+| `views.c4` | Six views, one per question, with four step-by-step (dynamic) views; and the domain model: three views and its loop, step by step |
 | `png/` | The views exported as PNG |
 
 Colours: **blue** the game, **green** ours, **amber** a game file we patched, **grey dashed** a game
@@ -17,10 +17,17 @@ it, **grey dotted** a read of a table or file.
 To look at it live: `npx likec4 start docs/game-map` from the repository root. To check it:
 `npx -y likec4@latest validate docs/game-map`. To export: `npx -y likec4@latest export png --theme light -o docs/game-map/png docs/game-map`.
 
+**Adding to the model.** A description is one text in single quotes: an apostrophe inside it ends
+the text, and the model does not validate. A view that includes an element also draws the
+relationships of what is inside it: a new element under one that a view above includes, or a new
+relationship between two that a view includes, changes that view, and its picture is then wrong. So
+a new subject gets an element of its own beside the others, as the domain model has (section 7).
+
 The pictures were exported before the line numbers into this repository were last brought up to
 date (2026-12-18): the boxes and arrows are the same, but where a picture and the text below give
 different line numbers, the text is right. A new export with LikeC4 1.62 in a Linux container lost
-the arrows and the nesting, so the pictures were left as they are.
+the arrows and the nesting, so the pictures were left as they are. The views of section 7 have no
+picture for the same reason: look at them live.
 
 Path short forms used below: `dsrc/` is `swgsource-dsrc/sku.0/sys.server/compiled/game/`,
 `shared/` is `swgsource-dsrc/sku.0/sys.shared/compiled/game/`, `src/` is `swgsource-src/`; a bare
@@ -43,7 +50,10 @@ ratio (`newsnet_terminal.java:21-44, 64-81`). The ratio comes from two objvars o
 
 It reads **no datatable**. `dsrc/script/systems/news_net/` holds only a `read.me`. The terminal's
 "bark" never fires in this code base: it sends itself `barkForAttention`, but the handler is named
-`factionBaseUnitRefund` (`newsnet_terminal.java:125-136`).
+`factionBaseUnitRefund` (`newsnet_terminal.java:125-136`). Its `chat.chat` would likely be dropped
+too: only a creature has a command queue (`src/engine/server/library/serverGame/src/shared/object/CreatureObject.cpp:767`;
+*unverified* that nothing else adds one to a terminal). Where a call-out would sit in the domain
+model is [D6](../design/domain.md#d6-the-games-own-systems-that-the-content-does-not-drive-yet-where-each-sits-in-the-model) (#395).
 
 **How much it holds.** 27 headlines (3 planet sets x 9 ratings) and 3 window titles, one shown at a
 time, chosen by the war score. They live in the compiled string file `gcw`. There is no list, no
@@ -68,6 +78,11 @@ headline shows as before (`gm_news.java:26-36`). The bridge verb `news` sets or 
 | Storage in the game | script variables `gm_news.text`, `gm_news.title` on the planet object: memory only, gone with a restart | `gm_news.java:22-24` |
 | Storage with us | the headlines table of the game master's database | `packages/core/news.ts`, `packages/core/store.ts` |
 | Resend | when the edition changed, after a game restart, and every ten minutes | `drivers/swg-source/gm.ts:406, 2987-3040` |
+
+**Not saved, by decision** (#394, the owner's direction of 2026-12-17): the edition stays in memory
+and is sent again. With the game master off the terminals show the game's own headline: the
+service is to clear the edition by each planet's state when it stops, when a planet is switched
+off and once when it starts (domain model, D6). A saved objvar would outlive the game master.
 
 The `news` tool (`drivers/swg-source/tools.ts:1430`) reads editions, adds a headline (waits for
 a person's approval), removes one, and sets the login message, which is a different game mechanism:
@@ -237,8 +252,9 @@ the next phase's tasks become active; with no phase left the quest completes
 - Arcs: phases for the whole server, moved on by a one-minute clock (days over, count reached,
   or a person advances). "Nothing here touches the game" (`packages/core/arc.ts:1-8`); a phase's
   world changes are placed and removed with it (`arc.ts:75-76`, `packages/core/arc-clock.ts:1-10`).
-- Chronicle templates are lore: "a quest's tasks with the places and targets left open"
-  (`packages/core/content.ts:31`). They are read by an agent, not run.
+- The three template kinds of the lore are retired: their entries are archived and read only
+  (`RETIRED_KINDS` in `packages/core/store.ts`, store migration 46). What an agent reuses is an
+  approved playable story, which the game runs.
 
 **Where the two meet.** One place: the `chronicle` event. The game's phase chain ends in
 `setQuestComplete`; `gm_chronicle` sees the holocron leave its device and writes `complete`
@@ -277,8 +293,8 @@ the game's own libraries (sections 1 to 5).
 Studio service claims it and runs the model for that name's mode (Game master, Support, Sandbox,
 narrator); the model calls tools over `/mcp`; the service checks mode, budget and approval and makes
 the bridge calls. The story runner, the news sync and the arc clock act on the events and the clock
-with no model. The lore (ten kinds: setting, theme, event, cast, place, story, story_template,
-scene_template, chronicle_template, arc; `packages/core/store.ts:225`), the runs, the headlines and
+with no model. The lore (seven kinds: setting, theme, event, cast, place, story, arc;
+`CONTENT_KINDS` in `packages/core/store.ts`), the runs, the headlines and
 the logs are in the game master's own database. People work in the web application
 (`apps/web/src/pages/`).
 
@@ -289,24 +305,68 @@ crash guard). No client file, no table in the game's database.
 
 ---
 
+## 7. The domain model (views `domain_entities`, `domain_in_game`, `domain_told`, steps `domain_loop`)
+
+The content of the world, entity by entity, is written out in
+[docs/design/domain.md](../design/domain.md): what each is for, its fields, its life, its relations,
+what it drives in the game and what agents are told of it. These views draw the same model against
+the game's systems. Its elements stand apart in the model (`domain`), so the six views above are as
+they were.
+
+| View | What it answers |
+|---|---|
+| `domain_entities` | Which kinds of lore there are, which records each makes, and who writes what: people and the Writer write the lore, a rule or a tool writes every record |
+| `domain_in_game` | Which bridge verb and which game system each entity drives, and what the game reports back |
+| `domain_told` | Which of the three reads (`lore`, `situation`, a character that answers by itself) tells an agent of each entity, and how much of it |
+| `domain_loop` | One arc from a draft to what players did and round again, each step marked a rule, a model or a person |
+| `domain_game_systems` | Six game systems the content does not drive yet, and the entity each would belong to (grey dashed: proposed, not built) |
+
+**Where six systems not used yet would sit** (proposed, [D6](../design/domain.md#d6-the-games-own-systems-that-the-content-does-not-drive-yet-where-each-sits-in-the-model); nothing of it is built):
+
+| Game system | Entity of the model | Issue |
+|---|---|---|
+| Theaters (engine set pieces) | A world change of kind `theater` | #398 |
+| Treasure maps | A reward of kind `treasure_map` (a phase's, a story quest's) | #400 |
+| NPC conversation window | A cast entry's greeting and topics | #397 |
+| Countdown bar | The last hour of a phase that ends by `days` | #396 |
+| NewsNet call-out | A headline's edition: a new headline | #395 |
+| NewsNet fallback | A headline's edition: cleared when the game master is off | #394 |
+
+**What the lore drives for everyone** (the element `game.zone.world`, added for these views):
+
+| Game system | What it is | Driven by | Verb | Saved by the game |
+|---|---|---|---|---|
+| Creatures and objects | `createObject` for a thing; for characters an unseen keeper that spawns them and puts back the defeated (`dsrc/script/gm/gm_bridge.java:996-1046`, `dsrc/script/gm/gm_world.java:60-132`) | A world change of kind `npc` or `object`; an event's herald | `world` | No |
+| Lairs | The game's lair object with a lair type of `dsrc/datatables/npc_lair/` (`gm_bridge.java:1068-1156`); it destroys itself at once in a mission city (`dsrc/script/theme_park/poi/poi_object.java:41-54`) | A world change of kind `lair` | `lair` | No |
+| Weather | `setWeatherData` for one planet (`gm_bridge.java:654-706`) | A world change of kind `weather` | `weather` | No |
+| War score | `adjustGcwImperialScore`, `adjustGcwRebelScore` on a category of `dsrc/datatables/gcw/gcw_score_category.tab` (`gm_bridge.java:940-953`) | A world change of kind `gcw` | `world action=gcw` | Yes, and it decays (from the bridge's own comment, `gm_bridge.java:849-853`: *unverified* in the engine) |
+| Holidays | A universe-wide event that brings a holiday's buildout, gated by a key of the configuration (`dsrc/script/event/holiday_controller.java:13-29, 41-44`) | A server event that names a holiday | `holiday` (`gm_bridge.java:708-761`) | No: the list is in memory |
+
+What comes back: `near` and `left` from a herald within 16 m (`dsrc/script/gm/gm_actor.java:19, 66-86`), and `heard` when a player speaks where the game delivers speech (ordinary speech at 50 m, [the distance](../knowledge/ordinary-speech-is-heard-at-50-m.md); `gm_actor.java:50-62`)
+become an event's attendance; `task`, `complete` and `abandoned` from a Chronicle
+(`dsrc/script/gm/gm_chronicle.java:80-90`) move a story's run and, for a quest an agent wrote for a
+running arc, write a line of its ledger.
+
+---
+
 ## Gaps: game systems that would serve the game master and are not used
 
 | System | What it would give | Proof it exists |
 |---|---|---|
 | **Storyteller** | The game's own event kit: tokens that place props, NPCs (with difficulty), visual effects and whole theaters, with an invitation terminal. 1,737 tokens | `dsrc/script/systems/storyteller/` (20 scripts), `dsrc/script/library/storyteller.java`, `dsrc/datatables/item/master_item/storyteller_item.tab` |
-| **Theaters** | A table of objects placed as one set piece, instead of placing objects one by one with `world` | `dsrc/script/library/theater.java`, `dsrc/datatables/theater/` |
-| **NPC conversation windows** | A proper dialogue with answer buttons on a scene's NPC, instead of spatial chat and `ask` windows | `dsrc/script/base_class.java:13346-13402`, `dsrc/script/library/conversation.java`, 1,397 scripts in `dsrc/script/conversation/` |
-| **SUI table, transfer, countdown bar** | A ledger or scoreboard window; a "how many" slider; a visible timer on a timed step | `dsrc/script/library/sui.java:58, 104, 165`; a countdown is used at `dsrc/script/player/player_saga_quest.java:239` |
+| **Theaters** | A table of objects placed as one set piece, instead of placing objects one by one with `world`: a world change of kind `theater` in the domain model (D6, #398). The engine's theaters (`createTheater`) are meant; the script-side camps of `library/theater.java` are reached already through a lair type | `dsrc/script/base_class.java:6816-6817`, `dsrc/datatables/theater/event_perk/`, `dsrc/datatables/event_perk/perk_data.tab:36-96` |
+| **NPC conversation windows** | A proper dialogue with answer buttons on a scene's NPC, instead of spatial chat and `ask` windows: a cast entry's greeting and topics in the domain model (D6, #397) | `dsrc/script/base_class.java:13346-13402`, `dsrc/script/library/conversation.java`, 1,397 scripts in `dsrc/script/conversation/` |
+| **SUI table, transfer, countdown bar** | A ledger or scoreboard window; a "how many" slider; a visible timer: the last hour of a phase that ends by `days` in the domain model (D6, #396) | `dsrc/script/library/sui.java:58, 104, 165`; a countdown is used at `dsrc/script/player/player_saga_quest.java:239` |
 | **Ground quest engine as a target** | Signals: an agent could wake a `wait_for_signal` task of a shipped quest (`groundquests.sendSignal`) and so steer the 1,699 shipped quests, not only grant and complete them | `dsrc/script/library/groundquests.java:464-482` |
 | **Quest task types Chronicles lacks** | Escort, timer, wave events, encounter, give item, talk to NPC exist only for ground quests | `dsrc/script/quest/task/ground/` (41 scripts) |
 | **Chronicles perform and retrieve relics** | Two relic kinds the `chronicle` verb refuses today | `pgc_quests.java:47, 51`; refusal at `gm_bridge_player.java:1783-1785` |
-| **Treasure maps** | A "map leads to a guarded chest" loop, ready made | `dsrc/script/systems/treasure_map/`, `dsrc/datatables/treasure_map/treasure_map.tab` |
-| **Dungeon sequencer** | Timed, table-driven encounter sequences for a scene's fight | `dsrc/script/systems/dungeon_sequencer/`, `dsrc/script/library/sequencer.java`, `dsrc/datatables/sequencer/` |
+| **Dungeon sequencer** | Authored instance and GCW invasion encounters, driven by controller tables | `dsrc/script/systems/dungeon_sequencer/sequence_controller.java:60–93,390–426` |
+| **Cutscene sequencer** | Table-driven staging for registered actors | `dsrc/script/content_tools/sequencer_master_object.java:95–106,209–392`, `dsrc/script/library/sequencer.java:26–36`, `dsrc/datatables/sequencer/` |
+| **Ground quest waves** | Enemies and utterances defined by an active quest task | `dsrc/script/quest/task/ground/wave_event_controller.java:219–355` |
 | **Loot tables** | A reward rolled from the game's own loot, instead of a named item | `dsrc/datatables/loot/` (538 tables), `dsrc/script/library/loot.java` |
 | **Quest reward window with a choice** | "Pick one of these" rewards (the `QUEST_REWARD_EXCLUSIVE_LOOT_NAME` columns) | `dsrc/script/library/groundquests.java:113-121` |
 | **Space quests** | 1,013 quest tables no tool reads or grants | `shared/datatables/questlist/spacequest/` |
-| **NewsNet barker** | The terminal calling out "extra, extra" when there is news; the game's handler is misnamed and never runs, so `gm_news` could do it | `newsnet_terminal.java:125-136` |
-| **A saved edition** | The edition is in memory and resent; the login message shows a saved objvar on a planet object works | `gm_bridge.java:299-339` against `gm_news.java:22-24` |
+| **NewsNet barker** | The terminal calling out "extra, extra" when there is news; the game's handler is misnamed and never runs, so `gm_news` could do it, once for each new headline (D6, #395) | `newsnet_terminal.java:125-136` |
 
 ## Not verified
 

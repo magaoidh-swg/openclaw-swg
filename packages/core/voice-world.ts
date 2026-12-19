@@ -12,7 +12,7 @@
  */
 import { outcomesOf, phasesOf } from "./arc.js";
 import { arcPlanet, sentence } from "./news.js";
-import { inScope } from "./scope.js";
+import { inScope, whoParts } from "./scope.js";
 import type { ArcRun, Content } from "./store.js";
 
 /** The most characters WHAT EVERYONE KNOWS takes: about 750 tokens, the same for every character of a planet. */
@@ -69,19 +69,26 @@ function cutAt(text: string, room: number): string {
 /** An entry that applies where the character stands: for everywhere, or for its planet. With no planet known, for everywhere only. */
 const appliesAt = (c: Content, planet: string | undefined) => (planet ? inScope(c, planet) : !c.scope?.planets.length);
 
+/**
+ * A theme that is for some sides or levels says so (#496): who the character is talking to is not known here, so the
+ * theme is not hidden and its line names who it is for. Nothing for a theme that is for everyone.
+ */
+const forSome = (c: Content): string => (whoParts(c.scope).length ? ` (for ${whoParts(c.scope).join("; ")})` : "");
+
 /** For everywhere first, then for the planet; by title within each, so that the block is the same text every time. */
 const order = (a: Content, b: Content) => Number(Boolean(a.scope?.planets.length)) - Number(Boolean(b.scope?.planets.length)) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
 /**
- * WHAT EVERYONE KNOWS on a planet: the settings that apply there (title and text), then the themes (title and
- * summary), at most `max` characters, whole sentences. `lore`: the entries in force (approved or active). Empty when no
- * setting applies there: the voice then behaves as it did before.
+ * WHAT EVERYONE KNOWS on a planet: the settings that apply there, then the themes, each by its title and its whole
+ * text (one rule for both kinds, #482, D5), at most `max` characters, whole sentences. `lore`: the entries in force: the settings in the lore and the
+ * themes in force now (themes.ts). A theme is told whether or not a setting applies there (#486, finding G11). Empty
+ * when neither does: the voice then behaves as it did before.
  */
 export function everyoneKnows(lore: readonly Content[], planet: string | undefined, max: number = EVERYONE_MAX): string {
   const settings = lore.filter((c) => c.kind === "setting" && appliesAt(c, planet)).sort(order);
-  if (!settings.length) return "";
   const themes = lore.filter((c) => c.kind === "theme" && appliesAt(c, planet)).sort(order);
-  const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.summary}`))];
+  if (!settings.length && !themes.length) return "";
+  const blocks = [...settings.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}: ${c.text}`)), ...themes.map((c) => flat(`${c.title.replace(/[.:\s]+$/, "")}${forSome(c)}: ${c.text}`))];
   const out: string[] = [];
   for (const block of blocks) {
     const used = out.join("\n").length;

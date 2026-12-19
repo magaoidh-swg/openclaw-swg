@@ -1,7 +1,7 @@
 # Script variables are memory, objvars are saved
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [Objvars are saved, script variables are memory](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/script-variables-and-objvars.md). Read it there. This note
+kept in the shared skill: [Objvars are saved, script variables are memory](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/script-variables-and-objvars.md). Read it there. This note
 keeps what is specific to this product.
 
 **What it means for us.**

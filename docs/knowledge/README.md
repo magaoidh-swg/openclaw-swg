@@ -6,7 +6,7 @@ The skills in [`.agents/skills/`](../../.agents/skills/) link here and do not re
 
 **What is true of any server lives in the shared skills.** An engine fact that does not depend on
 this product (what a native does, how the console passes text, what a table holds) is kept in
-[magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): the
+[magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): the
 `swg-source` plugin's skill `swg-source-server` and its `references/`, and the `core3` plugin's
 skills. A note here whose fact is there keeps only what it means for us (and what was seen with
 this product), and links to the shared note for the fact and its source. A new engine fact that
@@ -44,6 +44,8 @@ in `swgsource-src`.
 | [A shipped holiday has two switches, and one of them is not saved](holidays-two-switches.md) | A key of the configuration at start gates its gifts and quests; a universe-wide event, not saved, brings its decorations |
 | [A timed spawn region spawns once; a lair respawns](timed-spawn-regions-spawn-once.md) | `createCircleRegionWithSpawn` creates its table once and ends; a lair is the game's hunting ground |
 | [A lair is not saved, takes its creatures with it, and can end by itself](a-lair-is-not-saved-and-takes-its-creatures.md) | Placed again after a restart, never twice in one run; gone at once in a mission city; its creatures count for kill tasks |
+| [An engine theater is made at height zero](a-theater-is-made-at-height-zero.md) | Its master stands at height 0 and only objects whose template snaps to the terrain are lifted; nothing of it is saved. One table measured in a running game |
+| [The countdown bar takes our own prompt](the-countdown-bar-takes-our-text.md) | It draws free text and the seconds left, counts by itself, has no title, and stays at zero until the server closes it |
 | [A native can be a stub](natives-that-are-stubs.md) | `isValidLocation` always says yes, `getCollidesWithObject` always no |
 
 ## SWG Source: the console and the bridge
@@ -57,7 +59,9 @@ in `swgsource-src`.
 | [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes, a place on the map and a planet's news are gone with a restart; the service places them again. A waypoint and the login message are the game's own, and are saved |
 | [The weather is not saved, and no native reads it](weather-is-not-saved-or-read.md) | `setWeatherData` is real, every planet starts clear, nothing reads it back or resets it: the service sets it again and keeps what was there for the undo |
 | [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |
+| [The events file resumes from its saved place](the-events-file-resumes-from-its-saved-place.md) | A line written while the service was down, including an old `heard`, is delivered on the next start |
 | [The bridge's tell answers "sent" to a player who is offline](a-tell-to-an-offline-player-is-sent.md) | "Sent" is not "delivered": ask who is online before an answer that matters; a tell can come from any name |
+| [A character on leave has no faction, as the game reports it](a-character-on-leave-has-no-faction.md) | `getFaction` answers nothing for a war status of neutral: `situation` says `on leave` or `neutral`, `inspect` says `faction=null`; who an entry is for counts both as neutral |
 
 ## SWG Source: data
 
@@ -69,6 +73,15 @@ in `swgsource-src`.
 | [The planetary map lives in memory](planetary-map-in-memory.md) | On each planet's own game server; no file holds it |
 | [Which war regions and which resource classes the game really has](war-score-regions-and-resource-classes.md) | A region's planet can be only in a `GcwGroup` column; the game names every region in its string file `gcw_regions`, which the server ships; types are made of the tree's leaves |
 | [What the game's database says about resources and the market](game-database-resources-and-market.md) | A type ends on the game's clock, its planets are packed text, a listing's `active` is a set of flags, and a listing's place holds a player's words |
+
+## SWG Source: encounters and events
+
+| Finding | In one line |
+|---|---|
+| [Storyteller scenery and player-owned placement](storyteller-ownership-and-lifetime.md) | Template checks, token ownership, city rules and lifetime |
+| [Storyteller combat depends on ownership and the creature row](storyteller-combat-and-creature-rows.md) | Membership, kill results, NPC defaults and engine difficulty |
+| [Storyteller effects have two delivery paths](storyteller-effects.md) | Immediate client messages, audience checks and static effect hosts |
+| [Dungeon spawning, cutscenes and quest waves](dungeon-sequencer-and-quest-waves.md) | Authored encounter tables, session cleanup and separate wave and cutscene systems |
 
 ## SWG Source: places
 
@@ -90,6 +103,7 @@ in `swgsource-src`.
 | [A quest item is what a task gives, and most quests give none](a-quest-item-is-what-a-task-gives.md) | Only a `give_item` task puts an item into the inventory; a retrieved object is counted, a reward is paid; a journal title is a UTF-16 string |
 | [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |
 | [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task |
+| [Ordinary speech is heard at 50 m](ordinary-speech-is-heard-at-50-m.md) | `heard` is the chat volume used as a sphere: 50 m by default, 100 for a shout, 16 m only for `near` and `left` |
 | [A /report carries no reason](a-report-carries-no-reason.md) | The harassment window's text never reaches a script; the command takes a name, and text only after a `\|` |
 
 ## Core3

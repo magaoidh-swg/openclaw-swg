@@ -69,10 +69,13 @@ new one, add a row, and change the section below that covers it in the same pull
 | The Galactic Civil War score by region | An arc's push on the war | Bases; the schedule of city invasions |
 | A planet's weather: `setWeatherData` (real; not saved, no native reads it) | A world change of kind `weather`, set again after a restart and undone to what the verb said was there (the bridge verb `weather`, bridge 3; issue #213) | Wind on its own (the game sends players a change of index only) |
 | Shipped events: four holidays, city raids, city invasions | The four holidays: an event of the canon that names one starts it on its start and stops it on its end, when the game was started with its key (the bridge verb `holiday`, bridge 4, not in a game yet; issue #154) | City raids and invasions |
-| Event perks (lottery, scavenger hunt, race, flag game), Storyteller props and effects | | A fair's games; effects for a scene |
+| Event perks (lottery, scavenger hunt, race, flag game) | | A fair's games |
+| [Storyteller tokens](#21-storyteller-tokens) | Scenery templates through the existing world and prop tools | Player-owned deployment stays with Storyteller. Immediate effects are a bridge candidate |
+| [Dungeon sequencer](#22-dungeon-sequencer) | Scene waves use cast groups and ordered beats | The sequencer stays with its authored encounters |
 | Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes; an event's attendance token (a live-event badge, or a holiday's currency while it runs: `packages/core/tokens.ts`) | A badge or standing as a story's reward; collections as a story's progress |
 | The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | The game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
 | Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
+| Treasure maps: nine static items `item_treasure_map_<tier>` whose own scripts choose the planet and the point, give the waypoint, bring the guards and the chest and clean up (`script/systems/treasure_map/base/`, `datatables/treasure_map/treasure_map.tab`) | A hunt the game runs by itself, given with `grant kind=static_item`: the same `static_item.createNewItemFunction` foraging calls (the guide `swg-source-game-master`, "Treasure maps"; issue #400). Confirmed in a running game for the item: a map given to a character online holds its levels, its guard, its planet and its row of the table (`min=1`, `max=10`, `mob=treasure_guard_adventurer`, `planet=tatooine`, `dataTableIdx=0` for `item_treasure_map_1_10`), and `undo` removes it. The hunt after it (the waypoint, the guards, the chest) is read from the scripts, *unverified* in a running game: it needs a player acting | A treasure at a place a story chooses: the map picks its own planet and point |
 | Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only); a question whose answer is heard (the bridge verb `ask`, bridge 1): a choice in a playable story, an agent's question (`ask`), a ticket's "is it fixed?"; a playable story's plain message that is done when the player presses OK (`ask kind=ok`, bridge 8) | A player's yes before a story is started for them; a transfer box |
 | NewsNet terminals in starports | The server's own news: the service keeps it and sends each planet its edition (`news`, the News page; the game's side is in bridge 1) | |
 | Mail | Narration worth keeping | A ticket's outcome for an offline player; a waypoint in a mail |
@@ -105,7 +108,7 @@ new one, add a row, and change the section below that covers it in the same pull
 | **Credits in circulation, the bazaar** | `src:game/server/database/schema/objects.tab:25` (`cash_balance`, `bank_balance`), `market_auctions.tab` (every listing: owner, price, item, active); the commodities server is started by `configs:linux/taskmanager.rc` | **used** by hand: `sql` can read both. No tool or page reads them by itself | A reading once a day: credits held by players, listings and their prices. A budget can then be a share of what exists, and a lost-item claim can be checked against what the player sold | Service work only (read-only SQL) | #137 |
 | **Mail** | `chatSendPersistentMessage` (`base_class:3817`); a waypoint can ride in a mail (`_packOutOfBandWaypointData`, `base_class:4141`) | **used** for narration (`narrate how=mail`) | The outcome of a ticket for a player who is offline when it is fixed | Service work; the waypoint attachment is **bridge work** | #136 |
 | **Message windows (SUI)** | `script/library/sui.java`: message box :179 with OK, yes/no, yes/no/cancel (:128-:144); input box :712 (127 characters, :12); list box :1003; transfer box :1444; table :1906; countdown bar :202 | **used**: a message box with OK only for narration; and (bridge 1) the verb `ask`, which opens a yes/no, a list or a text window and reports the answer as an event; from bridge 8 also a message with OK only whose OK is reported (`kind=ok`), for a story's plain message. A ticket's "is it fixed?" is a yes/no window | Ask a player to agree before a fix changes their character | none for that: the verb is there | #136, #151 |
-| **Faction, badges, collections, buffs, experience, skills, lots** | `script/library/factions.java`, `badge.java`, `collection.java`, `buff.java`, `xp.java`, `skill.java`; `shared/collection/collection.tab`, `shared/buff/buff.tab`, `datatables/faction/faction.tab` | **used**: `faction`, `badge`, `collection`, `grant`, `player`, `lots`, `objvar` | The event team's area tool: a badge for everyone in an area (`grantCommunityBadgeArea`, `script/event/event_tool.java:121`; `script/event/area_badge.java:85`) | **bridge work** | none |
+| **Faction, badges, collections, buffs, experience, skills, lots** | `script/library/factions.java`, `badge.java`, `collection.java`, `buff.java`, `xp.java`, `skill.java`; `shared/collection/collection.tab`, `shared/buff/buff.tab`, `datatables/faction/faction.tab` | **used**: `faction`, `badge`, `collection`, `grant`, `player`, `lots`, `objvar`; a character's side (`factions.getFaction`, on leave counts as neutral) and level, as `situation` and `inspect` report them, decide who a theme, an event or an arc is for (#496, [the note](../knowledge/a-character-on-leave-has-no-faction.md)) | The event team's area tool: a badge for everyone in an area (`grantCommunityBadgeArea`, `script/event/event_tool.java:121`; `script/event/area_badge.java:85`) | **bridge work** | none |
 | **Items and creatures by name** | `datatables/item/master_item/master_item.tab`, `datatables/mob/creatures.tab`, `script/library/static_item.java`, `script/library/create.java` | **used**: `catalog`, `grant`, `spawn`, with undo | Nothing more | | #139 |
 | **Housing and structures** | `script/library/player_structure.java`, `script/structure/`, `datatables/structure/player_structure.tab` | **used** for lots only (`lots`) | Find a player's structures for a ticket ("my house is gone"). The game keeps ownership on each structure and only a lot count on the player | The owner is a column of every tangible object, `owner_id` (`schema:tangible_objects.tab:5`, indexed at `:19`): a read-only SQL query over it answers, with no object variable; not written | #136 |
 | **Vendors** | `script/terminal/vendor.java`, `script/library/vendor_lib.java`, natives at `base_class:18172`-`18209` | Not used | Read a vendor's state for a ticket | *unverified* | #136 |
@@ -137,7 +140,7 @@ new one, add a row, and change the section below that covers it in the same pull
 | **City raids, the event team's invasion tool** | `script/event/generic_raid/generic_raid.java` (key `genericRaids` in section `EventTeam`, :19; cities in `datatables/event/generic_raid/`); `script/event/gcwraids/gcwraid.java:32`; `script/event/invasion/invasion_setup.java` (a tool a staff character holds; it asks its questions in windows) | Not used. An arc's raid is a patrol the game master places | A phase that starts a raid the game ships, with its waves and its end | Configuration, then **bridge work**. *Unverified* in game | none |
 | **Holidays the game ships** | `script/event/holiday_controller.java`: Halloween, Life Day, Love Day, Empire Day, each switched by a key in the game's configuration (:41-:44) and started with `startUniverseWideEvent` (`base_class:26332`, read in `src:…/ScriptMethodsWorldInfo.cpp:1741`); `getCurrentUniverseWideEvents` (:26344) | **used** (service side, #154): an event's `data.holiday`; the clock starts and stops it each minute; Settings shows the keys ([two switches](../knowledge/holidays-two-switches.md)) | Raids and invasions | The key must be in the configuration when the game starts. The bridge verb `holiday` (bridge 4) is specified on #154 and not in the game yet. *Unverified* in game | #154 |
 | **Event perks** (pieces placed from a deed for an event players run) | `script/systems/event_perk/`: a lottery droid, a scavenger hunt droid, a race droid, a flag game, a jukebox, a shuttle beacon; `datatables/event_perk/perk_data.tab` | Not used | The games of a fair in an arc's phase. A lottery pays out what players paid in, so it moves credits and makes none | **bridge work**. *Unverified*: each expects to come from a deed and to have an owner | none |
-| **Storyteller** (props, effects and NPCs players place) | `script/library/storyteller.java` (`createPropObjectNoToken` :218, `createNpcAtLocationNoToken` :318), `script/systems/storyteller/` | Not used. `world` and `prop` place ordinary objects | Effects (smoke, fire, lights) for a scene | **bridge work**. Its NPCs give no kill credit (section 9) | none |
+| **Storyteller** | See [§2.1](#21-storyteller-tokens) | Scenery via `world` and `prop` | Immediate effects | **bridge work** for effects | none |
 | **Collections and badges** | As in section 1 | **used** as tools, and a badge as an event's attendance reward (`grant kind=badge`, the live-event badges of `collection.tab`, #325). A story's reward list takes an item, credits, experience or a buff, not a badge or a collection slot | A badge as the reward of an arc; an existing collection as the visible progress of a hunt | Service work. A new slot or badge is **client data** | #137 |
 | **Faction standing** | `script/library/factions.java`; a shipped quest can pay it (`QUEST_REWARD_FACTION_AMOUNT`) | **used** as a support tool | Standing as a story's reward: it buys things, and it is not credits | Service work | #137 |
 | **Buffs** | `script/library/buff.java`, `shared/buff/buff.tab` | **used**: a reward, a grant | Nothing more | | |
@@ -152,6 +155,50 @@ new one, add a row, and change the section below that covers it in the same pull
 | **The bazaar and vendors** | `src:engine/server/application/CommoditiesServer/`; `market_auctions`, `auction_locations` (section 1) | **used** by hand, as in section 1 | Asking prices a unit by planet, for the report, the news and a character that answers. The game keeps no history of sales | Service work (read-only SQL). **not possible** from a script: no native lists a listing | #167 |
 | **Scheduled drops** | `script/library/scheduled_drop.java:21`, `datatables/scheduled_drop/` | Not used | Not proposed. It adds items to loot on dates, from server tables | A change to the game's image | none |
 | **Script triggers** | Section 7 | **used**: speech heard, players near, damage, death, gifts, a quest's progress | The same for `OnPlayerReportedChat` (section 1) | | |
+
+### 2.1 Storyteller tokens
+
+Keep the game master's placement, combat and speech tools. Reuse Storyteller scenery through the
+ordinary template check. The token helpers take a player even when called without an inventory
+token. They stamp the player or the storyteller they assist as owner and attach the corresponding
+controller. Placement is subject to zoning, region and building rules, and qualified player-city
+locations can extend the lifetime. See [Storyteller ownership and lifetime](../knowledge/storyteller-ownership-and-lifetime.md).
+
+| Storyteller piece | Game master tool | Decision | Reason and source |
+|---|---|---|---|
+| Prop tokens | `world kind=object`, `prop` | **Keep ours** | The torch token maps to a tangible template (`datatables/item/master_item/storyteller_item.tab:8`). The local classifier accepts 159 of the 165 prop rows as scenery and identifies six scripted event templates as working (`drivers/swg-source/templates.ts:83–122,174–192`). `world` and `prop` create the template directly and strip scripts by default (`script/gm/gm_bridge.java:984–1012`, `script/gm/gm_bridge_player.java:949–1009`). |
+| Combat and flavor NPC tokens | `scene`, `world kind=npc` | **Keep ours** | Use ordinary creatures for general encounters. The token helper attaches Storyteller ownership and combat restrictions, and makes flavor NPCs invulnerable (`script/library/storyteller.java:326–373,1178–1274`). Direct spawn skips that helper but retains the chosen mobile's row. See [Storyteller combat and creature rows](../knowledge/storyteller-combat-and-creature-rows.md). |
+| NPC difficulty token | `scene toughness` | **Keep ours** | `toughen` changes the difficulty objvar and combat stats (`script/gm/gm_bridge_player.java:1083–1116`). The token reinitializes the creature and calls `setNpcDifficulty` (`script/systems/storyteller/npc_difficulty_token.java:40–58`), which sets engine difficulty (`src:engine/server/library/serverScript/src/shared/ScriptMethodsNpc.cpp:659–675`). |
+| Immediate effects | No existing effect tool | **Combine in a follow-up** | Reuse the `immediate_effect` rows and location native, with an explicit audience. The artillery effect is one example (`datatables/item/master_item/storyteller_item.tab:6`, `script/systems/storyteller/effect_controller.java:35–55`). |
+| Static effects | No existing effect tool | **Defer** | The effect takes a host, an active-effect objvar and a trigger volume that replays it to arriving players (`script/systems/storyteller/effect_controller.java:57–89`). |
+| Theater tokens and blueprints | Individual `world` placements | **Keep ours** | A theater deploys a token's building from a player's inventory. A blueprint loads and deploys saved pieces through player inventory checks (`script/library/storyteller.java:127–167,953–1013`, `script/systems/storyteller/blueprint.java:64–72,245–255`). |
+| Invitations and membership | No equivalent membership tool | **Defer** | Acceptance stores session membership on the player. That membership is part of the token NPC's combat gate (`script/library/storyteller.java:1145–1176,1257–1274`). |
+| Ventriloquism | `actor do=say` | **Keep ours** | Both paths use filtered spatial speech on their respective actors (`script/systems/storyteller/storyteller_commands.java:873–890`, `script/gm/gm_actor.java:253–258`). |
+| Vendor tokens | `grant` | **Keep ours** | Leave token purchases to the vendor, which checks funds and charges the player (`script/library/storyteller.java:1621–1644`). Keep service rewards on the existing grant path (`drivers/swg-source/gm.ts:1857`). |
+
+[Storyteller effects](../knowledge/storyteller-effects.md) records the audience filter, controller
+lifetime and the direct native for a possible immediate effect. Live placement, combat outcomes and
+effect delivery are *unverified* in a running game for this study.
+
+### 2.2 Dungeon sequencer
+
+Use scene cast groups and their ordered `wait` and `ambush` beats for timed waves. An ambush enters
+around the player and orders its group to attack. The runner starts any remaining ambush groups at
+the end of the beats and tracks the fighting groups through scene events
+(`drivers/swg-source/storyrun.ts:453–525,1277–1292`, `drivers/swg-source/tools.ts:1043`).
+
+The dungeon controller reads an authored encounter table. It supports relative positions, named
+building cells and world coordinates, and attaches the table's scripts. The checked-in
+`instance.data_table` references lead to instance content and Galactic Civil War city invasions.
+The ground quest `wave_event` is another authored wave system, driven by an active quest's task
+data. The cutscene sequencer under `datatables/sequencer/` has its own controller. See
+[Dungeon spawning, cutscenes and quest waves](../knowledge/dungeon-sequencer-and-quest-waves.md).
+
+Reconsider the dungeon controller for an approved encounter that belongs to an existing authored
+instance or invasion, or if a reusable encounter table and lifecycle are available without
+importing that content's scripts and state. For a scene that needs the next group to enter on a
+defeat, extend the scene runner around its existing defeat events
+(`drivers/swg-source/storyrun.ts:1277–1292`).
 
 ## 3. What the game pays: the numbers a budget needs
 
@@ -339,8 +386,7 @@ to change them later. The datapad waypoint and the kill target can be set until 
 
 **How a kill counts** (read in code): the player or their group must have done the most damage,
 be within 128 m of the corpse, and NPCs must not have done more than 65 % of the damage. The
-player need not land the last blow. Creatures the game master spawns count. Creatures spawned
-through the Storyteller system never count.
+player need not land the last blow. Ordinary creatures the game master spawns can count. The combat-results path skips targets tagged with `storytellerid` before awarding quest kill credit (`script/library/xp.java:738–741,835–842`).
 
 **Tasks open together** are **used** (`with_previous` on a task): the bridge rearranges the tasks
 on the holocron before activation. Of the three faults in the game's handlers once tasks run side
@@ -468,7 +514,7 @@ Not to be shown to an agent: account names and ids.
 - The stock "retrieve item" task works. It has no code.
 - Level or planet requirements stop a player starting a chronicle. They are display only.
 - A message task survives a logout. It does not.
-- Storyteller NPCs can be quest targets. They give no credit.
+- An NPC tagged with `storytellerid` is skipped by the combat-results path that awards quest kill credit. See [Storyteller combat and creature rows](../knowledge/storyteller-combat-and-creature-rows.md).
 - Rewards can be added to a running chronicle. They cannot.
 - Mission or main-journal quest text can be free text. It cannot.
 - The game knows what a player owns, where they have been or what they last killed. It does not.

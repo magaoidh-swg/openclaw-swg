@@ -70,9 +70,8 @@ demand, not always.
 ## The pages
 
 The pages are grouped by what a person came to do. The Glossary explains every term the
-application uses, with an example for each. Every old address opens the page that holds what it held
-(`/modes`, `/agents`, `/names` the Agents page; `/prompts` and `/memory` the Agents page, the review job's prompt and
-lessons beside Review feedback, notes about players on the Characters page; `/records` Records).
+application uses, with an example for each. An old address is not kept (no backwards compatibility, AGENTS.md):
+`/team`, `/modes`, `/names`, `/prompts` and `/memory` open Home; `/records` opens its first tab, Activity.
 
 **Home**: what happens now, and what waits for you.
 
@@ -98,14 +97,15 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
-| Lore | The lore entries of this server, by kind and state. The form groups the ten kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. A template's page has Use this template, which opens a new playable story with its words. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
+| Studio | Your conversation with the Writer at full width, and the list of the others. In the composer, beside the attach button, what you are making; before the send button, the model and its effort | Talk; say what you are making; open the model's menu and choose the provider, the model, the effort and thinking for the conversation; write a season from a short form; open another conversation, which the Writer's panel then goes on in |
+| Ask the Writer (the Writer's panel, on every other page) | The same conversation beside the page you are on, kept when you move to another page, close the panel or reload. On a page with a form of the Lore or the headline's form the composer reads This form | Talk; choose the model as on the Studio page; begin a new conversation; have the Writer fill in the form on the page, and change it with a follow-up. It saves nothing on a form and approves nothing |
+| Lore | The lore entries of this server, by kind and state. The form groups the seven kinds and shows, beside it, the chosen kind in four parts: what it is, who it reaches, the game system that carries it, what a player sees | Write, edit (each save is a version), approve, switch on, end, archive. Every field has an example, says what is wrong while it is typed, and the save button lists what is still needed. An arc pattern has its own card. An entry of the three retired template kinds is kept archived and opens read only, with its words and its history. The configuration's one line `setting`, when it has one, is shown as "Setting from the configuration", with whether agents are told it now (only while the lore has no approved setting for everywhere). Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
 
 **Team**: who works on this server, and what it allows at all.
 
 | Page | Shows | Can do |
 |---|---|---|
-| Agents | A tab for each agent this server has (Support, Game Master, Sandbox, Writer; on a Core3 server the Sandbox), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, the limits of its turns as a short list and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools with how many of them it has and the ones switched off for it struck through, linked to their list on the Rules page under Custom, and how a program could still connect as it when one can); its limits as a list the service names line by line, a red cross beside what it may never do and a green tick beside what it does and how far (issue #468), and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents`, and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row; `/team`, `/modes` and `/names` open it at the same agent or name | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
+| Agents | A tab for each agent this server has (on two pages since #510: In-game agents, Support and the Game Master; External agents, the Writer; on a Core3 server the Game Master, the mode `staff`), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, the limits of its turns as a short list and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools with how many of them it has and the ones switched off for it struck through, linked to their list on the Rules page under Custom, and how a program could still connect as it when one can); its limits as a list the service names line by line, a red cross beside what it may never do and a green tick beside what it does and how far (issue #468), and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents` (the External agents: `/agents/external`), and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row. Which page an agent is on is the service's word (`inGame`). Its names in game say which of them the game hands over: a tell for it has come, the setting `chatNames` lists it, or neither (the service cannot read the game's chat configuration) | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
 | Rules | The server's ruleset: four profiles (Official, Relaxed, Developer, Custom), each a card with a tick for what it allows and a cross for what it refuses, and on Developer what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; under Custom, **Agents' tools**: each agent with how many of its tools it has ("23 of 26 tools") and its list, a checkbox for each tool under the headings the service names, with a filter and all or none of a heading (issue #427); under another profile, one line when a choice is kept; the test list | Choose a profile; under Custom, choose each switch, and switch single tools of an agent off or back on; "Use the configuration". Loosening asks for the password again, and so does switching a tool back on. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database; held from the next call on |
 
 **Records**: who did what, for looking back. Nothing here is written by a person. One page, **Records**, with a tab for each; every tab keeps its own address (`/activity`, `/tells`, `/turns`, `/changes`, `/given`, `/feedback`, `/usage`, `/events`, `/audit`), and `/records` opens the first.
@@ -118,7 +118,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 | Feedback | What people said about tickets, stories, calls agents made and the Studio's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies. Beside it, Review feedback with its switch, its approval policy, its prompt in versions and its lessons |
-| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
+| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by agent, by model and effort, and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date. On every server whose agents answer players or that has the Studio's writing, a Core3 server included | |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Audit | For the owner alone: behind a password it is asked for every time, declared private it is shown, and an open deployment refuses it with what to set instead (the tab's line and the Tools page's refusal of the tool `audit` say which): what was given and by whom, the calls that changed the game, the test list's changes, the team's characters by account (short labels, never an id) and their bazaar listings now, what the game's own customer service and god mode logs say the team did (admin commands with their targets and arguments, god mode, trades, credits; read from the files' newest end in the game's container, with names only), and "Not covered": which of the game's own logs are off (with the lines that turn them on), where their files start, what the game never records | Choose the last 7, 30 or 90 days; nothing is changed |
 
@@ -130,7 +130,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 | Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Lore, and its key is set in the game's configuration |
 | Connect a coding agent | The Tester key and the Developer key a coding agent or a test runner connects with: what each may do, what the ruleset makes of it, its approval policy, the test characters, its last use, the loop of an automated test; agents made by hand with a key of their own | Make a key (shown once, with the configuration for a harness; the Developer key after a warning), make a new one, take it away, switch it off or on, choose its approval policy; switch or withdraw an agent made by hand |
 | Tools, and one tool (under Connect a coding agent) | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Agents page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
-| Glossary | Every term, and the ten kinds of lore entry in the same four parts as the Lore page, with an arc said exactly | |
+| Glossary | Every term, and the seven kinds of lore entry in the same four parts as the Lore page, with an arc said exactly | |
 
 No page asks a person to type JSON. Wherever a planet, an x and a z are asked for (a place in the
 lore, a step of a story, a world change, a tool's arguments), "Pick from the game's map" offers
@@ -195,10 +195,14 @@ In the Studio you say what you are making (anything, a story, an arc), and that 
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
 has one: higher thinks longer and costs more.
 
-**The chat chooses its own model.** Above each conversation in the Studio are what you are making,
-the provider, the model (listed by the provider, or typed when it cannot list them), the effort,
-and for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
-key or address set are offered: keys are entered on the Settings page, never in the chat. A new
+**The chat chooses its own model.** The composer of each conversation in the Studio holds two
+controls in its bottom row. Beside the attach button is what you are making, each choice with what
+it is for. Before the send button is the model, which reads as the model and its effort
+("claude-sonnet-5-5 · Low"; the provider's own effort is not named) and opens the four choices: the
+provider, the model (listed by the provider, or typed when it cannot list them), the effort, and
+for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
+key or address set are offered: keys are entered on the Settings page, never in the chat; a
+conversation whose provider is no longer set up says so in a line under the composer. A new
 conversation starts from the job's model here; choosing what you are making moves the model to
 that job's. The choice is kept with the conversation and shown again when it is opened. The
 Studio checks it on every turn and refuses an effort or a switch the provider does not take, in a
@@ -206,7 +210,9 @@ sentence. When the model thinks aloud, its thinking shows in the chat as it happ
 kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by
-model and by day, for the last 7 or 30 days, with the failures. The cost shown is an estimate:
+model and by day, for the last 7 or 30 days, with the failures. The table by model has a row for each
+effort a model ran at ("anthropic claude-sonnet-5-5 · High"; "Default" is the provider's own effort),
+so what a higher effort did to the cost can be read there. The cost shown is an estimate:
 tokens times a price list the application carries, with the day it was read from the providers' own
 pages. Anthropic's and xAI's models are in the list; a model on your own machine costs nothing per
 token; OpenAI and a compatible server show as "unknown" until their prices are added, and are never
@@ -255,7 +261,7 @@ does every job:
 | `openai` | `GM_MODEL_API_KEY` and `GM_MODEL_ID`; `GM_MODEL_BASE_URL` for a compatible server |
 | `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools: it has no recommended model |
 
-**A model for each agent answered in game.** Support, the Game Master and the Sandbox each have
+**A model for each agent answered in game.** Support and the Game Master (on Core3, the mode `staff`) each have
 "Its model" on their tab of the Agents page: a provider, a model and an effort of the agent's own, a
 **Try it**, and the model recommended for that agent. Without one, the agent's turns use
 **Answering a player in game**, as every turn did before. The Game Master's model also answers for
@@ -265,7 +271,7 @@ Game Master name set to words only runs on the Game Master's model too.
 | Agent | Recommended with an Anthropic key | With only an xAI key | Why |
 |---|---|---|---|
 | Support | `claude-haiku-5-5`, effort low | `grok-4.3` | Lookups and a plan a person approves |
-| Sandbox | `claude-haiku-5-5`, effort low | `grok-4.3` | Typed calls on the asker, inside caps |
+| Game Master on Core3 (`staff`) | `claude-haiku-5-5`, effort low | `grok-4.3` | Typed calls on the asker, inside caps |
 | Game Master | `claude-sonnet-5-5`, effort low | `grok-4.7` | It writes quests and improvises characters' lines alone, read by nobody before they run |
 
 The list is `RECOMMENDED_AGENTS` in `apps/studio/src/studio/models.py`
@@ -467,8 +473,16 @@ the Now page say so. Two things must be true for a turn to run:
   needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
-**The Writer filling in a form** (issue #433): the box **Describe what you want** on a lore entry's
-form and on the News page's headline form is a turn of the Studio chat. It runs with the model of the
+**The Writer's panel** (issue #481): **Ask the Writer**, at the top of the menu on a server that has
+the Studio, opens a person's conversation with the Writer beside the page they are on. It is one
+conversation: the Studio page shows the same one at full width, and the panel goes on in whichever
+was opened last. Which one that is, and whether the panel is open, is kept by the browser alone; the
+Studio stores conversations as before and nothing new. From 1280 pixels of width the panel stands
+beside the page, below that it lies over it. It needs nothing set: no variable, no migration.
+
+**The Writer filling in a form** (issue #433): on a lore entry's form and on the News page's
+headline form, what is typed into the box **Describe what you want** or into the panel is a turn of
+that conversation with the form's tools. It runs with the model of the
 job the form is for: **Writing a story** on a story's form, **Writing an arc** on an arc's, and
 **Studio chat** on every other and on the News page. The turn waits for the page while it sets the
 fields; `STUDIO_FORM_WAIT_S` (default 120) is how long before the Studio ends a turn whose page
@@ -477,9 +491,14 @@ phase pays, how it can end), each a request of its own in the one turn, so the m
 an arc** must call tools well: a small local model is not enough. A story is written whole in one
 call (`set_story`: every quest with its steps), which a refusal makes the model write again in full,
 so the model for **Writing a story** must hold a long, nested call together. **Suggest** beside a
-field is a turn of the same chat with the model of **Suggesting a value for one field**, whatever kind
-of entry the form holds. Where the model streams its
-thinking, the box shows it folded, as the Studio page does.
+field is a turn of the same conversation with the model of **Suggesting a value for one field**, whatever kind
+of entry the form holds and whatever model the conversation chose. The Writer's words and, where the
+model streams any, its thinking are read in the panel. A turn on a form is given the conversation
+so far (the newest `STUDIO_HISTORY_LIMIT` messages, 40 unless set): a long conversation makes each
+ask on a form cost more than a first one, and **New conversation** in the panel begins a short one.
+The conversations that a form's box kept to itself before the panel are still not among the Studio
+page's conversations, and the Studio removes each a day after its last ask; every ask stays counted
+on the **Model use** page.
 
 **The review job** (issue #144) runs under the same switch. A review a person asks for on the
 Feedback page, or the weekly one when it is switched on there, waits as a queued run until the
@@ -494,8 +513,11 @@ start in a day" (60 by default) while the Game master agent is on. Switch the na
 requests from players; events still reach it. A person's decision on a call a turn asked for, and
 a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode.
 
-**Names for the team.** Bind a name to the **Sandbox** (the `staff` mode) for "The server's team" (GM, for the
-team's own requests: move me, give me this, spawn these around me, on the one who asked only). The
+**Names for the team.** Players and the team reach the **Game Master** by one name (`gm` on a new
+server, #510): what one asks for themselves (move me, give me this, spawn these around me) is held
+by the Rules' "What a player may ask for themselves", and a call for another player or for everyone
+by their own switches. A name for "The server's team" bound to the Game Master marks its senders as
+the team. The
 Writer is not reached from the game (#327): the team writes lore, stories and arcs in the Studio, and a
 name kept for it from before is switched off. The game writes tells for one name until
 its chat server takes a list (issue #200); until then choose which one name the game's
@@ -567,6 +589,16 @@ Which mode a message reaches:
 Tokens set
 as `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`, `_STORYTELLER` or `_COMPANION` keep working for one release
 as the game master's and the narrator's; the log says so at start.
+
+## The scale to design for
+
+One instance serves one game server. Design for the largest communities of this game: about **500
+players online** at a time and **1,000 to 1,300 different players logging in a day**, and no
+more. That is what the store, the paged lists, the log, the clock and the per-player budgets are
+sized for; nothing is built for a bigger server, and a change that only matters beyond it waits for
+a measurement. The product is in early development with one user (the owner): its store may be
+cleared and reset, and a change keeps no old data for compatibility
+([AGENTS.md](../AGENTS.md), "Where the product stands").
 
 ## Backup
 

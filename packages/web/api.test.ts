@@ -169,6 +169,20 @@ describe("web application", () => {
     expect(await list("?planet=naboo")).toEqual(["old-theme-0000 -", "theed-0000 naboo"]);
     expect(await list("?planet=everywhere")).toEqual(["old-theme-0000 -"]);
     expect((await fetch(`${base}/api/content?planet=Not%20a%20planet`)).status).toBe(400);
+    // who (#496): sides and levels are saved beside the planets, kept by an edit that names no scope, and the list filters by side
+    const rebels = (await (await save({ ...theme, id: "cell-0000", title: "The cell", scope: { planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } } })).json()) as { scope: unknown };
+    expect(rebels.scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+    expect(((await (await save({ ...theme, id: "cell-0000", title: "The cell", text: "More." })).json()) as { scope: unknown }).scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+    const badSide = await save({ ...theme, title: "Hutts", scope: { sides: ["hutt"] } });
+    expect(badSide.status).toBe(400);
+    expect(((await badSide.json()) as { error: string }).error).toBe("sides: hutt is not a side. The sides: rebel, imperial, neutral (a character on leave counts as neutral)");
+    expect(((await (await save({ kind: "setting", title: "S", summary: "S", text: "T", scope: { levels: { min: 5 } } })).json()) as { error: string }).error).toBe("a setting takes no levels: only a theme, a server event and an arc are for some characters");
+    expect(await list("?side=rebel")).toEqual(["cell-0000 tatooine", "old-theme-0000 -", "spice-0000 rori,tatooine", "theed-0000 naboo"]);
+    expect(await list("?side=imperial")).toEqual(["old-theme-0000 -", "spice-0000 rori,tatooine", "theed-0000 naboo"]);
+    expect(await list("?side=everyone&planet=tatooine")).toEqual(["old-theme-0000 -", "spice-0000 rori,tatooine"]);
+    expect(await list("?side=rebel&planet=naboo")).toEqual(["old-theme-0000 -", "theed-0000 naboo"]);
+    expect((await fetch(`${base}/api/content?side=hutt`)).status).toBe(400);
+    await store.setContentState("cell-0000", "archived", "operator", "2026-12-16T12:00:00.000Z");
     expect(((await (await fetch(`${base}/api/content/${scoped.id}`)).json()) as { content: { planets: string[] } }).content.planets).toEqual(["rori", "tatooine"]);
 
     // checked again on approval: the driver's list may have changed since it was saved
@@ -221,6 +235,42 @@ describe("web application", () => {
     expect(shrink.status).toBe(400);
     expect(await error(shrink)).toContain('the approved arc "Rori fair" (rori-arc-0000): phase 1 "P", world change 1 places the character vess-1000 on rori; that character is for naboo');
     expect((await save({ id: "vess-1000", kind: "cast", title: "Vess Two", summary: "A farmer.", text: "Proud.", data: { mobile: "commoner" }, scope: { planets: ["naboo", "rori"] } })).status).toBe(200);
+  });
+
+  it("refuses an arc whose phase names a story that is not an approved playable story inside it, on save and on approval, and its page says which left the lore (#497)", async () => {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }), groundPlanets: ["tatooine", "naboo"] });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
+    const error = async (r: Response) => ((await r.json()) as { error: string }).error;
+    const plan = { quests: [{ title: "The crate", text: "Find it.", steps: [{ kind: "go", title: "To the crate", text: "Go.", planet: "tatooine", x: 1, z: 2, place: "The dunes" }], rewards: [] }] };
+    await store.saveContent({ id: "crate-0000", kind: "story", title: "The Lost Crate", summary: "S", text: "X", data: JSON.stringify(plan), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    const arc = (more: Record<string, unknown> = {}) => ({ id: "crates-0000", kind: "arc", title: "Crates", summary: "Crates go missing.", text: "Somebody takes them.", data: { phases: [{ title: "The crates", text: "Gone.", count: 2, counts: "finishers", countBy: "story", stories: ["crate-0000"] }] }, ...more });
+
+    // on save: a draft story is refused, naming it; approved, it saves; outside where the arc applies, refused
+    const draft = await save(arc());
+    expect(draft.status).toBe(400);
+    expect(await error(draft)).toBe('A phase names a story that is not an approved playable story of the lore inside where the arc applies, so nothing was saved. 1. phase 1 "The crates" names the story crate-0000 ("The Lost Crate"), which is draft: a person approves it on the Lore page first');
+    await store.setContentState("crate-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(await error(await save(arc({ scope: { planets: ["naboo"] } })))).toContain("which is played on tatooine, outside where the arc applies (naboo)");
+    expect((await save(arc())).status).toBe(200);
+    // on approval: the story was archived since
+    await store.setContentState("crate-0000", "archived", "operator", "2026-12-16T12:00:00.000Z");
+    const held = await approve("crates-0000");
+    expect(held.status).toBe(400);
+    expect(await error(held)).toMatch(/names the story crate-0000 \("The Lost Crate"\), which is archived: a person approves it on the Lore page first$/);
+    expect(await error(await approve("crates-0000"))).toMatch(/^A phase names a story .*, so it was not approved\. 1\. /);
+    // the arc's page: which phase names a story that is not in the lore
+    const page = (await (await fetch(`${base}/api/arcs/crates-0000`)).json()) as { stories: unknown[] };
+    expect(page.stories).toEqual([{ phase: 0, phaseTitle: "The crates", story: "crate-0000", title: "The Lost Crate", gone: "archived, not in the lore" }]);
+    const list = (await (await fetch(`${base}/api/arcs`)).json()) as Array<{ arc: { id: string }; stories?: unknown[] }>;
+    expect(list.find((a) => a.arc.id === "crates-0000")?.stories).toEqual(page.stories);
+    await store.setContentState("crate-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect((await approve("crates-0000")).status).toBe(200);
   });
 
   it("with no password, everyone who can reach it is the operator", async () => {
@@ -634,6 +684,121 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${base}/api/roadmap?year=2096`)).json()) as { bars: unknown[] }).bars).toEqual([]);
   });
 
+  it("gives a server event's windows of the year shown and of the next, and says on the Lore page whether it is in force (#495)", async () => {
+    const { base, store } = await startWith(true);
+    const put = async (id: string, title: string, o: { starts: string; ends?: string; yearly?: boolean; state?: "approved" | "draft" | "ended" }) => {
+      const input = checkContent({ kind: "event", title, summary: "S", text: "X", starts: o.starts, ...(o.ends ? { ends: o.ends } : {}), ...(o.yearly ? { data: { schedule: { repeat: "yearly" } } } : {}) }, id);
+      await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+      if (o.state !== "draft") await store.setContentState(id, o.state ?? "approved", "operator", "2026-12-16T12:00:00.000Z");
+    };
+    const at = (iso: string) => Date.parse(iso);
+    await put("the-fete-0000", "The Fete", { starts: "2097-12-20T00:00:00Z", ends: "2098-01-06T00:00:00Z", yearly: true });
+    await put("the-race-0000", "The Race", { starts: "2097-03-01T00:00:00Z", ends: "2097-03-03T00:00:00Z" });
+    await put("the-fair-0000", "The Fair", { starts: "2097-06-01T00:00:00Z" });
+    await put("the-wake-0000", "The Wake", { starts: "2097-02-01T00:00:00Z", ends: "2097-02-02T00:00:00Z", state: "ended" });
+    await put("the-draft-0000", "The Draft", { starts: "2097-04-01T00:00:00Z", state: "draft" });
+    const roadmap = async (year: number) => (await (await fetch(`${base}/api/roadmap?year=${year}`)).json()) as { events: unknown[]; eventsNext: unknown[] };
+    const fete = (year: number) => ({ id: "the-fete-0000", title: "The Fete", from: at(`${year}-12-20T00:00:00Z`), to: at(`${year + 1}-01-06T00:00:00Z`), repeat: true });
+    // the year it is written for: each event once, by its start; a draft is not on it, an ended one says so
+    expect(await roadmap(2097)).toMatchObject({
+      events: [
+        { id: "the-wake-0000", title: "The Wake", from: at("2097-02-01T00:00:00Z"), to: at("2097-02-02T00:00:00Z"), ended: true },
+        { id: "the-race-0000", title: "The Race", from: at("2097-03-01T00:00:00Z"), to: at("2097-03-03T00:00:00Z") },
+        { id: "the-fair-0000", title: "The Fair", from: at("2097-06-01T00:00:00Z") },
+        fete(2097),
+      ],
+      // what comes back the year after: the window over the new year is this year's, and is not said twice
+      eventsNext: [fete(2098)],
+    });
+    expect((await roadmap(2097)).events).toHaveLength(4);
+    // the next year: the window that reaches into it from the year before, and its own; nothing that does not repeat
+    expect(await roadmap(2098)).toEqual(expect.objectContaining({ events: [fete(2097), fete(2098)], eventsNext: [fete(2099)] }));
+    expect((await roadmap(2150)).events).toEqual([fete(2149), fete(2150)]);
+    // the year before its first window: none, and the first as what comes
+    const before = await roadmap(2096);
+    expect(before.events).toEqual([]);
+    expect(before.eventsNext.map((e) => (e as { id: string }).id)).toEqual(["the-wake-0000", "the-race-0000", "the-fair-0000", "the-fete-0000"]);
+
+    // the Lore page: an event in the lore says whether it is in force now; a draft and an ended one say it with their state
+    await put("the-past-0000", "The Past", { starts: "2020-01-01T00:00:00Z", ends: "2020-01-02T00:00:00Z" });
+    await put("the-always-0000", "The Always", { starts: "2020-01-01T00:00:00Z" });
+    await put("the-yule-0000", "The Yule", { starts: "2020-12-20T00:00:00Z", ends: "2021-01-06T00:00:00Z", yearly: true });
+    const list = (await (await fetch(`${base}/api/content?kind=event`)).json()) as Array<{ id: string; when?: string }>;
+    const when = (id: string) => list.find((c) => c.id === id)?.when;
+    expect(when("the-fete-0000")).toBe("begins 2097-12-20");
+    expect(when("the-always-0000")).toBe("in force");
+    expect(when("the-past-0000")).toBe("over: its time ended 2020-01-02 00:00 UTC, and it does not repeat");
+    expect(when("the-yule-0000")).toMatch(/^(in force until \d{4}-01-06|out of its time: comes back \d{4}-12-20)$/);
+    expect(when("the-wake-0000")).toBeUndefined();
+    expect(when("the-draft-0000")).toBeUndefined();
+    expect(((await (await fetch(`${base}/api/content/the-fete-0000`)).json()) as { content: { when?: string } }).content.when).toBe("begins 2097-12-20");
+    // a theme says how it stands (#486): with no time, always in force
+    await store.saveContent({ ...checkContent({ kind: "theme", title: "A Theme", summary: "S", text: "X" }, "a-theme-0000"), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("a-theme-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(((await (await fetch(`${base}/api/content/a-theme-0000`)).json()) as { content: { when?: string } }).content.when).toBe("in force");
+  });
+
+  it("switches a theme off and on without archiving it, draws the themes on the Roadmap, sets how many at once, and approves no theme whose time names what is not there (#486)", async () => {
+    const { base, store } = await startWith(true);
+    const at = "2026-12-16T12:00:00.000Z";
+    const put = async (id: string, raw: Record<string, unknown>, approve = true) => {
+      await store.saveContent({ ...checkContent({ title: id, summary: "S", text: "X", ...raw }, id), author: "human" }, "operator", at);
+      if (approve) await store.setContentState(id, "approved", "operator", at);
+    };
+    await put("the-always-0000", { kind: "theme" });
+    await put("the-feast-0000", { kind: "theme", starts: "2097-03-01T00:00:00Z", ends: "2097-03-10T00:00:00Z", data: { headlines: { begins: "The feast begins." } } });
+    await put("a-setting-0000", { kind: "setting" });
+    const flip = async (id: string, body: unknown) => fetch(`${base}/api/content/${id}/switch`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    // only a theme has a switch; it takes true or false
+    const setting = await flip("a-setting-0000", { on: false });
+    expect(setting.status).toBe(400);
+    expect(((await setting.json()) as { error: string }).error).toMatch(/^Only a theme is switched on and off\. a-setting-0000 is /);
+    expect((await flip("the-always-0000", {})).status).toBe(400);
+    expect((await flip("no-such-0000", { on: false })).status).toBe(404);
+    // Off: out of force at once, its state, its time and its text kept, and a line in the activity with who did it
+    const off = (await (await flip("the-always-0000", { on: false })).json()) as { state: string; version: number; when?: string; theme?: { state: string; on: boolean; switchedBy?: string; time: string } };
+    expect(off).toMatchObject({ state: "approved", version: 1, when: "off: its time has come", theme: { state: "off", on: false, switchedBy: "operator", time: "always" } });
+    const lines = async () => (await store.calls({ tool: "lore", limit: 20 })).filter((c) => (JSON.parse(c.args) as { switch?: string }).switch).map((c) => `${c.role} ${c.client}: ${c.result}`);
+    expect(await lines()).toEqual(['operator web: the theme "the-always-0000" (the-always-0000) is switched off: off: its time has come']);
+    const listed = async () => (await (await fetch(`${base}/api/content?kind=theme`)).json()) as Array<{ id: string; when?: string; theme?: { state: string } }>;
+    expect((await listed()).find((c) => c.id === "the-always-0000")).toMatchObject({ when: "off: its time has come", theme: { state: "off" } });
+    expect((await listed()).find((c) => c.id === "the-feast-0000")).toMatchObject({ when: "begins 2097-03-01", theme: { state: "coming" } });
+    // On: back with its time unchanged
+    expect(((await (await flip("the-always-0000", { on: true })).json()) as { when?: string }).when).toBe("in force");
+    expect((await lines())[0]).toBe('operator web: the theme "the-always-0000" (the-always-0000) is switched on: in force');
+    expect((await store.getContent("the-always-0000"))?.version).toBe(1);
+
+    // the Roadmap: each theme with its spans in the year and how it stands; how many at once on one planet
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const view = (await (await fetch(`${base}/api/roadmap?year=2097`)).json()) as any;
+    expect(view.themesAtOnce).toBe(3);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const lane = (id: string) => view.themes.find((t: any) => t.id === id);
+    expect(lane("the-feast-0000")).toMatchObject({ title: "the-feast-0000", entry: "approved", state: "coming", on: true, words: "begins 2097-03-01", spans: [{ from: Date.parse("2097-03-01T00:00:00Z"), to: Date.parse("2097-03-10T00:00:00Z") }], next: [], open: false });
+    expect(lane("the-always-0000")).toMatchObject({ state: "in_force", words: "in force", time: "always", spans: [{}] });
+    expect(view.themes.map((t: { id: string }) => t.id)).not.toContain("a-setting-0000");
+
+    // how many at once: a person's setting, only where the web application may change settings
+    const schedule = (body: unknown) => fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect(await (await schedule({ themesAtOnce: 5 })).json()).toMatchObject({ themesAtOnce: 5, themesAtOnceMax: 50 });
+    expect((await store.settings()).themesAtOnce).toMatchObject({ value: "5", by: "operator" });
+    for (const bad of [0, 51, 2.5, "4"]) expect((await schedule({ themesAtOnce: bad })).status, String(bad)).toBe(400);
+    expect(((await (await fetch(`${base}/api/roadmap?year=2097`)).json()) as { themesAtOnce: number }).themesAtOnce).toBe(5);
+
+    // approval: the event and the arcs a theme's time names must be in the lore; a draft may name what is written later
+    await put("the-wait-0000", { kind: "theme", data: { schedule: { during: "no-such-event-0000" } } }, false);
+    const refused = await fetch(`${base}/api/content/the-wait-0000/state`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: "approved" }) });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toBe('It was not approved: the time of "the-wait-0000" cannot be kept: 1. during names no-such-event-0000, and the lore has no event no-such-event-0000');
+    expect((await store.getContent("the-wait-0000"))?.state).toBe("draft");
+  });
+
+  it("refuses to change how many themes are in force at once where the web application may not change settings (#486)", async () => {
+    const { base } = await startWith(false);
+    const answer = await fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ themesAtOnce: 5 }) });
+    expect(answer.status).toBe(403);
+  });
+
   it("shows a draft arc whose dates overlap an armed one with a warning on the Lore and Roadmap pages, never a refusal (#318)", async () => {
     const { base, store } = await startWith(true);
     const put = async (id: string, title: string, starts: string, state: "approved" | "draft") => {
@@ -993,11 +1158,9 @@ describe("arcs in the web API", () => {
     // the test's clock is 13:00, an hour into a three-day phase
     expect(one).toMatchObject({ run: { state: "running", phase: 0 }, standing: 'phase 1 of 2 "Rumours": 3 d left', log: [{ kind: "started" }] });
     expect((await fetch(`${base}/api/arcs/the-well-0000`, { headers: { cookie } })).status).toBe(404);
-    // who took part and what they are owed
-    expect(one).toMatchObject({ ledger: [], payouts: [] });
-    await store.addParticipation({ ts: "2026-12-16T12:30:00.000Z", player: "kira", arc: made.id, phase: 0, what: "credit", amount: 0, text: "heard the rumour" });
-    await store.addPayout({ player: "kira", arc: made.id, phase: 0, rewards: '[{"kind":"credits","count":500}]' }, "2026-12-16T12:40:00.000Z");
-    expect(await get(`arcs/${made.id}`)).toMatchObject({ ledger: [{ player: "kira", what: "credit" }], payouts: [{ player: "kira", phase: 0 }] });
+    // who took part is paged by /api/ledger (#489), not sent with the arc
+    expect(one).not.toHaveProperty("ledger");
+    expect(one).not.toHaveProperty("payouts");
     // what the arc has in the world
     expect(await get("world")).toEqual([]);
     await store.addWorldChange({ id: "w-aaaa0001", key: `${made.id}:0:0`, arc: made.id, phase: 0, kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "noble", name: "Vess Tarkin", planet: "naboo", x: -4895, z: 4106 }) }, "2026-12-16T12:45:00.000Z");
@@ -1515,7 +1678,7 @@ describe("names and tells in the data API", () => {
 
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
-    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, words: {}, names: [] });
+    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], heard: {}, modes: MODES, words: {}, names: [] });
     expect((await get("tools")).features).toEqual(["tells", "names", "turns", "usage"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
@@ -1555,6 +1718,17 @@ describe("names and tells in the data API", () => {
     // words only is a Game Master name's setting; nothing is bound to the narrator
     expect(((await (await post("names", { name: "Help", mode: "support", access: "everyone", starts: "words" })).json()) as { error: string }).error).toMatch(/the support mode has no words-only part/);
     expect(((await (await post("names", { name: "Chronicler", mode: "narrator", access: "everyone" })).json()) as { error: string }).error).toMatch(/Choose the mode Chronicler is bound to: gamemaster, support/);
+  });
+
+  it("says which names a tell from the game has come for: the game hands those over, which the service cannot read otherwise (#510)", async () => {
+    const { store, get, post } = await startWith(true);
+    for (const name of ["Support", "GM"]) expect((await post("names", { name, mode: "support", access: "everyone" })).status).toBe(200);
+    expect((await get("names")).heard).toEqual({});
+    const tell = { from: "kira", to: "support", text: "my quest item is gone", name: "Support", mode: "support", decision: "routed" as const, reason: "" as const, note: "" };
+    await store.addTell({ ...tell, ts: "2026-12-16T12:00:00.000Z", key: "a" });
+    await store.addTell({ ...tell, ts: "2026-12-16T12:05:00.000Z", key: "b" });
+    // GM has had no tell: the page says chatNames alone speaks for it
+    expect((await get("names")).heard).toEqual({ support: "2026-12-16T12:05:00.000Z" });
   });
 
   it("refuses the developer mode for a name everyone may use, with a sentence, and saves nothing", async () => {
@@ -1957,5 +2131,67 @@ describe("a draft of the review job, read against the built-in rules (#144)", ()
     expect(of(plain.n).against).toBeUndefined();
     // a job's built-in prompt is the Studio's: not read here
     expect(of(job.n).against).toBeUndefined();
+  });
+});
+
+describe("the lore's retired kinds and the configuration's setting (#482)", () => {
+  async function served(setting?: string): Promise<{ base: string; store: Store; cookie: string }> {
+    const store = await openStore({});
+    const web = createWeb({ password: PASSWORD, store: async () => store, info: async () => ({}), ...(setting ? { setting } : {}), now: () => Date.parse("2026-12-16T13:00:00.000Z") });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    return { base, store, cookie: await signIn(base) };
+  }
+
+  it("keeps an entry of a retired kind archived and read only: no save, no copy, no other state; it is still listed and read with its history", async () => {
+    const { base, store, cookie } = await served();
+    const post = (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(data) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    // as store migration 46 leaves one
+    await store.saveContent({ id: "a-debt-0000", kind: "story_template", title: "A debt comes due", summary: "Someone owes.", text: "Hook, journey, turn.", data: "{}", author: "human" }, "operator", "2026-12-01T10:00:00.000Z");
+    await store.setContentState("a-debt-0000", "archived", "upgrade", "2026-12-01T10:00:00.000Z");
+    const retired = "a story template is a retired kind: write a playable story (kind story), or copy an approved one, instead";
+    for (const state of ["draft", "approved", "active"]) {
+      const moved = await post("content/a-debt-0000/state", { state });
+      expect(moved.status, state).toBe(400);
+      expect(((await moved.json()) as { error: string }).error).toContain(`It stays archived: ${retired}`);
+    }
+    const again = await post("content/a-debt-0000/state", { state: "archived" });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ id: "a-debt-0000", kind: "story_template", state: "archived", text: "Hook, journey, turn.", updated: "2026-12-01T10:00:00.000Z", version: 1 });
+    const copied = await post("content/a-debt-0000/copy", {});
+    expect(copied.status).toBe(400);
+    expect(((await copied.json()) as { error: string }).error).toContain(`It was not copied: ${retired}`);
+    const saved = await post("content", { id: "a-debt-0000", kind: "story_template", title: "A debt comes due", summary: "Someone owes.", text: "Again." });
+    expect(saved.status).toBe(400);
+    expect(((await saved.json()) as { error: string }).error).toContain(retired);
+    expect((await post("content", { kind: "scene_template", title: "A shakedown", summary: "Thugs.", text: "Cast: two thugs." })).status).toBe(400);
+    expect(await (await post("content/check", { kind: "chronicle_template", title: "Scout", summary: "Go.", text: "Task 1." })).json()).toMatchObject({ ok: false, saved: false });
+    // read: listed by its kind, opened with its words and its history
+    expect((await get("content?kind=story_template")).map((c: { id: string }) => c.id)).toEqual(["a-debt-0000"]);
+    const one = await get("content/a-debt-0000");
+    expect(one.content).toMatchObject({ kind: "story_template", state: "archived", text: "Hook, journey, turn.", version: 1 });
+    expect(one.history.map((h: { what: string }) => h.what)).toEqual(["draft -> archived", "created"]);
+    expect(await store.listContent({ states: ["draft"] })).toEqual([]);
+  });
+
+  it("says the configuration's setting and whether it is told: only while the lore has no approved setting for everywhere", async () => {
+    expect(await (await fetch(`${(await served()).base}/api/lore/setting`, { headers: { cookie: "" } })).status).toBe(401);
+    const none = await served();
+    expect(await (await fetch(`${none.base}/api/lore/setting`, { headers: { cookie: none.cookie } })).json()).toEqual({ text: null, told: false });
+    const { base, store, cookie } = await served("The war has reached the Outer Rim.");
+    const read = async () => (await fetch(`${base}/api/lore/setting`, { headers: { cookie } })).json();
+    expect(await read()).toEqual({ text: "The war has reached the Outer Rim.", told: true });
+    const at = "2026-12-01T10:00:00.000Z";
+    await store.saveContent({ id: "the-hutts-0000", kind: "setting", title: "The Hutts", summary: "S.", text: "T.", data: "{}", author: "human", scope: { planets: ["tatooine"] } }, "operator", at);
+    await store.setContentState("the-hutts-0000", "approved", "operator", at);
+    expect(await read()).toEqual({ text: "The war has reached the Outer Rim.", told: true });
+    await store.saveContent({ id: "the-era-0000", kind: "setting", title: "The era", summary: "S.", text: "T.", data: "{}", author: "human" }, "operator", at);
+    expect(await read()).toMatchObject({ told: true });
+    await store.setContentState("the-era-0000", "approved", "operator", at);
+    expect(await read()).toEqual({ text: "The war has reached the Outer Rim.", told: false });
   });
 });

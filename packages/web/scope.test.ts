@@ -1,9 +1,10 @@
 // "Where it applies" on the pages (apps/web/src/lib/scope.ts): the kinds the page offers it for are the
 // service's, the planets come from the zones with a word on each, and the card's badge.
 import { describe, expect, it } from "vitest";
-import { namesHoliday, outsidePlanets, planetChoices, planetName, planetsBadge, SCOPED_KINDS, scopeFor, takesScope, whereOptions } from "../../apps/web/src/lib/scope.ts";
+import { forEveryone, LEVEL_MAX, LEVEL_MIN, levelsProblem, levelsWords, namesHoliday, outsidePlanets, planetChoices, planetName, planetsBadge, SCOPED_KINDS, scopeOf, SIDES, takesScope, takesWho, whereOptions, whoBadge, WHO_KINDS, whoOptions } from "../../apps/web/src/lib/scope.ts";
 import type { ZoneLine } from "../../apps/web/src/lib/zones.ts";
-import { arcOutside, SCOPED_KINDS as SERVICE_KINDS } from "../core/scope.ts";
+import { checkContent } from "../core/content.ts";
+import { arcOutside, checkScope, levelsWords as serviceLevelsWords, SCOPE_LEVEL_MAX, SCOPE_LEVEL_MIN, SCOPED_KINDS as SERVICE_KINDS, SIDES as SERVICE_SIDES, WHO_KINDS as SERVICE_WHO_KINDS } from "../core/scope.ts";
 
 const zone = (z: Partial<ZoneLine> & { zone: string }): ZoneLine => ({ state: "up", up: true, use: true, ground: true, processes: 1, waiting: { changes: 0, arcs: [], stories: [] }, ...z });
 
@@ -34,8 +35,8 @@ describe("where it applies, on the pages", () => {
   });
 
   it("sends the planets sorted, or none for everywhere, and shows a badge only for planets", () => {
-    expect(scopeFor([])).toBeNull();
-    expect(scopeFor(["tatooine", "rori", "rori"])).toEqual({ planets: ["rori", "tatooine"] });
+    expect(scopeOf("cast", { on: true, planets: [] })).toBeNull();
+    expect(scopeOf("cast", { on: true, planets: ["tatooine", "rori", "rori"] })).toEqual({ planets: ["rori", "tatooine"] });
     expect(planetsBadge(undefined)).toBe("");
     expect(planetsBadge([])).toBe("");
     expect(planetsBadge(["rori", "yavin4"])).toBe("Rori, Yavin 4");
@@ -60,5 +61,56 @@ describe("an arc outside the planets ticked, before it is saved", () => {
     expect(outsidePlanets(data, ["tatooine"]).length).toBe(arcOutside(data, { planets: ["tatooine"] }).length);
     expect(outsidePlanets(data, [])).toEqual([]);
     expect(outsidePlanets(data, ["lok", "naboo", "rori", "tatooine", "yavin4"])).toEqual([]);
+  });
+});
+
+describe("who it is for, on the pages (#496)", () => {
+  it("offers sides and levels for the kinds the service takes them for, with the service's sides and levels", () => {
+    expect([...WHO_KINDS]).toEqual([...SERVICE_WHO_KINDS]);
+    expect([...SIDES]).toEqual([...SERVICE_SIDES]);
+    expect([LEVEL_MIN, LEVEL_MAX]).toEqual([SCOPE_LEVEL_MIN, SCOPE_LEVEL_MAX]);
+    expect(takesWho("arc")).toBe(true);
+    expect(takesWho("cast")).toBe(false);
+  });
+
+  it("sends the scope the service keeps, and none for everyone, everywhere", () => {
+    const where = { on: true, planets: ["tatooine", "rori", "rori"], sides: ["rebel"], levels: { min: 20, max: 40 } };
+    expect(scopeOf("arc", where)).toEqual({ planets: ["rori", "tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+    // a kind that takes no sides or levels sends its planets only
+    expect(scopeOf("cast", where)).toEqual({ planets: ["rori", "tatooine"] });
+    expect(scopeOf("place", where)).toBeNull();
+    // every side is none; nothing at all is none
+    expect(scopeOf("theme", { on: false, planets: ["naboo"], sides: ["neutral", "rebel", "imperial"] })).toBeNull();
+    expect(scopeOf("theme", { on: false, planets: [], sides: [], levels: {} })).toBeNull();
+    expect(scopeOf("theme", { on: false, planets: [], sides: ["imperial", "rebel"], levels: { min: 30 } })).toEqual({ planets: [], sides: ["rebel", "imperial"], levels: { min: 30 } });
+    // what the form sends is what the service takes
+    for (const kind of ["theme", "event", "arc"] as const) {
+      const sent = scopeOf(kind, { on: false, planets: [], sides: ["imperial"], levels: { max: 25 } });
+      expect(checkScope(kind, sent, ["tatooine"])).toEqual({ planets: [], sides: ["imperial"], levels: { min: 1, max: 25 } });
+    }
+  });
+
+  it("says who in the service's words, and the card's badge", () => {
+    for (const levels of [{ min: 20, max: 40 }, { min: 20, max: 90 }, { min: 1, max: 40 }, { min: 30, max: 30 }]) expect(levelsWords(levels)).toBe(serviceLevelsWords(levels));
+    expect(levelsWords({ min: 20 })).toBe("level 20 and above");
+    expect(whoBadge(undefined)).toBe("");
+    expect(whoBadge({ sides: ["rebel", "neutral"], levels: { min: 20, max: 40 } })).toBe("Rebel, Neutral · levels 20 to 40");
+    expect(whoBadge({ levels: { min: 1, max: 15 } })).toBe("up to level 15");
+  });
+
+  it("says what is wrong before the service is asked: levels that cross, and an event that is for everyone", () => {
+    expect(levelsProblem({ min: 40, max: 20 })).toBe("The lowest level (40) is above the highest (20).");
+    expect(levelsProblem({ min: 20, max: 20 })).toBeUndefined();
+    expect(levelsProblem({ max: 20 })).toBeUndefined();
+    expect(forEveryone("event", JSON.stringify({ holiday: "lifeday" }))).toMatch(/holidays run for every character/);
+    expect(forEveryone("event", JSON.stringify({ attendance: { minutes: 10 } }))).toMatch(/counts every character who comes/);
+    expect(forEveryone("event", "")).toBeUndefined();
+    expect(forEveryone("arc", JSON.stringify({ holiday: "lifeday" }))).toBeUndefined();
+    // the service refuses the same
+    expect(() => checkContent({ kind: "event", title: "Life Day", summary: "s", text: "t", starts: "2026-12-20T00:00:00Z", ends: "2026-12-27T00:00:00Z", data: { holiday: "lifeday" }, scope: { planets: [], sides: ["rebel"] } }, "life-day", ["tatooine"])).toThrow(/for everyone/);
+  });
+
+  it("filters the Lore list by side as the data API takes it", () => {
+    expect(whoOptions().map((o) => o.value)).toEqual(["all", "everyone", "rebel", "imperial", "neutral"]);
   });
 });

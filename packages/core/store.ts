@@ -11,7 +11,7 @@ import { dirname } from "node:path";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
-import { parseScope, sameScope, scopeText, scopeWords, type Scope } from "./scope.js";
+import { parseScope, sameScope, scopeChange, scopeText, type Scope } from "./scope.js";
 
 export interface Story {
   id: string;
@@ -167,6 +167,12 @@ export interface Turn {
   about?: string;
   /** Its answer is not sent to the player, and they get no notices: a turn the game started, not the player. */
   quiet: boolean;
+  /**
+   * A player asked for it (#510): their tell started it, or it is an answer in a window or a person's decision that
+   * continues a turn a tell started. Only such a turn may make a request for its player; a turn the game or the clock
+   * started never does.
+   */
+  asked: boolean;
   /** What its model use cost in US dollars, when the runner knew the price. */
   cost?: number;
 }
@@ -185,6 +191,8 @@ export interface QueuedTurn {
   about?: string;
   /** Its answer is not sent to the player, and they get no notices. */
   quiet?: boolean;
+  /** A player asked for it: a tell, or an answer or a decision that continues a turn a tell started (#510). */
+  asked?: boolean;
   /** Added to a queued turn of the same kind in the lane instead of a turn of its own (tells, and what a scene sensed). */
   merge?: boolean;
 }
@@ -221,9 +229,22 @@ export interface CharacterSummary {
   lastSeen: string;
 }
 
-/** What a piece of content is. */
-export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
-export type ContentKind = (typeof CONTENT_KINDS)[number];
+/** What a piece of content is: the seven kinds a new entry, a save, a copy and a tool's `kind` take (#482, D1). */
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "arc"] as const;
+/**
+ * The three template kinds, retired (#482, D4): no field, nothing ran one, and the game has no system for one. The store
+ * still reads an entry of them, archived by store migration 46 with its words and its versions; nothing new is saved
+ * with them, and none is moved out of archived.
+ */
+export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_template"] as const;
+/** Every kind the store holds: the seven, then the retired three. */
+export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
+/** Any kind an entry in the store may have, the retired three included. */
+export type ContentKind = (typeof STORED_KINDS)[number];
+/** A kind a new entry may have. */
+export type LiveKind = (typeof CONTENT_KINDS)[number];
+export type RetiredKind = (typeof RETIRED_KINDS)[number];
+export const isRetired = (kind: string): kind is RetiredKind => (RETIRED_KINDS as readonly string[]).includes(kind);
 /** draft: being written. approved: agents may use it. active: in force now. ended, archived: kept, not used. */
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
 export type ContentState = (typeof CONTENT_STATES)[number];
@@ -251,7 +272,7 @@ export interface Content {
   /** For events and arcs: when it runs (ISO), when known. */
   starts?: string;
   ends?: string;
-  /** Where it applies (packages/core/scope.ts): the planets it is for. Unset: everywhere. */
+  /** Who and where it is for (packages/core/scope.ts): its planets, sides and levels. Unset: everyone, everywhere. */
   scope?: Scope;
   created: string;
   updated: string;
@@ -367,6 +388,31 @@ export interface Participation {
 }
 
 /**
+ * A theme's record (issue #486, packages/core/themes.ts): the person's switch, and the turn the clock last saw. Whether
+ * a theme is in force is computed on each read and kept nowhere; this is what is not in the entry: On and Off (a
+ * person's yes for the clock: a save of the entry would be a new version), and what the clock last wrote of it, so
+ * that each turn is one line in the activity and one headline. A theme with no row is switched on and was never
+ * seen in force.
+ */
+export interface ThemeTurn {
+  /** The theme's id in the lore. */
+  theme: string;
+  /** The person's switch. Off: out of force at once, whatever its time says; its time and its text are kept. */
+  on: boolean;
+  switchedBy?: string;
+  switchedAt?: string;
+  /** What the clock last saw: in force, or out of it. */
+  force: "in" | "out";
+  /** When the clock saw it turn. */
+  since?: string;
+  /** What turned it, in a word: THEME_CAUSES of themes.ts. */
+  cause?: string;
+  /** The same in a sentence, as the activity has it. */
+  why?: string;
+  updated: string;
+}
+
+/**
  * An event of the lore that counts attendance (issue #325, packages/core/attendance.ts): opened when it begins, with its
  * herald placed and its reward fixed; closed when it ends, when one payout for each account that attended is queued.
  * `waiting`: it should be open and is not, with why (`result`).
@@ -430,7 +476,7 @@ export interface Payout {
   result?: string;
 }
 
-export const NEWS_SOURCES = ["arc", "story", "operator", "agent", "resources"] as const;
+export const NEWS_SOURCES = ["arc", "story", "operator", "agent", "resources", "theme"] as const;
 export type NewsSource = (typeof NEWS_SOURCES)[number];
 /** published: in the edition until it expires. waiting: written, not yet approved by a person. removed: taken out by a person or an agent. */
 export const NEWS_STATES = ["published", "waiting", "removed"] as const;
@@ -619,7 +665,8 @@ export const AGENT_ID = /^a-[a-z0-9]{8}$/;
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
-export const STORY_ID = /^[a-z0-9-]{3,48}$/;
+/** A story record's id: 3 to 60 characters, the length `doWake` accepts (`script/gm/gm_bridge.java`). */
+export const STORY_ID = /^[a-z0-9-]{3,60}$/;
 /** Longest result and argument text kept per call. */
 export const CALL_TEXT_MAX = 4000;
 
@@ -696,6 +743,43 @@ export const TURN_SORTS = ["when"] as const;
 export const TELL_SORTS = ["when", "from", "to"] as const;
 export const GIFT_SORTS = ["when", "to", "worth"] as const;
 export const APPROVAL_SORTS = ["no", "when"] as const;
+export const LEDGER_SORTS = ["when", "character", "counted", "phase"] as const;
+
+/** Where a line of the ledger's payout stands (issue #489): no payout, owed at the next login, paid, paid cut to the reward table, not paid over the arc's budget, or a payout that had a problem. */
+export const LEDGER_PAID = ["none", "owed", "paid", "cut", "over", "problem"] as const;
+export type LedgerPaid = (typeof LEDGER_PAID)[number];
+
+/** What a page of an arc's ledger is asked within: the arc, a character. */
+export interface LedgerFilter {
+  arc?: string;
+  player?: string;
+}
+
+/** What narrows a page of the ledger beside the text: the phase (counted from 0), where its payout stands. */
+export interface LedgerNarrow {
+  phase?: number;
+  paid?: LedgerPaid;
+}
+
+/** One character in one phase of an arc's ledger, its lines added up, with the payout it is owed (issue #489). */
+export interface LedgerLine {
+  /** The number of its newest line: the row's own number in the order by time. */
+  n: number;
+  arc: string;
+  /** Counted from 0. */
+  phase: number;
+  player: string;
+  /** What was counted for them, added up. */
+  amount: number;
+  /** How many lines of the ledger. */
+  entries: number;
+  /** The time of the newest. */
+  ts: string;
+  /** The newest notes written with the lines, at most three. */
+  notes: string[];
+  paid: LedgerPaid;
+  payout?: { rewards: string; paid?: string; result?: string };
+}
 
 /** What narrows a page of calls beside the text: who made it (an agent's id, or the role of a call no agent's key came with), the tool, how it ended. */
 export interface CallNarrow {
@@ -789,6 +873,12 @@ export interface Store {
   getContent(id: string): Promise<Content | undefined>;
   listContent(filter: { kind?: ContentKind; states?: readonly ContentState[] }): Promise<Content[]>;
   setContentState(id: string, state: ContentState, by: string, now: string): Promise<void>;
+  /**
+   * Move an entry from the state it was read in to another, in one statement, and answer whether it moved. For a move
+   * decided from a read with nobody there (the clock ends an event whose time is over, #495): of two processes that
+   * share the store one writes, and an entry a person moved meanwhile is left as they put it.
+   */
+  moveContentState(id: string, from: ContentState, to: ContentState, by: string, now: string): Promise<boolean>;
   /** Earlier versions and state changes, newest first. */
   contentHistory(id: string): Promise<Array<{ ts: string; who: string; what: string; title: string; text: string }>>;
   /** Start a run of an arc at its first phase. One run per arc. */
@@ -873,6 +963,10 @@ export interface Store {
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
   participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
+  /** One page of an arc's ledger (issue #489): a row for each character in each phase, with its payout. */
+  ledgerPage(scope: LedgerFilter, narrow: LedgerNarrow, ask: PageAsk): Promise<Paged<LedgerLine>>;
+  /** The phases (counted from 1, as a person counts them) and the payouts' states, counted over the arc's ledger. */
+  ledgerChoices(scope: LedgerFilter): Promise<{ phase: Choice[]; paid: Choice[] }>;
   /** Queue a payout; one per player, arc and phase. False when it was already there. */
   addPayout(p: { player: string; arc: string; phase: number; rewards: string }, now: string): Promise<boolean>;
   /** Oldest first. */
@@ -886,6 +980,17 @@ export interface Store {
   eventRuns(filter?: { states?: readonly EventRunState[]; limit?: number }): Promise<EventRun[]>;
   /** Write an event's run whole: inserted the first time, replaced after. */
   putEventRun(run: Omit<EventRun, "updated">, now: string): Promise<void>;
+  /** Every theme's record (#486): its switch and the turn the clock last saw. A theme never switched and never seen in force has none. */
+  themeTurns(): Promise<ThemeTurn[]>;
+  /** A person's switch of a theme: On or Off, with who and when. What the clock last saw is left as it is. */
+  switchTheme(theme: string, on: boolean, by: string, now: string): Promise<ThemeTurn>;
+  /**
+   * The clock saw a theme turn: written only while the record still says `from`, so two clocks in one minute write
+   * one turn (one line in the activity, one headline). Answers whether it wrote.
+   */
+  turnTheme(theme: string, from: ThemeTurn["force"], to: ThemeTurn["force"], cause: string, why: string, now: string): Promise<boolean>;
+  /** Why a theme that stays out of force is out now, when that changed (it was switched on out of season): no turn, no line. */
+  noteTheme(theme: string, cause: string, why: string, now: string): Promise<void>;
   /** The characters at an event, first seen first. */
   attendance(event: string): Promise<Attendance[]>;
   /** The characters whose presence is open, at every event, or for one character. */
@@ -1120,6 +1225,16 @@ const UNPREFIX: string[] = [
  * written only into a store that already holds something. The values are written out here, not read
  * from ruleset.ts, because a merged migration never changes.
  */
+const THEME_TURN_TABLE = `create table theme_turn (theme text primary key, switched text not null, switched_by text, switched_at text, force text not null, since text, cause text, why text, updated text not null)`;
+
+/**
+ * Migration 45's row: the number of themes at once for a store that already tells more themes than the default (3).
+ * The values are written out here and never imported: the default and the most may change later.
+ */
+function themesUpgrade(many: string, now: string): string {
+  return `insert into setting (k, v, saved_by, updated) select 'themesAtOnce', cast(${many} as text), 'upgrade', ${now} from content where kind = 'theme' and state in ('approved', 'active') having count(*) > 3 on conflict (k) do nothing`;
+}
+
 function rulesetUpgrade(now: string): string {
   const rows = [
     ["ruleset", "custom"],
@@ -1817,7 +1932,91 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table turn add column given text`],
     postgres: [`alter table turn add column given text`],
   },
+  // 45: a theme has a time and a switch (issue #486). `theme_turn` is a theme's record beside its entry: the person's
+  // switch (On, Off) and the turn the clock last saw (in force or out, since when, what turned it), so that each turn
+  // is written once. A theme with no row is on. Whether a theme is in force is computed, never stored here as the
+  // truth. And at most so many themes are in force on one planet (the setting themesAtOnce, 3 unless set): a store
+  // that already holds more approved themes than that gets the setting written as the number it holds, saved by
+  // `upgrade`, so the update takes none of them out of what agents are told. A store with fewer gets no row.
+  // Rows of the table of 13, counted from the table of 4.
+  {
+    id: 45,
+    sqlite: [THEME_TURN_TABLE, themesUpgrade("min(count(*), 50)", `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`)],
+    postgres: [THEME_TURN_TABLE, themesUpgrade("least(count(*), 50)", `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)],
+  },
+  // 46: the three template kinds are retired (issue #482, domain.md D1 and D4). Every entry of them that is not archived
+  // is archived, with a line in its history by `upgrade` that says from which state, as a person's move writes it. Its
+  // title, summary, text, data, scope and version are kept: the store still reads it, and the Lore page opens it. No
+  // other entry is touched. The kinds are written out here, never imported (RETIRED_KINDS may change).
+  {
+    id: 46,
+    sqlite: templatesRetired(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: templatesRetired(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
+  // 47: the Sandbox is merged into the Game master (issue #510). No backwards compatibility (AGENTS.md): only what the
+  // feature needs.
+  // - The ruleset's switch `ruleset.sandbox` (who may use the Sandbox) becomes what a player may ask for themselves
+  //   (`ruleset.forSelf`, the same value), with the two switches it did not have: another player never
+  //   (`forOthers: nobody`), the world as the Game master always could ask (`forWorld: everyone`). Each keeps who saved
+  //   the choice and when. A store with no such row (a profile, or nothing chosen) is not touched.
+  // - On a server that has the Game master (an agent row of `gamemaster`: the swg-source driver), every name of the
+  //   Sandbox becomes the Game master's with what it was; one whose Sandbox agent was switched off is switched off. The
+  //   Sandbox's agent rows (the product's, and any made by hand for it) and its settings (its tools switched off, its
+  //   policy) are deleted: the mode is gone there. Its calls in the log keep its id; a call parked under it is refused
+  //   when approved, as for any role that is gone.
+  // - On a server without the Game master (Core3, whose one agent in game is the staff mode), nothing moves: the staff
+  //   mode is the Game master, and its agent row is named so.
+  // - A turn says whether a player asked for it (`asked`): a tell, or an answer or a decision that continues one. Only
+  //   such a turn makes a request. A turn of before is taken for one nobody asked for.
+  // Literal values, never imported. Rows of the tables of 13, 15 and 16.
+  {
+    id: 47,
+    sqlite: sandboxMerged(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+    postgres: sandboxMerged(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
+  },
 ];
+
+/** Migration 47's statements (#510). */
+function sandboxMerged(now: string): string[] {
+  const merged = `exists (select 1 from agent where defined = 'gamemaster')`;
+  const sandbox = `from setting s where s.k = 'ruleset.sandbox'`;
+  return [
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forSelf', s.v, s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forOthers', 'nobody', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `insert into setting (k, v, saved_by, updated) select 'ruleset.forWorld', 'everyone', s.saved_by, s.updated ${sandbox} on conflict (k) do nothing`,
+    `delete from setting where k = 'ruleset.sandbox'`,
+    `update name set is_on = 0, updated_by = 'upgrade', updated = ${now} where mode = 'staff' and is_on = 1 and ${merged} and exists (select 1 from agent where defined = 'staff' and off is not null)`,
+    `update name set mode = 'gamemaster' where mode = 'staff' and ${merged}`,
+    `delete from setting where k in ('agent.tools.off.staff', 'mode.policy.staff') and ${merged}`,
+    `delete from agent where (defined = 'staff' or role = 'staff') and ${merged}`,
+    `update agent set name = 'Game master' where defined = 'staff' and name = 'Sandbox'`,
+    `alter table turn add column asked integer not null default 0`,
+  ];
+}
+
+/** Migration 46's two statements: the history line first, while the state it moved from is still there to read. */
+function templatesRetired(now: string): string[] {
+  const of = `kind in ('story_template', 'scene_template', 'chronicle_template') and state <> 'archived'`;
+  return [
+    `insert into content_history (content, ts, who, what, title, text) select id, ${now}, 'upgrade', state || ' -> archived (store migration 46: the template kinds are retired)', title, '' from content where ${of} order by id`,
+    `update content set state = 'archived', updated = ${now} where ${of}`,
+  ];
+}
+
+type ThemeTurnRow = { theme: string; switched: string; switched_by: string | null; switched_at: string | null; force: string; since: string | null; cause: string | null; why: string | null; updated: string };
+function themeTurnOf(r: ThemeTurnRow): ThemeTurn {
+  return {
+    theme: r.theme,
+    on: r.switched !== "off",
+    ...(r.switched_by ? { switchedBy: r.switched_by } : {}),
+    ...(r.switched_at ? { switchedAt: r.switched_at } : {}),
+    force: r.force === "in" ? "in" : "out",
+    ...(r.since ? { since: r.since } : {}),
+    ...(r.cause ? { cause: r.cause } : {}),
+    ...(r.why ? { why: r.why } : {}),
+    updated: r.updated,
+  };
+}
 
 const EVENT_RUN_COLUMNS = "event, state, herald, reward, rule, opened, closed, boot, alive, result, updated";
 type EventRunRow = { event: string; state: string; herald: string | null; reward: string; rule: string; opened: string | null; closed: string | null; boot: string | null; alive: string | null; result: string | null; updated: string };
@@ -2428,9 +2627,9 @@ type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
   created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null; tokens_cached: number | string | null;
   model: string | null; agent: string | null; stopped_by: string | null; prompt: string | null; lessons: string | null;
-  source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null;
+  source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null; asked: number | string | null;
 };
-const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost";
+const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost, asked";
 
 function toTurn(r: TurnRow): Turn {
   let tells: number[] = [];
@@ -2469,6 +2668,7 @@ function toTurn(r: TurnRow): Turn {
     ...(r.source !== null ? { source: r.source } : {}),
     ...(r.about !== null ? { about: r.about } : {}),
     quiet: Number(r.quiet ?? 0) === 1,
+    asked: Number(r.asked ?? 0) === 1,
     ...(r.cost !== null ? { cost: Number(r.cost) } : {}),
   };
 }
@@ -2580,6 +2780,45 @@ function choicesOf(rows: ReadonlyArray<{ v: Array<string | null>; c: number }>, 
     else found.set(key, { value: key, count: r.c, ...(w ? { word: w } : {}) });
   }
   return [...found.values()].sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+}
+
+// An arc's ledger as a list (issue #489): its lines added up for each arc, phase and character, beside the payout of
+// that phase. The number of the newest line is the row's own number, so the pages of the list never repeat a row.
+const LEDGER_FROM =
+  "(select arc, phase, player, sum(amount) as amount, count(*) as entries, max(n) as n, max(ts) as ts from participation group by arc, phase, player) l left join payout y on y.arc = l.arc and y.phase = l.phase and y.player = l.player";
+// The result is matched case-sensitively on both dialects: SQLite's `like` folds ASCII case and PostgreSQL's does not,
+// and a cut payout's result says "credits not paid" where a payout with a problem says "NOT paid". `substr`, `replace`
+// and `=` compare exactly in both.
+const sqlText = (t: string): string => `'${t.replace(/'/g, "''")}'`;
+const startsWith = (col: string, t: string): string => `substr(${col}, 1, ${t.length}) = ${sqlText(t)}`;
+const contains = (col: string, t: string): string => `replace(${col}, ${sqlText(t)}, '') <> ${col}`;
+const LEDGER_PAID_SQL = `case when y.n is null then 'none' when y.paid is null then 'owed' when ${startsWith("y.result", "NOT paid: the arc's budget")} then 'over' when ${contains("y.result", "NOT paid")} then 'problem' when ${contains("y.result", "cut to the reward table")} then 'cut' else 'paid' end`;
+const LEDGER_COLUMNS = `l.n, l.arc, l.phase, l.player, l.amount, l.entries, l.ts, y.rewards, y.paid, y.result, ${LEDGER_PAID_SQL} as paid_state`;
+type LedgerRow = { n: number | string; arc: string; phase: number | string; player: string; amount: number | string; entries: number | string; ts: string; rewards: string | null; paid: string | null; result: string | null; paid_state: string };
+
+function ledgerCond(f: LedgerFilter): Cond {
+  const cond: Cond = { where: [], args: [] };
+  if (f.arc) {
+    cond.where.push("l.arc = ?");
+    cond.args.push(f.arc);
+  }
+  if (f.player) {
+    cond.where.push("lower(l.player) = ?");
+    cond.args.push(f.player.toLowerCase());
+  }
+  return cond;
+}
+
+/** The text filter over the ledger: each word in the character's name, or in a note of one of its lines. */
+function ledgerWords(q: string | undefined): Cond {
+  const cond: Cond = { where: [], args: [] };
+  const words = (q ?? "").slice(0, PAGE_TEXT_MAX).toLowerCase().split(/\s+/).filter(Boolean).slice(0, PAGE_WORDS_MAX);
+  for (const word of words) {
+    const like = `%${word.replace(/[!%_]/g, "!$&")}%`;
+    cond.where.push("(lower(l.player) like ? escape '!' or exists (select 1 from participation t where t.arc = l.arc and t.phase = l.phase and t.player = l.player and lower(t.text) like ? escape '!'))");
+    cond.args.push(like, like);
+  }
+  return cond;
 }
 
 const CALL_COLUMNS = "c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket, c.turn";
@@ -2863,7 +3102,7 @@ function build(db: Db, kind: string, where: string): Store {
         ]);
         // a change of where it applies is said in the history: it changes what agents are told
         const was = parseScope((old as { scope?: string | null }).scope as string | null);
-        const what = sameScope(was, c.scope) ? "edited" : `edited (where: ${scopeWords(was)} to ${scopeWords(c.scope)})`;
+        const what = sameScope(was, c.scope) ? "edited" : `edited (${scopeChange(was, c.scope)})`;
         await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, what, c.title, c.text]);
       }
       return (await this.getContent(c.id)) as Content;
@@ -2892,8 +3131,17 @@ function build(db: Db, kind: string, where: string): Store {
     async setContentState(id, state, by, now) {
       const old = await this.getContent(id);
       if (!old) throw new Error(`no content ${id}`);
+      // the state it already has: nothing is written, and no history line (#529)
+      if (old.state === state) return;
       await db.run("update content set state = ?, updated = ? where id = ?", [state, now, id]);
       await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${old.state} -> ${state}`, old.title, ""]);
+    },
+
+    async moveContentState(id, from, to, by, now) {
+      const moved = await db.all<{ title: string }>("update content set state = ?, updated = ? where id = ? and state = ? returning title", [to, now, id, from]);
+      if (moved.length !== 1) return false;
+      await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${from} -> ${to}`, moved[0]?.title ?? "", ""]);
+      return true;
     },
 
     async contentHistory(id) {
@@ -3315,6 +3563,54 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map((r) => ({ ...r, phase: Number(r.phase), amount: Number(r.amount) }));
     },
 
+    async ledgerPage(scope, narrow, ask) {
+      const more = ledgerWords(ask.q);
+      if (narrow.phase !== undefined) {
+        more.where.push("l.phase = ?");
+        more.args.push(narrow.phase);
+      }
+      if (narrow.paid) {
+        more.where.push(`${LEDGER_PAID_SQL} = ?`);
+        more.args.push(narrow.paid);
+      }
+      const page = await pageOf<LedgerRow>(db, { columns: LEDGER_COLUMNS, from: LEDGER_FROM, n: "l.n", scope: ledgerCond(scope), narrow: more, sorts: { when: "l.n", character: "lower(l.player)", counted: "l.amount", phase: "l.phase" }, ask });
+      // the newest notes of the page's rows, in one read
+      const players = [...new Set(page.rows.map((r) => r.player))];
+      const notes = new Map<string, string[]>();
+      if (players.length) {
+        const lines = await db.all<{ arc: string; phase: number | string; player: string; text: string }>(
+          `select arc, phase, player, text from participation where text <> '' and player in (${players.map(() => "?").join(", ")})${scope.arc ? " and arc = ?" : ""} order by n desc`,
+          [...players, ...(scope.arc ? [scope.arc] : [])],
+        );
+        for (const line of lines) {
+          const key = `${line.arc} ${Number(line.phase)} ${line.player}`;
+          const had = notes.get(key) ?? [];
+          if (had.length < 3) had.push(line.text);
+          notes.set(key, had);
+        }
+      }
+      return {
+        ...page,
+        rows: page.rows.map((r) => ({
+          n: Number(r.n),
+          arc: r.arc,
+          phase: Number(r.phase),
+          player: r.player,
+          amount: Number(r.amount),
+          entries: Number(r.entries),
+          ts: r.ts,
+          notes: notes.get(`${r.arc} ${Number(r.phase)} ${r.player}`) ?? [],
+          paid: r.paid_state as LedgerPaid,
+          ...(r.rewards !== null ? { payout: { rewards: r.rewards, ...(r.paid ? { paid: r.paid } : {}), ...(r.result ? { result: r.result } : {}) } } : {}),
+        })),
+      };
+    },
+
+    async ledgerChoices(scope) {
+      const rows = await tally(db, LEDGER_FROM, ["l.phase", LEDGER_PAID_SQL], ledgerCond(scope));
+      return { phase: choicesOf(rows, (v) => (v[0] === null ? null : String(Number(v[0]) + 1))), paid: choicesOf(rows, (v) => v[1]) };
+    },
+
     async addPayout(p, now) {
       if ((await db.all("select n from payout where player = ? and arc = ? and phase = ?", [p.player, p.arc, p.phase])).length) return false;
       await db.run("insert into payout (player, arc, phase, rewards, created) values (?, ?, ?, ?, ?)", [p.player, p.arc, p.phase, p.rewards, now]);
@@ -3349,6 +3645,30 @@ function build(db: Db, kind: string, where: string): Store {
 
     async markPayoutPaid(n, result, now) {
       await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
+    },
+
+    async themeTurns() {
+      return (await db.all<ThemeTurnRow>("select theme, switched, switched_by, switched_at, force, since, cause, why, updated from theme_turn order by theme")).map(themeTurnOf);
+    },
+
+    async switchTheme(theme, on, by, now) {
+      const rows = await db.all<ThemeTurnRow>(
+        "insert into theme_turn (theme, switched, switched_by, switched_at, force, updated) values (?, ?, ?, ?, 'out', ?) on conflict (theme) do update set switched = excluded.switched, switched_by = excluded.switched_by, switched_at = excluded.switched_at, updated = excluded.updated returning theme, switched, switched_by, switched_at, force, since, cause, why, updated",
+        [theme, on ? "on" : "off", by, now, now],
+      );
+      return themeTurnOf(rows[0] as ThemeTurnRow);
+    },
+
+    async turnTheme(theme, from, to, cause, why, now) {
+      // a theme first seen has no row: it is on, and out of force
+      await db.run("insert into theme_turn (theme, switched, force, updated) values (?, 'on', 'out', ?) on conflict (theme) do nothing", [theme, now]);
+      const moved = await db.all<{ theme: string }>("update theme_turn set force = ?, since = ?, cause = ?, why = ?, updated = ? where theme = ? and force = ? returning theme", [to, now, cause, why.slice(0, 500), now, theme, from]);
+      return moved.length === 1;
+    },
+
+    async noteTheme(theme, cause, why, now) {
+      await db.run("insert into theme_turn (theme, switched, force, updated) values (?, 'on', 'out', ?) on conflict (theme) do nothing", [theme, now]);
+      await db.run("update theme_turn set cause = ?, why = ?, updated = ? where theme = ?", [cause, why.slice(0, 500), now, theme]);
     },
 
     async getEventRun(event) {
@@ -3741,9 +4061,9 @@ function build(db: Db, kind: string, where: string): Store {
         if (rows[0]) return { turn: toTurn(rows[0]), added: false };
       }
       const rows = await db.all<TurnRow>(
-        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated, source, about, quiet) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?)
+        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated, source, about, quiet, asked) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?, ?, ?, ?, ?)
          on conflict (source) do nothing returning ${TURN_COLUMNS}`,
-        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify(t.tell === undefined ? [] : [t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now, t.source ?? null, t.about ?? null, t.quiet ? 1 : 0],
+        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify(t.tell === undefined ? [] : [t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now, t.source ?? null, t.about ?? null, t.quiet ? 1 : 0, t.asked ? 1 : 0],
       );
       if (rows[0]) return { turn: toTurn(rows[0]), added: true };
       // two readers of one event at once: the other one's turn

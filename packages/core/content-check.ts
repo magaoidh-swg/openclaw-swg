@@ -4,20 +4,24 @@
  *   a draft of an entry (typed into a form, or set there by the Writer)
  *     → checkDraft: the save's own checks, in the save's order
  *         its shape (checkContent) → the game (a story's plan, an arc's world changes, an event's holiday,
- *         a cast member's creature) → where it applies → when it runs
+ *         a cast member's creature) → where it applies → when it runs (an arc's schedule, a theme's time)
  *     → refused, with what is wrong; or taken, with the names the game could not be asked about
+ *     a field the kind does not have (#494) is said first and the rest is checked without it: it hides nothing
  *
  * The save route of the web application runs this and then saves; `POST /api/content/check` runs this and
  * stops. So "would this be accepted?" has one answer, and a value is refused before it is in a form
  * exactly when a save would refuse it. Nothing here writes: the store is only read.
  */
 import { checkPhases, type ArcPhase } from "./arc.js";
-import { checkContent, ContentProblem, type ContentInput } from "./content.js";
+import { storyProblemsIn } from "./arc-stories.js";
+import { checkContent, ContentProblem, StrayProblem, type ContentInput } from "./content.js";
 import { distinct, phaseRefs, rewardRefs, worldRefs, type NameKind, type NameRef, type NameVerdict } from "./names.js";
+import { storyCastProblems } from "./cast.js";
 import { everyQuest, planRefs, type Plan } from "./plan.js";
 import { scheduleProblemsIn, scheduleRefusal } from "./schedule.js";
 import { scopeProblemsIn } from "./scope-store.js";
 import type { Content, Store } from "./store.js";
+import { themeProblemsIn, themeRefusal } from "./themes.js";
 
 /**
  * Asks the running game whether it has each name: the smallest thing the check needs of a game. One verdict for each
@@ -50,6 +54,9 @@ export type DraftVerdict =
   | { ok: true; input: ContentInput; old: Content | undefined; unconfirmed: Unconfirmed[] }
   /** Refused: each thing that is wrong, and the whole sentence a save answers with. */
   | { ok: false; problems: string[]; refusal: string };
+
+/** The sentence a save or an approval answers with when a phase names a story it cannot (#497). */
+export const storyRefusal = (problems: readonly string[], verdict: string): string => `A phase names a story that is not an approved playable story of the lore inside where the arc applies, so ${verdict}. ${numbered(problems)}`;
 
 const numbered = (problems: readonly string[]) => problems.map((p, i) => `${i + 1}. ${p}`).join(" ");
 const refused = (problems: string[], refusal: string): DraftVerdict => ({ ok: false, problems, refusal });
@@ -99,16 +106,38 @@ export async function checkDraft(deps: CheckDeps, body: Record<string, unknown>,
   const { store } = deps;
   let input: ContentInput;
   let old: Content | undefined;
+  // A field the kind does not have (#494) is said, and the rest of the entry is checked without it: an entry kept
+  // from before such a field was refused is then told everything else a change to it made wrong, not that alone.
+  let stray: string | undefined;
   try {
     old = await store.getContent(id);
     // where it applies: as sent, or kept as it was when the request does not name it
-    input = checkContent({ ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope }, id, deps.ground);
+    const raw = { ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope };
+    try {
+      input = checkContent(raw, id, deps.ground);
+    } catch (e) {
+      if (!(e instanceof StrayProblem)) throw e;
+      stray = e.message;
+      input = checkContent({ ...raw, data: e.without }, id, deps.ground);
+    }
   } catch (e) {
     if (e instanceof ContentProblem) return refused([e.message], e.message);
     throw e;
   }
-  if (input.kind === "story" && deps.verifyStory) {
-    const problems = await deps.verifyStory(JSON.parse(input.data) as Plan);
+  const rest = await checkAgainstGame(deps, input, old, id);
+  if (stray === undefined) return rest;
+  return rest.ok ? refused([stray], stray) : refused([stray, ...rest.problems], `${stray}. ${rest.refusal}`);
+}
+
+/** The checks after an entry's shape: the game, the names it holds, where it applies and when it runs. */
+async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Content | undefined, id: string): Promise<DraftVerdict> {
+  const { store } = deps;
+  if (input.kind === "story") {
+    const plan = JSON.parse(input.data) as Plan;
+    // with a game, verifyStory (the driver's check) reads the cast entries; without one, the store still can
+    const castProblems = deps.verifyStory ? [] : (await storyCastProblems(plan, (cid) => store.getContent(cid))).problems;
+    const gameProblems = deps.verifyStory ? await deps.verifyStory(plan) : [];
+    const problems = [...castProblems, ...gameProblems];
     if (problems.length) return refused(problems, `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${numbered(problems)}`);
   }
   if (input.kind === "event" && deps.verifyEvent) {
@@ -135,10 +164,18 @@ export async function checkDraft(deps: CheckDeps, body: Record<string, unknown>,
   // Where it applies: an arc's world changes inside its planets, a character placed only on theirs (#197)
   const outside = await scopeProblemsIn(store, input);
   if (outside.length) return refused(outside, `It is placed outside where it applies, so nothing was saved. ${numbered(outside)}`);
+  // The playable stories its phases name (#497): approved stories of the lore, inside where the arc applies
+  const stories = await storyProblemsIn(store, input);
+  if (stories.length) return refused(stories, storyRefusal(stories, "nothing was saved"));
   // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
   if (input.kind === "arc") {
     const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
     if (problems.length) return refused(problems, scheduleRefusal(input.title, problems));
+  }
+  // A theme's time (#486): the event and the arcs it names. One named and not written yet may be written later.
+  if (input.kind === "theme") {
+    const problems = await themeProblemsIn(store, input, false);
+    if (problems.length) return refused(problems, themeRefusal(input.title, problems));
   }
   return { ok: true, input, old, unconfirmed };
 }

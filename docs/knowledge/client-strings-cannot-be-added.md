@@ -4,7 +4,7 @@
 server that ships no client files cannot add a string; free text reaches a player only through a
 channel that takes plain text or a string that takes a parameter. That is true of any SWG-Source
 server and is in the shared skill, with its source and the table of channels:
-[text for the client is a string id](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/client-strings-are-string-ids.md).
+[text for the client is a string id](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/client-strings-are-string-ids.md).
 This product adds nothing to the client ([AGENTS.md](../../AGENTS.md), principle 4), so it cannot
 add a string. Quest titles in the main journal, mission text, item names and the NewsNet
 terminal's own headlines are all string ids.

@@ -4,7 +4,7 @@
 `game any runScript gm.gm_bridge <method> <query>`. What the engine does with such a line (the
 method gets the text after the first occurrence of its name, a call with nothing after it throws,
 and a method the class does not have answers nothing) is true of any SWG-Source server and is in
-the shared skill: [calling a script from the console](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/console-runscript.md).
+the shared skill: [calling a script from the console](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/console-runscript.md).
 This product adds three limits of its own:
 
 1. **One line, 2,000 bytes.** The query is URL-encoded and has no line break.

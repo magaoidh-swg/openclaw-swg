@@ -18,12 +18,13 @@
 // content-form.generated.ts): no limit and no list of choices is written in this file.
 // Tested in packages/web/form-tools.test.ts.
 import { CONTENT_FORM } from "./content-form.generated";
-import { arcProblems } from "./arc-form";
-import { dataOf, detailSet, detailsOf } from "./form-changes";
+import { dataOf, detailSet, detailsOf, repeatSet } from "./form-changes";
 import { readBackLines, toLocal, type LoreDraft } from "./form-state";
 import type { ContentKind } from "./kinds";
 import { formProblems } from "./lore-form";
-import { takesScope } from "./scope";
+import { writeSchedule, type ScheduleForm } from "./schedule";
+import { headlineSet } from "./theme-time";
+import { LEVEL_MAX, LEVEL_MIN, levelsProblem, SIDES, takesScope, takesWho } from "./scope";
 
 /** A tool as the page offers it to the Writer: the Studio takes no name from a page that is not on its list (studio/forms.py). */
 export interface FormTool {
@@ -80,8 +81,13 @@ const FIELDS: Record<string, Field> = {
   summary: { words: "the summary", label: "Summary", schema: S.common.summary, shape: "text", on: every, ids: ["summary"] },
   text: { words: "the text", label: "Text", schema: S.common.text, shape: "text", on: every, ids: ["text"] },
   planets: { words: "where it applies", label: "Where it applies", schema: S.placing.planets, shape: "texts", on: takesScope },
-  starts: { words: "the start", label: "Starts", schema: S.placing.starts, shape: "text", on: only("event", "arc"), ids: ["starts"] },
-  ends: { words: "the end", label: "Ends", schema: S.placing.ends, shape: "text", on: only("event", "arc"), ids: ["ends"] },
+  // who it is for (#496): the sides and the levels the service holds it to
+  sides: { words: "the sides it is for", label: "Sides", schema: S.placing.sides, shape: "texts", on: takesWho },
+  levels: { words: "the levels it is for", label: "Levels", schema: S.placing.levels, shape: "object", on: takesWho, ids: ["levels"] },
+  starts: { words: "the start", label: "Starts", schema: S.placing.starts, shape: "text", on: only("event", "arc", "theme"), ids: ["starts"] },
+  ends: { words: "the end", label: "Ends", schema: S.placing.ends, shape: "text", on: only("event", "arc", "theme"), ids: ["ends"] },
+  // a server event's one word of when beside its dates (packages/core/when.ts): kept as data.schedule.repeat
+  repeat: { words: "whether it comes back every year", label: "Every year", schema: { ...S.arc.schedule.properties.repeat, enum: ["yearly", ""] }, shape: "text", on: only("event"), ids: ["repeat"] },
   planet: { words: "the planet", label: "Planet", schema: S.other.planet, shape: "text", on: only("place"), ids: ["detail-planet"] },
   x: { words: "x", label: "X", schema: S.other.x, shape: "number", on: only("place"), ids: ["detail-x"] },
   z: { words: "z", label: "Z", schema: S.other.z, shape: "number", on: only("place"), ids: ["detail-z"] },
@@ -90,7 +96,9 @@ const FIELDS: Record<string, Field> = {
   knows: { words: "what it knows", label: "What it knows", schema: S.other.knows, shape: "texts", on: only("cast"), ids: ["detail-knows"] },
   holiday: { words: "the holiday", label: "Holiday", schema: S.other.holiday, shape: "text", on: only("event") },
   attendance: { words: "who is counted and paid", label: "Attendance", schema: S.other.attendance, shape: "object", on: only("event"), ids: (id) => id.startsWith("herald-") || id.startsWith("attendance-") },
-  audience: { words: "who it is for", label: "Who it is for", schema: S.arc.audience, shape: "text", on: only("arc") },
+  // a theme's time (#486): the words of the one schedule a theme takes, beside its dates; and the two lines of the news
+  schedule: { words: "its time", label: "Its time", schema: S.theme.schedule, shape: "object", on: only("theme"), ids: ["repeat", "theme-maxdays"] },
+  headlines: { words: "its headlines", label: "Headlines", schema: S.theme.headlines, shape: "object", on: only("theme"), ids: (id) => id.startsWith("headline-") },
 };
 
 /** The names set_fields takes on the form of this kind of entry, in the order of the form. */
@@ -112,7 +120,7 @@ export function setFieldsTool(kind: ContentKind, lists: FormLists = {}): FormToo
   const names = fieldNames(kind);
   return {
     name: "set_fields",
-    description: `Sets fields of the form the person has open, for a lore entry of kind ${kind}: ${names.join(", ")}. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere. Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.`,
+    description: `Sets fields of the form the person has open, for a lore entry of kind ${kind}: ${names.join(", ")}. Give only the fields to change; a field not given is left as it is. An empty text takes an optional field out, and planets [] is everywhere.${kind === "theme" ? " A theme's schedule and its headlines are each replaced whole: give every word of its time you want kept; {} is no time (always in force)." : ""} Saves nothing: the person reads the form, edits it and saves it. Answers with the form read back, or with what was refused and why; when a value is refused, none of the call's values is set.`,
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -165,7 +173,42 @@ export function setFields(draft: LoreDraft, args: unknown, lists: FormLists = {}
       const unknown = lists.planets?.length ? planets.filter((planet) => !lists.planets?.includes(planet)) : [];
       if (unknown.length) problems.push(`planets: this game has no planet ${unknown.join(", ")}. It has: ${lists.planets?.join(", ")}.`);
       else if (planets.length > CONTENT_FORM.more.planets) problems.push(`planets: up to ${CONTENT_FORM.more.planets} of them.`);
-      else next.where = { on: planets.length > 0, planets };
+      else next.where = { ...next.where, on: planets.length > 0, planets };
+    } else if (name === "sides") {
+      const sides = [...new Set((value as string[]).map((side) => side.trim().toLowerCase()).filter(Boolean))];
+      const unknown = sides.filter((side) => !(SIDES as readonly string[]).includes(side));
+      if (unknown.length) problems.push(`sides: ${unknown.join(", ")} ${unknown.length === 1 ? "is not a side" : "are not sides"}. The sides: ${SIDES.join(", ")}; [] for every side.`);
+      else next.where = { ...next.where, sides: SIDES.filter((side) => sides.includes(side)) };
+    } else if (name === "levels") {
+      const { min, max, ...more } = value as Record<string, unknown>;
+      const level = (n: unknown) => n === undefined || (typeof n === "number" && Number.isInteger(n) && n >= LEVEL_MIN && n <= LEVEL_MAX);
+      if (Object.keys(more).length || !level(min) || !level(max)) problems.push(`levels: {"min": 20, "max": 40}, each a whole number from ${LEVEL_MIN} to ${LEVEL_MAX}, either left out; {} for every level.`);
+      else {
+        const levels = { ...(min !== undefined ? { min: min as number } : {}), ...(max !== undefined ? { max: max as number } : {}) };
+        const wrong = levelsProblem(levels);
+        if (wrong) problems.push(`levels: ${wrong}`);
+        else next.where = { ...next.where, levels };
+      }
+    } else if (name === "repeat") {
+      if (value !== "yearly" && value !== "") problems.push('repeat: "yearly", or an empty text for an event that runs once.');
+      else {
+        details = repeatSet(details, value === "yearly");
+        detailed = true;
+      }
+    } else if (name === "schedule") {
+      // the whole of a theme's time, as the form keeps it: nothing empty, a fact of the game named a resource
+      details = detailsOf(writeSchedule(dataOf(details), value as ScheduleForm));
+      detailed = true;
+    } else if (name === "headlines") {
+      const given = value as Record<string, unknown>;
+      const strangers = Object.keys(given).filter((key) => key !== "begins" && key !== "ends");
+      if (strangers.length) problems.push(`headlines: begins and ends only, not ${strangers.join(", ")}.`);
+      else if (Object.values(given).some((text) => text !== undefined && typeof text !== "string")) problems.push("headlines: each one a line of text.");
+      else {
+        // the two lines as given: one left out is taken out, as the schedule is replaced whole
+        for (const key of ["begins", "ends"] as const) details = headlineSet(details, key, typeof given[key] === "string" ? (given[key] as string).trim() : "");
+        detailed = true;
+      }
     } else {
       if (name === "planet" && value !== "" && lists.planets?.length && !lists.planets.includes(value as string)) problems.push(`planet: this game has no planet ${String(value)}. It has: ${lists.planets.join(", ")}.`);
       details = detailSet(details, name, kept(field.shape, value));
@@ -184,9 +227,6 @@ export function setFields(draft: LoreDraft, args: unknown, lists: FormLists = {}
   for (const problem of formProblems(next)) {
     const name = owner(problem.field);
     if (name) problems.push(`${name}: ${problem.problem}`);
-  }
-  if (draft.kind === "arc" && set.includes("audience")) {
-    for (const problem of arcProblems({ ...next, data: next.data || "{}" })) if (problem.path === "data.audience") problems.push(`audience: ${problem.why}.`);
   }
   return problems.length ? { ok: false, problems } : { ok: true, draft: next, set: names.filter((name) => set.includes(name)) };
 }

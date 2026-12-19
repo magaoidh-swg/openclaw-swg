@@ -24,7 +24,7 @@ describe("suggest_field", () => {
     // each kind offers a suggestion for the fields a person writes in words or picks one name for, and no other
     expect(suggestedFields("theme")).toEqual(["title", "summary", "text"]);
     expect(suggestedFields("cast")).toEqual(["title", "summary", "text", "mobile", "mood"]);
-    expect(suggestedFields("arc")).toEqual(["title", "summary", "text", "audience"]);
+    expect(suggestedFields("arc")).toEqual(["title", "summary", "text"]);
     for (const kind of CONTENT_KINDS) {
       for (const field of suggestedFields(kind)) expect((suggestFieldTool(kind, field)?.parameters.properties as { value: unknown }).value).toEqual((setFieldsTool(kind).parameters.properties as Record<string, unknown>)[field]);
     }

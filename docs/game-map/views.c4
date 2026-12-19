@@ -217,4 +217,83 @@ views {
 
     autoLayout LeftRight
   }
+
+  // ---------------------------------------------------------------- 7. the domain model
+
+  view domain_entities {
+    title '7. The domain: the kinds of lore and the records they make'
+    description 'Seven kinds of lore, written by people and the Writer and approved by a person. Each record is written by a rule or a tool. docs/design/domain.md'
+
+    include owner, gm.studio.author
+    include domain, domain.lore, domain.lore.*, domain.records, domain.records.*
+
+    autoLayout TopBottom
+  }
+
+  view domain_in_game {
+    title '7b. What each entity drives in the game'
+    description 'Red: a bridge verb. Green dashed: what the game reports back. Nothing here is saved by the game but a quest in a journal, the war score and what was paid.'
+
+    include domain.lore.event, domain.lore.story, domain.lore.arc, domain.lore.cast
+    include domain.records.arc_run, domain.records.world_change, domain.records.ledger, domain.records.event_run, domain.records.story_run, domain.records.headline, domain.records.facts
+    include game.zone.bridge.gm_bridge.v_world, game.zone.bridge.gm_bridge.v_weather, game.zone.bridge.gm_bridge.v_holiday, game.zone.bridge.gm_bridge.v_news, game.zone.bridge.gm_bridge.v_map
+    include game.zone.bridge.gm_bridge_player.v_chronicle, game.zone.bridge.gm_bridge_player.v_grant, game.zone.bridge.gm_bridge_player.v_badge
+    include game.zone.bridge.gm_actor, game.zone.bridge.gm_chronicle
+    include game.zone.world, game.zone.world.*
+    include game.zone.news.planet_vars, game.zone.places.map, game.zone.pgc.saga, game.zone.items.static_item, game.zone.items.collections
+    include game.db
+
+    autoLayout LeftRight
+  }
+
+  view domain_told {
+    title '7c. What agents are told of each entity'
+    description 'Three reads, built each time from the lore and the records. The label on each arrow is how much of the entity is told.'
+
+    include domain.lore.*, domain.records.arc_run, domain.records.headline, domain.records.facts
+    include domain.agents_told, domain.agents_told.*
+    include gm.studio.runner, gm.studio.author
+
+    exclude domain.lore.* -> domain.lore.*
+    exclude domain.records.* -> domain.lore.*
+    exclude domain.records.* -> domain.records.*
+    exclude gm.studio.author -> domain.lore.*
+
+    autoLayout LeftRight
+  }
+
+  view domain_game_systems {
+    title '7e. Six game systems the content does not drive yet, and where each would sit'
+    description 'Grey dashed: proposed, not built. Each sits in an entity the model has; none is a new kind. docs/design/domain.md, D6'
+
+    include domain.lore.cast, domain.records.world_change, domain.records.ledger, domain.records.arc_run, domain.records.headline
+    include game.zone.unused.theater, game.zone.items.treasure, game.zone.ui.convo, game.zone.ui.sui_more, game.zone.news.gm_news, game.zone.news.terminal
+
+    exclude domain.records.* -> domain.records.*
+
+    autoLayout LeftRight
+  }
+
+  dynamic view domain_loop {
+    title '7d. The loop: an arc from a draft to what players did, and round again'
+    description 'Who or what carries each step. By hand today: 2, 3, 9 and 11. docs/design/domain.md, section 8'
+
+    gm.studio.author -> domain.lore.arc '1 writes a draft (a model, or a person)'
+    owner -> domain.lore.arc '2 approves it (a person, after the checks)'
+    owner -> domain.records.roadmap '3 arms it (a person)'
+    domain.records.roadmap -> domain.records.arc_run '4 the clock starts it when its conditions are met (a rule)'
+    domain.records.arc_run -> domain.records.world_change '5 the phase wants its world changes (a rule)'
+    domain.records.world_change -> game.zone.bridge.gm_bridge.v_world '6 placed in the game, and put back after a restart (a rule)'
+    domain.records.arc_run -> domain.agents_told.situation '7 told to an agent where a character stands (a rule)'
+    domain.agents_told.situation -> gm.studio.runner '8 an agent reads it'
+    gm.studio.runner -> domain.records.story_run '9 the agent writes a quest or starts a story for a player (a model)'
+    game.zone.bridge.gm_chronicle -> domain.records.ledger '10 the game reports it complete: a ledger line (a rule, only for a quest written for the arc)'
+    gm.core.tools.t_arc -> domain.records.ledger '11 the count is moved (an agent or a person: arc action=count)'
+    domain.records.arc_run -> domain.records.ledger '12 the phase ends: payouts (a rule)'
+    domain.records.arc_run -> domain.records.headline '13 a headline (a rule)'
+    domain.records.headline -> game.zone.bridge.gm_bridge.v_news '14 on the planet NewsNet terminals (a rule)'
+    domain.records.arc_run -> domain.lore.arc '15 its outcome lets a follower start; next year draft waits for a person (a rule)'
+
+    autoLayout LeftRight
+  }
 }

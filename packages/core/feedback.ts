@@ -10,7 +10,7 @@
  *
  * No I/O here.
  */
-import type { Approval, Story, StoryNote, ToolCall, Turn } from "./store.js";
+import { STORY_ID, type Approval, type Story, type StoryNote, type ToolCall, type Turn } from "./store.js";
 import type { PlannedCall, Ticket, TicketEntry } from "./ticket.js";
 
 export const FEEDBACK_KINDS = ["ticket", "story", "approval", "studio_turn", "turn"] as const;
@@ -52,7 +52,7 @@ const SUBJECT: Record<FeedbackKind, RegExp> = {
   approval: /^\d{1,9}$/,
   // a turn of the runner (packages/core/turns.ts)
   turn: /^\d{1,12}$/,
-  story: /^[a-z0-9-]{3,48}$/,
+  story: STORY_ID,
   // a Studio conversation and the number of the reply in it
   studio_turn: /^[a-f0-9]{32}:\d{1,12}$/,
 };

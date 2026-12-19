@@ -24,7 +24,9 @@ import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createAgents } from "../../packages/core/agents.ts";
+import { createAgents, externalAgents } from "../../packages/core/agents.ts";
+import { tellRules } from "../../packages/core/route.ts";
+import { rulesetNow } from "../../packages/core/ruleset-now.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { onlyLooks } from "./changes.ts";
@@ -48,7 +50,9 @@ import { createWeb } from "../../packages/web/api.ts";
 import { arcTool, arcTools } from "../../apps/web/src/lib/arc-tools.ts";
 import { setStory, setStoryTool } from "../../apps/web/src/lib/story-tools.ts";
 import type { FieldSpec } from "../../apps/web/src/lib/schema.ts";
-import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, typed as formTyped, written as formWritten } from "../../apps/web/src/lib/form-state.ts";
+import { asked as formAsked, EMPTY_DRAFT, entryOf, refusedStep, started as formStarted, typed as formTyped, written as formWritten, type LoreDraft } from "../../apps/web/src/lib/form-state.ts";
+import { dataOf } from "../../apps/web/src/lib/form-changes.ts";
+import { formProblems, stillNeeded, strayDetails } from "../../apps/web/src/lib/lore-form.ts";
 import { notSuggestedAnswer, suggestedAnswer, suggestField, suggestFieldTool, suggestionGone, suggestionShown, suggestionUsed, type Suggestion, type Suggestions } from "../../apps/web/src/lib/suggest.ts";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
@@ -133,13 +137,29 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[] };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>() };
   // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line);
-  // and who else is near, as the game lists them (world.nearby, nobody unless a test says so)
+  // and who else is near, as the game lists them (world.nearby, nobody unless a test says so).
+  // world.sides: a character's side as the game's factions library has it, for a test of who an entry is for (#496):
+  // "Rebel", "Imperial", "on leave", "neutral", or "" for a game that cannot say. The report then has the bridge's
+  // CHARACTER part (gm_bridge_player.java: "faction: Rebel (combatant)", "faction: on leave"), and inspect its
+  // faction= (the game's "null" for a character who is neutral or on leave). Not set: as before, no such part.
+  const characterOf = (player: string): string => {
+    const side = world.sides.get(player);
+    if (side === undefined) return "";
+    // the part failed, as the bridge reports one that does: nothing of the character is said
+    if (side === "") return "CHARACTER\n(character: could not be read: java.lang.NullPointerException)\n";
+    const faction = side === "Rebel" || side === "Imperial" ? `faction: ${side} (combatant), war rank 2\n` : `faction: ${side}\n`;
+    return `CHARACTER\nname: ${player}\nprofession: Smuggler (smuggler_1a), level ${levels[player] ?? 34}\nspecies: human, female\n${faction}group: alone\nnow: idle\n`;
+  };
+  const inspectFaction = (player: string): string => {
+    const side = world.sides.get(player);
+    return side === undefined ? " faction=neutral" : side === "" ? "" : ` faction=${side === "Rebel" || side === "Imperial" ? side : "null"}`;
+  };
   const situationOf = (player: string): string => {
     const planet = world.where.has(player) ? world.where.get(player) : "tatooine";
     const near = world.nearby.length ? world.nearby.map((n) => `player: ${n}, smuggler 20, neutral, 9 m`).join("\n") : "players: none";
-    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day\nNEARBY (within 32 m)\n${near}`;
+    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day\n${characterOf(player)}NEARBY (within 32 m)\n${near}`;
   };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
@@ -358,7 +378,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
-        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
+        const detail = m[1] === "inspect" ? `${world.sides.get(params.player ?? "") === "" ? "" : `level=${levels[params.player ?? ""] ?? 34} `}profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"}${inspectFaction(params.player ?? "")}${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
         // world.noWindow: the player cannot be shown a window or a message now (they are on their way out)
         const shown = !(m[1] === "narrate" && world.noWindow);
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : "the player is not in the world", objects })}\n`)]);
@@ -532,11 +552,16 @@ describe("activity", () => {
 });
 
 describe("draft and lore", () => {
-  const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z", data: { planet: "tatooine" } };
+  const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z" };
 
   it("a draft is not lore until a person approves it; then agents see it, and the situation names it", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
     const { server } = await boot(file);
+    // a field its kind does not have is refused by name, with the fields the kind has (#494): an event's planet is `planets`, not data.planet
+    await expect(server.gm.draft({ ...event, data: { planet: "tatooine" } })).rejects.toThrow(/^data\.planet is not a field of a server event\. The data of a server event has holiday, attendance and schedule: take it out/);
+    await expect(server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: { creature: "commoner" } })).rejects.toThrow(/data\.creature is not a field of a cast entry\. The data of a cast entry has mobile, mood and knows/);
+    expect(await server.gm.lore({ kind: "event", drafts: true })).toBe("(no event in the lore or in draft)");
+    expect(await server.gm.lore({ kind: "cast", drafts: true })).toBe("(no cast in the lore or in draft)");
     const saved = await server.gm.draft(event);
     const id = /draft (\S+) saved \(event, version 1\)/.exec(saved)?.[1] ?? "";
     expect(id).toMatch(/^boonta-eve-races-[a-z0-9]{4}$/);
@@ -596,8 +621,9 @@ describe("draft and lore", () => {
 
     // lore: every line says where; planet= keeps what applies there
     const all = await server.gm.lore({});
-    expect(all).toContain(`Spice shortage: Prices up. [rori, tatooine]  (${id(spice)})`);
-    expect(all).toContain(`The long peace: Nothing stirs.  (${peace})`);
+    // a theme by its whole text in lore, as a setting (#482, D5)
+    expect(all).toContain(`Spice shortage: Spice is scarce. [rori, tatooine]  (${id(spice)})`);
+    expect(all).toContain(`The long peace: Quiet.  (${peace})`);
     expect(all).toContain("The Hutts [tatooine]: Jabba's people run the port.");
     const naboo = await server.gm.lore({ planet: "naboo" });
     expect(naboo.split("\n")[0]).toBe("ON naboo (and everywhere): what does not apply there is left out");
@@ -616,6 +642,58 @@ describe("draft and lore", () => {
     expect(await server.gm.draft({ id: again, title: "Dust storms", summary: "Storms all week.", text: "Dust." })).toMatch(/applies on tatooine\./);
     expect(await server.gm.draft({ id: again, title: "Dust storms", summary: "Storms all week.", text: "Dust.", planets: [] })).toMatch(/applies everywhere\./);
     expect((await store.contentHistory(again)).map((h) => h.what)).toEqual(["edited (where: tatooine to everywhere)", "edited", "created"]);
+  });
+
+  it("tells an agent only the themes in force (#486): with until when, coming seven days before, none switched off or out of its time; a theme with no time as before", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-themes-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
+    const write = async (title: string, summary: string, more: Record<string, unknown> = {}) => {
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title, summary, text: `${summary} In full.`, ...more }))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", at(-10));
+      return id;
+    };
+    tick = NOW;
+    try {
+      const peace = await write("The long peace", "Nothing stirs.");
+      const dust = await write("Dust storms", "Storms all week.", { starts: at(-1), ends: at(2), planets: ["tatooine"] });
+      const fair = await write("Harvest fair", "Lanterns everywhere.", { starts: at(3), ends: at(6) });
+      const far = await write("The far thing", "Not yet.", { starts: at(30), ends: at(33) });
+      const past = await write("The old war", "Long over.", { starts: at(-20), ends: at(-1) });
+      const quiet = await write("The hush", "Switched off.");
+      await store.switchTheme(quiet, false, "operator", at(0));
+      // the draft tool takes a theme's time in its data, checked as a save checks it
+      await expect(server.gm.draft({ kind: "theme", title: "Bad", summary: "x", text: "x", data: { schedule: { hold: true } } })).rejects.toThrow(/schedule\.hold: a theme does not take it/);
+
+      const situation = await server.gm.situation({ player: "kira" });
+      expect(situation).toContain("theme: The long peace: Nothing stirs.");
+      expect(situation).toContain("theme: Dust storms (until 2026-12-18 12:00 UTC) [tatooine]: Storms all week.");
+      expect(situation).toContain("coming theme: Harvest fair (from 2026-12-19 12:00 UTC until 2026-12-22 12:00 UTC): Lanterns everywhere.");
+      for (const gone of ["The far thing", "The old war", "The hush"]) expect(situation).not.toContain(gone);
+      const lore = await server.gm.lore({});
+      const themes = lore.slice(lore.indexOf("THEMES"), lore.indexOf("SERVER EVENTS")).split("\n").slice(1, -1);
+      expect(themes.sort()).toEqual(
+        [`The long peace: Nothing stirs. In full.  (${peace})`, `Dust storms (until 2026-12-18 12:00 UTC): Storms all week. In full. [tatooine]  (${dust})`, `coming: Harvest fair (from 2026-12-19 12:00 UTC until 2026-12-22 12:00 UTC): Lanterns everywhere. In full.  (${fair})`].sort(),
+      );
+      // the entry itself is read whole whatever its time
+      expect(await server.gm.lore({ id: far })).toContain("Not yet.");
+
+      // the clock: a line for each theme it sees come into force, and the one whose time is over is ended
+      const done = await server.gm.clock(NOW);
+      expect(done.themes.map((m) => `${m.what} ${m.title}`).sort()).toEqual(["ended The old war", "in Dust storms", "in The long peace"]);
+      expect((await store.getContent(past))?.state).toBe("ended");
+      expect((await store.getContent(quiet))?.state).toBe("approved");
+      expect((await server.gm.clock(NOW + 60_000)).themes).toEqual([]);
+
+      // none in force: said, so that an agent does not take an empty list for an empty lore
+      for (const id of [peace, dust]) await store.switchTheme(id, false, "operator", at(0));
+      tick = NOW + 10 * 86_400_000;
+      const later = await server.gm.lore({});
+      expect(later.slice(later.indexOf("THEMES"), later.indexOf("SERVER EVENTS"))).toBe("THEMES\n(none in force)\n");
+    } finally {
+      tick = NOW;
+    }
   });
 
   it("keeps an arc and the cast inside their planets (#197, slice 3): draft, the world tool, and an arc for one planet is its news", async () => {
@@ -651,14 +729,49 @@ describe("draft and lore", () => {
     await store.setContentState(theme, "active", "operator", "2026-12-16T12:10:00.000Z");
     await store.setContentState(cast, "approved", "operator", "2026-12-16T12:10:00.000Z");
     const lore = await server.gm.lore({});
-    expect(lore).toContain(`The Spice Shortage: Prices up, tempers short.  (${theme})`);
+    expect(lore).toContain(`The Spice Shortage: Spice is scarce on Tatooine.  (${theme})`);
     expect(lore).toContain("cast: 1");
+    // the three template kinds are retired (#482): not counted, not listed by kind, not saved
+    expect(lore).toContain("ALSO IN THE LORE (lore kind=<kind> lists them, id=<id> reads one)\ncast: 1, place: 0, story: 0");
+    await expect(server.gm.lore({ kind: "story_template" })).rejects.toThrow(/kind must be one of setting, theme, event, cast, place, story, arc/);
+    for (const kind of ["story_template", "scene_template", "chronicle_template"]) await expect(server.gm.draft({ kind, title: "A debt", summary: "Owed.", text: "Hook, turn." })).rejects.toThrow(`a ${kind.replace(/_/g, " ")} is a retired kind`);
     expect(await server.gm.lore({ kind: "cast" })).toContain("[cast] Vess Tarkin: A moisture farmer who owes Dravis money.");
     await expect(server.gm.draft({ kind: "dragon", title: "x", summary: "y", text: "z" })).rejects.toThrow(/kind must be one of/);
     await expect(server.gm.draft({ kind: "event", title: "x", summary: "y", text: "z" })).rejects.toThrow(/needs starts/);
     await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "" })).rejects.toThrow(/text/);
     await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "z", data: [1] })).rejects.toThrow(/data: an object/);
     await expect(server.gm.draft({ id: "nope-0000", title: "x", summary: "y", text: "z" })).rejects.toThrow(/no content nope-0000/);
+  });
+
+  it("tells a setting by one rule, and the configuration's line only while the lore has no approved setting for everywhere (#482, D1 and D5)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-lore-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { setting: "The war has reached the Outer Rim." });
+    const store = await sharedStore({ file }, {});
+    const at = "2026-12-16T12:10:00.000Z";
+    const id = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
+    // with no setting in the lore, the configuration's line is told, in lore first and in situation last
+    expect(await server.gm.lore({})).toMatch(/^SETTING\nThe war has reached the Outer Rim\.\nTHEMES/);
+    expect(await server.gm.situation({ player: "kira" })).toMatch(/\nSETTING\nThe war has reached the Outer Rim\.$/);
+    // a setting for some planets does not take its place
+    const hutts = id(await server.gm.draft({ kind: "setting", title: "The Hutts", summary: "The Hutts own Mos Eisley.", text: "Jabba's people run the port.", planets: ["tatooine"] }));
+    await store.setContentState(hutts, "approved", "operator", at);
+    expect(await server.gm.lore({})).toContain("SETTING\nThe war has reached the Outer Rim.\nThe Hutts [tatooine]: Jabba's people run the port.\n");
+    // a draft for everywhere does not either
+    const era = id(await server.gm.draft({ kind: "setting", title: "The year after Yavin", summary: "The Empire rules.", text: "The Empire rules the galaxy. Lord Vader is its enforcer." }));
+    expect(await server.gm.situation({ player: "kira" })).toContain("SETTING\nThe war has reached the Outer Rim.");
+    // approved, it does: lore gives its whole text, situation its summary, and neither the configuration's line
+    await store.setContentState(era, "approved", "operator", at);
+    const lore = await server.gm.lore({});
+    expect(lore).not.toContain("Outer Rim");
+    expect(lore).toContain("SETTING\n");
+    expect(lore).toContain("The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.");
+    const situation = await server.gm.situation({ player: "kira" });
+    expect(situation).not.toContain("Outer Rim");
+    expect(situation).toContain("setting: The year after Yavin: The Empire rules.");
+    expect(situation).toContain("setting: The Hutts [tatooine]: The Hutts own Mos Eisley.");
+    // archived, the configuration's line comes back
+    await store.setContentState(era, "archived", "operator", at);
+    expect(await server.gm.situation({ player: "kira" })).toMatch(/\nSETTING\nThe war has reached the Outer Rim\.$/);
   });
 });
 
@@ -915,6 +1028,104 @@ describe("arc", () => {
     const theme = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title: "Dust", summary: "Dust everywhere.", text: "Dust." }))?.[1] ?? "";
     await expect(server.gm.arc({ action: "read", arc: theme })).rejects.toThrow(/no arc/);
     await expect(server.gm.arc({ action: "read", arc: "missing-0000" })).rejects.toThrow(/no arc/);
+  });
+});
+
+// An arc's phase names its playable stories (#497): finishing one puts the character in the ledger by rule, and a phase
+// that counts by them ends on its count with nobody calling arc action=count.
+describe("an arc's phase and its playable stories", () => {
+  const crate = {
+    kind: "story",
+    title: "The Lost Crate",
+    summary: "Dravis lost a crate at the starport.",
+    text: "Dravis wants his crate found.",
+    data: { by: "Dravis", quests: [{ title: "The Lost Crate", text: "Dravis lost a crate.", steps: [{ kind: "go", title: "To the starport", text: "Look at the starport.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" }], rewards: [] }] },
+  };
+  const crates = (stories: string[], more: Record<string, unknown> = {}) => ({
+    kind: "arc",
+    title: "The Missing Crates",
+    summary: "Crates go missing at the starport.",
+    text: "Somebody takes the crates.",
+    data: { phases: [{ title: "The crates", text: "Crates go missing. Start their story for whoever asks.", count: 2, counts: "characters who found a crate", countBy: "story", stories, rewards: [{ kind: "credits", count: 300 }] }, { title: "After", text: "It is quiet.", days: 3 }] },
+    ...more,
+  });
+  const quest = (player: string, oid: string, kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player, oid, kind, title: "The Lost Crate", tasks: 1, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+
+  it("ends the phase when two characters finished its story, with nobody counting; both are in the ledger and paid; the same one twice counts once", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-story-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira", "tobin"], true);
+    world.manyQuests = true;
+    const store = await sharedStore({ file }, {});
+    const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.count ?? ""}`.trim());
+    const story = /draft (\S+) saved/.exec(await server.gm.draft(crate))?.[1] ?? "";
+    // a phase names only an approved playable story of the lore
+    await expect(server.gm.draft(crates([story]))).rejects.toThrow(/names the story .*, which is draft: a person approves it on the Lore page first/);
+    await expect(server.gm.draft(crates(["no-such-story"]))).rejects.toThrow(/names the story no-such-story, which is not in the lore/);
+    await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    // nor one played outside where the arc applies
+    await expect(server.gm.draft(crates([story], { planets: ["naboo"] }))).rejects.toThrow(/which is played on tatooine, outside where the arc applies \(naboo\)/);
+    const arc = /draft (\S+) saved/.exec(await server.gm.draft(crates([story])))?.[1] ?? "";
+    await store.setContentState(arc, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc }));
+
+    // told: an agent starts the phase's story where it would write a quest of its own
+    expect(await server.gm.situation({ player: "kira" })).toContain(`Its stories: "The Lost Crate" (${story}); story action=start plan=<id> player=<name> starts one, and finishing it puts the character in the ledger and counts.`);
+    expect(await server.gm.arc({ action: "read", arc })).toContain(`until 2 characters who found a crate (counted by its stories)`);
+    // its count is the service's: an agent cannot move it
+    await expect(server.gm.arc({ action: "count", arc, player: "kira" })).rejects.toThrow(/counts by its stories: each character's first finished story of the phase counts one/);
+
+    // kira finishes it: in the ledger, counted one
+    await server.gm.story({ action: "start", plan: story, player: "kira" });
+    await server.gm.gameEvents([quest("kira", "700", "task", { task: 1 }), quest("kira", "700", "complete")]);
+    expect(await store.getArcRun(arc)).toMatchObject({ phase: 0, count: 1 });
+    // and again: once for a character and story
+    await server.gm.story({ action: "start", plan: story, player: "kira" });
+    await server.gm.gameEvents([quest("kira", "701", "task", { task: 1 }), quest("kira", "701", "complete")]);
+    expect(await store.getArcRun(arc)).toMatchObject({ phase: 0, count: 1 });
+    // tobin finishes it: the second, and the phase ends by rule
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: story, player: "tobin" }))?.[1] ?? "";
+    await server.gm.gameEvents([quest("tobin", "702", "task", { task: 1 }), quest("tobin", "702", "complete")]);
+    expect(await store.getArcRun(arc)).toMatchObject({ phase: 1, count: 0 });
+    expect(await server.gm.story({ action: "read", story: run })).toContain(`tobin finished it: in the ledger of "The Missing Crates" for phase 1, counted (2). "The Missing Crates": phase 2 of 2 "After" began (2 of 2 characters who found a crate)`);
+    expect((await store.participation({ arc, phase: 0 })).map((r) => `${r.player} ${r.what}`).sort()).toEqual(["kira quest", "tobin quest"]);
+    await server.gm.payPending();
+    expect(grants().sort()).toEqual(["kira: credits 300", "tobin: credits 300"]);
+    expect(await server.gm.playerHistory({ arc })).toContain('phase 1 "The crates": tobin, kira; payouts: 2 settled');
+  });
+
+  it("holds a story of a phase to who the arc is for, at its start and at its end", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-story-")), "stories.db");
+    const { server, world } = await boot(file, ["kira", "tobin"], true);
+    world.manyQuests = true;
+    world.sides.set("kira", "Rebel");
+    world.sides.set("tobin", "Imperial");
+    const store = await sharedStore({ file }, {});
+    const story = /draft (\S+) saved/.exec(await server.gm.draft(crate))?.[1] ?? "";
+    await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const arc = /draft (\S+) saved/.exec(await server.gm.draft(crates([story], { sides: ["rebel"] })))?.[1] ?? "";
+    await store.setContentState(arc, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc }));
+    // tobin is imperial: the story of a phase of an arc for rebels does not start for him
+    await expect(server.gm.story({ action: "start", plan: story, player: "tobin" })).rejects.toThrow(/tobin is imperial, not side rebel: the arc "The Missing Crates" is for side rebel\. The story was not started\./);
+    // a run already in play when he changed sides finishes, and writes no line
+    world.sides.set("tobin", "Rebel");
+    await server.gm.story({ action: "start", plan: story, player: "tobin" });
+    world.sides.set("tobin", "Imperial");
+    await server.gm.gameEvents([quest("tobin", "700", "task", { task: 1 }), quest("tobin", "700", "complete")]);
+    expect(await store.participation({ arc, phase: 0 })).toEqual([]);
+    expect(await store.getArcRun(arc)).toMatchObject({ count: 0 });
+    expect(await server.gm.arc({ action: "read", arc })).toContain("tobin finished the story");
+    // kira is a rebel: in
+    await server.gm.story({ action: "start", plan: story, player: "kira" });
+    await server.gm.gameEvents([quest("kira", "701", "task", { task: 1 }), quest("kira", "701", "complete")]);
+    expect((await store.participation({ arc, phase: 0 })).map((r) => r.player)).toEqual(["kira"]);
+    // the story is archived while the arc runs: the arc's read says so, and it is no longer offered
+    await store.setContentState(story, "archived", "operator", "2026-12-16T12:30:00.000Z");
+    expect(await server.gm.arc({ action: "read", arc })).toContain(`STORY NOT IN THE LORE: phase 1 "The crates" names ${story} ("The Lost Crate"), which is archived, not in the lore.`);
+    expect(await server.gm.situation({ player: "kira" })).not.toContain("Its stories");
   });
 });
 
@@ -1259,6 +1470,170 @@ describe("a playable story", () => {
     expect(calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before)).toHaveLength(2); // tried once, never again
   });
 
+  it("a scene names a cast entry: saved, approved and rehearsed under the entry's name, and another planet is refused with both (#498)", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    const studio = createHttpServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += String(chunk)));
+      req.on("end", () => {
+        asked.push(JSON.parse(raw) as Record<string, unknown>);
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ line: "Keep your voice down.", seconds: 0.4, model: "test model" }));
+      });
+    });
+    await new Promise<void>((resolve) => studio.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => void studio.close(() => resolve())));
+    const file = join(mkdtempSync(join(tmpdir(), "swg-cast-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { ruleset: "relaxed", testCharacters: ["kira"], voiceUrl: `http://127.0.0.1:${(studio.address() as AddressInfo).port}/studio/voice` });
+    const store = await sharedStore({ file }, {});
+    const savedCast = await server.gm.draft({
+      kind: "cast",
+      title: "Vess Tarkin",
+      summary: "A moisture farmer who owes Dravis money.",
+      text: "Nervous, proud.",
+      data: { mobile: "noble", mood: "npc_sitting_chair", knows: ["The well went dry."] },
+      planets: ["tatooine"],
+    });
+    const vess = /draft (\S+) saved/.exec(savedCast)?.[1] ?? "";
+    expect(vess).not.toBe("");
+    await store.setContentState(vess, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const storyOf = (planet: string, title: string) => ({
+      kind: "story",
+      title,
+      summary: "A word with Vess at the well.",
+      text: "She is waiting, and she will say who she is.",
+      data: {
+        quests: [
+          {
+            title: "Hear Vess",
+            text: "She waits at the well.",
+            steps: [{ kind: "scene", title: "At the well", text: "Hear her out.", planet, x: planet === "tatooine" ? 3470 : -4895, z: planet === "tatooine" ? -4850 : 4106, place: "The well", cast: [{ id: "vess", cast: vess }], beats: [{ actor: "vess", say: "You came." }] }],
+          },
+        ],
+      },
+    });
+    const refused = await server.gm.draft(storyOf("naboo", "Hear Vess on Naboo")).catch((e: Error) => e.message);
+    expect(refused).toContain("tatooine");
+    expect(refused).toContain("naboo");
+    expect(refused).toContain("Nothing was saved");
+    const saved = await server.gm.draft(storyOf("tatooine", "Hear Vess"));
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id).not.toBe("");
+    const readPlan = async () => JSON.parse((await store.getContent(id))?.data ?? "{}");
+    const keep = async (patch: { title?: string; summary?: string; text?: string; data?: string; scope?: { planets: string[] } }, now: string) => {
+      const held = await store.getContent(vess);
+      if (!held) throw new Error("no cast entry");
+      await store.saveContent({ id: held.id, kind: held.kind, title: patch.title ?? held.title, summary: patch.summary ?? held.summary, text: patch.text ?? held.text, data: patch.data ?? held.data, author: "operator", scope: patch.scope ?? held.scope }, "operator", now);
+    };
+    // approval reads the entry again: moved to Naboo, the story on Tatooine is refused with both planets
+    await keep({ scope: { planets: ["naboo"] } }, "2026-12-16T12:10:00.000Z");
+    const blocked = (await server.gm.checkStory(await readPlan())).join("\n");
+    expect(blocked).toContain("tatooine");
+    expect(blocked).toContain("naboo");
+    await keep({ scope: { planets: ["tatooine"] } }, "2026-12-16T12:20:00.000Z");
+    expect(await server.gm.checkStory(await readPlan())).toEqual([]);
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:30:00.000Z");
+
+    const tried = await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 1 });
+    expect(tried).toContain("At the well");
+    const rehearsal = () => server.gm.rehearsals().then((rows) => rows[0]);
+    await until(async () => (await rehearsal())?.staged?.scene?.played === true);
+    const sceneCalls = () => calls.filter((c) => c.method === "scene");
+    expect(sceneCalls().map((c) => `${c.params.mobile} ${c.params.name}`)).toEqual(["noble Vess Tarkin"]);
+    expect(calls.some((c) => c.method === "actor" && c.params.do === "mood" && c.params.text === "npc_sitting_chair")).toBe(true);
+    const run = await rehearsal();
+    const actor = run?.staged?.scene?.actors.vess?.[0] ?? "";
+    expect(actor).not.toBe("");
+    await server.gm.gameEvents([{ ts: "t", type: "scene", scene: run?.staged?.scene?.id, actor, kind: "heard", who: "kira", text: "Who are you, Vess Tarkin?", raw: "{}" }]);
+    for (let i = 0; i < 300 && !asked.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0]?.about)).toContain("A moisture farmer who owes Dravis money.");
+    expect(String(asked[0]?.about)).toContain("Nervous, proud.");
+    expect(asked[0]?.knows).toEqual(["The well went dry."]);
+    expect(asked[0]?.character).toBe("Vess Tarkin");
+
+    // a later edit of the entry does not change the run: again stages what was resolved at the start
+    await keep({ title: "Sera Venn", summary: "Someone else.", text: "Gone.", data: JSON.stringify({ mobile: "commoner", mood: "npc_standing", knows: ["A new fact."] }) }, "2026-12-16T12:40:00.000Z");
+    const before = sceneCalls().length;
+    expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).toContain("its cast where they stand");
+    await until(async () => sceneCalls().length > before);
+    expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "noble", name: "Vess Tarkin" });
+    expect((await rehearsal())?.faces?.[vess]).toMatchObject({ mobile: "noble", title: "Vess Tarkin" });
+
+    expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "end" })).toContain("ended");
+    await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 1 });
+    await until(async () => sceneCalls().length > before + 1);
+    expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "commoner", name: "Sera Venn" });
+  });
+
+  it("a story's step list names a cast entry by its title, on the Lore page and in story action=read, and says when the entry is gone (#524)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-cast-name-")), "stories.db");
+    const { server } = await boot(file, ["kira"]);
+    const store = await sharedStore({ file }, {});
+    const savedCast = await server.gm.draft({
+      kind: "cast",
+      title: "Mara Venn",
+      summary: "A scout at the well.",
+      text: "Quiet. Watches the road.",
+      data: { mobile: "noble" },
+      planets: ["tatooine"],
+    });
+    const mara = /draft (\S+) saved/.exec(savedCast)?.[1] ?? "";
+    expect(mara).not.toBe("");
+    await store.setContentState(mara, "approved", "operator", "2026-12-18T12:00:00.000Z");
+    const saved = await server.gm.draft({
+      kind: "story",
+      title: "Hear Mara",
+      summary: "A word with Mara at the well.",
+      text: "She waits, and she will say who she is.",
+      data: {
+        quests: [
+          {
+            title: "Hear Mara",
+            text: "She waits at the well.",
+            steps: [{ kind: "scene", title: "At the well", text: "Hear her out.", planet: "tatooine", x: 3470, z: -4850, place: "The well", cast: [{ id: "mara", cast: mara }], beats: [{ actor: "mara", say: "You came." }] }],
+          },
+        ],
+      },
+    });
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id).not.toBe("");
+    // the outline read back when the story is saved
+    expect(saved).toContain(`Cast: Mara Venn [cast ${mara}]`);
+    expect(saved).toContain('Mara Venn: "You came."');
+    await store.setContentState(id, "approved", "operator", "2026-12-18T12:01:00.000Z");
+
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });
+    const http = await serveHttp({ name: "test", version: "0.0.0", instructions: "", role: "developer", tools: [] }, { port: 0, host: "127.0.0.1", token: "t".repeat(32), web });
+    closers.push(() => new Promise((done) => http.close(() => done(undefined))));
+    const outline = async () => ((await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/content/${id}`)).json()) as { outline?: string }).outline ?? "";
+    // the Lore page's "What happens, step by step"
+    const page = await outline();
+    expect(page).toContain(`Cast: Mara Venn [cast ${mara}]`);
+    expect(page).toContain('Mara Venn: "You came."');
+
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    expect(run).not.toBe("");
+    const read = await server.gm.story({ action: "read", story: run });
+    expect(read).toContain(`Cast: Mara Venn [cast ${mara}]`);
+    expect(read).toContain('Mara Venn: "You came."');
+
+    // the entry is no longer in the lore: both lists show the id and say so
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(file);
+    db.prepare("delete from content_history where content = ?").run(mara);
+    db.prepare("delete from content where id = ?").run(mara);
+    db.close();
+    const gone = await outline();
+    expect(gone).toContain(`Cast: ${mara} (no longer in the lore) [cast ${mara}]`);
+    expect(gone).toContain(`${mara} (no longer in the lore): "You came."`);
+    expect(gone).not.toContain("Mara Venn");
+    const again = await server.gm.story({ action: "read", story: run });
+    expect(again).toContain(`Cast: ${mara} (no longer in the lore) [cast ${mara}]`);
+    expect(again).toContain(`${mara} (no longer in the lore): "You came."`);
+    expect(again).not.toContain("Mara Venn");
+  });
+
   describe("a rehearsal of a draft (#334)", () => {
     const RELAXED = { ruleset: "relaxed", testCharacters: ["kira"] };
     /** A service whose store holds the story as a draft, never approved. */
@@ -1416,16 +1791,17 @@ describe("a playable story", () => {
       expect(await wakesOf([{ ...done, oid: "700" } as AgentEvent], look)).toEqual([]);
     });
 
-    it("a Sandbox turn of a player with a rehearsal running is told so, and no other (#357)", async () => {
+    it("a Game Master turn of a player with a rehearsal running is told so, and no other (#357, #510)", async () => {
       const { server, id } = await drafted();
-      expect(await server.gm.rehearsalAside("kira", "staff")).toBeUndefined();
+      expect(await server.gm.rehearsalAside("kira", "gamemaster")).toBeUndefined();
       await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 2 });
-      const line = await server.gm.rehearsalAside("Kira", "staff");
+      const line = await server.gm.rehearsalAside("Kira", "gamemaster");
       expect(line).toContain('kira has a rehearsal of the draft story "What Pell Owes" running for them now: step 2 of quest 1 alone (scene: Pell at the cantina)');
       expect(line).toContain('"over here"');
       expect(line).toContain("story action=rehearsal player=kira move=again");
-      expect(await server.gm.rehearsalAside("kira", "gamemaster")).toBeUndefined();
-      expect(await server.gm.rehearsalAside("mira", "staff")).toBeUndefined();
+      // Support's turns are not told, nor another character's
+      expect(await server.gm.rehearsalAside("kira", "support")).toBeUndefined();
+      expect(await server.gm.rehearsalAside("mira", "gamemaster")).toBeUndefined();
     });
 
     it("a restart of the game in the middle ends it at the character's next login, and its quest leaves the journal", async () => {
@@ -2610,9 +2986,10 @@ describe("approvals: a risky action waits for a person", () => {
     const { options, approvals, tickets, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
-    const agent = (name: string, args: Record<string, unknown>, role?: string) => {
+    const agent = (name: string, args: Record<string, unknown>, role?: string, asker?: string, asked = true) => {
       const named = role ? roleNamed(role) : undefined;
-      return runTool(named ? roleOptions(options, named, context) : options, name, args, { id: "1", client: "openclaw" });
+      // with an asker: a turn that character's tell started (#510), or with `asked` false one the game started about them
+      return runTool(named ? roleOptions(options, named, context) : options, name, args, { id: "1", client: "openclaw", ...(asker ? { asker, ...(asked ? { asked: true } : {}) } : {}) });
     };
     /** The operator in the web application: the same call main.ts makes for them. */
     const operator = (name: string, args: Record<string, unknown>) => runTool(options, name, args, { id: "web-1", client: "web", role: "operator", person: "operator" });
@@ -2759,7 +3136,7 @@ describe("approvals: a risky action waits for a person", () => {
 
   describe("the ruleset: nobody is given what they did not earn under Official (#323)", () => {
     const asTurn = (s: Awaited<ReturnType<typeof service>>, role: string, asker: string, name: string, args: Record<string, unknown>) =>
-      runTool(roleOptions(s.options, roleNamed(role)!, s.context), name, args, { id: "t1", client: "runner", asker });
+      runTool(roleOptions(s.options, roleNamed(role)!, s.context), name, args, { id: "t1", client: "runner", asker, asked: true });
 
     it("a person's grant: held like an agent's under Official, held to the table when approved, free for a test character and under Relaxed", async () => {
       const s = await service(undefined, { ruleset: "official", testCharacters: ["Testa"] });
@@ -2788,7 +3165,7 @@ describe("approvals: a risky action waits for a person", () => {
 
     it("gifts given because someone asked, and what an agent may give: refused under Official, not parked; a quest's own reward is earned", async () => {
       const s = await service(undefined, { ruleset: "official", testCharacters: ["Testa"] });
-      const asked = await asTurn(s, "staff", "kira", "grant", { player: "kira", kind: "credits", count: 100 });
+      const asked = await asTurn(s, "gamemaster", "kira", "grant", { player: "kira", kind: "credits", count: 100 });
       expect(asked.isError).toBe(true);
       expect(asked.text).toContain("this server's ruleset (Official) gives nothing because it was asked");
       // an agent's own grant outside a turn: only what was earned
@@ -2803,11 +3180,18 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await s.agent("grant", { player: "testa", kind: "credits", count: 100 }, "qa")).text).toContain("accepted: credits x100 to testa");
       // Relaxed: the same ask is given
       const relaxed = await service(undefined, { ruleset: "relaxed" });
-      expect((await asTurn(relaxed, "staff", "kira", "grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("accepted: credits x100 to kira");
+      // Relaxed lets the team alone ask for themselves: kira is an admin of the game here
+      relaxed.context.team = async (player) => player === "kira";
+      expect((await asTurn(relaxed, "gamemaster", "kira", "grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("accepted: credits x100 to kira");
+      // a quest granted, a badge and a collection's slot are gifts too (#510): held like a grant, and recorded as given
+      for (const [tool, args] of [["quest", { action: "grant", name: "quest/legacy_head_start" }], ["badge", { action: "grant", name: "exp_tat_bens_hut" }], ["collection", { action: "add", name: "slot_a" }]] as const) {
+        expect((await asTurn(relaxed, "gamemaster", "kira", tool, { player: "kira", ...args })).isError).not.toBe(true);
+      }
+      expect((await relaxed.store.gifts({ player: "kira", limit: 10 })).map((g) => g.kind).sort()).toEqual(["badge", "collection", "credits", "quest"]);
       expect((await relaxed.agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toContain("changes the game only through a ticket");
       // Custom: each switch on its own
       const custom = await service(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, askedGifts: "never" } });
-      expect((await asTurn(custom, "staff", "kira", "grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("(Custom) gives nothing because it was asked");
+      expect((await asTurn(custom, "gamemaster", "kira", "grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("(Custom) gives nothing because it was asked");
       expect((await custom.agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toContain("changes the game only through a ticket");
     });
 
@@ -2938,9 +3322,9 @@ describe("approvals: a risky action waits for a person", () => {
     // Stop everything pauses it again
     expect((await third.operator("stop", {})).text).toContain("paused what the support mode and the gamemaster mode may do alone");
     expect((await gm(third))?.autonomy?.paused?.why).toBe("Stop everything: the stop switch");
-    // the other modes: staff is not offered autonomous; support is (#144, slice 6), but only when a person chooses it: a saved none is read as risky
-    await expect(saveMode(third.settings, "staff", { policy: "autonomous" }, "operator", iso())).rejects.toThrow(/the staff mode has no list/);
-    await expect(saveMode(third.settings, "staff", { paused: true }, "operator", iso())).rejects.toThrow(/has no autonomy to pause/);
+    // the other modes: the author is not offered autonomous; support is (#144, slice 6), but only when a person chooses it: a saved none is read as risky
+    await expect(saveMode(third.settings, "author", { policy: "autonomous" }, "operator", iso())).rejects.toThrow(/the author mode has no list/);
+    await expect(saveMode(third.settings, "author", { paused: true }, "operator", iso())).rejects.toThrow(/has no autonomy to pause/);
     expect(policyFrom({ approvalPolicy: { default: "none" } }, "support")).toMatchObject({ policy: "risky", said: "none" });
     expect(policyFrom({ approvalPolicy: { default: "none" } }, "qa").policy).toBe("none");
     expect(policyFrom({ approvalPolicy: { support: "autonomous" } }, "support").policy).toBe("autonomous");
@@ -3004,17 +3388,19 @@ describe("approvals: a risky action waits for a person", () => {
       const builder = "object/tangible/terminal/terminal_character_builder.iff";
       expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder }, "gamemaster")).text).toBe(refusedFor(builder, "the character builder terminal, which hands out items, skills and credits (script terminal.terminal_character_builder)"));
       // a script nobody here has read is not vouched for
-      expect((await agent("prop", { player: "kira", name: "A statue", text: "It hums.", template: "object/tangible/made_up/humming_statue.iff" }, "gamemaster")).text).toContain("the script made_up.hum, which this service has not read and so cannot vouch for");
+      // (a prop in a turn the game started about kira, for her story: story work, #510; outside a turn it is refused as a request)
+      expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster")).text).toMatch(/^error: prop is a request a player makes for a character/);
+      expect((await agent("prop", { player: "kira", name: "A statue", text: "It hums.", template: "object/tangible/made_up/humming_statue.iff" }, "gamemaster", "kira", false)).text).toContain("the script made_up.hum, which this service has not read and so cannot vouch for");
       // a building is not a prop at all
-      expect((await agent("prop", { player: "kira", name: "A house", text: "x", template: "object/building/player/player_house_generic_small_style_01.iff" }, "gamemaster")).text).toContain("template: a server object template under object/static/ or object/tangible/");
+      expect((await agent("prop", { player: "kira", name: "A house", text: "x", template: "object/building/player/player_house_generic_small_style_01.iff" }, "gamemaster", "kira", false)).text).toContain("template: a server object template under object/static/ or object/tangible/");
       // a draft arc whose phase would place one, and a story whose thing to find is one, are refused before they are saved
       const arc = await agent("draft", { kind: "arc", title: "A bank in the desert", summary: "x", text: "x", data: { phases: [{ title: "One", text: "x", world: [{ kind: "object", template: bank, ...at }] }] } }, "author");
       expect(arc.text).toBe(refusedFor(bank, "a bank terminal (script terminal.bank)"));
       const story = await agent("draft", { kind: "story", title: "The lost terminal", summary: "x", text: "x", data: JSON.stringify({ title: "x", steps: [{ kind: "find", title: "Find it", planet: "naboo", place: "x", x: 1, z: 2, thing: { name: "Terminal", text: "x", template: mission } }] }) }, "author");
       expect(story.text).toBe(refusedFor(mission, "a mission terminal (script systems.missions.base.mission_terminal)"));
-      // the staff mode gives to the one who asked: never the blue frog, never a terminal
-      expect((await agent("grant", { player: "kira", kind: "frog" }, "staff")).text).toContain("error: the blue frog is the character builder terminal (object/tangible/terminal/terminal_character_builder.iff)");
-      expect((await agent("grant", { player: "kira", kind: "template", name: bank }, "staff")).text).toBe(`error: ${bank} is a bank terminal (script terminal.bank), which works from an inventory too: only the developer's mode gives one, and no approval changes that`);
+      // the game master gives to the one who asked, in a turn their tell started: never the blue frog, never a terminal
+      expect((await agent("grant", { player: "kira", kind: "frog" }, "gamemaster", "kira")).text).toContain("error: the blue frog is the character builder terminal (object/tangible/terminal/terminal_character_builder.iff)");
+      expect((await agent("grant", { player: "kira", kind: "template", name: bank }, "gamemaster", "kira")).text).toBe(`error: ${bank} is a bank terminal (script terminal.bank), which works from an inventory too: only the developer's mode gives one, and no approval changes that`);
       expect((await agent("grant", { player: "testa", kind: "frog" }, "qa")).text).toContain("error: the blue frog is the character builder terminal");
       expect([...sent("world"), ...sent("prop"), ...sent("grant")]).toEqual([]);
       expect(await store.approvals({})).toEqual([]);
@@ -3059,7 +3445,8 @@ describe("approvals: a risky action waits for a person", () => {
         expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder })).text).not.toContain("error");
         expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." })).text).not.toContain("error");
         // the game master's crate never keeps them, and its working objects are refused as before
-        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster")).text).not.toContain("error");
+        // (in a turn the game started about kira, for her story: a prop is story work there, #510)
+        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster", "kira", false)).text).not.toContain("error");
         expect(sent("prop").map((c) => `${c.params.name} ${c.params.scripts ?? "-"}`)).toEqual(["A terminal keep", "A crate -", "A crate -"]);
       });
     }
@@ -3140,13 +3527,17 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await empty.agent("grant", { player: "testa", kind: "credits", count: 5 }, "qa")).text).toContain("testa is not on the test list (nobody yet)");
     });
 
-    it("the game master tells stories and holds nothing that gives, changes a character or runs code", async () => {
+    it("the game master tells stories, runs no code, and does a request only in a turn a player started (#510)", async () => {
       const { agent, calls } = await service();
-      for (const tool of ["eval", "sql", "grant", "console", "restart", "backup", "objvar", "qatool"]) {
+      for (const tool of ["eval", "sql", "console", "restart", "backup", "objvar", "qatool"]) {
         expect((await agent(tool, { player: "kira" }, "gamemaster")).text).toBe(`error: unknown tool ${tool}`);
       }
-      // of player it has the waypoint only: it heals, moves and kills nobody
-      for (const action of ["heal", "warp", "kill", "revoke_skills"]) expect((await agent("player", { player: "kira", action }, "gamemaster")).text).toMatch(/^error: the gamemaster role uses player with action=waypoint, waypoint_remove, waypoints only/);
+      // a request (a gift, a heal, a move) is made for the player who asked in game, never from outside a turn, whatever its key
+      for (const [tool, args] of [["grant", { player: "kira", kind: "credits", count: 5 }], ["player", { player: "kira", action: "heal" }], ["player", { player: "kira", action: "warp", planet: "naboo", x: 1, z: 2 }], ["spawn", { player: "kira", mobile: "kreetle", count: 1 }]] as const) {
+        expect((await agent(tool, args, "gamemaster")).text, tool).toMatch(new RegExp(`^error: ${tool} is a request a player makes for a character, and the gamemaster role makes one only for the player who asked in game`));
+      }
+      // it kills, freezes and strips nobody, in a turn or not
+      for (const action of ["kill", "revoke_skills", "freeze"]) expect((await agent("player", { player: "kira", action }, "gamemaster")).text).toMatch(/^error: the gamemaster role uses player with action=heal, revive, warp, clearbuffs, waypoint, waypoint_remove, waypoints only/);
       expect(calls).toEqual([]);
       // a quest for a player goes straight through; a story for a protected character waits
       expect((await agent("chronicle", quest("Small"), "gamemaster")).text).toContain("accepted");
@@ -3191,7 +3582,6 @@ describe("approvals: a risky action waits for a person", () => {
         ["qa", "none", "built in", false],
         ["support", "all", "built in", false],
         ["gamemaster", "all", "saved", false],
-        ["staff", "risky", "built in", false],
         ["author", "risky", "built in", false],
         ["reviewer", "risky", "built in", false],
         // the narrator is on no page: a setting of a Game Master name (#326)
@@ -3207,10 +3597,10 @@ describe("approvals: a risky action waits for a person", () => {
       await saveMode(after.settings, "gamemaster", { policy: null }, "operator", iso());
       expect((await after.agent("chronicle", quest("Four"), "gamemaster")).text).toContain("accepted");
       await expect(saveMode(after.settings, "gamemaster", { policy: "sometimes" }, "operator", iso())).rejects.toThrow("policy must be one of none, autonomous, risky, all");
-      // the staff mode never asks nobody, from the page or from the settings file
-      await expect(saveMode(after.settings, "staff", { policy: "none" }, "operator", iso())).rejects.toThrow(/the staff mode cannot ask nobody/);
-      expect(policyFrom({ approvalPolicy: { default: "none", staff: "none" } }, "staff").policy).toBe("risky");
-      expect(policyFrom({ approvalPolicy: { staff: "all" } }, "staff").policy).toBe("all");
+      // the author's mode never asks nobody, from the page or from the settings file
+      await expect(saveMode(after.settings, "author", { policy: "none" }, "operator", iso())).rejects.toThrow(/the author mode cannot ask nobody/);
+      expect(policyFrom({ approvalPolicy: { default: "none", author: "none" } }, "author").policy).toBe("risky");
+      expect(policyFrom({ approvalPolicy: { author: "all" } }, "author").policy).toBe("all");
       await expect(saveMode(after.settings, "director", { policy: "all" }, "operator", iso())).rejects.toThrow("no mode director");
       await expect(saveMode(after.settings, "qa", {}, "operator", iso())).rejects.toThrow(/nothing to save/);
       // every mode is shown but the narrator, a setting of a Game Master name (#326)
@@ -3459,11 +3849,13 @@ describe("approvals: a risky action waits for a person", () => {
         notices: { ackAfterMs: 0, stillWorkingMs: 0 },
       });
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
-      // The team's names: GM bound to the staff mode, Writer to the author's, both for the game's own admins.
-      for (const [name, mode] of [["GM", "staff"], ["Writer", "author"]] as const) {
-        await store.saveTellName({ name, mode, access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
-      }
+      // The team's name of before #327: Writer, bound to the author's mode, for the game's own admins.
+      await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
+      // GM, the Sandbox's name before #510, now the Game Master's for the game's own admins: given by a test that needs it
+      const teamGm = () => store.saveTellName({ name: "GM", mode: "gamemaster", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
       const admins = o.admins ?? [];
+      // who is on the team (#510): the game's admin table, as main.ts asks it through inspect; never the told name's access
+      s.context.team = async (player) => admins.includes(player);
       // The game's chat server: lines in the inbox file, read by the service's own intake.
       let inbox = Buffer.alloc(0);
       const intake = createTellIntake({
@@ -3477,6 +3869,8 @@ describe("approvals: a risky action waits for a person", () => {
         inspect: async (who) => `level=34 god=false admin=${admins.includes(who)}`,
         sendTell: async (to, text, _signal, from) => void told.push(`${from ?? "Support"} -> ${to}: ${text}`),
         turns: desk,
+        // as main.ts gives them: the ruleset as it stands, and the agents that are not told in game (#510)
+        rules: async () => tellRules(await rulesetNow(s.settings), MODES.filter((r) => r.forStaff).map((r) => r.name), externalAgents((mode) => MODES.some((r) => r.name === mode))),
       });
       await intake.round();
       const tell = async (from: string, text: string, to = "Support") => {
@@ -3521,7 +3915,7 @@ describe("approvals: a risky action waits for a person", () => {
       // A person's decision wakes the turn that asked, as main.ts wires it; each read of the event file, the game master.
       s.whenDecided((a) => desk.decided(a));
       const wakes = createWakeIntake({ lookups: storeLookups(async () => store), wake: (w) => desk.wake(w) });
-      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes, reviews };
+      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base, wakes, reviews, teamGm };
     }
 
     it("a tool switched off for Support (#427) is in nothing its turn is told, and a call to it from the turn is refused with the sentence", async () => {
@@ -3650,7 +4044,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(tools).toContain("ticket");
       expect(tools).not.toContain("eval");
       expect(await one.call("ticket", { action: "open", player: "tobin", text: "his datapad too" })).toBe("error: this turn was started by kira: it works kira's tickets only, and tobin has to write in themselves");
-      expect(await one.call("tell", { to: "tobin", text: "hello from support" })).toBe("error: this turn was started by kira, and it acts on kira only: tell for tobin is refused, and not kept for approval");
+      expect(await one.call("tell", { to: "tobin", text: "hello from support" })).toBe('error: this turn was started by kira, and it acts on kira only: tell for tobin touches another player, and the rule "What a player may ask that touches another player" (Nobody) of this server\'s ruleset (Custom) lets nobody ask for it. It is refused, and not kept for approval');
       // the ticket is the asker's even when the model leaves the player out
       expect(await one.call("ticket", { action: "open", text: "I lost the datapad for the Legacy quest when I died." })).toMatch(/^ticket 1 opened for kira:/);
       await one.call("inspect", { player: "kira" });
@@ -3754,7 +4148,7 @@ describe("approvals: a risky action waits for a person", () => {
       ({ name: "Keeper", mode: "gamemaster", access: "everyone" as const, characters: [], on: false, greeting: "Keeper here.", answers, limits: limitsOf(limits) });
 
     it("events start turns of the game master answered here: what a scene sensed, a finished quest, a find, a returning player; quiet, inside its limits, once each", async () => {
-      const { wakes, claim, connect, end, store, told, desk, agents, tell } = await inside();
+      const { wakes, claim, connect, end, store, told, desk, agents, tell, sent } = await inside();
       const at = new Date().toISOString();
       await store.saveTellName(keeper({ eventsPerDay: 4 }), "operator", at);
       // a player's tell to the game master's name is refused: it takes no requests here
@@ -3794,9 +4188,15 @@ describe("approvals: a risky action waits for a person", () => {
       const c = await connect(t);
       const tools = (await c.client.listTools()).tools.map((x) => x.name);
       expect(tools).toEqual(expect.arrayContaining(["actor", "scene_events", "story", "guide"]));
-      expect(tools).not.toContain("grant");
+      // a turn the game started makes no request (#510): nobody asked, so a gift even for kira is refused, not parked
+      expect(tools).toContain("grant");
+      expect(await c.call("grant", { player: "kira", kind: "credits", count: 5 })).toBe("error: grant is a request a player makes for a character, and this turn was started by the game about kira, not by a tell of theirs: nobody asked, so it is refused, and not kept for approval");
+      expect(await c.call("player", { player: "kira", action: "heal" })).toMatch(/nobody asked, so it is refused/);
+      expect(await c.call("grant", { player: "tobin", kind: "credits", count: 5 })).toBe("error: this turn was started by the game about kira, not by a player's tell: it acts on kira only, and grant for tobin is refused, and not kept for approval");
       // it acts for kira only: the same words for tobin are refused by the service
-      expect(await c.call("narrate", { player: "tobin", how: "message", text: "A voice in the dark." })).toMatch(/^error: this turn was started by kira, and it acts on kira only/);
+      expect(await c.call("narrate", { player: "tobin", how: "message", text: "A voice in the dark." })).toMatch(/^error: this turn was started by the game about kira, not by a player's tell: it acts on kira only/);
+      expect(sent("grant")).toEqual([]);
+      expect(await store.approvals({})).toEqual([]);
       // while kira's turn runs, what her scene senses next waits for nobody: the turn reads the scene itself
       expect(await wakes([line({ type: "scene", scene: "sc-well", actor: "9001", kind: "heard", who: "Kira", text: "Answer me!" })])).toBe(0);
       await end(t.n, { state: "done", reply: "Pell answers through actor 9001; nothing else is needed.", tokensIn: 900, tokensOut: 40 });
@@ -3920,7 +4320,8 @@ describe("approvals: a risky action waits for a person", () => {
     });
 
     it("a person's decision on a call a turn parked starts a turn in every mode that parks, for a call and a plan, approved and refused (#248)", async () => {
-      const { tell, claim, connect, end, store, told, approvals } = await inside({ admins: ["mira"], online: ["mira", "kira"], game: { bridge0: false, weatherVerb: true } });
+      const { tell, claim, connect, end, store, told, approvals, teamGm } = await inside({ admins: ["mira"], online: ["mira", "kira"], game: { bridge0: false, weatherVerb: true } });
+      await teamGm();
       const now = () => new Date().toISOString();
       await store.saveTellName({ name: "Holocron", mode: "gamemaster", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
       await store.saveTellName({ name: "Chronicler", mode: "gamemaster", starts: "words", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
@@ -3957,7 +4358,7 @@ describe("approvals: a risky action waits for a person", () => {
       await approvals.refuse(again.n, "operator", "not today");
       await woken(again.t, again.n, "operator refused it: not today. It was not done and will not be.");
 
-      // the staff mode (GM): a gift above the cap waits for a person, for the one who asked
+      // the Game Master by its name for the team (GM, the Sandbox's before #510): a gift above the cap waits for a person, for the one who asked
       const gift = await parkIn("mira", "GM", "grant", { player: "mira", kind: "credits", count: 5_000_000 });
       await approvals.refuse(gift.n, "operator");
       await woken(gift.t, gift.n, "operator refused it. It was not done and will not be.");
@@ -4008,10 +4409,11 @@ describe("approvals: a risky action waits for a person", () => {
       // and kept with the turn as it was given, for the Turns page (#436)
       expect(await store.turnGiven(second.n)).toBe(second.parts.turn);
       await end(second.n, { state: "done", reply: "Ticket 1 is open." });
-      // the GM (the staff mode) works no tickets: its turn is not given them
-      await tell("kira", "hello", "GM");
+      // the Game Master works no tickets: its turn is not given them (a name for everyone, so that kira reaches it)
+      await store.saveTellName({ name: "Holocron", mode: "gamemaster", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", new Date().toISOString());
+      await tell("kira", "hello", "Holocron");
       const gm = (await claim()) as ClaimedTurn;
-      expect(gm).toMatchObject({ name: "GM", mode: "staff" });
+      expect(gm).toMatchObject({ name: "Holocron", mode: "gamemaster" });
       expect(gm.system).not.toContain("open tickets");
       expect(await store.turnGiven(gm.n)).toBe(gm.parts.turn);
       expect(await store.turnGiven(gm.n)).not.toContain("open tickets");
@@ -4064,7 +4466,7 @@ describe("approvals: a risky action waits for a person", () => {
     });
 
     it("a support plan runs without a person under autonomous, inside its list and counts; the rest waits (#144, slice 6)", async () => {
-      const { tell, claim, connect, end, store, calls, world, sent, agent } = await inside({ online: ["kira", "testa", "tobin"] });
+      const { tell, claim, connect, end, store, calls, world, sent, agent, desk } = await inside({ online: ["kira", "testa", "tobin"] });
       const now = () => new Date().toISOString();
       await store.saveContent({ id: "theed-fountain", kind: "place", title: "Theed fountain", summary: "A good spot.", text: "By the fountain.", data: JSON.stringify({ planet: "naboo", x: -4870, z: 4120 }), author: "human" }, "operator", now());
       await store.setContentState("theed-fountain", "approved", "operator", now());
@@ -4164,6 +4566,19 @@ describe("approvals: a risky action waits for a person", () => {
       await agent("ticket", { action: "verify", ticket: m, text: "Read." }, "support");
       const plain = await agent("ticket", { action: "plan", ticket: m, text: "Heal.", calls: [{ tool: "player", args: { player: "testa", action: "heal" } }] }, "support");
       expect((await store.getApproval(Number(/approval (\d+)/.exec(plain.text)?.[1])))?.reason).toContain("a plan runs without a person only in a turn of a name answered here");
+
+      // a turn the game started about testa (a login): its token names her, but nobody asked, as the store keeps the turn (#510)
+      expect(await desk.wake({ kind: "game", mode: "support", player: "testa", source: "event:login-testa", text: "testa logged in" })).toMatchObject({ added: true });
+      const g = (await claim()) as ClaimedTurn;
+      expect(await store.getTurn(g.n)).toMatchObject({ player: "testa", asked: false });
+      const gc = await connect(g);
+      const k = Number(/^ticket (\d+)/.exec(await gc.call("ticket", { action: "open", text: "stuck" }))?.[1]);
+      await gc.call("inspect", { player: "testa" });
+      await gc.call("ticket", { action: "verify", ticket: k, text: "Read." });
+      const woke = await gc.call("ticket", { action: "plan", ticket: k, text: "Heal.", calls: [{ tool: "player", args: { player: "testa", action: "heal" } }] });
+      expect(woke).toMatch(/waits for a person: approval \d+/);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(woke)?.[1])))?.reason).toContain("it waits because the turn was started by the game about testa, not by a tell of theirs");
+      await end(g.n, { state: "done", reply: "Noted." });
     });
 
     it("the review job (#144, slice 7): a run's token opens the reviewer's tools, which change nothing; it drafts from open feedback, names stripped", async () => {
@@ -4372,27 +4787,31 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await store.turns({ player: "testa" })).length).toBe(0);
     });
 
-    it("a member of the team tells GM: their own teleport is made, another character's is refused, and a player's tell to GM is refused", async () => {
-      const { tell, claim, connect, end, told, store, calls } = await inside({ admins: ["mira"], online: ["mira", "kira"] });
-      // mira's account is in the game's admin table: her tell to GM is a turn of the staff mode, as its own agent
+    it("a member of the team tells GM: one Game Master does her request and her story; another character's request is refused by the rule, and a player's tell to GM is refused (#510)", async () => {
+      const { tell, claim, connect, end, told, store, calls, teamGm } = await inside({ admins: ["mira"], online: ["mira", "kira"] });
+      await teamGm();
+      // mira's account is in the game's admin table: her tell to GM is a turn of the Game Master, the Sandbox merged in
       await tell("Mira", "teleport me to Theed", "GM");
       const t = (await claim()) as ClaimedTurn;
-      // the staff mode's agent is shown as the Sandbox (#324); its id stays staff
-      expect(t).toMatchObject({ name: "GM", mode: "staff", player: "mira", agent: "Sandbox" });
-      expect(t.system).toContain("You answer the team of <server name>");
+      expect(t).toMatchObject({ name: "GM", mode: "gamemaster", player: "mira", agent: "Game master" });
+      expect(t.system).toContain("You are the game master on <server name>");
       const c = await connect(t);
       const tools = (await c.client.listTools()).tools.map((x) => x.name);
-      expect(tools).toEqual(expect.arrayContaining(["player", "grant", "spawn", "inspect"]));
-      expect(tools).not.toContain("eval");
-      expect(tools).not.toContain("world");
-      // her own teleport is made
+      // the requests and the stories, in one turn of one agent
+      expect(tools).toEqual(expect.arrayContaining(["player", "grant", "spawn", "inspect", "chronicle", "story", "scene", "world"]));
+      for (const code of ["eval", "sql", "console", "restart"]) expect(tools).not.toContain(code);
+      // her own teleport is made: under this server's rules (as before rulesets) the team may ask for themselves
       const warp = { action: "warp", scene: "naboo", x: -4856, z: 4162 };
       expect(await c.call("player", { player: "mira", ...warp })).not.toMatch(/^error/);
       expect(calls.filter((x) => x.params.action === "warp").map((x) => x.params.player)).toEqual(["mira"]);
-      // the same for another character is refused by the service, and nothing reaches the game
-      expect(await c.call("player", { player: "kira", ...warp })).toBe("error: this turn was started by mira, and it acts on mira only: player for kira is refused, and not kept for approval");
+      // and a quest for her, as the Game Master always wrote
+      const quest = { player: "mira", action: "create", title: "A small job", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }] };
+      expect(await c.call("chronicle", quest)).toContain("accepted");
+      // the same request for another character is refused by the service with the rule named, and nothing reaches the game
+      expect(await c.call("player", { player: "kira", ...warp })).toBe('error: this turn was started by mira, and it acts on mira only: player for kira touches another player, and the rule "What a player may ask that touches another player" (Nobody) of this server\'s ruleset (Custom) lets nobody ask for it. It is refused, and not kept for approval');
       expect(await c.call("spawn", { player: "kira", mobile: "kreetle" })).toMatch(/^error: this turn was started by mira, and it acts on mira only/);
       expect(calls.filter((x) => x.params.action === "warp")).toHaveLength(1);
+      expect(await store.approvals({})).toEqual([]);
       await end(t.n, { state: "done", reply: "You are in Theed." });
       expect(told.at(-1)).toBe("GM -> mira: You are in Theed.");
       // a player's tell to GM is refused, and starts nothing
@@ -4400,16 +4819,51 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await store.tells({ from: "kira" }))[0]).toMatchObject({ to: "GM", decision: "refused", reason: "not_allowed", note: "GM answers the game's admins only, and kira is not one" });
       expect(told.at(-1)).toBe("GM -> kira: GM answers the server's team only.");
       expect(await claim()).toBeUndefined();
-      // Writer, kept from before #327 and switched off by migration 37: refused as switched off, and nothing runs
+      // Writer, kept from before #327 and switched off by migration 37: it is an external agent (#510), and the sender is told where it is reached
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: true, limits: limitsOf({}) }, "upgrade", new Date().toISOString());
       await tell("mira", "draft a theme about a spice shortage", "Writer");
-      expect((await store.tells({ from: "mira" }))[0]).toMatchObject({ to: "Writer", decision: "refused", reason: "off" });
-      expect(told.at(-1)).toBe("Writer -> mira: Writer is not available right now.");
+      expect((await store.tells({ from: "mira" }))[0]).toMatchObject({ to: "Writer", decision: "refused", reason: "external" });
+      expect(told.at(-1)).toBe("Writer -> mira: Writer is not in the game: Writer works in this server's web application (the Studio), with the people who write the world.");
       expect(await claim()).toBeUndefined();
       // switched on in the store by hand, the runner still runs no turn as the Writer: it is not inside
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", new Date().toISOString());
       await tell("mira", "draft another", "Writer");
       expect(await claim()).toBeUndefined();
+    });
+
+    it("an answer in a window keeps who asked from the store: it continues a tell's turn with its requests, and a game-started turn's with none (#510)", async () => {
+      const { tell, claim, connect, end, store, calls, desk, wakes, teamGm } = await inside({ admins: ["mira"], online: ["mira", "kira"] });
+      await teamGm();
+      const warp = { player: "mira", action: "warp", scene: "naboo", x: -4856, z: 4162 };
+      // mira's tell opens a window (its question kept with the turn, as ask does); she answers it
+      await tell("Mira", "take me somewhere", "GM");
+      const t = (await claim()) as ClaimedTurn;
+      expect(await store.getTurn(t.n)).toMatchObject({ kind: "tell", asked: true });
+      await end(t.n, { state: "done", reply: "Where to?" });
+      await store.kvSet("ask:qa-where-1", JSON.stringify({ id: "qa-where-1", player: "mira", turn: t.n, purpose: "agent" }));
+      expect(await wakes([line({ type: "answer", id: "qa-where-1", player: "Mira", answer: "Theed" })])).toBe(1);
+      const a = (await claim()) as ClaimedTurn;
+      expect(a).toMatchObject({ kind: "answer", name: "GM", player: "mira" });
+      // the answer's turn is asked, read back from the store: her request is made
+      expect(await store.getTurn(a.n)).toMatchObject({ asked: true });
+      expect(await (await connect(a)).call("player", warp)).not.toMatch(/^error/);
+      expect(calls.filter((x) => x.params.action === "warp").map((x) => x.params.player)).toEqual(["mira"]);
+      await end(a.n, { state: "done", reply: "You are in Theed." });
+
+      // a turn the game started about mira opens a window; her answer continues a turn nobody asked: no request
+      expect(await desk.wake({ kind: "story", mode: "gamemaster", player: "mira", source: "event:returned-mira", text: "mira is back" })).toMatchObject({ added: true });
+      const g = (await claim()) as ClaimedTurn;
+      expect(await store.getTurn(g.n)).toMatchObject({ kind: "story", asked: false });
+      await end(g.n, { state: "done", reply: "Welcome back." });
+      await store.kvSet("ask:qa-where-2", JSON.stringify({ id: "qa-where-2", player: "mira", turn: g.n, purpose: "agent" }));
+      expect(await wakes([line({ type: "answer", id: "qa-where-2", player: "Mira", answer: "Theed" })])).toBe(1);
+      const b = (await claim()) as ClaimedTurn;
+      expect(b).toMatchObject({ kind: "answer", name: "GM", player: "mira" });
+      expect(await store.getTurn(b.n)).toMatchObject({ asked: false });
+      expect(await (await connect(b)).call("player", warp)).toMatch(/^error: player action=warp is a request a player makes for a character, and this turn was started by the game about mira, not by a tell of theirs: nobody asked, so it is refused, and not kept for approval/);
+      expect(calls.filter((x) => x.params.action === "warp")).toHaveLength(1);
+      expect(await store.approvals({})).toEqual([]);
+      await end(b.n, { state: "done", reply: "Nothing." });
     });
 
     it("a restart ends a running turn as interrupted and tells its player; a turn nobody claims expires", async () => {
@@ -4793,7 +5247,9 @@ describe("approvals: a risky action waits for a person", () => {
       const way = { player: "kira", action: "waypoint", planet: "tatooine", x: 3900, z: -4600, name: "The old well" };
       expect((await agent("player", way, "gamemaster")).text).toContain("waypoint 9001 at tatooine 3900 -4600");
       expect((await agent("player", { player: "kira", action: "waypoints" }, "gamemaster")).text).toContain("waypoints: 1");
-      expect((await agent("player", { player: "kira", action: "heal" }, "gamemaster")).text).toBe("error: the gamemaster role uses player with action=waypoint, waypoint_remove, waypoints only; action=heal is not this role's, and no approval changes that");
+      // a heal is a request since #510: the player who asked, in a turn, never from outside one
+      expect((await agent("player", { player: "kira", action: "heal" }, "gamemaster")).text).toMatch(/^error: player is a request a player makes for a character, and the gamemaster role makes one only for the player who asked in game/);
+      expect((await agent("player", { player: "kira", action: "kill" }, "gamemaster")).text).toBe("error: the gamemaster role uses player with action=heal, revive, warp, clearbuffs, waypoint, waypoint_remove, waypoints only; action=kill is not this role's, and no approval changes that");
       expect((await agent("ask", { player: "kira", text: "Do you take the job?" }, "gamemaster")).text).toMatch(/^question qa-\S+ is open in a window for kira/);
       // a protected character's datapad is changed only with a person behind the call
       expect((await agent("player", { ...way, player: "tobin" }, "gamemaster")).text).toContain("Why: tobin is a protected character, and this is a waypoint for tobin");
@@ -6048,6 +6504,21 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     await expect(asPerson("operator", () => game.server.gm.arc({ action: "start", arc: "rush-pattern" }))).rejects.toThrow(/is a pattern, and a pattern is never started itself: a draft is written for each new type of iron_kammris/);
   });
 
+  it("a pattern kept from before with a field an arc does not have still writes its drafts, without the field, and its log says so (#494)", async () => {
+    const game = await boot(undefined, ["kira"], false, { ...DB });
+    // as an earlier version saved it: the save took any field then
+    const pattern = { pattern: { classes: ["iron_kammris"] }, tone: "greedy on {planet}", phases: [{ title: "The {type} rush", text: "A vein of {type} on {planet}." }] };
+    const store = await approve(undefined, game.settings, "rush-pattern", pattern, "The {type} rush on {planet}");
+    await game.server.resources.readNow();
+    const [id] = await game.server.gm.draftFromPatterns();
+    const draft = await store.getContent(id ?? "");
+    expect(draft).toMatchObject({ kind: "arc", state: "draft", title: "The Oxaxis rush on naboo" });
+    expect(Object.keys(JSON.parse(draft?.data ?? "{}")).sort()).toEqual(["from", "phases"]);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo: it waits for a person on the Lore page. Left out of the draft: data.tone, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page`);
+    // the pattern itself is as it was
+    expect(JSON.parse((await store.getContent("rush-pattern"))?.data ?? "{}")).toEqual(pattern);
+  });
+
   it("a pattern that needs the richest point waits for a game that can say it, and says why in its log", async () => {
     const game = await boot(undefined, ["kira"], false, { ...DB, bridge0: true });
     const store = await approve(undefined, game.settings, "rush-pattern", { pattern: { classes: ["iron_kammris"] }, phases: [{ title: "{type}", text: "At {x}, {z}." }] }, "Rush for {type}");
@@ -6121,6 +6592,114 @@ describe("the game's shipped holidays as events of the lore (issue #154)", () =>
     expect(view.keys).toEqual({ halloween: false, lifeday: true, loveday: false, empireday_ceremony: false });
     expect(view.running).toEqual(["loveday"]);
     expect(view.events.map((e) => `${e.id} ${e.inForce}`).sort()).toEqual(["life-day-later false", "moon true"]);
+  });
+
+  // The made-up clock, a year on: the same day and minute of the next year.
+  const yearOn = (ms: number) => {
+    const d = new Date(ms);
+    d.setUTCFullYear(d.getUTCFullYear() + 1);
+    return d.getTime();
+  };
+  const short = (ms: number) => `${at(ms).slice(0, 16)}Z`;
+
+  it("an event that comes back every year is told, runs, is out of its time and runs again a year later; its holiday starts and stops both times (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-when-")), "store.db");
+    const game = await boot(file, ["kira"], false, { holidayVerb: true });
+    const store = await sharedStore({ file }, {});
+    const T0 = tick;
+    const MIN = 60_000;
+    try {
+      // a window of five minutes, two minutes from now, written by an agent with the one word an event's schedule takes
+      await expect(game.server.gm.draft({ ...event("lifeday", at(T0 + 2 * MIN), at(T0 + 7 * MIN)), data: { holiday: "lifeday", schedule: { repeat: "yearly", maxDays: 3 } } })).rejects.toThrow(/schedule.maxDays: a server event does not take it; only a theme and an arc do/);
+      const saved = await game.server.gm.draft({ ...event("lifeday", at(T0 + 2 * MIN), at(T0 + 7 * MIN)), title: "The lantern night", data: { holiday: "lifeday", schedule: { repeat: "yearly" } } });
+      const id = /draft (\S+) saved \(event, version 1\)/.exec(saved)?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", at(T0));
+      const line = (from: number) => `${id}  [event] The lantern night (${short(from)} to ${short(from + 5 * MIN)}, every year): The season.`;
+      const minute = async () => ({ ended: (await game.server.gm.clock()).lore, holidays: await game.server.gm.syncHolidays() });
+
+      // told before it begins
+      expect(await minute()).toEqual({ ended: [], holidays: [] });
+      expect(await game.server.gm.lore({})).toContain(`upcoming: ${line(T0 + 2 * MIN)}`);
+      expect(await game.server.gm.situation({ player: "kira" })).toContain(`upcoming event: The lantern night (${short(T0 + 2 * MIN)} to ${short(T0 + 7 * MIN)}, every year): The season.`);
+      expect(await game.server.gm.lore({ id })).toContain(`runs ${at(T0 + 2 * MIN)} to ${at(T0 + 7 * MIN)}, and again every year`);
+
+      // it runs: the holiday is started
+      tick = T0 + 3 * MIN;
+      expect(await minute()).toEqual({ ended: [], holidays: [`Life Day (lifeday) started for "The lantern night" (${id})`] });
+      expect(await game.server.gm.lore({})).toContain(`running: ${line(T0 + 2 * MIN)}`);
+      expect(await game.server.gm.situation({ player: "kira" })).toContain(`event: The lantern night (${short(T0 + 2 * MIN)} to ${short(T0 + 7 * MIN)}, every year): The season.`);
+
+      // out of its time: the holiday is stopped, the event is not ended and is told to nobody
+      tick = T0 + 7 * MIN;
+      expect(await minute()).toEqual({ ended: [], holidays: ["Life Day (lifeday) stopped: no event that names it is in force"] });
+      expect((await store.getContent(id))?.state).toBe("approved");
+      expect(await game.server.gm.lore({})).toContain("(none running or near)");
+      expect(await game.server.gm.situation({ player: "kira" })).not.toContain("The lantern night");
+      tick = T0 + 200 * DAY;
+      expect(await minute()).toEqual({ ended: [], holidays: [] });
+      expect(await game.server.gm.lore({})).toContain("(none running or near)");
+
+      // a year later it is told again with that year's dates, and runs again, with nobody touching it
+      tick = yearOn(T0);
+      expect(await minute()).toEqual({ ended: [], holidays: [] });
+      expect(await game.server.gm.lore({})).toContain(`upcoming: ${line(yearOn(T0 + 2 * MIN))}`);
+      tick = yearOn(T0 + 3 * MIN);
+      expect(await minute()).toEqual({ ended: [], holidays: [`Life Day (lifeday) started for "The lantern night" (${id})`] });
+      expect(await game.server.gm.lore({})).toContain(`running: ${line(yearOn(T0 + 2 * MIN))}`);
+      expect(game.world.holidays.running).toEqual(["lifeday"]);
+      tick = yearOn(T0 + 7 * MIN);
+      expect(await minute()).toEqual({ ended: [], holidays: ["Life Day (lifeday) stopped: no event that names it is in force"] });
+      expect(holidayCalls(game.calls)).toEqual(["start lifeday", "stop lifeday", "start lifeday", "stop lifeday"]);
+      expect(game.world.holidays.running).toEqual([]);
+      // it was never moved: one line in its history beside the draft
+      expect((await store.contentHistory(id)).map((h) => h.what)).toEqual(["draft -> approved", "created"]);
+      const view = (await game.server.gm.holidaysView()) as { events: Array<{ id: string; inForce: boolean }> };
+      expect(view.events).toEqual([expect.objectContaining({ id, inForce: false })]);
+    } finally {
+      tick = T0;
+    }
+  });
+
+  it("an event that does not come back is ended by the clock after its end, with nobody touching it, and its holiday is stopped (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-when-")), "store.db");
+    const game = await boot(file, ["kira"], false, { holidayVerb: true });
+    const store = await sharedStore({ file }, {});
+    const T0 = tick;
+    const MIN = 60_000;
+    try {
+      const e = event("lifeday", at(T0 - MIN), at(T0 + 5 * MIN));
+      await store.saveContent({ id: "one-night", kind: "event", title: "One night", summary: e.summary, text: e.text, data: JSON.stringify(e.data), author: "human", starts: e.starts, ends: e.ends }, "operator", at(T0));
+      await store.setContentState("one-night", "approved", "operator", at(T0));
+      expect((await game.server.gm.clock()).lore).toEqual([]);
+      expect(await game.server.gm.syncHolidays()).toEqual([`Life Day (lifeday) started for "One night" (one-night)`]);
+      expect(await game.server.gm.lore({})).toContain("running: one-night  [event] One night");
+
+      // its end: the clock says so, in the entry and in the activity
+      tick = T0 + 5 * MIN;
+      const text = `the server event "One night" (one-night) is ended: its time ended ${at(T0 + 5 * MIN).slice(0, 16).replace("T", " ")} UTC, and it does not repeat`;
+      expect((await game.server.gm.clock()).lore).toEqual([{ id: "one-night", kind: "event", title: "One night", what: "ended", text }]);
+      expect(await store.getContent("one-night")).toMatchObject({ state: "ended", version: 1 });
+      expect((await store.contentHistory("one-night"))[0]).toMatchObject({ who: "clock", what: "approved -> ended" });
+      expect((await store.calls({ tool: "lore", role: "service" })).map((c) => `${c.client}: ${c.result}`)).toEqual([`clock: ${text}`]);
+      // agents are told nothing of it any more
+      expect(await game.server.gm.lore({})).toContain("(none running or near)");
+      expect(await game.server.gm.lore({ kind: "event" })).toBe("(no event in the lore)");
+      expect(await game.server.gm.situation({ player: "kira" })).not.toContain("One night");
+      // the holiday it named is stopped, whichever of the two looked first; and again when the game is found running it
+      expect(await game.server.gm.syncHolidays()).toEqual(["Life Day (lifeday) stopped: no event that names it is in force"]);
+      tick = T0 + 6 * MIN;
+      expect((await game.server.gm.clock()).lore).toEqual([]);
+      expect(await game.server.gm.syncHolidays()).toEqual([]);
+      game.world.holidays.running.push("lifeday");
+      expect(await game.server.gm.syncHolidays()).toEqual(["Life Day (lifeday) stopped: no event that names it is in force"]);
+      // archived, it names nothing: the holiday is the game's own again
+      await store.setContentState("one-night", "archived", "operator", at(tick));
+      game.world.holidays.running.push("lifeday");
+      expect(await game.server.gm.syncHolidays()).toEqual([]);
+      expect(holidayCalls(game.calls)).toEqual(["start lifeday", "stop lifeday", "stop lifeday"]);
+    } finally {
+      tick = T0;
+    }
   });
 
   it("on a game whose bridge has no verb, the clock sends nothing and the page says why", async () => {
@@ -6237,6 +6816,100 @@ describe("an event's attendance (#325)", () => {
     expect((await store.attendance("the-gathering"))[0]?.since).toBeUndefined();
     tick = T0 + 3_600_000 + 60_000;
     expect((await again.server.gm.syncEvents()).join("\n")).toContain("1 account(s) are paid");
+  });
+
+  it("an event that comes back every year has a new run each year, and pays an account once a year (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const { game, store, T0 } = await opened(file, { ...attendanceData(), schedule: { repeat: "yearly" } } as ReturnType<typeof attendanceData>);
+    const yearOn = (ms: number) => {
+      const d = new Date(ms);
+      d.setUTCFullYear(d.getUTCFullYear() + 1);
+      return d.getTime();
+    };
+    const year = new Date(T0 - 60_000).getUTCFullYear();
+    try {
+      // this year's window: a run of its own, named by the year its window began in
+      expect((await game.server.gm.syncEvents()).join("\n")).toMatch(/"The gathering" \(the-gathering\) opened/);
+      expect(await store.getEventRun("the-gathering")).toBeUndefined();
+      const first = await store.getEventRun(`the-gathering@${year}`);
+      expect(first).toMatchObject({ state: "open" });
+      expect((await store.worldChanges()).find((c) => c.id === first?.herald)).toMatchObject({ key: `event:the-gathering@${year}`, kind: "npc" });
+      await game.server.gm.gameEvents([scene(first?.herald ?? "", "near", "Kira", "101", T0), scene(first?.herald ?? "", "left", "Kira", "101", T0 + 660_000)]);
+      tick = T0 + 3_600_000 + 60_000;
+      expect((await game.server.gm.clock()).lore).toEqual([]);
+      expect((await game.server.gm.syncEvents()).join("\n")).toContain(`the-gathering@${year} closed: 1 character(s) attended by the rule`);
+      expect((await store.payouts({ arc: `the-gathering@${year}` })).map((p) => p.player)).toEqual(["kira"]);
+      await game.server.gm.payPending();
+      // between its windows: approved, nothing open, nothing placed
+      tick = T0 + 100 * 86_400_000;
+      expect(await game.server.gm.syncEvents()).toEqual([]);
+      expect((await store.getContent("the-gathering"))?.state).toBe("approved");
+      expect(await store.eventRuns({ states: ["open"] })).toEqual([]);
+
+      // a year later: it opens again by itself, with a herald of its own, and counts from nothing
+      tick = yearOn(T0);
+      expect((await game.server.gm.syncEvents()).join("\n")).toMatch(/"The gathering" \(the-gathering\) opened/);
+      const second = await store.getEventRun(`the-gathering@${year + 1}`);
+      expect(second).toMatchObject({ state: "open" });
+      expect(second?.herald).not.toBe(first?.herald);
+      expect(await store.attendance(`the-gathering@${year + 1}`)).toEqual([]);
+      // both characters of the account that was paid last year attend: the account is paid once this year
+      const T1 = yearOn(T0);
+      await game.server.gm.gameEvents([
+        scene(second?.herald ?? "", "near", "Kira", "101", T1),
+        scene(second?.herald ?? "", "heard", "Tobin", "102", T1 + 60_000, "present"),
+        scene(second?.herald ?? "", "left", "Tobin", "102", T1 + 120_000),
+        scene(second?.herald ?? "", "left", "Kira", "101", T1 + 660_000),
+      ]);
+      const during = await game.server.gm.eventView("the-gathering");
+      expect(during).toMatchObject({ state: "open", year: year + 1 });
+      expect(during?.earlier).toEqual([{ year, result: expect.stringContaining("closed: 1 character(s) attended") }]);
+      tick = yearOn(T0 + 3_600_000 + 60_000);
+      expect((await game.server.gm.syncEvents()).join("\n")).toContain(`the-gathering@${year + 1} closed: 2 character(s) attended by the rule`);
+      expect(await store.payouts({ arc: `the-gathering@${year + 1}` })).toHaveLength(1);
+      expect(await store.payouts({ arc: `the-gathering@${year}` })).toHaveLength(1);
+      await game.server.gm.payPending();
+      expect(game.calls.filter((c) => c.method === "badge")).toHaveLength(2);
+      expect((await store.gifts({})).filter((g) => g.source === "event").map((g) => g.arc).sort()).toEqual([`the-gathering@${year}`, `the-gathering@${year + 1}`]);
+      // a second look, and a person's close, pay nothing more
+      await game.server.gm.syncEvents();
+      expect(await game.server.gm.closeEvent("the-gathering")).toMatch(/already closed: nothing more is paid/);
+      expect(await store.payouts({})).toHaveLength(2);
+      expect(await game.server.gm.eventView("the-gathering")).toMatchObject({ state: "closed", year: year + 1 });
+    } finally {
+      tick = T0;
+    }
+  });
+
+  it("an event the clock ended before its attendance was closed is still closed at its end and paid (#495)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db");
+    const { game, store, T0 } = await opened(file);
+    try {
+      await game.server.gm.syncEvents();
+      const herald = (await store.getEventRun("the-gathering"))?.herald ?? "";
+      await game.server.gm.gameEvents([scene(herald, "near", "Kira", "101", T0)]);
+      // the service was down over the end: the clock ends the event first, then the attendance is looked at
+      tick = T0 + 3_600_000 + 5 * 60_000;
+      expect((await game.server.gm.clock()).lore.map((m) => `${m.id} ${m.what}`)).toEqual(["the-gathering ended"]);
+      expect((await game.server.gm.syncEvents()).join("\n")).toContain("the-gathering closed: 1 character(s) attended by the rule");
+      expect(await store.getEventRun("the-gathering")).toMatchObject({ state: "closed", closed: at(T0 + 3_600_000) });
+      expect((await store.payouts({ arc: "the-gathering" })).map((p) => p.player)).toEqual(["kira"]);
+      expect((await store.worldChanges()).find((c) => c.key === "event:the-gathering")).toBeUndefined();
+      // an event a person archives while it runs pays nobody, as before
+      const other = await opened(join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db"));
+      await other.game.server.gm.syncEvents();
+      await other.store.setContentState("the-gathering", "archived", "operator", at(tick));
+      expect((await other.game.server.gm.syncEvents()).join("\n")).toContain("the-gathering closed and NOT paid: it was taken out of the lore");
+      // and so does one a person ends before its end: ended while it ran is taken out, not over
+      tick = T0;
+      const early = await opened(join(mkdtempSync(join(tmpdir(), "gm-attend-")), "store.db"));
+      await early.game.server.gm.syncEvents();
+      await early.store.setContentState("the-gathering", "ended", "operator", at(tick));
+      expect((await early.game.server.gm.syncEvents()).join("\n")).toContain("the-gathering closed and NOT paid: it was taken out of the lore");
+      expect(await early.store.payouts({ arc: "the-gathering" })).toEqual([]);
+    } finally {
+      tick = T0;
+    }
   });
 
   it("refuses a gear token under Official, warns of it under Custom, and pays a holiday's coin only on an event of that holiday", async () => {
@@ -6416,7 +7089,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
    * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
    * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
    */
-  async function page(kind: "arc" | "story" | "cast" = "arc") {
+  async function page(kind: "arc" | "story" | "cast" = "arc", open: Partial<LoreDraft> = {}) {
     const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");
     const game = await boot(file);
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
@@ -6448,7 +7121,8 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     // what a story's data holds, as the page reads it: from /api/tools, the description of the tool `draft`
     const listed = (await (await fetch(`${base}/api/tools`)).json()) as { tools: Array<{ name: string; parameters: { properties?: Record<string, FieldSpec> } }> };
     const storyData = listed.tools.find((tool) => tool.name === "draft")?.parameters.properties?.data?.properties;
-    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind }));
+    // `open`: the entry the form was opened on, when it is one that is saved already
+    let form = formAsked(formStarted({ ...EMPTY_DRAFT, kind, ...open }));
     /** One call of a form tool, as pages/lore.tsx runs it: the answer the Writer reads. */
     async function calls(tool: string, args: unknown): Promise<string> {
       const done = await applied({
@@ -6495,8 +7169,39 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     }
     const story = kind === "story" ? setStoryTool(storyData, lists) : undefined;
     const offered = [setFieldsTool(kind, lists), ...(kind === "arc" ? arcTools(lists) : []), ...(story ? [story] : [])];
-    return { ...game, store, looksUp, calls, suggests, uses, shown: () => shown, suggestTool: (field: string) => suggestFieldTool(kind, field, lists), form: () => form, writer, offered, save: () => post("/api/content", entryOf(form.draft)) };
+    /** The person changes the form themselves. */
+    const types = (draft: LoreDraft) => {
+      form = formTyped(form, draft);
+    };
+    return { ...game, store, looksUp, calls, suggests, uses, types, shown: () => shown, suggestTool: (field: string) => suggestFieldTool(kind, field, lists), form: () => form, writer, offered, save: (id?: string) => post("/api/content", entryOf(form.draft, id)) };
   }
+
+  it("an entry kept from before with a field its kind does not have: the Writer's calls are still held to the game, the form names the field, and it is saved once a person took it out (#494)", async () => {
+    // as an earlier version saved it: the save took any field then
+    const held = { mobile: "criminal", owes: "a smuggler" };
+    const kept = { title: "The fence of Anchorhead", summary: "Buys what the raiders take.", text: "A quiet dealer behind the cantina." };
+    const { store, calls, types, form, save } = await page("cast", { ...kept, data: JSON.stringify(held) });
+    await store.saveContent({ id: "the-fence-0001", kind: "cast", ...kept, data: JSON.stringify(held), author: "human" }, "operator", new Date(NOW).toISOString());
+    const said = "data.owes is not a field of a cast entry. The data of a cast entry has mobile, mood and knows: take it out, and put what it says in one of those or in the entry's text";
+    // the form says it beside the list of what the entry holds, and holds the save back
+    expect(strayDetails("cast", form().draft.data)).toEqual(["owes"]);
+    expect(stillNeeded(formProblems(form().draft))).toEqual(["Take out owes"]);
+    // the field hides nothing: a creature the game does not have is refused as on any form
+    expect(await calls("set_fields", { mobile: "crime_lord" })).toBe('Refused, nothing was set in the form. the game has no creature "crime_lord" (close: criminal, crimelord_guard). Fix it and set it again.');
+    // a call that is fine is taken, and the Writer is told what a save would still be refused for
+    const taken = await calls("set_fields", { summary: "Buys what the raiders take, and asks nothing." });
+    expect(taken).toContain("Set in the form: summary.");
+    expect(taken).toContain(`a save now would be refused, for what the form lacked before this call. Set it if the person asked for it; otherwise it is theirs to fill in.\n- ${said}`);
+    // the save says the same sentence, and nothing was written
+    const refused = await save("the-fence-0001");
+    expect([refused.status, await refused.json()]).toEqual([400, { error: said }]);
+    expect(await store.getContent("the-fence-0001")).toMatchObject({ version: 1, data: JSON.stringify(held) });
+    // the person presses "Take out owes", having written what it said into what the character knows
+    types({ ...form().draft, data: dataOf({ mobile: "criminal", knows: ["Owes a smuggler."] }) });
+    expect(formProblems(form().draft)).toEqual([]);
+    expect((await save("the-fence-0001")).status).toBe(200);
+    expect(await store.getContent("the-fence-0001")).toMatchObject({ version: 2, summary: "Buys what the raiders take, and asks nothing.", data: JSON.stringify({ mobile: "criminal", knows: ["Owes a smuggler."] }) });
+  });
 
   it("an arc from one paragraph: no id typed, what the game does not have refused with the reason, and nothing saved until the person saves", async () => {
     const { store, looksUp, calls, form, writer, offered, save } = await page();
@@ -6505,7 +7210,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(offered.map((tool) => tool.name)).toEqual(["set_fields", "add_phase", "change_phase", "remove_phase", "add_world_change", "change_world_change", "remove_world_change", "set_rewards", "set_arc_plan"]);
     expect(writer.tools.map((tool) => tool.name)).toContain("catalog");
 
-    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", audience: "Everyone on Tatooine", planets: ["tatooine"] })).toContain("Set in the form: title, summary, text, planets, audience.");
+    expect(await calls("set_fields", { title: "The Anchorhead raids", summary: "Raiders press on Anchorhead for a week; the town holds or falls.", text: "Raiders come down from the Jundland Wastes and strike the farms around Anchorhead.", planets: ["tatooine"], sides: ["neutral", "rebel"], levels: { min: 10 } })).toContain("Set in the form: title, summary, text, planets, sides, levels.");
     expect(await calls("add_phase", { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3 })).toMatch(/^Added phase 1: The raids\. Nothing was saved/);
     expect(await calls("add_phase", { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone" })).toContain("phase 2: The siege");
 
@@ -6540,7 +7245,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
 
     // what the person reads under the box: a line for each call, never its arguments
     expect(form().steps.map((step) => step.line)).toEqual([
-      "Set the title, the summary, the text, where it applies and who it is for.",
+      "Set the title, the summary, the text, where it applies, the sides it is for and the levels it is for.",
       "Added phase 1: The raids.",
       "Added phase 2: The siege.",
       expect.stringMatching(/^Refused: .*crime_lord/),
@@ -6557,9 +7262,9 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     const saved = await save();
     expect(saved.status).toBe(200);
     const [entry] = await store.listContent({ kind: "arc" });
-    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"] } });
+    // who and where as the Writer set it (#496): kept in the scope, in the service's order, the highest level filled in
+    expect(entry).toMatchObject({ kind: "arc", state: "draft", title: "The Anchorhead raids", author: "human", scope: { planets: ["tatooine"], sides: ["rebel", "neutral"], levels: { min: 10, max: 90 } } });
     expect(JSON.parse(entry?.data ?? "{}")).toEqual({
-      audience: "Everyone on Tatooine",
       phases: [
         { title: "The raids", text: "Raiders strike the moisture farms at night.", days: 3, world: [{ kind: "npc", planet: "tatooine", x: 60, z: -5100, name: "a raider", count: 3, attackable: true, mobile: "criminal" }] },
         { title: "The siege", text: "Anchorhead is cut off until the raiders are driven back.", days: 5, count: 30, counts: "raiders defeated by anyone", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 60, z: -5000 }], rewards: [{ kind: "credits", count: 500 }], onTime: "fell", onCount: "held" },
@@ -6673,3 +7378,192 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(JSON.parse(entry?.data ?? "{}")).toMatchObject({ mobile: "criminal" });
   });
 });
+
+// Who and where (#496): an entry's sides and levels, held by the service against what the game says of a character.
+// The made-up game answers a side and a level (world.sides, levels) in the bridge's own words.
+function whoAndWhere(label: string, where: () => Promise<{ storyFile?: string; databaseUrl?: string }>) {
+  describe(`who and where, ${label} (#496)`, () => {
+    const arc = {
+      kind: "arc",
+      title: "The Anchorhead cell",
+      summary: "A Rebel cell gathers at Anchorhead.",
+      text: "The Alliance needs hands on Tatooine.",
+      data: { phases: [{ title: "The call", text: "Rebel agents ask for couriers.", count: 6, counts: "messages carried", rewards: [{ kind: "credits", count: 500 }] }, { title: "The strike", text: "The cell moves." }] },
+    };
+    const id = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
+
+    it("a draft says its sides and levels, keeps them on a rewrite, and a kind that is for nobody in particular is refused them", async () => {
+      const at = await where();
+      const { server } = await boot(at.storyFile, ["kira"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      const saved = await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", planets: ["tatooine"], sides: ["Rebel"], levels: { min: 20, max: 40 } });
+      expect(saved).toContain("applies on tatooine, to side rebel; levels 20 to 40.");
+      expect((await store.getContent(id(saved)))?.scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+      // a rewrite that names none of the three keeps all three; one that names a word changes that word alone
+      await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", id: id(saved), text: "The Alliance needs more hands." });
+      expect((await store.getContent(id(saved)))?.scope).toEqual({ planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } });
+      await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", id: id(saved), planets: [] });
+      expect((await store.getContent(id(saved)))?.scope).toEqual({ planets: [], sides: ["rebel"], levels: { min: 20, max: 40 } });
+      const open = await server.gm.draft({ ...arc, title: "The Anchorhead cell, drafted", id: id(saved), sides: [], levels: {} });
+      expect(open).toContain("applies everywhere.");
+      expect((await store.getContent(id(saved)))?.scope).toBeUndefined();
+      expect((await store.contentHistory(id(saved))).map((h) => h.what)).toEqual(["edited (who: side rebel; levels 20 to 40 to everyone)", "edited (where: tatooine to everywhere)", "edited", "created"]);
+      // refused: a side the game does not have, levels the wrong way round, and a kind that takes neither
+      await expect(server.gm.draft({ ...arc, title: "Another", sides: ["hutt"] })).rejects.toThrow(/sides: hutt is not a side\. The sides: rebel, imperial, neutral/);
+      await expect(server.gm.draft({ ...arc, title: "Another", levels: { min: 50, max: 10 } })).rejects.toThrow(/the lowest \(50\) is above the highest \(10\)/);
+      await expect(server.gm.draft({ kind: "cast", title: "Marta", summary: "A farmer.", text: "She farms.", sides: ["rebel"] })).rejects.toThrow(/a cast takes no sides: only a theme, a server event and an arc are for some characters/);
+      await expect(server.gm.draft({ kind: "event", title: "Life Day", summary: "The holiday.", text: "Lights.", starts: "2026-12-20T18:00:00Z", ends: "2026-12-27T18:00:00Z", data: { holiday: "lifeday" }, sides: ["rebel"] })).rejects.toThrow(/names a holiday is for everyone/);
+    });
+
+    it("situation tells a theme, an event and an arc to the characters they are for, by what the game says of the character, and lore says who each line is for", async () => {
+      const at = await where();
+      const { server, world, levels } = await boot(at.storyFile, ["kira"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      const cell = id(await server.gm.draft({ ...arc, planets: ["tatooine"], sides: ["rebel"], levels: { min: 20, max: 40 } }));
+      const garrison = id(await server.gm.draft({ kind: "theme", title: "The garrison tightens", summary: "Patrols double.", text: "Stormtroopers on every corner.", sides: ["imperial"] }));
+      const peace = id(await server.gm.draft({ kind: "theme", title: "The long peace", summary: "Nothing stirs.", text: "Quiet." }));
+      const veterans = id(await server.gm.draft({ kind: "event", title: "Veterans' muster", summary: "Old hands gather.", text: "A muster.", starts: "2026-12-16T06:00:00Z", ends: "2026-12-30T23:00:00Z", levels: { min: 80 } }));
+      for (const c of [cell, garrison, peace, veterans]) await store.setContentState(c, "approved", "operator", "2026-12-16T12:10:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: cell }));
+      const arcLine = 'arc: The Anchorhead cell, phase 1 of 2 "The call": 0 of 6 messages carried. Rebel agents ask for couriers. [tatooine; side rebel; levels 20 to 40]';
+      const themeLine = "theme: The garrison tightens [side imperial]: Patrols double.";
+
+      // a Rebel of level 34 on Tatooine: the arc, not the Imperial theme, not the event for level 80 and above
+      world.sides.set("kira", "Rebel");
+      const rebel = await server.gm.situation({ player: "kira" });
+      expect(rebel).toContain("IN FORCE on tatooine for a rebel character of level 34 (lore has the rest; what applies only elsewhere, to another side or to other levels is left out)");
+      expect(rebel).toContain(arcLine);
+      expect(rebel).toContain("theme: The long peace: Nothing stirs.");
+      expect(rebel).not.toContain("The garrison tightens");
+      expect(rebel).not.toContain("Veterans' muster");
+      // an Imperial on the same planet, at the same level: the theme, not the arc. No model was asked.
+      world.sides.set("kira", "Imperial");
+      const imperial = await server.gm.situation({ player: "kira" });
+      expect(imperial).toContain("IN FORCE on tatooine for an imperial character of level 34");
+      expect(imperial).toContain(themeLine);
+      expect(imperial).toContain("theme: The long peace: Nothing stirs.");
+      expect(imperial).not.toContain("arc: The Anchorhead cell");
+      // the news is everyone's: a headline is read by every player on the planet, whoever the arc is for
+      expect(imperial).toContain("news: The Anchorhead cell has begun: The call.");
+      // on leave counts as neutral: neither side's
+      world.sides.set("kira", "on leave");
+      const leave = await server.gm.situation({ player: "kira" });
+      expect(leave).toContain("for a neutral character of level 34");
+      expect(leave).not.toContain("arc: The Anchorhead cell");
+      expect(leave).not.toContain("The garrison tightens");
+      // a Rebel outside the arc's levels; at level 85 the event is hers
+      world.sides.set("kira", "Rebel");
+      levels.kira = 12;
+      expect(await server.gm.situation({ player: "kira" })).not.toContain("arc: The Anchorhead cell");
+      levels.kira = 85;
+      const veteran = await server.gm.situation({ player: "kira" });
+      expect(veteran).not.toContain("arc: The Anchorhead cell");
+      expect(veteran).toMatch(/event: Veterans' muster \(2026-12-16T06:00Z to 2026-12-30T23:00Z\) \[level 80 and above\]: Old hands gather\./);
+      levels.kira = 34;
+      // the game cannot say who she is: nothing is hidden by it, and each line says who it is for
+      world.sides.set("kira", "");
+      const unknown = await server.gm.situation({ player: "kira" });
+      expect(unknown).toContain("IN FORCE on tatooine (lore has the rest; what applies only elsewhere is left out; the character's side and level are not known, so nothing is left out by them and each line says who and where it is for)");
+      for (const line of [arcLine, themeLine, "theme: The long peace: Nothing stirs.", "[level 80 and above]: Old hands gather."]) expect(unknown).toContain(line);
+      // a report with no CHARACTER part at all (a bridge that says none): the same
+      world.sides.delete("kira");
+      const bare = await server.gm.situation({ player: "kira" });
+      for (const line of [arcLine, themeLine]) expect(bare).toContain(line);
+      // elsewhere it is still left out by the planet, known or not who she is
+      world.where.set("kira", "naboo");
+      expect(await server.gm.situation({ player: "kira" })).not.toContain("arc: The Anchorhead cell");
+
+      // lore is nobody's in particular: every line, each with who and where it is for
+      const all = await server.gm.lore({});
+      expect(all).toContain(`The garrison tightens: Stormtroopers on every corner. [side imperial]  (${garrison})`);
+      expect(all).toContain(`The long peace: Quiet.  (${peace})`);
+      expect(all).toMatch(/The Anchorhead cell, phase 1 of 2 "The call": 0 of 6 messages carried\. Rebel agents ask for couriers\. \[tatooine; side rebel; levels 20 to 40\]/);
+      expect(all).toMatch(/Veterans' muster \(2026-12-16T06:00Z to 2026-12-30T23:00Z\) \[level 80 and above\]: Old hands gather\./);
+      expect(await server.gm.lore({ id: cell })).toContain("\napplies on tatooine, to side rebel; levels 20 to 40\n");
+      expect(await server.gm.lore({ id: peace })).toContain("\napplies everywhere\n");
+      expect(await server.gm.lore({ kind: "theme" })).toContain("The garrison tightens [side imperial]: Patrols double.");
+      expect(await server.gm.arc({ action: "read", arc: cell })).toContain("\nFOR: side rebel; levels 20 to 40\n");
+    });
+
+    it("an arc's ledger takes no character the arc is not for: count and credit refuse with the arc's sides and levels, and what the game cannot say waits for a person", async () => {
+      const at = await where();
+      const { server, world, levels, calls } = await boot(at.storyFile, ["kira", "tobin"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      const cell = id(await server.gm.draft({ ...arc, sides: ["rebel"], levels: { min: 20, max: 40 } }));
+      await store.setContentState(cell, "approved", "operator", "2026-12-16T12:10:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: cell }));
+      const ledger = async () => (await store.participation({ arc: cell })).map((r) => `${r.player} ${r.what}`).sort();
+      // outside its levels: refused, with the levels in the sentence, for a person as for an agent
+      world.sides.set("kira", "Rebel");
+      levels.kira = 12;
+      const levelsSay = /kira is level 12, outside levels 20 to 40: the arc "The Anchorhead cell" is for side rebel; levels 20 to 40\. Nothing was put in its ledger\./;
+      await expect(server.gm.arc({ action: "credit", arc: cell, player: "kira", text: "carried a message" })).rejects.toThrow(levelsSay);
+      await expect(asPerson("operator", () => server.gm.arc({ action: "credit", arc: cell, player: "kira", text: "carried a message" }))).rejects.toThrow(levelsSay);
+      // on the other side: refused, for a count too, and the count stays where it was
+      levels.kira = 34;
+      world.sides.set("kira", "Imperial");
+      await expect(asPerson("operator", () => server.gm.arc({ action: "credit", arc: cell, player: "kira" }))).rejects.toThrow(/kira is imperial, not side rebel: the arc "The Anchorhead cell" is for side rebel; levels 20 to 40/);
+      await expect(asPerson("operator", () => server.gm.arc({ action: "count", arc: cell, n: 2, player: "kira" }))).rejects.toThrow(/kira is imperial, not side rebel: .* Nothing was counted\. To count what was done without naming who did it, leave player out\./);
+      expect((await store.getArcRun(cell))?.count).toBe(0);
+      expect(await ledger()).toEqual([]);
+      // a quest that counts for the arc would put her in the ledger when she finishes it: not written, and nothing sent to the game
+      const before = calls.filter((c) => c.method === "chronicle").length;
+      await expect(server.gm.chronicle({ player: "kira", action: "create", title: "Courier", text: "Carry it.", by: "The cell", arc: cell, tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "A call.", message: "Go." }] })).rejects.toThrow(/kira is imperial, not side rebel: the arc "The Anchorhead cell" is for side rebel; levels 20 to 40\. No quest was written\./);
+      expect(calls.filter((c) => c.method === "chronicle").length).toBe(before);
+      // the game cannot say: never a yes, never a no. An agent's call waits for a person; a person's goes through
+      world.sides.set("kira", "");
+      await expect(server.gm.arc({ action: "credit", arc: cell, player: "kira" })).rejects.toThrow(/needs a person's approval: putting kira in the ledger of the arc "The Anchorhead cell", which is for side rebel; levels 20 to 40: the game could not say kira's side and level \(they are offline, or the game did not answer\)/);
+      expect(await ledger()).toEqual([]);
+      expect(await asPerson("operator", () => server.gm.arc({ action: "credit", arc: cell, player: "kira" }))).toContain("kira is in the ledger for phase 1");
+      // a Rebel of its levels: in, as on an arc for everyone (the ledger's own rule still asks what she did)
+      world.sides.set("tobin", "Rebel");
+      await expect(server.gm.arc({ action: "credit", arc: cell, player: "tobin" })).rejects.toThrow(/this server knows of nothing tobin did in that phase/);
+      expect(await asPerson("operator", () => server.gm.arc({ action: "count", arc: cell, n: 2, player: "tobin" }))).toBe("counted: 2 of 6 messages carried");
+      // a count that names nobody asks the game nothing
+      const asked = calls.filter((c) => c.method === "inspect").length;
+      expect(await server.gm.arc({ action: "count", arc: cell, n: 1 })).toBe("counted: 3 of 6 messages carried");
+      expect(calls.filter((c) => c.method === "inspect").length).toBe(asked);
+      expect(await ledger()).toEqual(["kira credit", "tobin counted"]);
+    });
+
+    it("an arc for everyone asks the game nothing about who a character is, and one kept with a line of who it is for reads as it did", async () => {
+      const at = await where();
+      const { server, world, calls } = await boot(at.storyFile, ["kira"], false, at);
+      const store = await sharedStore({ databaseUrl: at.databaseUrl, file: at.storyFile }, {});
+      // as a store holds it from before: no scope, and the free line in its data
+      const old = `old-cell-${Math.random().toString(36).slice(2, 8)}`;
+      await store.saveContent({ id: old, kind: "arc", title: "The old cell", summary: "As before.", text: "Words.", data: JSON.stringify({ ...arc.data, audience: "Rebel characters on Tatooine" }), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+      await store.setContentState(old, "approved", "operator", "2026-12-16T12:10:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: old }));
+      world.sides.set("kira", "Imperial");
+      const line = 'The old cell [only for: Rebel characters on Tatooine], phase 1 of 2 "The call": 0 of 6 messages carried. Rebel agents ask for couriers.';
+      const told = await server.gm.situation({ player: "kira" });
+      // nothing in force names a side or levels: the heading is the one it was, and the line is told as written
+      expect(told).toContain("IN FORCE on tatooine (lore has the rest; what applies only elsewhere is left out)");
+      expect(told).toContain(`arc: ${line}  (${old})`);
+      expect(await server.gm.lore({})).toContain(`${line}  (${old})`);
+      expect(await server.gm.arc({ action: "read", arc: old })).toContain("\nFOR: Rebel characters on Tatooine\n");
+      expect(await server.gm.lore({ id: old })).toContain("\napplies everywhere\n");
+      // the service holds nobody to a sentence: the Imperial is credited as before, and the game is not asked who she is
+      const asked = calls.filter((c) => c.method === "inspect").length;
+      expect(await asPerson("operator", () => server.gm.arc({ action: "credit", arc: old, player: "kira" }))).toContain("kira is in the ledger for phase 1");
+      expect(calls.filter((c) => c.method === "inspect").length).toBe(asked);
+    });
+  });
+}
+
+whoAndWhere("on a SQLite file", async () => ({ storyFile: join(mkdtempSync(join(tmpdir(), "swg-who-")), "stories.db") }));
+if (process.env.TEST_DATABASE_URL) {
+  // A schema of its own for each test: situation and lore read every entry in force, and other files write theirs side by side.
+  whoAndWhere("on PostgreSQL", async () => {
+    const { default: pg } = await import("pg");
+    const schema = `who_${Math.random().toString(36).slice(2, 10)}`;
+    const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.connect();
+    await admin.query(`create schema if not exists ${schema}`);
+    await admin.end();
+    const there = new URL(process.env.TEST_DATABASE_URL as string);
+    there.searchParams.set("options", `-c search_path=${schema}`);
+    return { databaseUrl: there.toString() };
+  });
+} else describe.skip("who and where on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));

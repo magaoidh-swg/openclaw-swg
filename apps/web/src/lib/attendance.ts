@@ -38,6 +38,9 @@ export interface AttendanceView {
   opened?: string;
   closed?: string;
   warning?: string;
+  /** An event that comes back every year: the year the run shown began in, and what each year before it came to. */
+  year?: number;
+  earlier?: Array<{ year: number; result: string }>;
   attendees: Array<{ character: string; minutes: number; said: boolean; attended: boolean; here: boolean; paid: boolean; sameAccount: boolean }>;
   payouts: Array<{ character: string; paid?: string; result?: string }>;
 }

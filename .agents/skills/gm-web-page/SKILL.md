@@ -130,7 +130,8 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 - **A link to one row** (`#turn-12`) passes the row's key as `show`: the table opens the page it is on and
   keeps the `#`, and the page calls `useScrollToHash(ready, page)` so it scrolls once the row is drawn.
 - **A list that can outgrow its limit is paged by the service** (#455): Activity, the Game log, Turns, Tells,
-  each gift on Given, and Human approvals' "Decided" and "Ran without asking" (#465). The table is given
+  each gift on Given, Human approvals' "Decided" and "Ran without asking" (#465), and an arc's "Who took part"
+  (`/api/ledger`, #489: the ledger's lines added up for each character and phase, a grouped subquery as `from`). The table is given
   `serve` in place of `rows` (`serveOf(SERVED.calls, scope)`,
   `apps/web/src/lib/serve.ts`) and asks the route itself: `offset`, `limit`, `q`, `sort` and each select,
   answered with `rows`, `offset`, `matched` and `total`. The address is the same (`q`, the filters, `sort`,
@@ -165,6 +166,19 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   every time): the filter of one must not filter another.
 - **A select's value is a word, never an id**: a filter's `value` returns what a person reads ("a call an
   agent made", "placed by hand"), or the filter gets `word`. A kind's name from the store is not a choice.
+- **A timeline or a log inside a record** (a story's, a ticket's, an arc's log) is a table with `inner`, sorted by
+  its place in time (`sort` on its index or number, not on a time two lines can share): just its rows while they fit
+  on one page, the controls once they do not.
+- **Left on purpose, and why** (#465, #489), so the question is not asked again. A list is left as it is drawn when it
+  is one of these, and the issue that decides it says so:
+  - **a fixed reference, not records**: the Glossary's ten kinds of lore entry, its terms;
+  - **a form of settings**, where each line is a control of one choice and the set is fixed by the role or the
+    ruleset: the Rules page's switches and its "Agents' tools" (a role's own tools with a checkbox each, all or none
+    of a heading, and a filter of its own);
+  - **the parts of one record a person writes**, read in their written order: an arc's phases, a story's steps, the
+    arc form's reward table (`lore-arc.tsx`, #465);
+  - **a short summary read at once**: a budget card.
+  Anything that grows with use or with the game's traffic is never one of these: it is the shared table.
 - The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
   `packages/web/table.test.ts`. To try a list with many rows and no game, put made-up rows into a SQLite file
   of your own with the store's own methods before the service starts (a few lines of Bun that `openStore({ file })`
@@ -217,6 +231,36 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `CONTENT_FORM` from there; the Writer's `draft` tool takes its fields from the same file. After a
   change to a limit: `bun run gen`, or `tests/generated.test.ts` fails. `packages/core/content-form.test.ts`
   tries every bound of the description against `checkContent`: at the bound taken, one past it refused.
+- **A new field of a kind of lore entry** is added in three places, or a save refuses it (#494): its
+  description in `dataFields()` (`packages/core/content-form.ts`), its name in `KIND_DATA_FIELDS`
+  (`packages/core/kind-fields.ts`, the list `checkContent` reads), then `bun run gen` for the pages and the
+  field tables of `docs/design/domain.md`. A field only the service writes goes under `service` there, with
+  what it is. The form lists what an entry holds and its kind does not (`strayDetails` in `lore-form.ts`),
+  with a button that takes each out: a form never offers a free "name and value" row.
+- **A field two kinds share** (an arc's and a server event's `schedule`) is described once in `dataFields()` and
+  named in both kinds of `KIND_DATA_FIELDS`. The kind that takes only some of its words says which under `only`
+  (`event: { …, only: { schedule: wordsOf("event") } }`), and that kind's field table lists those rows alone. `only`
+  refuses nothing: the words are refused by the check of when (`checkWhen`, `packages/core/when.ts`), in a sentence
+  that says which kinds take the word. A field may be narrowed in every kind that has it (the schedule: an arc, an
+  event and a theme each take some words) as long as their `only` lists together hold all its words:
+  `tests/generated.test.ts` holds that. `scripts/gen.mjs` reads every kind's fields from `dataFields()`: a kind
+  whose fields are its own (a theme's `headlines`) is added there, or the generator stops (#486).
+- **A theme is in force by one function's answer too** (#486): `themesNow` and `standings` in
+  `packages/core/themes.ts` (its time from `inForce`, the person's switch, how many at once). `lore`, `situation`,
+  the voice, the Lore list, the Roadmap and the clock ask it; a page's words come from the API (`when`, `theme`).
+- **Whether an entry is in force is one function's answer** (#495): `inForce(entry, now, facts)` in
+  `packages/core/when.ts`. A read, a sync, a route or a page that needs to know whether a server event is on asks it
+  and never compares `starts` and `ends` itself: the window of this year for an event that comes back, a schedule
+  that cannot be read, and the entry's state are all in the answer. "Unknown" is not in force. A page's words for it
+  come from the API (`forceWords`, the field `when` of an entry), and the Roadmap's bars from `windows`. A new word
+  of when goes into `WHEN_WORDS` with the kinds that take it, is checked in `checkWhen` (shared) or `checkSchedule`
+  (an arc's own), and is read in `inForce`. A form's own sentence or rule about dates lives in `lore-form.ts` and is
+  held to `checkContent` by `packages/web/lore-form.test.ts`.
+- **A stricter check and the entries a store already holds**: the product has no backwards
+  compatibility (AGENTS.md, "Where the product stands"), so an entry the check refuses is dropped by a
+  migration or a reset, and no code keeps reading it. `checkContent` throws on the first thing wrong, so a
+  refusal would hide whatever else a form tool's call made wrong: make it a problem the reporting check can
+  go on past (`StrayProblem`, and `checkDraft` in `packages/core/content-check.ts`).
 - **A check that saves nothing**: `POST /api/content/check` takes what a save takes and answers
   `{ok, saved: false, problems, unconfirmed}`: the save's own refusal in the same words, and the game
   names it could not confirm (`checkDraft` in `packages/core/content-check.ts`, which the save itself
@@ -284,8 +328,9 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
     only choice and the value's schema taken from `set_fields` for the kind. One tool whose value
     depended on the field could not be described to a model in one schema.
   - A request with a job and tools of its own goes through the box (`Writer.ask(text, own)` from
-    `DescribeBox`'s `onWriter`), in the same conversation: the body's `job` and the tools are read
-    at each request from a ref, and the next ordinary ask puts the form's own back. A new field
+    `DescribeBox`'s `onWriter`, which is `useWriter().ask`), in the same conversation: its job and
+    its tools belong to the ask they were made with for every request of that turn (`askLine` in
+    `apps/web/src/lib/writer-panel.ts`), and the next ordinary ask has the form's own. A new field
     gets the button by its name in `SUGGESTED`, a `SuggestButton` beside its label and a
     `Suggested` under it; both draw nothing where the form offers none (no Studio, another kind).
   - A context and its hook live in `lib/` (`suggesting.ts`, `writer-marks.ts`), the components in
@@ -343,13 +388,107 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   `world`): the label then points at the wrong element, and a browser test finds two. Put the kind into the id
   (`…-heading-<id>`, `…-tool-<name>`), as `apps/web/src/pages/rules-tools.tsx` does (#427).
 
+## The chat's thread and its composer
+
+The Studio's chat is `Thread` (`apps/web/src/components/thread.aui.tsx`, assistant-ui's own file from its
+registry: change as little of it as a page needs). The Writer's panel and the Studio page draw the same one,
+`WriterThread` (`apps/web/src/components/writer-thread.tsx`), so what is added to it must work in a narrow
+one (24rem).
+
+- **A page's own parts go into the thread's slots**, `components` of `<Thread>`: `Welcome` (an empty
+  conversation), `ComposerExtra` (the composer's bottom row, beside the attach button), `ComposerEnd` (the same
+  row, before the send button) and `ComposerNote` (a line under the composer). A slot takes no arguments: it
+  reads a context (`useWriter()` in `apps/web/src/lib/writer.ts`). The object given as `components` is a constant of the module: a new object
+  at each render mounts every slot again, and a menu that was open closes.
+- **The composer's row holds one small control for each thing, never a row of selects** (#483). A thing with one
+  choice is a select with no border of its own (`MakingSelect` in `apps/web/src/components/composer-choice.tsx`);
+  a thing with several is one button that reads as what was chosen and opens a popover of labelled selects
+  (`ModelMenu`: "claude-sonnet-5-5 · Low"). What each reads as is a rule without React
+  (`apps/web/src/lib/composer-choice.ts`). The part that can be long (a model's id) is the one that is cut short
+  (`truncate` on it, `min-w-0 shrink` on the button), and the part that says the choice (the effort) is never cut.
+  A sentence about a control goes into its menu; only what stops a send is said in `ComposerNote`.
+- **A select whose options explain themselves**: the option holds the label and a line under it, the trigger
+  shows the label alone (`<SelectValue>{label}</SelectValue>`), and the option takes `textValue={label}` so that
+  typing a letter finds it. An option that opens a form instead of choosing (A season) leaves the select's
+  `value` as it was: the select is controlled, so nothing else is needed, and the dialog takes the keyboard.
+- **A select in a narrow menu cuts a long name without an ellipsis** (shadcn's `SelectTrigger` makes its value a
+  flex box, where `line-clamp` shows none): `IN_MENU` in `composer-choice.tsx` is the classes that end it in one.
+- **A popover's content is not in the page while it is closed.** What it loads (a provider's models) is kept by
+  the component that holds the popover and asked for when it first opens (`useModels`), or every opening lists
+  them again.
+- **Whatever holds the thread has a height of its own** (`h-svh`, or a parent with one). The thread keeps the
+  newest turn at the top of its viewport by reserving a screen of room under it; in a box that grows with its
+  content (`min-h-…`) that room grows the box, which grows the room: at 390 pixels the Studio page grew by 3,000
+  pixels a second from the second message on. A browser driver shows it as a button that is "not stable" for the
+  whole wait, and `offsetHeight` of the section read twice shows it at once.
+
+## The Writer's panel: one runtime above the pages
+
+There is one assistant-ui runtime in the application, in `WriterProvider`
+(`apps/web/src/components/writer-provider.tsx`, around `Shell` in `App.tsx`), and one conversation in it
+(#481). `WriterPanel` and the Studio page draw it; a page reads and drives it with `useWriter()`
+(`apps/web/src/lib/writer.ts`). The rules without React are `apps/web/src/lib/writer-panel.ts`.
+
+- **Never give a page a runtime of its own** (`useDataStreamRuntime` in a component of a page). That is what
+  #478 and #480 came from: a second thread drawn by hand, and a conversation nobody listed. A page that wants
+  the Writer to do something asks through `useWriter().ask(text)`.
+- **A form lends the conversation its tools while it is open**: `attach(() => form, at)` when it mounts,
+  `.at(…)` when its kind, entry or job changes, `.detach()` when it goes (`Box` in `describe-box.tsx`). The
+  provider reads the form at each request, so the getter must read the form's store, not a value of a render.
+  A turn that holds a form's tools is stopped when that form goes: its tool calls would set fields of a form
+  nobody sees.
+- **What the page posts is made in the runtime's `body`**, which may be an async function and is called for
+  each request of a turn: the conversation is created there, at the first ask (`studio.create`), so that
+  opening the panel makes nothing. assistant-ui reads the tools (`registerModelContextProvider`) before it
+  calls `body`, and it reads them whenever a component asks for the model context, in a render too: anything
+  with an effect (a form's `onAsk`, clearing the problem line) belongs in `body`.
+- **`thread.isRunning` stays true between the requests of one turn**, so it is the one "the Writer is at work"
+  for a turn with twenty form tool calls. Read it with `useSyncExternalStore(runtime.thread.subscribe, …)`
+  above the thread, where `useThread` has no provider yet.
+- **A conversation is put into the runtime with `runtime.thread.reset(messages)`** (`toThread` in
+  `apps/web/src/lib/stored-thread.ts` makes them from the Studio's stored ones), after `cancelRun()` if a turn
+  runs. A read that answers late must not replace a newer one: count the reads and drop the stale answer.
+- **What the browser keeps is one key** (`gm.writer-panel`: open or not, and the conversation's id), read
+  through `keptFrom`, which takes nothing that is not that shape. Nothing about the panel is stored on a server.
+- **The panel pushes the page aside from 1280 pixels, so a page's columns follow the page area, not the
+  window.** `<main>` is a container (`@container/main`), and a page's own layout classes are
+  `@min-[49rem]/main:` where they would be `lg:` and `@min-[65rem]/main:` where they would be `xl:`. Those are
+  the window's 1024 and 1280 pixels less the menu (13rem) and less 2rem: the page area is narrower than the
+  window by the menu **and by the window's scrollbar** (15 to 17 pixels on Windows, none on a phone or a Mac),
+  and a container is measured without it, so a class at exactly 51rem would stack the Rules page's four cards
+  on a 1280 pixel window that showed them in a row. Nothing moves while the panel is closed. `sm:` and `md:` stay: under
+  1280 pixels the panel lies over the page. A dialog, a sheet and a popover are drawn outside `<main>`: inside
+  them a container class of `main` never applies, so keep the window's classes there.
+- **The composer takes the keyboard when a turn starts** (assistant-ui's `unstable_focusOnRunStart`, on by
+  default). In the panel a turn also starts outside the thread, from a form's box or **Suggest**, and the
+  person must stay where they pressed: the panel's thread has it off (`focusOnRunStart` of `Thread`), and
+  `reveal()` opens the panel without giving it the keyboard.
+- **Escape closes the panel only where it lies over the page**, and only an Escape nothing in it took first: a
+  Radix menu that closes and the composer stopping a turn (`cancelOnEscape`) both call `preventDefault` from a
+  listener on the document, which runs before React's `onKeyDown` on the panel, so `e.defaultPrevented` tells them
+  apart. Closed by the person, the keyboard goes back to **Ask the Writer** (`#writer-button`).
+- **With the scripted model the thread may not scroll to a new ask** in a long conversation: the newest ask
+  stays at the bottom edge with the arrow down over it. It is the trial's model, not the page: the thread
+  scrolls the ask to the top over some 300 ms, the **Reasoning** block locks the scroll for 200 ms while it
+  opens (`useScrollLock`), and a model that streams its first thought within that time freezes the scroll
+  where it is. With 0.9 seconds before each answer (a hosted model takes longer) the ask is at the top every
+  time. To see it in a trial, put `await asyncio.sleep(0.9)` at the start of `ScriptedModel.stream` in your
+  copy of `apps/studio/tests/form_trial.py`.
+- **A route change is not instant in a browser test**: after a click on a link of the menu, the page you
+  left is still there for a moment, with its box. Wait for something only the new page has before you type.
+- **In a browser test** the box and its field share a label: `getByRole("textbox", { name: "Describe what you
+  want" })` is the field, and the panel is `#writer-panel` (`getByRole("complementary", { name: "The Writer"
+  })`). The panel's own composer is the textbox inside it.
+
 ## Trying it in a browser
 
 The repository has no browser test runner. A page is tried by hand or with a headless browser
-kept outside the repository (Playwright with a browser the machine already has works; use a current
-`playwright-core`: an older one starts the installed Edge or Chrome and loses it at once, with
-"Target page, context or browser has been closed"). Without a
-game:
+kept outside the repository: Playwright with its own headless shell (`chromium.launch({ headless: true })`
+and no `channel`). A browser the machine already has works too (use a current `playwright-core`: an older one
+starts the installed Edge or Chrome and loses it at once, with "Target page, context or browser has been
+closed"), **but not on a Windows machine a person signs in to**: an installed Edge or Chrome checks the
+account's logon at every launch, each launch counts as failed logons, and a pass that launches it a few times
+locks the account. If one must be used, launch it once for the whole run. Without a game:
 
 1. `bun run build`, then start the service with a state folder and the data API open:
    `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> bun dist/swg-source-mcp.mjs`.
@@ -384,15 +523,30 @@ game:
   those two with made-up models, on the port `GM_STUDIO_URL` names, are enough to look at them.
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
+- **Look at 390 pixels wide too** wherever the page holds the chat's thread or a row of controls, and measure
+  what "fits" means instead of reading a picture: the bounding boxes of the row's buttons (the same middle, each
+  inside the composer, none over the next), `scrollWidth` against `clientWidth` of each button, and the
+  document's `scrollWidth` against the window's. A menu fades in: wait a third of a second before its picture.
+  While a dialog is open, the page behind it is hidden from roles: `getByRole` finds nothing there, read it by a
+  CSS selector. The `innerText` of a button whose parts are flex items has a line break between them.
+- **`pkill -f <name>` in `docker exec <it> bash -c '…'` stops the shell that runs it**: the pattern is in that
+  shell's own command line. Put the commands in a script file in the container and run that.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and
   `nohup` are not enough): start each with `setsid -f`. `setsid` forks, so the pid of `setsid cmd &` is
   not the service's: stop it by the pid that listens on its port (`ss -ltnp`), after checking its
   working folder is yours. From Git Bash on Windows, a path argument such as `/turns` is turned into a
   Windows path: set `MSYS_NO_PATHCONV=1`.
-- **What an upgrading server sees**: build `origin/main` in a worktree of its own (`git worktree add`,
+- **What an upgrading server sees** (only for a migration that is meant to keep rows): build `origin/main` in a worktree of its own (`git worktree add`,
   with `node_modules` linked), start it on a database of your own, put the old state in through its
-  data API, stop it, and start your branch on the same database. Remove the worktree after.
-- **An upgrade on PostgreSQL, as a deployed server meets it**: pull the previous release's images
+  data API, stop it, and start your branch on the same database. Remove the worktree after. In the
+  container of the checks it is shorter: `git archive origin/main | docker exec -i <it> tar -xf - -C /main`, then
+  `bun install --frozen-lockfile && bun run build` there, start `/main/dist/…` on a state folder, put the old state
+  in, stop it by the pid on its port, and start `/src/dist/…` on the same folder. Wait a minute and more: what
+  the clock writes at its first tick (#486: one line for each theme) is what the upgrade shows.
+- **Rows that can overlap get a row each in the year view.** Bars on one lane hide each other and their titles
+  run together (#486: four themes in force all year drew one bar). The server events still share one lane;
+  an arc and a theme have a row each, titled and linked.
+- **An upgrade on PostgreSQL, as a deployed server meets it** (only for a migration that is meant to keep rows): pull the previous release's images
   (`ghcr.io/magaoidh-swg/swg-gamemaster:<version>`, `-web`, `-studio`), build yours (`docker build -t <yours>-core .`,
   `docker build -t <yours>-web apps/web`), and write a compose file of your own with its own `name:` and port, no
   Docker socket and `SWG_MCP_SERVER_CONTAINER` set to a name that does not exist. Start it on the old images, put

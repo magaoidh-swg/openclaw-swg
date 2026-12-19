@@ -4,7 +4,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
+import { checkDraft } from "./content-check.ts";
+import { checkContent } from "./content.ts";
+import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, STORY_ID, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
 import { RELAXED_BEFORE, rulesetFrom, SWITCH_IDS } from "./ruleset.ts";
@@ -26,6 +28,47 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     // ids and players are unique to this run, so a shared database can be reused
     const id = `the-well-${run}`;
     const player = `kira${run}`;
+
+    it("pages an arc's ledger in the service (#489): a row for each character and phase, its payout's state, notes found by the text", async () => {
+      const s = await get();
+      const arc = `ledger-${run}`;
+      const ts = "2026-12-17T09:00:00.000Z";
+      // twelve characters, one line each, and a second line with a note for one of them: one row each all the same
+      for (let i = 0; i < 12; i++) await s.addParticipation({ ts, arc, phase: i % 2, player: `hero${i}${run}`, what: "count", amount: 2, text: "" });
+      await s.addParticipation({ ts, arc, phase: 1, player: `hero5${run}`, what: "count", amount: 3, text: "Held the PASS" });
+      await s.addPayout({ player: `hero0${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.addPayout({ player: `hero2${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero2${run}` }))[0]!.n, "NOT paid: the arc's budget is spent", ts);
+      // a cut payout says "not paid" in lower case, which SQLite's `like` would take for a problem's "NOT paid"
+      await s.addPayout({ player: `hero3${run}`, arc, phase: 1, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero3${run}` }))[0]!.n, "1335 credits paid, cut to the reward table for level 5: 18,665 of 20,000 credits not paid: the reward table allows 1,335 at level 5", ts);
+      await s.addPayout({ player: `hero4${run}`, arc, phase: 0, rewards: "[]" }, ts);
+      await s.markPayoutPaid((await s.payouts({ arc, player: `hero4${run}` }))[0]!.n, "item_stimpack_a_02_01 NOT paid (the game refused it)", ts);
+      const seen = [];
+      for (let offset = 0; offset < 12; offset += 5) seen.push(...(await s.ledgerPage({ arc }, {}, { offset, limit: 5, sort: { by: "counted", dir: "desc" } })).rows);
+      expect(new Set(seen.map((r) => r.n)).size).toBe(12);
+      expect(seen[0]).toMatchObject({ player: `hero5${run}`, amount: 5, entries: 2 });
+      expect(seen.slice(1).every((r) => r.amount === 2 && r.entries === 1)).toBe(true);
+      expect(await s.ledgerPage({ arc }, { phase: 1 }, { offset: 0, limit: 25 })).toMatchObject({ matched: 6, total: 12 });
+      expect(await s.ledgerPage({ arc }, {}, { offset: 0, limit: 25, q: "pass" })).toMatchObject({ matched: 1, rows: [{ player: `hero5${run}`, phase: 1, notes: ["Held the PASS"] }] });
+      expect((await s.ledgerPage({ arc }, { paid: "over" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero2${run}`]);
+      expect((await s.ledgerPage({ arc }, { paid: "cut" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero3${run}`]);
+      expect((await s.ledgerPage({ arc }, { paid: "problem" }, { offset: 0, limit: 25 })).rows.map((r) => r.player)).toEqual([`hero4${run}`]);
+      expect((await s.ledgerPage({ arc, player: `HERO0${run}` }, {}, { offset: 0, limit: 25 })).rows).toMatchObject([{ paid: "owed", payout: { rewards: "[]" } }]);
+      expect(await s.ledgerChoices({ arc })).toEqual({
+        phase: [
+          { value: "1", count: 6 },
+          { value: "2", count: 6 },
+        ],
+        paid: [
+          { value: "none", count: 8 },
+          { value: "cut", count: 1 },
+          { value: "over", count: 1 },
+          { value: "owed", count: 1 },
+          { value: "problem", count: 1 },
+        ],
+      });
+    });
 
     it("pages the calls in the service (#455): rows of one moment are neither repeated nor skipped, and the filters and sorts reach the whole record", async () => {
       const s = await get();
@@ -617,6 +660,62 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.contentHistory(cid)).map((h) => h.what)).toEqual(["edited (where: rori, tatooine to everywhere)", "edited", "edited (where: everywhere to rori, tatooine)", "created"]);
     });
 
+    it("moves an entry's state only from the state it was read in, once, and says whether it moved (#495)", async () => {
+      const s = await get();
+      const eid = `fete-${run}`;
+      await s.saveContent({ id: eid, kind: "event", title: "The fete", summary: "Short.", text: "Lanterns.", data: "{}", author: "human", starts: "2026-12-17T10:00:00.000Z", ends: "2026-12-17T11:00:00.000Z" }, "operator", "2026-12-17T09:00:00.000Z");
+      // it is a draft: a move from approved finds nothing to move
+      expect(await s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
+      await s.setContentState(eid, "approved", "operator", "2026-12-17T09:30:00.000Z");
+      // two clocks that read it approved in the same minute: one moves it, and one line is in its history
+      expect(await Promise.all([s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z"), s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")])).toContain(true);
+      expect(await s.moveContentState(eid, "approved", "ended", "clock", "2026-12-17T11:02:00.000Z")).toBe(false);
+      expect(await s.getContent(eid)).toMatchObject({ state: "ended", updated: "2026-12-17T11:01:00.000Z", version: 1 });
+      expect((await s.contentHistory(eid)).map((h) => `${h.who}: ${h.what}`)).toEqual(["clock: approved -> ended", "operator: draft -> approved", "operator: created"]);
+      // an entry that is not there
+      expect(await s.moveContentState(`nobody-${run}`, "approved", "ended", "clock", "2026-12-17T11:01:00.000Z")).toBe(false);
+    });
+
+    it("setting a state to the one an entry already has changes nothing and writes no history line (#529)", async () => {
+      const s = await get();
+      const eid = `still-${run}`;
+      const made = await s.saveContent({ id: eid, kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Quiet.", data: "{}", author: "human" }, "operator", "2026-12-17T09:00:00.000Z");
+      await s.setContentState(eid, "draft", "operator", "2026-12-17T09:01:00.000Z");
+      expect(await s.getContent(eid)).toEqual(made);
+      expect((await s.contentHistory(eid)).map((h) => h.what)).toEqual(["created"]);
+      await s.setContentState(eid, "archived", "operator", "2026-12-17T09:02:00.000Z");
+      const archived = await s.getContent(eid);
+      const history = await s.contentHistory(eid);
+      await s.setContentState(eid, "archived", "someone", "2026-12-17T09:03:00.000Z");
+      expect(await s.getContent(eid)).toEqual(archived);
+      expect(await s.contentHistory(eid)).toEqual(history);
+      expect(history.map((h) => h.what)).toEqual(["draft -> archived", "created"]);
+    });
+
+    it("an entry kept from before with a field its kind does not have is read back whole, and is refused at its next save by name (#494)", async () => {
+      const s = await get();
+      // as an earlier version saved them: a save took any field then. No migration touches them
+      const cast = { id: `vess-${run}`, kind: "cast" as const, title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: JSON.stringify({ mobile: "commoner", creature: "noble", owes: "a smuggler" }), author: "human" };
+      const theme = { id: `drought-${run}`, kind: "theme" as const, title: `The long drought ${run}`, summary: "Water is short.", text: "Every well is guarded.", data: JSON.stringify({ tone: "grim" }), author: "ai" };
+      for (const entry of [cast, theme]) await s.saveContent(entry, "operator", "2026-12-10T10:00:00.000Z");
+      await s.setContentState(theme.id, "approved", "operator", "2026-12-10T10:05:00.000Z");
+      expect(JSON.parse((await s.getContent(cast.id))?.data ?? "{}")).toEqual({ mobile: "commoner", creature: "noble", owes: "a smuggler" });
+      expect((await s.listContent({ kind: "theme", states: ["approved"] })).find((c) => c.id === theme.id)).toMatchObject({ data: '{"tone":"grim"}', state: "approved", version: 1 });
+      // the next save of each: the check a page and a tool ask, on this store
+      const again = (entry: typeof cast | typeof theme, data: unknown) => checkDraft({ store: s }, { kind: entry.kind, title: entry.title, summary: entry.summary, text: entry.text, data }, entry.id);
+      expect(await again(cast, JSON.parse(cast.data))).toMatchObject({ ok: false, refusal: "data.creature and data.owes are not fields of a cast entry. The data of a cast entry has mobile, mood and knows: take them out, and put what they say in one of those or in the entry's text" });
+      expect(await again(theme, JSON.parse(theme.data))).toMatchObject({ ok: false, refusal: "data.tone is not a field of a theme. The data of a theme has schedule and headlines: take it out, and put what it says in one of those or in the entry's text" });
+      // nothing was written by being refused
+      expect((await s.getContent(cast.id))?.version).toBe(1);
+      expect((await s.getContent(theme.id))?.data).toBe('{"tone":"grim"}');
+      // with the fields taken out it is saved as a new version, and the version it was is in its history
+      const taken = await again(cast, { mobile: "commoner" });
+      expect(taken.ok).toBe(true);
+      if (!taken.ok) return;
+      expect(await s.saveContent({ ...taken.input, author: "human" }, "operator", "2026-12-18T10:00:00.000Z")).toMatchObject({ version: 2, data: '{"mobile":"commoner"}' });
+      expect((await s.contentHistory(cast.id)).map((h) => h.what)).toEqual(["edited", "created"]);
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");
@@ -808,7 +907,9 @@ if (url) {
           const value = ["relaxed", "official", undefined][i];
           if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
           await s0.close();
-          await admin.query(`delete from ${schema}.schema_migration where id = 43`);
+          // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
+          await admin.query(`delete from ${schema}.schema_migration where id in (43, 47)`);
+          await admin.query(`alter table ${schema}.turn drop column asked`);
           // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
           expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
           const s = await openStore({ databaseUrl: at(schema) });
@@ -820,6 +921,100 @@ if (url) {
         }
       } finally {
         for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
+  describe("migration 47 on PostgreSQL", () => {
+    it("merges the Sandbox into the Game Master: every name and access list kept, the switch written out, nothing looser (#510)", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const cases = [{}, { sandboxOff: true }, { core3: true }] as const;
+      const schemas = cases.map((_, i) => `sb_${i}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const at = (schema: string) => {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        return there.toString();
+      };
+      try {
+        for (const [i, o] of cases.entries()) {
+          const schema = schemas[i] as string;
+          await admin.query(`create schema ${schema}`);
+          const s0 = await openStore({ databaseUrl: at(schema) });
+          await sandboxBefore(s0, o);
+          await s0.close();
+          await admin.query(`delete from ${schema}.schema_migration where id = 47`);
+          await admin.query(`alter table ${schema}.turn drop column asked`);
+          const s = await openStore({ databaseUrl: at(schema) });
+          await expectSandboxMerged(s, o);
+          await s.close();
+        }
+      } finally {
+        for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
+  describe("migration 45 on PostgreSQL", () => {
+    it("gives a store with more than three themes told the number it tells at once, and a store with three none", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const cases = [[5, "5"], [3, undefined]] as const;
+      const schemas = cases.map(([n]) => `th_${n}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const at = (schema: string) => {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        return there.toString();
+      };
+      try {
+        for (const [i, [told, row]] of cases.entries()) {
+          const schema = schemas[i] as string;
+          await admin.query(`create schema ${schema}`);
+          const s0 = await openStore({ databaseUrl: at(schema) });
+          await themesBefore(s0, told);
+          expect((await s0.settings()).themesAtOnce).toBeUndefined();
+          await s0.close();
+          await admin.query(`drop table ${schema}.theme_turn`);
+          await admin.query(`delete from ${schema}.schema_migration where id = 45`);
+          const s = await openStore({ databaseUrl: at(schema) });
+          const saved = (await s.settings()).themesAtOnce;
+          if (row) {
+            expect(saved).toMatchObject({ value: row, by: "upgrade" });
+            expect(saved?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+          } else expect(saved).toBeUndefined();
+          expect(await s.themeTurns()).toEqual([]);
+          await s.close();
+        }
+      } finally {
+        for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
+  describe("migration 46 on PostgreSQL", () => {
+    it("archives every entry of the three template kinds with a line in its history, and changes nothing else", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schema = `kinds_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const there = new URL(url);
+      there.searchParams.set("options", `-c search_path=${schema}`);
+      try {
+        await admin.query(`create schema ${schema}`);
+        const s0 = await openStore({ databaseUrl: there.toString() });
+        const before = await kindsBefore(s0);
+        await s0.close();
+        await admin.query(`delete from ${schema}.schema_migration where id = 46`);
+        const s = await openStore({ databaseUrl: there.toString() });
+        await expectTemplatesArchived(s, before);
+        await s.close();
+      } finally {
+        await admin.query(`drop schema if exists ${schema} cascade`);
         await admin.end();
       }
     }, 30_000);
@@ -851,17 +1046,156 @@ if (url) {
   });
 }
 
+/**
+ * Migration 45 (#486): themes as a store held them before a theme had a time. `told`: approved or switched on (one of
+ * them active); `others`: a draft and an archived one each, which are not told and do not count.
+ */
+async function themesBefore(s: Store, told: number, others = 1): Promise<void> {
+  const at = "2026-12-01T10:00:00.000Z";
+  const save = async (id: string) => s.saveContent({ ...checkContent({ kind: "theme", title: `The ${id}`, summary: "S", text: "X" }, id), author: "human" }, "operator", at);
+  for (let i = 0; i < told; i++) {
+    await save(`told-${i}`);
+    await s.setContentState(`told-${i}`, "approved", "operator", at);
+    if (i === 0) await s.setContentState(`told-${i}`, "active", "operator", at);
+  }
+  for (let i = 0; i < others; i++) {
+    await save(`draft-${i}`);
+    await save(`gone-${i}`);
+    await s.setContentState(`gone-${i}`, "approved", "operator", at);
+    await s.setContentState(`gone-${i}`, "archived", "operator", at);
+  }
+}
+
+/**
+ * Migration 46 (#482): a store as the release before it left it, with an entry of every kind, the three template kinds
+ * in every state they could be in, one saved twice and one written for some planets. Returns how each read before.
+ */
+async function kindsBefore(s: Store): Promise<Map<string, Content>> {
+  const at = "2026-12-01T10:00:00.000Z";
+  const rows: Array<[id: string, kind: ContentKind, states: ContentState[], data?: string]> = [
+    ["a-setting", "setting", ["approved"]],
+    ["a-theme", "theme", ["approved", "active"]],
+    ["an-event", "event", ["approved"]],
+    ["a-cast", "cast", ["approved"], '{"mobile":"commoner"}'],
+    ["a-place", "place", ["approved"], '{"planet":"tatooine","x":10,"z":20}'],
+    ["a-story", "story", ["approved"], '{"quests":[{"title":"Q","text":"T","steps":[{"kind":"message","title":"Go","text":"Go."}],"rewards":[]}]}'],
+    ["an-arc", "arc", [], '{"phases":[{"title":"P","text":"T"}]}'],
+    ["st-approved", "story_template", ["approved"]],
+    ["st-active", "story_template", ["approved", "active"]],
+    ["sc-draft", "scene_template", []],
+    ["sc-ended", "scene_template", ["approved", "active", "ended"]],
+    ["ch-archived", "chronicle_template", ["approved", "archived"]],
+    ["ch-approved", "chronicle_template", ["approved"]],
+  ];
+  for (const [id, kind, states, data] of rows) {
+    await s.saveContent({ id, kind, title: `The ${id}`, summary: `S ${id}.`, text: `Text of ${id}.`, data: data ?? "{}", author: "human", ...(kind === "event" ? { starts: "2026-12-20T10:00:00.000Z" } : {}) }, "operator", at);
+    for (const state of states) await s.setContentState(id, state, "operator", at);
+  }
+  // a template saved twice (its versions are kept), and one written for some planets (its scope is kept)
+  await s.saveContent({ id: "st-approved", kind: "story_template", title: "The st-approved", summary: "S st-approved.", text: "Second words.", data: "{}", author: "both", scope: { planets: ["naboo"] } }, "operator", "2026-12-02T10:00:00.000Z");
+  return new Map((await s.listContent({})).map((c) => [c.id, c]));
+}
+
+/** After migration 46: every template entry archived with its words, versions and a history line; nothing else moved. */
+async function expectTemplatesArchived(s: Store, before: Map<string, Content>): Promise<void> {
+  const after = new Map((await s.listContent({})).map((c) => [c.id, c]));
+  expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+  for (const [id, was] of before) {
+    const now = after.get(id) as Content;
+    const retired = (RETIRED_KINDS as readonly string[]).includes(was.kind);
+    // the words, the data, where it applies, who wrote it and the version are kept for every entry
+    expect({ ...now, state: was.state, updated: was.updated }, id).toEqual(was);
+    const history = await s.contentHistory(id);
+    if (!retired || was.state === "archived") {
+      // nothing else moved, and no line was written
+      expect(now.state, id).toBe(was.state);
+      expect(now.updated, id).toBe(was.updated);
+      expect(history.some((h) => h.who === "upgrade"), id).toBe(false);
+      continue;
+    }
+    expect(now.state, id).toBe("archived");
+    expect(now.updated, id).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(history[0], id).toMatchObject({ who: "upgrade", what: `${was.state} -> archived (store migration 46: the template kinds are retired)`, title: was.title, text: "" });
+    // the lines before it are as they were: the versions a person saved are still read
+    expect(history.slice(1).map((h) => h.who), id).not.toContain("upgrade");
+  }
+  expect((await s.contentHistory("st-approved")).filter((h) => h.what.startsWith("edited")).map((h) => h.text)).toEqual(["Second words."]);
+  expect(after.get("st-approved")).toMatchObject({ version: 2, text: "Second words.", scope: { planets: ["naboo"] } });
+}
+
 /** Migration 43 (#426): a saved `relaxed` is `custom` with every switch written out as Relaxed set it and the caps held, who chose it and when kept, and a row that says what it had. */
 async function expectRenamed(s: Store): Promise<void> {
   const saved = await s.settings();
   const kept = { by: "operator", updated: "2026-12-01T10:00:00.000Z" };
   expect(saved.ruleset).toEqual({ value: "custom", ...kept });
   for (const id of SWITCH_IDS) expect(saved[`ruleset.${id}`]).toEqual({ value: RELAXED_BEFORE[id], ...kept });
+  // what 43 wrote as sandbox is what a player may ask for themselves since 47 (#510)
+  expect(saved["ruleset.sandbox"]).toBeUndefined();
   expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
   expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   // nothing is looser and nothing narrower than the server was held to, and the page is told what it had
   expect(rulesetFrom(saved)).toMatchObject({ ruleset: "custom", switches: RELAXED_BEFORE, renamedFrom: "relaxed" });
   expect(RELAXED_BEFORE.caps).toBe("held");
+}
+
+/** Rows as the release before #510 left them: the Sandbox's agent, its names, its switch, its policy, its tools switched off, a turn. */
+const T47 = "2026-12-10T09:00:00.000Z";
+const tellName = (name: string, mode: string, access: TellName["access"], characters: string[] = [], level?: number): TellName => ({ name, mode, access, characters, on: true, greeting: "", answers: true, limits: { ...TURN_LIMITS_DEFAULT }, ...(level !== undefined ? { level } : {}) });
+async function sandboxBefore(s: Store, o: { core3?: boolean; sandboxOff?: boolean } = {}): Promise<void> {
+  if (!o.core3) await s.addAgent({ id: "a-gm", name: "Game master", role: "gamemaster", defined: "gamemaster", tokenHash: "h-gm" }, T47);
+  await s.addAgent({ id: "a-staff", name: "Sandbox", role: "staff", defined: "staff", tokenHash: "h-staff" }, T47);
+  await s.addAgent({ id: "a-mine", name: "Sandbox", role: "staff", tokenHash: "h-mine" }, T47);
+  if (o.sandboxOff) await s.setAgentOff("a-staff", T47, "operator", T47);
+  await s.setSetting("ruleset", "custom", "operator", T47);
+  await s.setSetting("ruleset.sandbox", o.core3 ? "everyone" : "team", "operator", T47);
+  await s.setSetting("ruleset.caps", "held", "operator", T47);
+  await s.setSetting("mode.policy.staff", "all", "operator", T47);
+  await s.setSetting("agent.tools.off.staff", JSON.stringify(["grant", "spawn"]), "operator", T47);
+  if (!o.core3) await s.setSetting("agent.tools.off.gamemaster", JSON.stringify(["chronicle"]), "operator", T47);
+  await s.saveTellName(tellName("GM", "staff", "staff", [], 10), "operator", T47);
+  await s.saveTellName(tellName("Crew", "staff", "list", ["kira", "mira"]), "operator", T47);
+  await s.saveTellName(tellName("Support", "support", "everyone"), "operator", T47);
+  await s.queueTurn({ kind: "tell", name: "GM", mode: "staff", player: "kira", lane: "gm:kira", tell: 1, text: "heal me" }, T47);
+}
+
+/** Migration 47 (#510): every name and access list kept, bound to the Game Master; the switch written out as three; nothing looser. */
+async function expectSandboxMerged(s: Store, o: { core3?: boolean; sandboxOff?: boolean } = {}): Promise<void> {
+  const saved = await s.settings();
+  const kept = { by: "operator", updated: T47 };
+  // what a player may ask for themselves is the old switch's value, who chose it and when kept; the two new ones are as the server behaved
+  expect(saved["ruleset.sandbox"]).toBeUndefined();
+  expect(saved["ruleset.forSelf"]).toEqual({ value: o.core3 ? "everyone" : "team", ...kept });
+  expect(saved["ruleset.forOthers"]).toEqual({ value: "nobody", ...kept });
+  expect(saved["ruleset.forWorld"]).toEqual({ value: "everyone", ...kept });
+  expect(saved.ruleset).toEqual({ value: "custom", ...kept });
+  expect(rulesetFrom(saved).switches).toMatchObject({ forSelf: o.core3 ? "everyone" : "team", forOthers: "nobody", forWorld: "everyone", caps: "held" });
+  const names = Object.fromEntries((await s.tellNames()).map((n) => [n.name, n]));
+  const mode = o.core3 ? "staff" : "gamemaster";
+  // every name kept, with who may use it: the Game Master's now (Core3's has the id staff)
+  expect(names.GM).toMatchObject({ mode, access: "staff", characters: [], level: 10, on: !o.sandboxOff, answers: true });
+  expect(names.Crew).toMatchObject({ mode, access: "list", characters: ["kira", "mira"], on: !o.sandboxOff });
+  expect(names.Support).toMatchObject({ mode: "support", access: "everyone", on: true });
+  const agents = Object.fromEntries((await s.agents()).map((a) => [a.id, a]));
+  if (o.core3) {
+    // Core3's agent of the staff mode is its Game Master; one made by hand keeps its name, and the mode its settings
+    expect([agents["a-staff"]?.name, agents["a-mine"]?.name]).toEqual(["Game master", "Sandbox"]);
+    expect(saved["mode.policy.gamemaster"]).toBeUndefined();
+    expect(saved["agent.tools.off.gamemaster"]).toBeUndefined();
+    expect(saved["mode.policy.staff"]?.value).toBe("all");
+  } else {
+    // no backwards compatibility: the Sandbox's agents and settings are gone with its mode, and the Game Master's are its own
+    expect(agents["a-staff"]).toBeUndefined();
+    expect(agents["a-mine"]).toBeUndefined();
+    expect(agents["a-gm"]).toMatchObject({ name: "Game master" });
+    expect(saved["mode.policy.staff"]).toBeUndefined();
+    expect(saved["agent.tools.off.staff"]).toBeUndefined();
+    expect(saved["mode.policy.gamemaster"]).toBeUndefined();
+    expect(JSON.parse(saved["agent.tools.off.gamemaster"]?.value ?? "[]")).toEqual(["chronicle"]);
+  }
+  // a turn says whether a player asked for it; one from before is taken for one nobody asked for
+  expect((await s.turns({ player: "kira", limit: 5 })).map((t) => t.asked)).toEqual([false]);
+  const { turn } = await s.queueTurn({ kind: "tell", name: "GM", mode: "gamemaster", player: "mira", lane: "gm:mira", tell: 2, text: "heal me", asked: true }, T47);
+  expect((await s.getTurn(turn.n))?.asked).toBe(true);
 }
 
 /** Any other saved ruleset is left as it was by migration 43, and gets no row. */
@@ -913,6 +1247,14 @@ describe("store helpers", () => {
   it("makes ids from titles", () => {
     expect(storyId("The Well at Dusk!", 0)).toBe("the-well-at-dusk-0000");
     expect(storyId("???", 0.5)).toMatch(/^story-[a-z0-9]{4}$/);
+  });
+
+  it("a story id is 3 to 60 characters, the length the bridge accepts (#533)", () => {
+    expect(STORY_ID.test("ab")).toBe(false);
+    expect(STORY_ID.test("abc")).toBe(true);
+    expect(STORY_ID.test("a".repeat(60))).toBe(true);
+    expect(STORY_ID.test("a".repeat(61))).toBe(false);
+    expect(STORY_ID.test("The-Well")).toBe(false);
   });
 
   it("shares one store per file, and one memory store per owner", async () => {
@@ -1052,7 +1394,9 @@ describe("store helpers", () => {
       if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
       await s0.close();
       const db = new sqlite.DatabaseSync(f);
-      db.exec("delete from schema_migration where id = 43");
+      // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
+      db.exec("delete from schema_migration where id in (43, 47)");
+      db.exec("alter table turn drop column asked");
       // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
       expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
       db.close();
@@ -1068,6 +1412,27 @@ describe("store helpers", () => {
       await s.close();
       const again = await openStore({ file: f });
       expect((await again.settings()).ruleset).toMatchObject({ value: "relaxed", updated: "2026-12-18T10:00:00.000Z" });
+      await again.close();
+    }
+  }, 30_000);
+
+  it("merges the Sandbox into the Game Master: every name and access list kept, the switch written out, nothing looser (migration 47, #510)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    for (const o of [{}, { sandboxOff: true }, { core3: true }] as const) {
+      const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "sandbox.db");
+      const s0 = await openStore({ file: f });
+      await sandboxBefore(s0, o);
+      await s0.close();
+      const db = new sqlite.DatabaseSync(f);
+      db.exec("delete from schema_migration where id = 47");
+      db.exec("alter table turn drop column asked");
+      db.close();
+      const s = await openStore({ file: f });
+      await expectSandboxMerged(s, o);
+      await s.close();
+      // a second start changes nothing
+      const again = await openStore({ file: f });
+      await expectSandboxMerged(again, o);
       await again.close();
     }
   }, 30_000);
@@ -1102,6 +1467,51 @@ describe("store helpers", () => {
     db.close();
     const again = await openStore({ file: f });
     expect((await again.agents()).map((a) => [a.id, a.name, a.role])).toEqual(expect.arrayContaining([["a-qa", "Tester", "qa"], ["a-mine", "QA", "qa"], ["a-dev", "Developer", "developer"]]));
+    await again.close();
+  }, 30_000);
+
+  it("gives a store with more than three themes told the number it tells at once, and leaves the rest without the setting (migration 45)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    for (const [told, row] of [[5, "5"], [3, undefined], [0, undefined]] as const) {
+      const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), `themes-${told}.db`);
+      const s0 = await openStore({ file: f });
+      await themesBefore(s0, told);
+      // a fresh store is migrated empty: no row, whatever it holds later
+      expect((await s0.settings()).themesAtOnce).toBeUndefined();
+      await s0.close();
+      // as the release before #486 left it
+      const db = new sqlite.DatabaseSync(f);
+      db.exec("drop table theme_turn");
+      db.exec("delete from schema_migration where id = 45");
+      db.close();
+      const s = await openStore({ file: f });
+      const saved = (await s.settings()).themesAtOnce;
+      if (row) {
+        expect(saved).toMatchObject({ value: row, by: "upgrade" });
+        expect(saved?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+      } else expect(saved, `${told} themes told`).toBeUndefined();
+      // every theme is on: no record is written by the upgrade
+      expect(await s.themeTurns()).toEqual([]);
+      await s.close();
+    }
+  }, 30_000);
+
+  it("archives every entry of the three template kinds with a line in its history, and changes nothing else (migration 46)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "kinds.db");
+    const s0 = await openStore({ file: f });
+    const before = await kindsBefore(s0);
+    await s0.close();
+    // as the release before #482 left it: 46 not applied
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 46");
+    db.close();
+    const s = await openStore({ file: f });
+    await expectTemplatesArchived(s, before);
+    await s.close();
+    // applied once: a second start writes nothing more
+    const again = await openStore({ file: f });
+    expect((await again.contentHistory("st-active")).filter((h) => h.who === "upgrade")).toHaveLength(1);
     await again.close();
   }, 30_000);
 

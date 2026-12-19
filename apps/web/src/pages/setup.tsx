@@ -16,6 +16,7 @@ import { useLoad } from "@/lib/live";
 import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { teamTitle } from "@/lib/team";
+import { forwardedLine, FORWARDING_UNKNOWN, offeredName } from "@/lib/names";
 import { NameForm } from "@/pages/names";
 import { ACCESS_WORDS, accessOf, reachWords, type Reach, type WebAccess } from "@/lib/access";
 import { ReachNotes } from "@/components/reach-notes";
@@ -129,9 +130,10 @@ export function SetupPage() {
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
-  // the Sandbox is offered no name here (who may use it is the ruleset's), but one it already has is listed (#330)
+  // an agent that does nothing but requests (Core3's Game Master) is offered no name here (who may use it is the ruleset's), but one it already has is listed (#330, #510)
   const inside = (names.data?.modes ?? []).filter((m) => m.inside && (!m.forStaff || names.data?.names.some((n) => n.mode === m.name)));
   const step = (id: StepId) => steps.find((s) => s.id === id) as (typeof steps)[number];
+  const chatNames = names.data?.chatNames?.length ? names.data.chatNames : names.data?.chatName ? [names.data.chatName] : [];
   return (
     <Page
       title="Set this server up"
@@ -172,7 +174,7 @@ export function SetupPage() {
             settings && !studioDown ? (
               <>
                 <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Agents page.</p>
-                <div className="grid gap-3 lg:grid-cols-2">
+                <div className="grid gap-3 @min-[49rem]/main:grid-cols-2">
                   {settings.providers
                     .filter((p) => p.id === "anthropic" || p.id === "xai")
                     .map((p) => (
@@ -192,19 +194,32 @@ export function SetupPage() {
             names.data && names.data.intake !== "off" ? (
               <>
                 <p>
-                  A name is what a player types after /tell. The game&apos;s chat server writes tells for {(names.data.chatNames?.length ? names.data.chatNames : [names.data.chatName]).join(", ")} (its setting agentChatName): give each agent one of them. Who may use each, its limits and its model are on its tab of the{" "}
-                  <Link to="/agents">Agents page</Link>.
+                  A name is what a player types after /tell. This service&apos;s setting chatNames says the game hands over tells for {chatNames.join(", ")}: give each agent one of them. Who may use each, its limits and its model are on its tab of the{" "}
+                  <Link to="/agents">In-game agents page</Link>.
                 </p>
-                {inside.map((m) => (
-                  <div key={m.name} className="flex flex-col gap-2 rounded-md border p-3">
-                    <p className="font-medium">{teamTitle(m.name, m.title)}</p>
-                    {(names.data as NameList).names.filter((n) => n.mode === m.name).length ? (
-                      <p className="text-muted-foreground">Named: {(names.data as NameList).names.filter((n) => n.mode === m.name).map((n) => n.name).join(", ")}.</p>
-                    ) : (
-                      <NameForm list={names.data as NameList} agent={m.name} suggest={SUGGESTED_NAMES[m.name] ?? ""} onSaved={() => names.reload()} />
-                    )}
-                  </div>
-                ))}
+                <p className="text-muted-foreground">{FORWARDING_UNKNOWN}</p>
+                {inside.map((m) => {
+                  const list = names.data as NameList;
+                  const own = list.names.filter((n) => n.mode === m.name).map((n) => n.name);
+                  const offered = offeredName(SUGGESTED_NAMES[m.name] ?? "", chatNames, list.names.map((n) => n.name));
+                  return (
+                    <div key={m.name} className="flex flex-col gap-2 rounded-md border p-3">
+                      <p className="font-medium">{teamTitle(m.name, m.title)}</p>
+                      {own.length ? (
+                        <p className="text-muted-foreground">Named: {forwardedLine(own, chatNames, list.heard)}</p>
+                      ) : (
+                        <>
+                          {offered.note ? (
+                            <p className="rounded-md border border-amber-500/60 bg-amber-500/10 p-2 text-sm" role="alert">
+                              {offered.note}
+                            </p>
+                          ) : null}
+                          <NameForm list={list} agent={m.name} suggest={offered.name} onSaved={() => names.reload()} />
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </>
             ) : (
               <p>This application does not read this game&apos;s tells, so no name in game reaches an agent here. A Core3 server keeps its agent&apos;s name in its own settings (Core3.AgentChat.Name).</p>

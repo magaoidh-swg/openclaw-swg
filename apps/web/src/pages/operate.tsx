@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { DataTable, type Column } from "@/components/data-table";
+import { DataList, DataTable, type Column, type ListSort } from "@/components/data-table";
 import { Code, Empty, Loading, Page, PlayerLink, Section, StateBadge } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
 import { heldBy, modeTitle } from "@/lib/modes";
-import { roleWord, teamAddress } from "@/lib/team";
+import { agentAddress, roleWord } from "@/lib/team";
 import { useLoad } from "@/lib/live";
 import type { TableFilter } from "@/lib/table";
 import { toolGroup, TOOL_GROUPS } from "@/lib/features";
@@ -58,7 +58,7 @@ function useModeList(): Mode[] | undefined {
 function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined }) {
   return (
     <Badge asChild variant="outline">
-      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do">
+      <Link to={agentAddress(name, modes?.find((m) => m.name === name)?.inGame)} className="relative z-10" title="What this agent may do">
         {roleWord(name, modeTitle(name, modes))}
       </Link>
     </Badge>
@@ -366,16 +366,32 @@ export function ChangesPage() {
 
 // ---------------------------------------------------------------- tools
 
+/** The badges of a tool: the agents and keys that may use it, but one that may use every tool. */
+const badgesOf = (t: Tool, modes: Mode[] | undefined) => t.roles.filter((r) => !modes?.find((m) => m.name === r)?.everyTool && r !== "developer");
+
+/**
+ * Every tool of this server (#489), as cards under their groups: a text filter, a select for the group and for who
+ * may use it, and pages. The list is read whole: it is the server's own, some fifty tools.
+ */
 export function ToolsPage() {
   const tools = useTools();
-  const [search, setSearch] = useState("");
-  const groups = useMemo(() => {
-    const left = (tools?.tools ?? []).filter((t) => !search.trim() || `${t.name} ${t.label ?? ""} ${t.description}`.toLowerCase().includes(search.trim().toLowerCase()));
-    return TOOL_GROUPS.map((title) => ({ title, tools: left.filter((t) => toolGroup(t.name) === title) })).filter((g) => g.tools.length);
-  }, [tools, search]);
   const there = useHas();
   const modes = useModeList();
+  const filters = useMemo<TableFilter<Tool>[]>(
+    () => [
+      { id: "group", label: "Group", value: (t) => toolGroup(t.name) },
+      ...(there("modes") ? [{ id: "who", label: "Who may use it", value: (t: Tool) => badgesOf(t, modes), word: (r: string) => roleWord(r, modeTitle(r, modes)) }] : []),
+      { id: "run", label: "Run from here", value: (t) => (t.blocked ? "agents only" : "can be run here") },
+    ],
+    [there, modes],
+  );
   if (!tools) return null;
+  // the order of the groups, then the name: a page shows each group's heading once
+  const order = (t: Tool) => `${TOOL_GROUPS.indexOf(toolGroup(t.name))} ${(t.label ?? t.name).toLowerCase()}`;
+  const sorts: ListSort<Tool>[] = [
+    { id: "group", label: "By group", value: order },
+    { id: "name", label: "Name, A to Z", reverse: "Name, Z to A", value: (t) => (t.label ?? t.name).toLowerCase() },
+  ];
   return (
     <Page
       title="Tools"
@@ -384,40 +400,57 @@ export function ToolsPage() {
           ? "Everything an agent can do on this server, and the reference for a coding agent. Each agent or key may use only its own tools; what each may do with them is on its tab on the Agents page or on Connect a coding agent. You can run a tool here: it is checked and recorded exactly as an agent's call."
           : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       }
-      actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
     >
       {tools.actions ? null : <ActionsOff />}
       {there("modes") ? (
-        <p className="mb-4 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           The badges on a tool say which agents and keys may use it. The Developer key may use every tool, so it has no badge. A badge opens that agent or key.
         </p>
       ) : null}
-      {groups.map((g) => (
-        <Section key={g.title} title={g.title}>
-          <div className="grid gap-3 md:grid-cols-2">
-            {g.tools.map((t) => (
-              <div key={t.name} className="relative min-w-0 rounded-lg border p-3 transition-colors hover:bg-muted/50">
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* the title's link covers the card, so the whole card opens the tool; the badges sit above it */}
-                  <Link to={`/tools/${t.name}`} className="font-medium after:absolute after:inset-0 after:rounded-lg">
-                    {t.label ?? t.name}
-                  </Link>
-                  <span className="font-mono text-xs text-muted-foreground">{t.name}</span>
-                </div>
-                <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{t.description.split("\n")[0]}</p>
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {t.roles
-                    .filter((r) => !modes?.find((m) => m.name === r)?.everyTool && r !== "developer")
-                    .map((r) => (
-                      <ModeBadge key={r} name={r} modes={modes} />
-                    ))}
-                  {t.blocked ? <Badge variant="secondary">agents only</Badge> : null}
-                </div>
+      <DataList
+        rows={tools.tools}
+        rowKey={(t) => t.name}
+        filters={filters}
+        sorts={sorts}
+        sort={{ by: "group", dir: "asc" }}
+        text={(t) => `${t.name} ${t.label ?? ""} ${t.description}`}
+        find="Name or what it does, e.g. grant"
+        empty="This server offers no tools."
+      >
+        {(page) => {
+          // consecutive tools of one group stand under its heading
+          const runs: Array<{ title: string; tools: Tool[] }> = [];
+          for (const t of page) {
+            const title = toolGroup(t.name);
+            if (runs.at(-1)?.title === title) runs.at(-1)?.tools.push(t);
+            else runs.push({ title, tools: [t] });
+          }
+          return runs.map((g, i) => (
+            <Section key={`${g.title}-${i}`} title={g.title}>
+              <div className="grid gap-3 md:grid-cols-2">
+                {g.tools.map((t) => (
+                  <div key={t.name} className="relative min-w-0 rounded-lg border p-3 transition-colors hover:bg-muted/50">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* the title's link covers the card, so the whole card opens the tool; the badges sit above it */}
+                      <Link to={`/tools/${t.name}`} className="font-medium after:absolute after:inset-0 after:rounded-lg">
+                        {t.label ?? t.name}
+                      </Link>
+                      <span className="font-mono text-xs text-muted-foreground">{t.name}</span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{t.description.split("\n")[0]}</p>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {badgesOf(t, modes).map((r) => (
+                        <ModeBadge key={r} name={r} modes={modes} />
+                      ))}
+                      {t.blocked ? <Badge variant="secondary">agents only</Badge> : null}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </Section>
-      ))}
+            </Section>
+          ));
+        }}
+      </DataList>
     </Page>
   );
 }

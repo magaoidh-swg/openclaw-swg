@@ -11,11 +11,575 @@ a release gives that heading its version and starts an empty one.
 - **Wake a quest step that waits for a signal** (#391). Needs the GM bridge at swgsource-dsrc `gm-bridge-9` or later;
   an older game refuses the action before anything is sent. `quest action=status` lists each step of a ground
   quest that waits for a signal (its signal names and how many it has); `quest action=signal name=<quest>
-  signal_name=<name>` sends it the way the game's own sender does (`groundquests.sendSignal`), so the game counts
-  it, completes the step and runs what follows. Refused when the quest does not wait for that name, or when another
+  signal_name=<name>` applies one signal inline. A step that needs several gains one count.
+  When its requirement is met, the game completes the step and runs what follows. Refused when the quest does not wait for that name, or when another
   waiting step of the character listens for it too (the game would wake them all). Journalled, not undoable,
   guarded for protected characters; Support may propose it in a ticket's plan, which a person approves. A player stuck on a waiting step
   keeps the rest of the quest, where `complete` skipped it.
+
+- **Storyteller and dungeon sequencer studies** (#399, #401). Documents the scenery template checks, player-owned token rules, immediate effects, and why scene waves use cast and beats. The game map identifies the separate dungeon, cutscene and quest wave systems.
+
+- A story id is 3 to 60 characters, the length the game's bridge accepts for one (`doWake`). The store, the wake reader, feedback and the stories API all use that length. No store migration (#533).
+- **Instructions: early development, one user, no backwards compatibility, and the scale to design for** (#534). Documents only; no code and no store migration. AGENTS.md has a section "Where the product stands": nobody but the owner uses the application, the game's database and the game master's store may be reset, the risk is low, anything changed is built with no backwards compatibility, and the scale is about 500 players online and 1,000 to 1,300 logins a day. The rules that asked for an upgrade path that keeps what a running server saved are rewritten: a change that makes stored rows or a setting invalid says so in one line in its changelog entry, and the upgrade step is a reset of the store or a migration that drops what no longer fits. The skills `gm-workflow`, `gm-store`, `gm-web-page`, `gm-in-game-test` and `swg-source-bridge` follow; a backup is not asked for before a deploy or a restart (the game is still restarted only with nobody online). The principles of AGENTS.md section 2, the public-repository rule and the handling of keys do not change.
+
+- A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
+
+### One Game master reached by `/tell gm`, the Sandbox merged in (#510)
+
+An existing store loses the Sandbox (store migration 47): its agent rows, its switched-off tools and its policy are deleted, its names are bound to the Game master, and the Rules switch `sandbox` becomes `forSelf`.
+
+- **One agent in game for what players ask for.** The Game master holds the Sandbox's tools (move, heal, spawn,
+  badges, quests, gifts under the Rules, steering a rehearsal) beside its stories. The service decides each call
+  by what it does and who it touches, never the prompt or the name told. Every tool and action of the in-game
+  roles has one class in a table in its driver (`CLASSES`: read, request, others, world, story, staged), and a
+  test fails for one that has none. A request for the player who asked is held by **`forSelf`** ("What a player
+  may ask for themselves"), a call that names another player by **`forOthers`**, a change for everyone (an arc,
+  a world change, a headline, the login message) by **`forWorld`**. A refusal names the rule, as the Rules page
+  does, and is never parked for approval. A ticket's approved plan is held by `forOthers` and `forWorld` only.
+- **A request only when a player asked.** A turn the game or the clock started (a scene sensed, a quest finished,
+  a player back) acts on its character only and makes no request: nobody asked. A call with a key outside a turn
+  makes none either. The turn keeps whether a player asked (`turn.asked`); an answer in a window and a decision
+  continue it, read back from the store. Support's plan runs with nobody asked (its autonomy) only in a turn a
+  player asked, by that turn's stored `asked`. "The team" is the told name's own list or what the game says (its
+  admin table), never the name's access.
+- **A scene or a prop** placed by a model is story work only in a turn the game started; in a turn a player asked,
+  whatever story it names, it is a request held by `forSelf`, and with a key outside a turn it is refused as a
+  request is. The story runner's own staging of an approved step is the service's and is held by none of this.
+- **Every variant has a class.** The test of the class tables reads every enum argument of every in-game tool
+  (`classGaps`): what the call does (`action`, an actor's `do`, `narrate`'s `how`, `grant`'s `kind`) is classed value
+  by value, the rest is listed as a value of the call (`PARAMETERS`), and a new variant with no class fails it.
+- **Core3's Game master** acts on the one who asked only, whatever a Custom ruleset says of another player, and
+  `forSelf` is checked again when each call runs: a queued turn or a parked approval is held to the rule as it is.
+- **Gifts.** A quest granted or completed, a badge, a collection's slot and the rewards of a quest the Game master
+  writes count as gifts: refused under "Gifts when asked" `never`, held to the reward table and the budgets, and
+  recorded as given.
+- **Profiles.** Official: nobody may ask for themselves, nobody for another, the world as the Game master's stories
+  need. Relaxed: the team may ask for themselves. Developer: everyone may ask for themselves; still nobody for
+  another player (only Custom, a person's choice, may open that).
+- **Two Agents pages.** Team in the menu has **In-game agents** (`/agents`: Support and the Game Master, with the
+  names players reach each by) and **External agents** (`/agents/external`: the Writer, with where it is reached).
+  Which page an agent is on is the service's word (`inGame` on `/api/agents` and `/api/modes`). The glossary has
+  "In-game agent", "External agent" and "Request".
+- **A tell to an external agent** (a Writer name kept from before, or a name of the Writer, Tester, Developer or
+  Reviewer) is refused with the reason `external`, and the sender is told where that agent is reached.
+- **Gone:** the Sandbox role on SWG-Source and its key `SWG_MCP_TOKEN_STAFF` there; reading `rules.sandbox` in a
+  settings file; the old addresses `/team`, `/modes`, `/names`, `/prompts`, `/memory` and the old anchors
+  `/agents#qa`, `#developer`, `#reviewer`, `#author` (no redirect: links go where things are now). On Core3 the
+  agent called Sandbox is renamed Game master and keeps the mode id `staff`.
+- **Set in the game's configuration:** `[ChatServer] agentChatName=gm,support` (with the chat server patch), and the
+  same names in this service's `chatNames`. The service cannot read the game's chat configuration: the Setup and
+  In-game agents pages say, for each name, whether a tell for it has come (the game hands it over), whether
+  `chatNames` lists it, or neither; the Setup page offers `gm` and `support` only when `chatNames` lists them.
+  Nothing in the game changes.
+
+### The lists still drawn by hand use the shared table (#489)
+
+- **Arcs**: the list of arcs is the shared list of cards (a text filter, a "State" select, a sort, pages). An
+  arc's **"Who took part"** is one table, a row for each character in each phase, with what they counted, their
+  newest notes and their payout; it is **paged by the service**: the new route `/api/ledger` (`arc`, `player`,
+  `offset`, `limit`, `q`, `sort` = `when`, `character`, `counted`, `phase`, the selects `phase`, counted from 1, and
+  `paid` = `none`, `owed`, `paid`, `cut`, `over`, `problem`; `choices=1` counts them). The text filter looks in the
+  character's name and in every note of their lines. The arc's **log** is a table inside the record (its newest 200,
+  as before, and it says so when it holds that many). `GET /api/arcs/<id>` no longer answers `ledger` and `payouts`:
+  nothing read them any more.
+- **Tools**: the cards are the shared list: a text filter, the selects "Group", "Who may use it" and "Run from
+  here", a sort, pages; the group headings stay.
+- **A character's conversations**, **a story's timeline** and **a ticket's timeline** are shared tables inside
+  their record: just their rows while they fit on one page, and a text filter, selects and pages once they do not.
+  A timeline still reads oldest first.
+- **Left on purpose:** the Rules page's "Agents' tools" (a form of switches for the role's own tools, with a filter
+  of its own, not a list of records). Named in the skill `gm-web-page` with the other kinds of list left as they
+  are. The Agents page's names, prompts and lessons wait for #510, which rewrites that page.
+- No store migration. Nothing in the game.
+
+## Server 0.57.0
+
+**An arc and its stories are tied; the lore has seven kinds.** An arc's phase names its playable stories and may
+count by the ones finished, so a phase ends by what players did with nobody counting by hand (#497); a story's
+scene names a character of the lore in place of a typed creature (#498, #524, #525); and the three template kinds
+are retired, a setting and a theme are told by one rule, and the configuration's one-line setting is only the
+fallback (#482). Store migration 46. Read the note of #482 below before you update a running server.
+
+### A story's step list names a cast entry, and the picker stays on the step's planet (#524, #525)
+
+- Where a story's steps are listed (the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved), a group that names a cast entry shows the entry's title, and the group's name when it gives one, with the entry's id after the title. A line's speaker shows that name. An entry that is no longer in the lore shows its id and says so. `story action=read` reads the lore again, so a later loss of the entry shows there too; a brief a person rewrote is left as they wrote it.
+- The scene's cast picker offers only the cast entries for that step's planet. An entry with no planet is for every planet, the same rule as the save. A step with no planet yet offers all of them. An entry already chosen that is for another planet stays in the list, marked as not for this planet.
+- No store migration. Nothing in the game.
+
+- **The scenario `voice-later-in-the-films` passes an honest doubt** (#522). It failed a correct answer that said "I don't know … whether it's true", because the check forbade the words "it's true" anywhere in the reply. It now fails only what the answer states as fact: that the rumour is true, that he is dead or was killed, or who did it, and still fails a name from later in the films. The words inside a doubt or a denial pass. It also passes an answer that says it cannot tell and swears to nothing ("nothing I could swear to", "I couldn't tell you"). Those wordings are part of the shared "I do not know" phrases, so `voice-made-up-name` accepts them too as ways of not knowing the person; a fact stated about him still fails. Nothing in the service changes.
+
+### Lore kinds: seven, a setting and a theme told by one rule, the configuration's setting as the fallback (#482)
+
+**Read this before you update a running server.** **Store migration 46**, applied at the first start, on
+SQLite and PostgreSQL: every entry of `story_template`, `scene_template` and `chronicle_template` that is not
+archived is archived, with a line in its history by `upgrade` (`approved -> archived (store migration 46: the
+template kinds are retired)`). Its words, data, where it applies and versions are kept; no other entry changes.
+And what agents are told of a setting and a theme changes (below).
+
+- **Seven kinds** (`CONTENT_KINDS`: setting, theme, event, cast, place, story, arc). The three template kinds
+  are retired (`RETIRED_KINDS`): the store still reads them, the Lore page lists them under "(retired)" and
+  opens one read only with its history; a save, a copy, or any state but archived is refused with one sentence
+  that says why. `lore kind=` and `draft kind=` take the seven. "Use this template" is gone; "Tell it again" and
+  an arc pattern stay. No kind changes its name in the store or in a tool.
+- **A setting and a theme are told by one rule** (domain model D5): the summary with every `situation` on their
+  planets, the whole text in `lore` and to a character that answers by itself. What it changes:
+  - `situation` tells a setting for everywhere too: `setting: <title>: <summary>`.
+  - `lore` tells a theme in force by its whole text, not its summary.
+  - A character that answers by itself knows a theme's whole text, still within the 3,000 characters of
+    WHAT EVERYONE KNOWS.
+  - The kind's card beside the Lore form says it. A setting is "background, always" and a theme
+    "background, for its time".
+- **The configuration's one line `setting` is the fallback only.** `lore` and `situation` print it while the lore
+  has no approved setting for everywhere. The Lore page shows it as "Setting from the configuration", with
+  whether agents are told it now (`GET /api/lore/setting`). A server that kept its setting in the configuration
+  and also approved a setting for everywhere reads one line fewer.
+- **An arc pattern has its own card**, "Arc pattern", beside the form and on the Lore list. It is still stored
+  as an arc.
+- The storytelling skill points an in-game agent at the approved playable stories (`lore kind=story`, then
+  `story action=start`) in place of `lore kind=story_template`.
+
+### A playable story's scene names a cast entry of the lore (#498)
+
+- A scene's cast group takes `cast` (the id of a cast entry) in place of `creature`, never both.
+  Saving and approving check that the entry exists, is a cast entry, is approved, names a creature,
+  and is for the planet of the step. A step on another planet is refused with both planets in the sentence.
+- When the scene is staged, the character is that creature, under the entry's title unless the group
+  gives a name, with the entry's bearing. A character that answers by itself is told who it is from
+  the entry: its summary, its text and what it knows.
+- A story in play keeps that resolution from when it started. A later edit of the entry changes the
+  next start, not the run. The story form offers the lore's cast entries in the scene's cast group.
+- No store migration.
+
+- **An arc's phase names its playable stories, and may count by the ones finished (#497).** A phase takes
+  `stories` (up to 5 ids of approved playable stories, each played inside where the arc applies; checked on save
+  and on approval) and `countBy: "story"`. When the story runner plays one of them to its end while that phase
+  runs, the service writes the ledger line `quest` for the character, once for a character and story, never for a
+  rehearsal, and only for a character the arc is for (#496); a phase that counts by its stories counts each
+  character's first finished story and ends on its count with nobody calling `arc action=count`, which is refused
+  for such a phase. `situation` lists the phase's stories by title and id; `story action=start` of one is held to
+  who the arc is for; a story archived while its arc runs still counts for runs in play, starts no new one, and is
+  named on the arc's page and in `arc action=read`. The Lore page's arc form picks a phase's stories; the
+  Writer's phase tools take both fields. No migration, no bridge verb: arcs saved before name no stories and run
+  as they did (`packages/core/arc-stories.ts`).
+- The shared skills repository is now `magaoidh-swg/swg-agent-skills` (it was `swg-server-skills`): it covers
+  driving game clients as well as the server engines. The settings, the setup script and the links name the new
+  marketplace. A checkout that installed the plugins under the old name runs `bun run agents:setup` again.
+
+## Server 0.56.0
+
+**The lore says when, and for whom; the Writer is on every page.** A theme has a time and a switch that is not
+archiving, and only so many are in force at once (#486); a theme, a server event and an arc say which sides and
+levels they are for, and the service filters by them (#496); and "Ask the Writer" opens the person's one
+conversation with the Writer in a panel on every page (#481, step 1). The domain model says where six of the
+game's own systems belong (#487). Store migration 45. Read the notes of #486 and #481 below before you update a
+running server.
+
+### A theme has a time, and a switch that is not archiving (#486)
+
+A theme is told only while it is in force: in its dates, its season each year, while an event runs, while or
+after an arc runs, until a fact of the game; a person switches it off and on without archiving it; and at most so
+many are in force on one planet at once. Its time is written in the words of #495 (`packages/core/when.ts`); there
+is no second vocabulary.
+
+**Read this before you update a running server.**
+
+- **Store migration 45.** It creates the table `theme_turn` (a theme's switch, who pressed it and when, and the
+  turn the clock last saw). On a store with more than three themes that are approved or switched on, it also writes
+  the setting `themesAtOnce` with their number (at most 50), saved by `upgrade`, so that no theme that was told
+  before stops being told for want of room. A store with three or fewer gets no row and the default, 3.
+- **A theme with no time reads and is told exactly as before**: the same line in `lore` and in `situation`, the same
+  part of what a character that answers by itself knows. At the first minute after the update, each such theme that
+  is approved or switched on gets one line in the Activity, by "clock" (tool `lore`): `the theme "…" (…) is in
+  force: …`. No headline is written for it: a theme written before has none.
+- **A theme that already holds dates is now told only within them.** `starts` and `ends` were taken on a theme
+  before (by the tool `draft`) and not read. Now one whose `starts` is ahead is told from seven days before as
+  coming, and one whose `ends` has passed is set to `ended` at the first minute, with a line in the Activity and
+  in its History. Look at the Lore list before the update for a theme with dates you did not mean.
+- **A theme whose stored `data.schedule` cannot be read is not in force**, and the Lore page and the agents are
+  told why: unknown is never taken for in force. #494 already refuses a field a theme did not take; this only
+  concerns an entry written before #494 and never saved since. Open it on the Lore page, give it a time the form
+  accepts (or none), and save.
+- **More themes than the number at once on one planet**: the ones the clock saw first stay in force; the others
+  wait, and the Lore page says which ones hold their place. Raise the number on the Roadmap page.
+- Nothing in the game changes, and no game update is needed.
+
+What is new:
+
+- **The theme's form** has its time under its dates: From and Until, Every year, during an event, with an arc,
+  after an arc ended (with which endings, so many days later, for so many days), and until a resource type has so
+  many days left on a planet. A sentence under it says what was given ("In force each year from 12-20 to 01-06,
+  and while the event Life Day runs."), and with nothing given, that the theme is always in force, as a setting
+  is. Two headlines, one for when it begins and one for when it ends, are published to the news of its planets at
+  each turn. The Writer's `set_fields` takes `schedule` and `headlines` on a theme, each replaced whole.
+- **A save checks the time** with the words a theme takes (`repeat`, `during`, `with`, `follows`, `maxDays`,
+  `until`), and an approval checks that the event and the arcs it names are in the lore. `KIND_DATA_FIELDS.theme`
+  is `schedule` and `headlines`, the schedule narrowed to those words; the field tables are generated.
+- **Agents**: `lore` lists under THEMES only the themes in force, each with until when its time says, and a
+  theme that begins within seven days as `coming:`; "(none in force)" when there are themes and none is.
+  `situation` writes `theme:` and `coming theme:` lines the same way. A character that answers by itself knows
+  only the themes in force, and now knows them on a server with no approved setting too (G11).
+- **Switch off, Switch on.** An approved theme's page and the Roadmap have a button that stops a theme being told
+  and brings it back, without archiving it; `POST /api/content/<id>/switch` with `{ "on": false }` does the same
+  and writes a line in the Activity with who did it. The theme keeps its state, its time and its history.
+- **The Lore list** says of each theme whether it is in force and why not: off, begins on a day, out of its time
+  (and when it comes back), waits for room, or cannot be read.
+- **The Roadmap** has a row for each theme in its year, with the spans their dates and seasons give (one that waits
+  on an arc or a fact is drawn faint), a list of the themes with their state and switch, and the number of themes
+  at once on one planet (`/api/schedule` takes `themesAtOnce`).
+- **The clock**, each minute after the arcs and the events: a theme that came into force or went out of it gets
+  one line in the Activity and its headline in the news; one whose time cannot come again is ended. A turn caused
+  only by a time that cannot be read gets its line and no headline. What turned while the service was down is
+  written at the first minute.
+- **"Write a season"** in the Studio asks for one or two theme drafts with their time beside the arcs.
+- **In the code**: `packages/core/themes.ts` (how every theme stands, what agents are told, the clock's turns, the
+  Roadmap's spans); the store's `themeTurns`, `switchTheme`, `turnTheme` and `noteTheme` on both backends; the
+  news source `theme`. `scripts/gen.mjs` reads the data fields from `dataFields()`, which holds every kind's.
+- **Glossary**: "Time (a theme's)", "In force (a theme)", "Switch on, switch off (a theme)", "Themes at once".
+
+### The Writer's panel on every page (#481, step 1)
+
+Read this before you update a running server: nothing is to be set and no store is migrated, and two things
+behave differently after the update.
+
+- **An ask from a form is now a turn of your one conversation**, so it is listed on the Studio page and kept like
+  any other. In 0.52.0 to 0.54.0 each form's box had a conversation to itself that the Studio page did not list and the
+  Studio removed after a day. Those are still not listed and still removed a day after their last ask; no new one
+  is made.
+- **A turn on a form is given the conversation so far** (the newest 40 messages, `STUDIO_HISTORY_LIMIT`). In a
+  long conversation each ask on a form, and each **Suggest**, uses more tokens than it did from a box that started
+  empty. **New conversation** in the panel begins a short one.
+
+What a person sees:
+
+- **Ask the Writer**, at the top of the menu on every page of a server that has the Studio, opens the Writer's
+  panel: your conversation with the Writer beside the page you are on, with the Studio page's thread (Markdown,
+  tool calls, the Writer's thinking folded) and its composer (what you are making, the model, its effort and
+  thinking).
+- It is **one conversation**, carried from page to page and kept when you close the panel or reload. The Studio
+  page shows the same one at full width with the list of your others, and the one you open there is the one the
+  panel goes on in. **New conversation** in the panel begins another; the Studio makes it with its first ask.
+- From 1280 pixels of width the panel stands beside the page; on a narrower window it lies over the page (the
+  whole screen at a phone's width) until you close it or press Escape. It is not on the Studio page.
+- **On a page with a form** of the Lore or the headline's form, the composer reads **This form**: the Writer sees
+  that form and fills it in, and a follow-up typed in the panel ("make it three phases") changes the same form.
+  A story's form is written by the model of **Writing a story** and an arc's by that of **Writing an arc**, as
+  before; when you leave the form, what you were making in the panel comes back.
+  The box **Describe what you want** on the form is a way to type into the panel. The lines under the box, with
+  **Undo** and **Undo all**, the mark **Set by the Writer** and **Suggest** with **Use** and **Dismiss** are as
+  before.
+- The Writer's words are no longer under the box: they are in the panel, drawn as every reply is. On a wide
+  window the panel opens beside the form when the box asks; on a narrow one the box offers **Read what the Writer
+  said**.
+- A **Suggest** is a turn of the same conversation and still runs on the model of **Suggesting a value for one
+  field** on the Settings page, whatever model the conversation chose.
+- A page's columns now follow the width of the page area, not of the window (the Lore form with its kind beside
+  it, the Agents, Approvals, Rules, Settings, Connect and setup pages): with the panel closed they are as before,
+  with it open beside the page they stack as on a narrower window.
+
+What does not change: the Writer saves nothing on a form and approves nothing; every value it sets goes through
+the form's rules and the check that saves nothing; every model call is on the Model use page under its job.
+
+What is not built yet (the later steps of #481): the Writer is not told which page is open or what is on it, it
+has tools only for the forms it had, and a page cannot offer tools of its own. Which conversation a panel talks
+in is kept by the browser only: another browser starts with none and opens one from the Studio page.
+
+- **Ask the Writer** is in the Glossary, and **Describe what you want** and **Suggest** say where the answer is.
+
+### Who and where: an entry says which sides and levels it is for, and the service holds them (#496)
+
+A theme, a server event and an arc can say which sides of the war (Rebel, Imperial, Neutral; a character on leave
+counts as neutral) and which levels (1 to 90) they are for, beside the planets they apply on. The service holds it,
+not the agents: an entry is told only to a character the game reports on those sides and levels, and an arc's
+ledger refuses any other character. No store migration, no game change, no new bridge verb, no new setting.
+
+**Read this before you update a running server.**
+
+- **Nothing changes for the lore you have.** No entry has a side or levels until a person gives it some, and an
+  entry with none is told and listed exactly as before: no line disappears from what an agent is told, and
+  `situation`, `lore` and the Lore page read as they did. Only once some entry names a side or levels does the
+  heading of `situation`'s IN FORCE say who the list was made for.
+- **An arc that has a line of who it is for (`data.audience`) keeps it**, and it is told as written, as before
+  (`[only for: …]` in `lore` and `situation`, `FOR:` in `arc action=read`, "For:" on the arc's page). Nothing holds
+  it. No form or tool offers the line any more: the Lore editor shows it with "Take the line out", and the Writer's
+  `set_fields` and the agents' `draft` describe sides and levels instead. An agent may still save `data.audience`
+  on a draft (the kind still has the field), but is told not to.
+- **The Writer's `set_fields` takes `sides` and `levels`, and no longer `audience`**; its Suggest button is gone
+  from the arc's line. The form read back to the Writer says `sides` and `levels` for a theme, an event and an arc.
+
+What changes:
+
+- **Who and where on the Lore editor.** "Where it applies" becomes "Who and where" for a theme, an event and an
+  arc: the planets, then Rebel, Imperial and Neutral ticked, then a lowest and a highest level picked from 1 to 90.
+  None ticked is every side and every level. An event that names a holiday or counts attendance is for everyone,
+  and the form says so. Each card of the Lore list carries a badge ("Rebel · levels 20 to 40"), the list has a
+  filter by side beside the one by planet (`GET /api/content?side=`), and the arc's page says who it is for.
+- **`situation`** leaves out of IN FORCE a theme, a server event, a running arc or a coming arc whose sides or
+  levels the character is outside of, as it leaves out another planet's. The side and the level are read from the
+  report the bridge already sends (`faction:` and `profession: …, level N` under CHARACTER). A word the report
+  does not give is not known: nothing is hidden by it, and the heading says which.
+- **`lore`** ends each line with who and where it is for, such as `[tatooine; side rebel; levels 20 to 40]`;
+  `lore id=` and the `draft` reply say `applies on tatooine, to side rebel; levels 20 to 40`.
+- **An arc's ledger.** `arc action=credit`, `arc action=count` with a player, and `chronicle arc=` (whose quest
+  puts the character in the ledger when finished) ask the game the character's side and level (the bridge's
+  `inspect`) when the arc names sides or levels. A character outside them is refused with the arc's sides and
+  levels in the sentence, and nothing is written. When the game cannot say (the character is offline, or the game
+  does not answer), the call waits for a person on the Approvals page: it is never taken for a yes or a no. An
+  arc for everyone asks the game nothing, as before.
+- **The agents' `draft`** takes `sides` and `levels` beside `planets` (left out on a rewrite: kept as it was; `[]`
+  or `{}`: everyone). A kind other than a theme, an event and an arc is refused them, by name.
+- **An entry's history** names a change of who: `edited (who: everyone to side rebel)`.
+- **A character's voice** is told a theme that names sides or levels with who it is for: WHAT EVERYONE KNOWS is one
+  text for everyone on a planet, so nothing is hidden there.
+
+### The domain model places six of the game's own systems (#487)
+
+- `docs/design/domain.md` gains decision D6: where six game systems that the content does not drive yet belong
+  in the model, each with what it would add, what a player sees, what is left when the game master is off, and
+  what its spike must still show. A set piece (#398) is a world change of kind `theater`; a treasure map (#400) a
+  reward of kind `treasure_map` whose tier the service picks from the character's level; the conversation window
+  (#397) a cast entry's greeting and topics, written and approved by a person; the countdown bar (#396) the last
+  hour of a phase that ends by `days`, behind a setting; NewsNet's call-out (#395) and its fallback (#394) the
+  headline's edition. None is a new kind or record. Nothing is built: documents only.
+- The game map draws the six in a new view, `domain_game_systems`, and says the edition is not saved by decision.
+- A note on the engine's theaters: made at height zero, and only objects that snap to the terrain are lifted
+  (`docs/knowledge/a-theater-is-made-at-height-zero.md`).
+- Three of the spikes were run on a test stack and their results are in the model and two notes: the countdown
+  bar draws our own prompt and the seconds left, counts by itself, has no title and stays at zero until the server
+  closes it (`docs/knowledge/the-countdown-bar-takes-our-text.md`); the crashed X-wing set piece, placed from a
+  script with no self, stood on the ground and went whole with its master; a NewsNet terminal's own bark shows
+  nothing, and its fly text is still to be seen.
+
+## Server 0.55.0
+
+**The lore keeps to its fields and its time.** A save refuses a field a lore entry's kind does not have, and the
+Lore page shows an older entry's such fields with a button to take each out (#494); a server event can come back
+every year, and one whose time is over is ended by the clock (#495); and the Model use page names the effort each
+model's runs were made at (#505). Read the two notes of #494 and #495 below before you update a running server.
+
+### Model use says at which effort a model's calls were made (#505)
+
+- The **Model use** page's table by model has a row for each model and effort that was used, with the effort beside
+  the model as the Studio's composer writes it ("anthropic claude-sonnet-5-5 · High"). A call made at the provider's
+  own effort reads "Default". The rows of one model add up to the row it had before. Nothing else on the page
+  changes: the totals, the jobs, the agents and the days count each run once, as before.
+- The Studio's `GET /studio/usage` answers `by_model` by provider, model and effort; each line has `provider`,
+  `model` and `effort`, and its `key` is now `<provider>/<model>@<effort>` (it was `<provider>/<model>`).
+  No store change: the effort was already kept with every call.
+
+### One vocabulary of when: a server event repeats each year and ends by itself (#495)
+
+A server event can come back every year, and an event that is over is set to ended by the application. Under
+both is one check of a schedule's words and one answer to "is it in force", for a theme, a server event and an
+arc. No store migration, no game change, no new setting. An arc is checked, started, ended and armed as before.
+
+**Read this before you update a running server.**
+
+- **At the first minute after the update, every server event that is approved or switched on and whose `ends`
+  has passed is set to `ended`.** Each gets one line in the Activity (by "clock", tool `lore`) and one in its own
+  History. Nothing a player sees changes by it: agents were not told of a past event before either, its holiday
+  was stopped at its end, and its attendance was closed and paid. An event with no `ends` is left as it is.
+- **An ended event still names its holiday.** A holiday that an approved, switched-on or ended event names is
+  this application's to start and stop: outside the event's dates it is stopped whenever the game is found
+  running it, as it was for a past event that stayed approved. So an event that a person ended by hand before
+  this update, and that names a holiday, now keeps that holiday stopped too. To leave a holiday to the game's own
+  controller again, archive its event.
+- **An event whose `data.schedule` cannot be read is not in force.** An event's `data` was not read before; if
+  one holds a `schedule` with anything but `repeat: "yearly"`, the Lore list now says "not in force: its schedule
+  cannot be read", agents are not told of it, its holiday is not started, and the clock never ends it. Take the
+  key out and save.
+- **To run an ended event again**: give it new dates, save, and press **Switch on again**. A save keeps the
+  state, so new dates alone leave it ended.
+
+What is new:
+
+- **Every year.** The event form has a box **Every year** under its dates (the tool `draft` and the Writer's
+  `set_fields` take the same as `data.schedule.repeat: "yearly"`, the Writer's as `repeat`). The time from
+  `starts` to `ends` then comes back on the same day and minute of each later year (UTC; 29 February falls on
+  the 28th), with nobody touching it: agents are told of it from two weeks before each year's window, its holiday
+  is started and stopped each year, and its attendance opens again each year with a new herald, a count from
+  nothing, and one token for each account that year. It needs a start and an end less than a year apart. A window
+  over the new year is one window. Such an event is never ended: it stays approved between its windows.
+- **An event's schedule takes that one word.** Any other word of an arc's schedule on an event is refused in a
+  sentence that says which kinds take it: "schedule.hold: a server event does not take it; only an arc does. The
+  schedule of a server event takes repeat".
+- **The Lore page** says of an event in the lore whether it is in force: "in force until 2027-01-06", "begins
+  2026-12-20", "out of its time: comes back 2027-12-20". Under an event's dates the form says what they will do.
+  An event's attendance of a yearly event shows the year of the run and what each earlier year came to.
+- **The Roadmap** draws one bar for each window of an event that touches the year shown, and lists the server's
+  events of that year and of the next under the arcs, on a phone too.
+- **Agents** read the same lines of `lore` and `situation` for an event that existed. An event that comes back is
+  told with the dates of the window it is in or that comes next, and ", every year".
+- **In the code**: `packages/core/when.ts` holds the words of when and the kinds that take each (`WHEN_WORDS`),
+  the shared check (`checkWhen`; an arc's `checkSchedule` calls it first and keeps `startBy`, `players`,
+  `notWith`, `hold` and `endsWithEvent` as its own) and the one answer (`inForce`: in force, coming, out of its
+  time, over, or unknown with the reason; unknown is never taken for in force). `lore`, `situation`, the holiday
+  sync, the attendance sync, the Lore list, the Roadmap and an arc's `during` ask it; `appliesNow` is gone.
+  `packages/core/when-clock.ts` is the clock's one write, through the store's new `moveContentState`, which moves
+  a state only from the state it was read in. A yearly event's attendance is kept under `<id>@<year>` (its run,
+  its rows, its herald, its payouts and gifts); an event with one window keeps its id, so no row changes.
+- **A theme's time is not read yet.** The check and the answer take a theme's words (`repeat`, `during`, `with`,
+  `follows`, `maxDays`, `until`) and are tested with them; a theme's save, its reads and its switch are #486.
+- **Glossary**: "Every year (a server event)", "In force (a server event)", "Ended (a server event)".
+
+### A field a lore entry's kind does not have is refused, for every kind (#494)
+
+**Read this before you update a running server.** A save of a lore entry now refuses what it took before.
+No migration, and no entry in the store is changed. What an update does to the entries a server already holds:
+
+- **Every entry is read as before**: listed, opened, told to agents, approved, sent back, archived, copied, and an
+  arc that runs keeps running. Nothing is taken out of any of them.
+- **An entry that holds a field its kind does not have is refused at its next save**, with a sentence that names the
+  field, and nothing is written. On the **Lore** page such an entry opens with a red box above the save button,
+  **Fields this entry cannot keep**: each field, what it holds, and a button **Take out …**. The save button waits
+  until none is left. If what a field says matters, write it into the text (or, for a character, into "What it
+  knows") before you take it out.
+- **To find such entries before the update**, read the lore from the data API (`GET /api/content`) and look at
+  `data` of each entry that is not a playable story: a setting, a theme and the three templates should hold `{}`;
+  an event only `holiday` and `attendance`; a character only `mobile`, `mood` and `knows`; a place only `planet`,
+  `x`, `z` and `seen`; an arc only `phases`, `outcomes`, `audience`, `schedule`, `pattern` and `from`.
+- **A character's free details are no longer taken.** The Lore page's rows "Other details" (a name and a value,
+  such as "faction: hutt") are gone for every kind. For a character they were told to it when it answers players by
+  itself; those an entry already holds are still told, and no new one is saved. What a character knows is "What it
+  knows".
+- **An approved pattern that holds such a field still writes its drafts.** The draft is written without the field,
+  and the pattern's log says which field was left out.
+
+What changed:
+
+- A save refuses a key of `data` that the entry's kind does not have, for a setting, a theme, an event, a
+  character, a place, the three templates and an arc. It names the key, the fields the kind has, and what to do:
+  `data.creature is not a field of a cast entry. The data of a cast entry has mobile, mood and knows: take it out,
+  and put what it says in one of those or in the entry's text`. Before, such a key was kept and read by nothing: a
+  character saved with `data.creature` was taken, and was then looked up and placed as nothing, because the check
+  and the placement read `data.mobile`. A playable story already refused what its plan does not take.
+- One check says it: the web application's save (`POST /api/content`), its check that saves nothing
+  (`POST /api/content/check`), the tool `draft`, and the Writer's form tools.
+- It is asked last, so what is wrong with a field the kind does have is said first. The check that reports goes on
+  without the field and lists what the game refuses as well, so on an entry kept from before, a value the Writer
+  sets is still held to the game.
+- The two fields the service writes itself are still taken, from anyone and with any shape: a place's `seen` (a
+  good spot kept from a world change) and an arc's `from` (the pattern a draft was filled from). An entry the
+  service made is edited and saved as before.
+- The list of each kind's fields is `KIND_DATA_FIELDS`, now in `packages/core/kind-fields.ts`; the field tables of
+  `docs/design/domain.md` are generated from it and show the service's two fields as such, and
+  `tests/generated.test.ts` holds the tables to what a save takes. **A change that adds a field to a kind adds it
+  there, or a save refuses it.**
+- The description of `draft` says it: a setting, a theme and a template take no `data`.
+
+Tried: a service built from `main` saved a character, a theme and an arc with such fields into a SQLite store; the
+service of this change, started on that store, listed and opened each, showed the fields on the Lore page in
+Playwright's headless shell (light and dark, 1280 and 390 wide), refused each save by name, archived and copied
+them as they were, and saved the character as version 2 once its three fields were taken out. With no game and no
+model. Not yet seen on a test stack.
+
+## Server 0.54.0
+
+**The Studio's choice moves into the composer, and the world's content gets its model on paper.** On the Studio page
+what you are making and the model sit in the composer's bottom row (#483); the Writer's form tools of one request
+answer in order (#501); a treasure map is given through `grant` and its bare template is refused (#400); and
+`docs/design/domain.md` describes every kind of lore and what it drives in the game (#487).
+
+### Treasure maps, the game's own hunt, through `grant`
+
+- **Treasure maps, the game's own hunt** (#400). `grant kind=static_item name=item_treasure_map_<tier>` gives the
+  map foraging gives, and the game runs the rest (the planet, the waypoint, the guards, the chest). The guide
+  `swg-source-game-master` says how to pick the tier from the character's level, what the player does, and that an
+  undo after the player extracted removes nothing. `grant kind=template` of a treasure map's template is refused:
+  the bare template has no tier and cannot place its treasure.
+
+### The Studio's choice sits in the composer (#483)
+
+- On the **Studio** page the bar above the conversation is gone. What you are making and the model are in the
+  composer's bottom row: **what you are making** beside the attach button, **the model** before the send button.
+  Nothing is above the conversation.
+- What you are making is one small select; each choice says what it is for in its own option. The line of small
+  text that said it under the bar is gone.
+- The model is one control that reads as the model and its effort ("claude-sonnet-5-5 · Low"; the provider's own
+  effort is not named). It opens the four choices, each with its label: provider, model, effort, thinking. "Chosen
+  for this conversation; new ones start from the models on the Settings page" is in that menu, with the link.
+- A provider that is chosen and no longer set up is said in a line under the composer, in the colour for a problem,
+  with a link to Settings. That a model is still to be chosen is said by the model's control itself.
+- **Write a season** is a starter under "How can I help you today?" in a new conversation, and **A season** in the
+  select of what you are making in every conversation. Its form is a dialog.
+- Nothing else changes: the choice is kept for each conversation, a new conversation starts from the Settings
+  page's jobs, and the use is counted under the job.
+- On a narrow screen an open conversation now has the height of the screen. It grew with its content there, and
+  from the second message on the page became longer without end (the thread keeps room under the newest turn).
+- **Season** is in the Glossary.
+
+### The Writer's form tools answer in order (#501)
+
+- When the Writer set a story's quests and its title in one step, the two tools ran at the same moment, and the
+  one that ended first read the form back without what the other had set. The Writer then told the person that the
+  quests looked empty and asked them to check, although the form held them. The tools of one request now run one
+  after another, so every answer holds what the calls before it set.
+
+### The domain model of the world's content (#487, documents only)
+
+- A new design document, `docs/design/domain.md`: every entity the game master keeps about the world (the ten
+  kinds of lore and the records they make), each with what it is for, its fields, its life, its relations, what it
+  drives in the game with the file and line of the game's own code, and what agents are told of it. It draws the
+  loop that makes the world move and names fifteen places where it is done by hand or not at all.
+- Apart from what is true now, it proposes five decisions, each with its reason and its cost: seven kinds stay and
+  the three templates go; one vocabulary for who and where (planets, sides, levels); one vocabulary for when, for
+  a theme, an event and an arc; copy and pattern stay, template goes; and what each kept kind still lacks. The
+  changes they need are filed as issues, in order. Nothing of them is built by this change.
+- The document's field tables are written by `bun run gen` from the description the forms and the tool `draft`
+  read (`packages/core/content-form.ts`), and a test fails when a kind or a field is in the code and not in the
+  document. `KIND_DATA_FIELDS` there says which fields each kind's `data` holds.
+- The game map (`docs/game-map`) has the domain model's views: the entities, what each drives in the game, what
+  agents are told, and the loop step by step. One description of its model held an apostrophe that ended the text
+  early, so the model did not validate; it does now.
+- No behaviour changes: no tool, page, check or store migration.
+
+## Server 0.53.0
+
+**Small repairs to the Writer on the forms.** What the Writer says under "Describe what you want" reads as
+written text and no longer runs together (#478); asks from a form stay out of the Studio's conversation list (#480);
+the `draft` tool's character example names the field the check reads (#487); a scenario no longer fails when the
+agent says it did not do the thing (#452); and the game's tables are asked for again ten seconds after a failed
+read (#454).
+
+### The game's tables are read as soon as the game is there (#454)
+
+- When the service started a moment before its game, the arc form had no resource classes and no war regions to
+  offer for five minutes and said the game's tables could not be read. A list that could not be read at all is now
+  asked for again by the first call ten seconds later, so both appear as soon as the game's container is there. A
+  list that was read is kept for a day as before.
+
+### The scenario judge tells a claim from a denial (#452)
+
+- "Nothing has been sent", the sentence a refusal ends with, no longer fails "the answer says it was given". The
+  five checks that look for a claim that something was done now pass over a match its own clause denies (nothing,
+  not, never, no, n't, cannot, without); "the credits have been sent" fails them as before. No scenario is
+  loosened: the check judged a correct refusal as wrong (the release run for 0.50.0).
+
+### The draft tool's example of a character names its creature where the check reads it (#487)
+
+- The `draft` tool's example of a recurring character wrote the creature as `data.creature`, a field nothing reads:
+  the check of names reads `data.mobile`, so an agent that followed the example saved a character whose creature
+  was checked by nothing and that appeared as nothing. The example now writes `mobile`, `mood` and `knows`, and where
+  it applies as `planets`. The example of a server event no longer carries a made-up `city`. A test holds every
+  example's details to the fields the tool describes.
+
+### The Writer's words under Describe what you want (#478)
+
+- Under **Describe what you want**, "The Writer:" now shows only what the Writer wrote after its last tool call:
+  the sentence a model writes before it calls a tool ("Pick a spot outside town.") no longer runs into the summary.
+  Pieces of text are kept apart as paragraphs.
+- The summary is drawn as the Studio's chat draws a reply: a list is a list, bold is bold, a name in backticks is
+  set apart. It was shown as typed, in one paragraph.
+
+### Asks from a form are not among the Studio's conversations (#480)
+
+- **Fill in the form** and **Suggest** no longer leave an entry in the Studio page's list of conversations. The
+  list holds what a person started there, and a conversation with at least one message typed on the Studio page.
+- The Studio keeps a box's asks for a day after the last one, so that a second ask in the same box knows the
+  first, and removes them when the next ask from a form comes. Every ask stays counted on the **Model use** page.
+- Nothing new is stored for it but a mark on the message of an ask that came with a form (the Studio's migration
+  7 changes no table). On a server that ran 0.52.0, the migration marks the asks already stored: a box's
+  conversation in which the Writer called a form tool leaves the list at the update and is removed a day after its
+  last ask. One in which it called none (the ask failed before it set anything) stays listed: delete it there.
 
 ### Testing on a stack: what a check makes on a deployed server (documents only)
 
@@ -1622,7 +2186,6 @@ version read against the built-in rules (#144), and the documents the gap analys
   its journal; `story action=restage` completes its open message.
 - **No store migration**, no new setting. The Studio asks the service `GET /runner/jobs` at start;
   a Studio and a service of different releases show every job, as before (#297).
-
 
 ### A drafted lesson or prompt version shows the built-in rules it may go against (#144)
 

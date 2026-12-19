@@ -11,9 +11,11 @@ import { LiveProvider, useLive } from "@/lib/live";
 import { ServerProvider, useAccess, useServer, useTester } from "@/lib/server";
 import { Page } from "@/components/rows";
 import { AgainProvider } from "@/components/password-again";
+import { WriterButton, WriterPanel } from "@/components/writer-panel";
+import { WriterProvider } from "@/components/writer-provider";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
-import { aboutFor, movedTo, RECORDS } from "@/lib/nav";
+import { aboutFor, RECORDS } from "@/lib/nav";
 import { SetupPage, useSetupOffered } from "@/pages/setup";
 import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
@@ -35,7 +37,6 @@ import { ConnectPage } from "@/pages/connect";
 import { ModelUsePage } from "@/pages/usage";
 import { TellsPage } from "@/pages/names";
 import { AgentsPage } from "@/pages/team";
-import { teamAddress } from "@/lib/team";
 import { RoadmapPage } from "@/pages/roadmap";
 import { TurnsPage } from "@/pages/turns";
 
@@ -85,17 +86,6 @@ function Home() {
   const offered = useSetupOffered();
   if (offered === undefined) return null;
   return offered ? <Navigate to="/setup" replace /> : <NowPage />;
-}
-
-/** The Modes and Names pages' old addresses (#328): the Agents page, at the agent or the name they pointed at. */
-function ToAgents({ page }: { page: "modes" | "names" }) {
-  return <Navigate to={teamAddress(page, useLocation().hash)} replace />;
-}
-
-/** An address of a page that became a part of another (#329) or moved (#425): Records, Prompts, Memory, Team. */
-function Moved() {
-  const { pathname, hash } = useLocation();
-  return <Navigate to={movedTo(pathname, hash) ?? "/"} replace />;
 }
 
 /** Records (#329): one page with a tab for each record this server keeps; each tab keeps its own address. */
@@ -161,6 +151,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
             ● {connected ? "live" : "offline"}
           </span>
         </div>
+        <WriterButton />
         <nav className="flex flex-wrap gap-x-8 gap-y-3 text-sm md:flex-col md:gap-4" aria-label="Pages">
           {navFor(NAV, server).map((group) => (
             <div key={group.group} className="flex flex-col gap-1">
@@ -172,7 +163,8 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
                   <NavLink
                     key={item.to}
                     to={item.to}
-                    end={item.to === "/"}
+                    // In-game agents (/agents) is not lit on External agents (/agents/external), its own item (#510)
+                    end={item.to === "/" || item.to === "/agents"}
                     title={aboutFor(item, (needs) => has(server, needs), tester)}
                     className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", (isActive || item.tabs?.some((tab) => pathname === tab.to || pathname.startsWith(`${tab.to}/`))) && "font-medium text-foreground md:bg-muted")}
                   >
@@ -196,7 +188,9 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           </div>
         ) : null}
       </aside>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* The page area is a container: a page's columns follow its width, not the window's, so that they stay right
+          when the Writer's panel stands beside it (#481). */}
+      <main className="@container/main flex min-h-0 min-w-0 flex-1 flex-col">
         <ForThisServer>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -225,10 +219,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/characters/:name" element={<CharacterPage />} />
           <Route path="/rules" element={<RulesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
-          {/* its address before (#425), and the pages it replaced (#328) */}
-          <Route path="/team" element={<Moved />} />
-          <Route path="/modes" element={<ToAgents page="modes" />} />
-          <Route path="/names" element={<ToAgents page="names" />} />
+          <Route path="/agents/external" element={<AgentsPage key="external" group="external" />} />
           <Route path="/connect" element={<ConnectPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
@@ -247,14 +238,14 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
             <Route path="/audit" element={<AuditPage />} />
           </Route>
           {/* pages that became a part of another (#329) */}
-          <Route path="/records" element={<Moved />} />
-          <Route path="/prompts" element={<Moved />} />
-          <Route path="/memory" element={<Moved />} />
+          {/* the menu's Records opens its first tab */}
+          <Route path="/records" element={<Navigate to="/activity" replace />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </ForThisServer>
       </main>
+      <WriterPanel />
     </div>
   );
 }
@@ -284,7 +275,9 @@ export default function App() {
           <LiveProvider>
             <ServerProvider>
               <AgainProvider>
-                <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+                <WriterProvider>
+                  <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+                </WriterProvider>
               </AgainProvider>
             </ServerProvider>
           </LiveProvider>

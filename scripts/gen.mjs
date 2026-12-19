@@ -3,6 +3,8 @@
 // prompt) with no files beside it. Run after editing skills/ or prompts/:
 //   bun run gen
 // tests/generated.test.ts fails when the output is stale.
+// It also writes the pages' copy of the content form, and the field tables of
+// docs/design/domain.md, from packages/core/content-form.ts.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 /** Where each driver's skills are kept. */
@@ -54,9 +56,145 @@ export async function contentFormModule() {
   ].join("\n");
 }
 
+/** The domain model. Its field tables stand between `<!-- fields:<name> -->` and `<!-- /fields:<name> -->` and are written here. */
+export const DOMAIN_FILE = "docs/design/domain.md";
+
+/** The top fields of every entry that a save refuses to go without (checkContent; tests/generated.test.ts holds it to that). */
+export const ENTRY_REQUIRED = ["title", "summary", "text"];
+
+const cell = (text) => String(text).replace(/\|/g, "\\|").replace(/\n/g, " ");
+
+/** A field's type, in the words of the document. */
+function typeWords(s) {
+  if (s.enum) return "one of a list";
+  if (s.type === "array") return `list of ${s.items ? typeWords(s.items) : "values"}`;
+  if (s.type === "object") return "fields of its own";
+  if (s.type === "integer") return "whole number";
+  if (s.type === "boolean") return "true or false";
+  if (s.type === "string") return s.format === "date-time" ? "date and time" : "text";
+  return s.type ?? "any";
+}
+
+/** What the description itself holds a value to: its limits, its choices, the shape of a name. */
+function checkWords(s, shapes) {
+  const out = [];
+  if (s.enum) out.push(s.enum.map((v) => `\`${v}\``).join(", "));
+  if (s.pattern) {
+    const shape = shapes.find(([, source]) => source === s.pattern)?.[0];
+    out.push(shape ? `the shape \`${shape}\`: \`${s.pattern}\`` : `\`${s.pattern}\``);
+  }
+  if (s.maxLength !== undefined) out.push(s.minLength ? `${s.minLength} to ${s.maxLength} characters` : `up to ${s.maxLength} characters`);
+  if (s.minimum !== undefined || s.maximum !== undefined || s.exclusiveMinimum !== undefined) {
+    const low = s.exclusiveMinimum !== undefined ? `above ${s.exclusiveMinimum}` : s.minimum !== undefined ? `${s.minimum}` : undefined;
+    out.push(low !== undefined && s.maximum !== undefined ? `${low} to ${s.maximum}` : low !== undefined ? `${low} or more` : `up to ${s.maximum}`);
+  }
+  if (s.maxItems !== undefined) out.push(s.minItems ? `${s.minItems} to ${s.maxItems} of them` : `up to ${s.maxItems} of them`);
+  if (s.type === "array" && s.items && (s.items.pattern || s.items.enum || s.items.maxLength !== undefined)) out.push(`each: ${checkWords(s.items, shapes)}`);
+  return out.join("; ") || (s.type === "object" && s.properties ? "its own fields, in the rows below" : "its type only");
+}
+
+/**
+ * The rows of a table: one for each field, a group's own fields under it with its name before theirs. `parts` names
+ * the fields that have a table of their own (an arc's phases, a phase's rewards): they get one row and no more.
+ */
+function fieldRows(properties, required, shapes, parts = {}, prefix = "") {
+  const rows = [];
+  for (const [name, s] of Object.entries(properties)) {
+    const path = `${prefix}${name}`;
+    const inner = s.type === "array" ? s.items : s;
+    const own = parts[name];
+    const more = own ? ` Its fields: the table "${own}".` : "";
+    rows.push(`| \`${path}\` | ${typeWords(s)} | ${required.includes(name) ? "yes" : "no"} | ${cell(checkWords(s, shapes))} | ${cell(`${s.description ?? ""}${more}`.trim() || "-")} |`);
+    if (!own && inner?.type === "object" && inner.properties) rows.push(...fieldRows(inner.properties, inner.required ?? [], shapes, parts, `${path}${s.type === "array" ? "[]" : ""}.`));
+  }
+  return rows;
+}
+
+const FIELD_HEAD = ["| Field | Type | Needed | Held to | What it is |", "|---|---|---|---|---|"];
+const fieldTable = (rows) => [...FIELD_HEAD, ...rows].join("\n");
+
+/**
+ * The field tables of the domain model, by the name of their marker: one for an entry's own fields, one for each kind,
+ * and one for each part that has fields of its own. Read from what the forms and the tool `draft` read
+ * (packages/core/content-form.ts) and from a playable story's own list (PLAN_FIELDS, packages/core/plan.ts). A kind or
+ * a field that the code has and no table shows makes this throw, or makes the document stale: both fail the test.
+ */
+export async function domainFieldBlocks() {
+  const { build } = await import("esbuild");
+  const contents = ['export { dataFields, formDefinition, KIND_DATA_FIELDS } from "./packages/core/content-form.ts";', 'export { PLAN_FIELDS } from "./packages/core/plan.ts";', 'export { SCOPED_KINDS, WHO_KINDS } from "./packages/core/scope.ts";'].join("\n");
+  const out = await build({ stdin: { contents, resolveDir: process.cwd(), loader: "ts" }, bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
+  const core = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+  const form = core.formDefinition();
+  const shapes = Object.entries(form.shapes);
+  // every field `data` may hold, as the tool `draft` is told: a schedule with every word, each kind narrowed by its `only`
+  const data = core.dataFields();
+  const held = new Set(Object.values(core.KIND_DATA_FIELDS).flatMap((k) => k.fields));
+  const homeless = Object.keys(data).filter((f) => !held.has(f));
+  if (homeless.length) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS names no kind for ${homeless.join(", ")}`);
+  const blocks = {};
+  blocks.entry = fieldTable(fieldRows({ ...form.schema.common, ...form.schema.placing }, ENTRY_REQUIRED, shapes));
+  for (const kind of form.kinds) {
+    const who = core.WHO_KINDS.includes(kind) ? ", and `sides` and `levels` (who it is for)" : "";
+    const where = core.SCOPED_KINDS.includes(kind) ? `Takes \`planets\` (where it applies)${who}.` : "Takes no `planets`: its planets are those its own fields name.";
+    if (kind === "story") {
+      const parts = Object.entries(core.PLAN_FIELDS).map(([part, fields]) => `| ${part} | ${fields.map((f) => `\`${f}\``).join(", ")} |`);
+      blocks[kind] = [where, "", "Every field `data` may hold, part by part. A field that is not listed is refused.", "", "| Part | Its fields |", "|---|---|", ...parts].join("\n");
+      continue;
+    }
+    const mine = core.KIND_DATA_FIELDS[kind];
+    if (!mine) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS has no kind ${kind}`);
+    const unknown = mine.fields.filter((f) => !(f in data));
+    if (unknown.length) throw new Error(`packages/core/content-form.ts: KIND_DATA_FIELDS.${kind} names ${unknown.join(", ")}, which dataFields() does not have`);
+    const service = Object.entries(mine.service ?? {});
+    const twice = service.map(([f]) => f).filter((f) => mine.fields.includes(f));
+    if (twice.length) throw new Error(`packages/core/kind-fields.ts: KIND_DATA_FIELDS.${kind} names ${twice.join(", ")} as written by the service, and the form describes it too`);
+    if (!mine.fields.length && !service.length) {
+      blocks[kind] = `${where}\n\nNo field of its own: a save refuses any field in \`data\`.`;
+      continue;
+    }
+    // a field several kinds share, of which this kind takes some of its own fields only (an event's schedule: repeat)
+    const narrowed = (f) => {
+      const only = mine.only?.[f];
+      if (!only) return data[f];
+      const strangers = only.filter((k) => !(k in (data[f].properties ?? {})));
+      if (strangers.length) throw new Error(`packages/core/kind-fields.ts: KIND_DATA_FIELDS.${kind}.only.${f} names ${strangers.join(", ")}, which ${f} does not have`);
+      return { ...data[f], properties: Object.fromEntries(Object.entries(data[f].properties).filter(([k]) => only.includes(k))) };
+    };
+    const rows = fieldRows(Object.fromEntries(mine.fields.map((f) => [f, narrowed(f)])), mine.required ?? [], shapes, kind === "arc" ? { phases: "A phase" } : {}, "data.");
+    // what the service writes itself: in no form and no tool's description, and taken as it stands
+    rows.push(...service.map(([f, what]) => `| \`data.${f}\` | written by the service | no | taken as it stands | ${cell(what)} |`));
+    blocks[kind] = `${where} A save refuses a field of \`data\` that is not in this table.\n\n${fieldTable(rows)}`;
+  }
+  const phase = form.schema.arc.phases.items;
+  blocks.phase = fieldTable(fieldRows(phase.properties, phase.required ?? [], shapes, { rewards: "A reward", world: "A world change" }));
+  blocks.reward = fieldTable(fieldRows(phase.properties.rewards.items.properties, phase.properties.rewards.items.required ?? [], shapes));
+  blocks.world_change = fieldTable(fieldRows(phase.properties.world.items.properties, phase.properties.world.items.required ?? [], shapes));
+  blocks.headline = fieldTable(fieldRows(form.schema.news, ["text"], shapes));
+  return blocks;
+}
+
+const MARK = /<!-- fields:([a-z_]+) -->\n[\s\S]*?<!-- \/fields:\1 -->/g;
+
+/** The names of the field tables a document has markers for, in its order. */
+export function domainMarkers(text) {
+  return [...text.replace(/\r\n/g, "\n").matchAll(MARK)].map((m) => m[1]);
+}
+
+/** The document with every field table written again. Throws when a table has no marker, or a marker no table. */
+export function domainDocument(text, blocks) {
+  const marked = domainMarkers(text);
+  const missing = Object.keys(blocks).filter((name) => !marked.includes(name));
+  if (missing.length) throw new Error(`${DOMAIN_FILE} has no field table for: ${missing.join(", ")}. Add <!-- fields:<name> --> and <!-- /fields:<name> --> where each belongs, then \`bun run gen\``);
+  const strangers = marked.filter((name) => !(name in blocks));
+  if (strangers.length) throw new Error(`${DOMAIN_FILE} has a field table the code has nothing for: ${strangers.join(", ")}`);
+  return text.replace(/\r\n/g, "\n").replace(MARK, (_, name) => `<!-- fields:${name} -->\n${blocks[name]}\n<!-- /fields:${name} -->`);
+}
+
 if (process.argv[1]?.endsWith("gen.mjs")) {
   writeFileSync(CONTENT_FORM_FILE, await contentFormModule());
   console.log(`generated ${CONTENT_FORM_FILE}`);
+  writeFileSync(DOMAIN_FILE, domainDocument(readFileSync(DOMAIN_FILE, "utf8"), await domainFieldBlocks()));
+  console.log(`generated the field tables of ${DOMAIN_FILE}`);
   for (const driver of DRIVERS) {
     writeFileSync(`drivers/${driver}/guides.generated.ts`, guidesModule(driver));
     console.log(`generated drivers/${driver}/guides.generated.ts`);

@@ -1,48 +1,36 @@
-// "Describe what you want": the Writer fills in the form a person has open (#433). The box is a small chat with
-// the Studio in which the Writer holds the form's tools, which run here in the page on the form's own state. It
-// saves nothing and approves nothing: the person reads the form, edits it and saves it. What a tool does to a
+// "Describe what you want": the Writer fills in the form a person has open (#433). The box is where a form meets
+// the Writer's one conversation (#481, components/writer-provider.tsx): while the form is open it lends that
+// conversation its tools, which run here in the page on the form's own state, and what is typed into the box is
+// said in that conversation, as if typed into the panel. The Writer's answer, its thinking and its tool calls are
+// read there; the box keeps what belongs to the form: a line for each thing the Writer did, with its Undo.
+// It saves nothing and approves nothing: the person reads the form, edits it and saves it. What a tool does to a
 // value is lib/form-tools.ts; what the form remembers of it is lib/form-state.ts; how the turn spans two requests
-// is in the gm-studio skill. The Writer's thinking is shown as the Studio page's chat shows it (components/reasoning.tsx):
-// one folded line, closed until it is clicked, as the model streams it and never stored (#470).
+// is in the gm-studio skill.
 // A form can also ask through the box for one thing with tools and a model job of its own (`Writer.ask`): a
 // suggestion for one field is asked that way (lib/suggest.ts), in the same conversation.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
-import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
-import { ReasoningContent, ReasoningRoot, ReasoningText, ReasoningTrigger } from "@/components/reasoning";
+import { useEffect, useRef, useState } from "react";
+import { useAuiState } from "@assistant-ui/react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { studio } from "@/lib/api";
 import { canUndo, type Step } from "@/lib/form-state";
-import { FORM_STEPS, problemWords, type FormTool } from "@/lib/form-tools";
-import { useHas } from "@/lib/server";
-
-/** What the Studio is told of the form a turn comes from. */
-export interface FormShown {
-  /** The kind of entry the form holds: a kind of lore entry, or `news` for a headline. */
-  kind: string;
-  /** The entry's id, when the form changes one that is saved. */
-  entry?: string;
-  /** The form's fields, as they are now. */
-  fields: Record<string, string>;
-}
-
-/** A request with a job and tools of its own, in place of the form's: a suggestion for one field. */
-export interface OwnTurn {
-  job: "suggest";
-  tools: readonly FormTool[];
-}
+import type { FormTool } from "@/lib/form-tools";
+import { useWriter, type FormShown, type OwnTurn, type Writing } from "@/lib/writer";
+import { lastWords } from "@/lib/writer-said";
 
 /** The Writer as the form can ask it, where the box is there. */
 export interface Writer {
-  /** Asks in the box's conversation. `own`: with these tools and this job; without it, as the box itself asks. */
+  /** Asks in the Writer's conversation. `own`: with these tools and this job; without it, as the box itself asks. */
   ask: (text: string, own?: OwnTurn) => void;
 }
 
 export interface DescribeBoxProps {
-  /** The form as it is when a request is sent. */
-  form: () => FormShown;
+  /** The kind of entry the form holds: a kind of lore entry, or `news` for a headline. */
+  kind: string;
+  /** The entry's id, when the form changes one that is saved. */
+  entry?: string;
+  /** The form's fields, as they are when a request is sent. */
+  fields: () => FormShown["fields"];
   /** The model job the turn runs as (Settings): a story's and an arc's have their own. */
   job: "chat" | "story" | "arc";
   /** The form tools the Writer holds on this form. */
@@ -61,183 +49,95 @@ export interface DescribeBoxProps {
   placeholder: string;
   /** What the person does with the form after: "save it yourself", "publish it yourself". */
   after: string;
-  /** The name of the Studio's conversation the box talks in. */
-  title: string;
   /** The Writer can be asked from the form (the box is there and the Studio answers), or no longer. */
   onWriter?: (writer: Writer | undefined) => void;
   /** The Writer started or stopped working. */
   onBusy?: (busy: boolean) => void;
 }
 
-/** The box, on a server that has the Studio and where it answers. Otherwise nothing. */
+/** The box, on a server that has the Studio and where it answers. Otherwise nothing, and the form works without it. */
 export function DescribeBox(props: DescribeBoxProps) {
-  const has = useHas()("studio");
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    if (!has) return;
-    let current = true;
-    // asked once: a Studio that is down or has no agent shows no box, and the form works without it
-    studio.info().then(
-      (info) => current && setReady(info.ready),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [has]);
-  return has && ready ? <Box {...props} /> : null;
+  const { has, info } = useWriter();
+  return has && info?.ready ? <Box {...props} /> : null;
 }
 
 function Box(props: DescribeBoxProps) {
-  const [problem, setProblem] = useState("");
-  // Read when a request is sent, so that typing in the form does not start the thread again.
+  const { kind, entry, job, steps, placeholder, after, onUndo, onUndoAll, onBusy } = props;
+  const { attach, ask, stop, reveal, running, problem, open, setOpen } = useWriter();
+  // Read when a request is sent, so that typing in the form changes nothing of the conversation.
   const now = useRef(props);
   now.current = props;
-  // The Studio's conversation this box talks in: made with the first ask.
-  const conversation = useRef("");
-  // The request being answered has a job and tools of its own (a suggestion), until the next ask.
-  const own = useRef<OwnTurn | undefined>(undefined);
-  const body = useMemo(
-    () => ({
-      get job() {
-        return own.current?.job ?? now.current.job;
-      },
-      get conversation() {
-        return conversation.current;
-      },
-      get form() {
-        return now.current.form();
-      },
-    }),
-    [],
-  );
-  const runtime = useDataStreamRuntime({
-    api: "/studio/chat",
-    protocol: "data-stream",
-    credentials: "same-origin",
-    body,
-    // each form tool call ends a request and begins another (the page ran the tool): 2 by default
-    maxSteps: FORM_STEPS,
-    onError: (e) => setProblem(problemWords(e)),
-  });
-  useEffect(
-    () =>
-      runtime.registerModelContextProvider({
-        // read at each request: the tools follow the form's kind and the lists this server gave
-        getModelContext: () => ({
-          tools: Object.fromEntries(
-            (own.current?.tools ?? now.current.tools).map((tool) => [
-              tool.name,
-              {
-                type: "frontend" as const,
-                description: tool.description,
-                parameters: tool.parameters,
-                // a refusal is thrown: the Writer reads it as the tool's error, and sets the value again
-                execute: (args: unknown) => now.current.run(tool.name, args),
-              },
-            ]),
-          ),
-        }),
+  // The form lends the conversation its tools for as long as it is open.
+  const lent = useRef<ReturnType<Writing["attach"]> | undefined>(undefined);
+  useEffect(() => {
+    const it = attach(
+      () => ({
+        job: now.current.job,
+        tools: now.current.tools,
+        form: () => ({ kind: now.current.kind, entry: now.current.entry, fields: now.current.fields() }),
+        run: (tool, args) => now.current.run(tool, args),
+        onAsk: () => now.current.onAsk(),
       }),
-    [runtime],
-  );
-  const ask = useCallback(
-    async (text: string, turn?: OwnTurn) => {
-      setProblem("");
-      own.current = turn;
-      now.current.onAsk();
-      if (!conversation.current) conversation.current = (await studio.create(now.current.title)).id;
-      runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
-    },
-    [runtime],
-  );
+      { kind: now.current.kind, entry: now.current.entry, job: now.current.job },
+    );
+    lent.current = it;
+    return () => {
+      lent.current = undefined;
+      it.detach();
+    };
+  }, [attach]);
+  useEffect(() => lent.current?.at({ kind, entry, job }), [kind, entry, job]);
   // the form may ask too, while the box is there
   useEffect(() => {
     const report = now.current.onWriter;
-    report?.({
-      ask: (text, turn) => {
-        ask(text, turn).catch((e: unknown) => {
-          setProblem(problemWords(e));
-          now.current.onBusy?.(false);
-        });
-      },
-    });
+    report?.({ ask });
     return () => report?.(undefined);
   }, [ask]);
-  return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <Asking {...props} problem={problem} onProblem={setProblem} ask={ask} stop={() => runtime.thread.cancelRun()} />
-    </AssistantRuntimeProvider>
-  );
-}
+  useEffect(() => onBusy?.(running), [running, onBusy]);
 
-function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem, onProblem, ask, stop }: DescribeBoxProps & { problem: string; onProblem: (problem: string) => void; ask: (text: string) => Promise<void>; stop: () => void }) {
   const [text, setText] = useState("");
-  const [starting, setStarting] = useState(false);
-  const running = useAuiState((s) => s.thread.isRunning);
-  // the Writer's last words of this ask: what it set, and what it could not
+  // something was asked from this form since it was opened: what the Writer said last is about it
+  const [asked, setAsked] = useState(false);
+  // the Writer's last words of the newest ask: what it set, and what it could not (lib/writer-said.ts)
   const said = useAuiState((s) => {
     const last = s.thread.messages.at(-1);
-    if (!last || last.role !== "assistant") return "";
-    return last.content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .join("")
-      .trim();
+    return last?.role === "assistant" ? lastWords(last.content) : "";
   });
-  // the Writer's thinking in this ask, where its model streams any: every piece so far, and whether more is coming
-  const thought = useAuiState((s) => {
-    const last = s.thread.messages.at(-1);
-    if (!last || last.role !== "assistant") return "";
-    return last.content
-      .map((part) => (part.type === "reasoning" ? part.text.trim() : ""))
-      .filter(Boolean)
-      .join("\n\n");
-  });
-  const thinking = useAuiState((s) => s.thread.isRunning && s.thread.messages.at(-1)?.content.at(-1)?.type === "reasoning");
-  const busy = starting || running;
-  useEffect(() => onBusy?.(busy), [busy, onBusy]);
-  async function send() {
+  function send() {
     const wanted = text.trim();
-    if (!wanted || busy) return;
-    setStarting(true);
-    try {
-      await ask(wanted);
-      setText("");
-    } catch (e) {
-      onProblem(problemWords(e));
-    } finally {
-      setStarting(false);
-    }
+    if (!wanted || running) return;
+    setAsked(true);
+    setText("");
+    ask(wanted);
+    // beside the form where there is room for both; where the panel would cover the form, the lines below say what it did
+    reveal();
   }
-  const open = steps.filter(canUndo);
+  const undoable = steps.filter(canUndo);
   return (
     <section aria-label="Describe what you want" className="flex flex-col gap-2 rounded-lg border border-dashed p-3">
       <Label htmlFor="describe">Describe what you want</Label>
-      <Textarea id="describe" rows={2} maxLength={2000} placeholder={placeholder} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+      <Textarea id="describe" rows={2} maxLength={2000} placeholder={placeholder} value={text} disabled={running} onChange={(e) => setText(e.target.value)} />
       <p className="text-xs text-muted-foreground">The Writer fills in the form below. It saves nothing: read what it wrote, change it, then {after}.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={() => void send()} disabled={busy || !text.trim()}>
-          {busy ? "The Writer is working…" : "Fill in the form"}
+        <Button type="button" variant="secondary" size="sm" onClick={send} disabled={running || !text.trim()}>
+          {running ? "The Writer is working…" : "Fill in the form"}
         </Button>
         {running ? (
           <Button type="button" variant="ghost" size="sm" onClick={stop}>
             Stop
           </Button>
         ) : null}
-        {open.length > 1 && !busy ? (
+        {undoable.length > 1 && !running ? (
           <Button type="button" variant="outline" size="sm" onClick={onUndoAll}>
             Undo all
           </Button>
         ) : null}
+        {(asked || steps.length) && said && !running && !open ? (
+          <Button type="button" variant="link" size="sm" className="px-0" onClick={() => setOpen(true)}>
+            Read what the Writer said
+          </Button>
+        ) : null}
       </div>
-      {thought ? (
-        <ReasoningRoot variant="ghost" className="mb-0">
-          <ReasoningTrigger active={thinking} className="py-0.5 text-xs" />
-          <ReasoningContent aria-busy={thinking}>
-            <ReasoningText className="text-xs whitespace-pre-wrap">{thought}</ReasoningText>
-          </ReasoningContent>
-        </ReasoningRoot>
-      ) : null}
       <div aria-live="polite" className="flex flex-col gap-1 text-xs">
         {steps.length ? (
           <ul aria-label="What the Writer did" className="flex flex-col gap-1">
@@ -246,7 +146,7 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem,
                 <span className={step.refused ? "text-destructive" : step.undone ? "text-muted-foreground line-through" : "text-muted-foreground"}>{step.line}</span>
                 {step.undone ? <span className="text-muted-foreground">Taken back.</span> : null}
                 {step.stale && !step.undone ? <span className="text-muted-foreground">Its row has moved since: change it by hand.</span> : null}
-                {canUndo(step) && !busy ? (
+                {canUndo(step) && !running ? (
                   <Button type="button" variant="outline" size="xs" aria-label={`Undo: ${step.line}`} onClick={() => onUndo(step.id)}>
                     Undo
                   </Button>
@@ -255,7 +155,6 @@ function Asking({ steps, placeholder, after, onUndo, onUndoAll, onBusy, problem,
             ))}
           </ul>
         ) : null}
-        {said && !running ? <p>The Writer: {said}</p> : null}
         {problem ? (
           <p role="alert" className="text-destructive">
             {problem}

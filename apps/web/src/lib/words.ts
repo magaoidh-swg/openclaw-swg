@@ -33,9 +33,11 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Lore: "lore",
   "Describe what you want": "studio",
   Kind: "lore",
-  "Template (of the lore)": "lore",
+  "Template (of the lore, retired)": "lore",
+  "Setting from the configuration": "lore",
   "Comm call": "stories",
   "Where it applies": "lore",
+  "Who and where": "lore",
   "Draft, approved, active, ended, archived": "lore",
   Phase: "arcs",
   Count: "arcs",
@@ -96,6 +98,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Starting setting": "lore",
   "Eight questions": "studio",
   Ledger: "arcs",
+  "A phase's stories": "arcs",
   Payout: "arcs",
   Headline: "news",
   "Good spot": "world",
@@ -109,6 +112,13 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Attendance: "lore",
   Herald: "lore",
   "Event token": "lore",
+  "Every year (a server event)": "lore",
+  "In force (a server event)": "lore",
+  "Ended (a server event)": "lore",
+  "Time (a theme's)": "lore",
+  "In force (a theme)": "lore",
+  "Switch on, switch off (a theme)": "lore",
+  "Themes at once": "lore",
   "Holiday (the game's)": "lore",
   "Arc pattern": "resources",
   "Slot (of an arc pattern)": "resources",
@@ -147,12 +157,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Switch (of the ruleset)",
         means:
-          "One rule of the ruleset, such as who may use the Sandbox or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"Who may use the Sandbox\" set to The team.",
+          "One rule of the ruleset, such as what a player may ask for themselves or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"What a player may ask for themselves\" set to The team.",
       },
       {
         word: "Profile (Official, Relaxed, Developer, Custom)",
         means:
-          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Sandbox for things, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
+          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Game Master for things for themselves, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
       },
       {
         word: "Grant by hand",
@@ -173,12 +183,22 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job: its tools, its limits, what of its calls waits for a person and who it may act on, all held by this application, never by its prompt. This server's agents are on the Agents page: Support, the Game Master, the Sandbox and the Writer, as far as this game has them. Review feedback is a button on the Feedback page, and a coding agent you run connects with a Tester key or a Developer key: neither is an agent players talk to. Each agent can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game Master answers players' tells to its name Holocron; the Writer works behind the Studio chat and is never reached from the game.",
+          "One AI with a job: its tools, its limits, what of its calls waits for a person and who it may act on, all held by this application, never by its prompt. This server's agents are on two pages: In-game agents (Support and the Game Master, reached by a tell) and External agents (the Writer, in the Studio), as far as this game has them. Review feedback is a button on the Feedback page, and a coding agent you run connects with a Tester key or a Developer key: neither is an agent players talk to. Each agent can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game Master answers players' tells to its name Holocron; the Writer works behind the Studio chat and is never reached from the game.",
+      },
+      {
+        word: "In-game agent",
+        means:
+          "An agent players reach in game, by a tell to one of its names: the Game Master (/tell gm) for what they ask and for stories, and Support (/tell support) for their problems. Its tab is on the In-game agents page. Example: kira tells gm \"heal me\" and the Game Master heals her, if this server's Rules let a player ask that for themselves.",
+      },
+      {
+        word: "External agent",
+        means:
+          "An agent that works outside the game and is never told in game: the Writer, in the Studio, and a coding agent or a test runner that connects with a key. A tell to one of its names is answered with where it is reached. Its tab is on the External agents page. Example: kira tells Writer \"write me a quest\" and is answered that the Writer works in this server's web application.",
       },
       {
         word: "Agents page",
         means:
-          "The page with a tab for each of this server's agents and one agent shown at a time: the switch that turns it on or off, the names players reach it by, what it may do and what waits for you, its limits, its model, and its prompts and lessons. Example: on the Game Master's tab you add the name Holocron for everyone and give the Game Master a stronger model than Support's.",
+          "The two pages of agents, In-game agents and External agents, with a tab for each of this server's agents and one agent shown at a time: the switch that turns it on or off, the names players reach it by, what it may do and what waits for you, its limits, its model, and its prompts and lessons. Example: on the Game Master's tab you add the name Holocron for everyone and give the Game Master a stronger model than Support's.",
       },
       {
         word: "Records",
@@ -211,12 +231,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Name",
         means:
-          "What a player types after /tell to reach this server's AI: Support, for example. On the Agents page a name is given to one agent and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is Support's name, for everyone, and GM the Sandbox's, for the server's team. This application decides where a tell goes from this, never from what the tell says. An agent that holds every tool can never be given a name everyone may use.",
+          "What a player types after /tell to reach this server's AI: Support, for example. On the Agents page a name is given to one agent and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: support is Support's name and gm the Game Master's, both for everyone; what the Game Master does for whom is the Rules'. This application decides where a tell goes from this, never from what the tell says. An agent that holds every tool can never be given a name everyone may use.",
+      },
+      {
+        word: "Request",
+        means:
+          "What a player asks the Game Master to do: move me, heal me, give me this, spawn these around me. The Rules decide by who it touches: the one who asks, another player, or everyone. A request is made only in a turn a player's tell started, for the player who asked: a turn the game started makes none. One the Rules refuse is refused with the rule named, and a gift over the reward table, a cap or a budget waits for a person. Example: under Relaxed mira, an admin, tells gm \"teleport me to Theed\" and is moved; \"teleport kira\" is refused by the rule \"What a player may ask that touches another player\".",
       },
       {
         word: "Sandbox",
         means:
-          "The agent that does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. It acts on the one who asked and nobody else, only in a turn of this application. Who may use it is the ruleset's (Rules): nobody under Official, the team, or everyone only when a person chooses it. A gift over the reward table, a cap or a budget waits for a person. Example: mira, an admin, tells GM \"teleport me to Theed\" and is moved; \"teleport kira\" is refused.",
+          "The agent that did what the one who asked asked, for them, up to version 0.57. It is merged into the Game Master (#510): its names are the Game Master's, its tool choices and approval policy are gone, and who may ask what is the Rules' three switches about requests. Core3's Game Master keeps its id. Example: a name GM that was the Sandbox's is the Game Master's after the update.",
       },
       {
         word: "Lowest admin level",
@@ -328,7 +353,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Roadmap",
         means:
-          "The page with the arcs of a year: a bar for each (what ran, what runs, what is on the roadmap with a date, what follows another, drafts, missed arcs), the server's events on their own lane, and below them every arc in a list. On a phone the list is the page. From it a person puts an arc on the roadmap or takes it off, arms a chain, changes an arc's dates, and archives the ended arcs of a year. Example: \"Spring Fair\" on the roadmap from 1 April, and \"After the Fair\" two days after it ends.",
+          "The page with the arcs of a year: a bar for each (what ran, what runs, what is on the roadmap with a date, what follows another, drafts, missed arcs), the server's events on their own lane (one bar for each window of an event that comes back every year), and below them every arc in a list and the server's events of that year and the next. On a phone the list is the page. From it a person puts an arc on the roadmap or takes it off, arms a chain, changes an arc's dates, and archives the ended arcs of a year. Example: \"Spring Fair\" on the roadmap from 1 April, and \"After the Fair\" two days after it ends.",
       },
       {
         word: "Coming (an arc announced)",
@@ -492,21 +517,32 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Describe what you want",
         means:
-          "A box on top of a lore entry's form, new or saved, and of the News page's headline form, on a server that has the Studio. You say what you want and the Writer fills in the form in front of you: the title, the summary and the text, where it applies, an event's dates, a place's planet and point, what a character appears as and knows. An arc it writes row by row: each phase, what a phase puts into the world and pays, how the arc can end and when it runs. A playable story it writes whole: its quests with every step, and the level it is written for; the steps open so that you can read them. It saves nothing, approves nothing and publishes nothing: you read what it wrote, change it and save it yourself. Each thing it did is one line under the box with its own Undo, and Undo all takes back the whole request. Where its model shows its thinking, that is one folded line above them, Reasoning, which opens when you click it and is kept nowhere. A value the form's rules refuse, or one this application would refuse on save, is not put in, and the line says why. A field it set carries the mark Set by the Writer until you change it or save, and so does each row of an arc. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
+          "A box on top of a lore entry's form, new or saved, and of the News page's headline form, on a server that has the Studio. It is a way to type into the Writer's panel (Ask the Writer): what you say there is said in your one conversation with the Writer, and the Writer fills in the form in front of you: the title, the summary and the text, where it applies, an event's dates, a place's planet and point, what a character appears as and knows. An arc it writes row by row: each phase, what a phase puts into the world and pays, how the arc can end and when it runs. A playable story it writes whole: its quests with every step, and the level it is written for; the steps open so that you can read them. It saves nothing, approves nothing and publishes nothing: you read what it wrote, change it and save it yourself. Each thing it did is one line under the box with its own Undo, and Undo all takes back the whole request. What it says, its thinking where its model shows any, and the tools it called are read in the panel: on a wide window the panel opens beside the form, on a narrow one Read what the Writer said opens it. A follow-up typed in the panel (\"make it three phases\") changes the same form. A value the form's rules refuse, or one this application would refuse on save, is not put in, and the line says why. A field it set carries the mark Set by the Writer until you change it or save, and so does each row of an arc. Example: \"A theme about a spice shortage on Tatooine\" fills in a title, a summary and a text for a theme.",
+      },
+      {
+        word: "Ask the Writer",
+        means:
+          "The button at the top of the menu, on a server that has the Studio. It opens the Writer's panel: your conversation with the Writer beside the page you are on, with what you are making and the model chosen in its composer as on the Studio page. It is one conversation, carried from page to page and kept when you close the panel or reload: the Studio page shows the same one at full width, with your others, and the one you open there is the one the panel goes on in. New conversation begins another. From 1280 pixels of width the panel stands beside the page; on a narrower window it lies over the page until you close it (Escape closes it too). On a page with a form of the Lore or the headline's form the composer reads This form: the Writer sees that form and fills it in, as from Describe what you want, and saves nothing. On every other page it knows only what you type: it is not told which page is open. It cannot change the game or approve anything from the panel. Example: on a new arc's form, \"a small arc on Tatooine, two phases\" in the panel fills in the form; \"make it three phases\" after it changes the same form.",
       },
       {
         word: "Suggest",
         means:
-          "A small button beside a field of a lore entry's form, on a server that has the Studio: the title, the summary and the text of every kind, what a character appears as and its bearing, who an arc is for. The Writer suggests one value for that field, held to the form's rules and to what this application would refuse on save, and it is shown under the field with Use and Dismiss. It is not in the form until you press Use; Dismiss takes it away. The model is the one chosen for the job Suggesting a value for one field on the Settings page. Example: Suggest beside Title, with a summary already written, shows \"The Spice Shortage\" under the title field.",
+          "A small button beside a field of a lore entry's form, on a server that has the Studio: the title, the summary and the text of every kind, what a character appears as and its bearing. The Writer suggests one value for that field, held to the form's rules and to what this application would refuse on save, and it is shown under the field with Use and Dismiss. It is not in the form until you press Use; Dismiss takes it away. The ask and the Writer's answer are a turn of your conversation in the Writer's panel. The model is the one chosen for the job Suggesting a value for one field on the Settings page, whatever the conversation's own model is. Example: Suggest beside Title, with a summary already written, shows \"The Spice Shortage\" under the title field.",
       },
-      { word: "Kind", means: "What sort of thing a lore entry is. There are ten, listed below, each with who it reaches, the game system that carries it and what a player sees." },
-      { word: "Template (of the lore)", means: "A lore entry agents read as a shape to fill in: a story template, a scene template or a quest template. Nothing in the game runs one. Use this template on its page opens a new playable story that starts with its words. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
+      { word: "Kind", means: "What sort of thing a lore entry is. There are seven, listed below, each with who it reaches, the game system that carries it and what a player sees. This application's tools call two of them by shorter names: cast is a character, and story a playable story. A setting and a theme are told the same way; what tells them apart is time: a setting holds always, a theme only while it is in force." },
+      { word: "Template (of the lore, retired)", means: "A story template, a scene template or a quest template: a kind of lore entry that is retired, because nothing in the game ran one. An entry of them is kept archived with its words and its versions, opens on the Lore page to be read, and is not told to agents. To reuse its words, copy them into a new entry. What is left of the idea is a copy (Tell it again) and an arc pattern. For example: A debt comes due: someone owes, someone collects, and the player chooses a side." },
+      { word: "Setting from the configuration", means: "The one line about this server's world that its configuration may hold. Agents are told it only while the lore has no approved setting for everywhere; the Lore page shows it, and whether it is told now. To change it, write a setting for everywhere and approve it. For example: The war has reached the Outer Rim, and the Hutts are paid by both sides." },
       {
         word: "Where it applies",
         means:
           "The planets a lore entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. Agents on those planets are told about it and agents elsewhere are not (in-game, a character in orbit counts as on the planet below); an arc still runs, counts and pays wherever a character takes part. The Lore page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the game master on Naboo is not told about it, and the Lore page lists it under Tatooine and Rori and not under Naboo.",
       },
-      { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
+      {
+        word: "Who and where",
+        means:
+          "Where it applies, and for a theme, a server event and an arc also which sides and which levels it is for: Rebel, Imperial, Neutral (a character on leave counts as neutral), and a lowest and a highest level from 1 to 90, each picked from a list. None ticked is every side and every level, the default and what every entry written before it keeps. This application holds it, not the agents: a game master is told the entry only for a character the game reports on those sides and levels, and an arc's ledger refuses any other character, so nobody else is paid by it. When the game cannot say a character's side or level, nothing is hidden and the game master is told who the entry is for; a ledger line for that character waits for a person on the Approvals page. An event that names a holiday or counts attendance is for everyone. An arc written before with a line of who it is for keeps the line, told as written, until you take it out. Example: the arc \"Smuggler's run\" is for Rebel and Neutral, levels 20 to 40: the game master beside an Imperial is not told of it, and crediting a level 12 character is refused.",
+      },
+      { word: "Draft, approved, active, ended, archived", means: "The state of a lore entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a running arc). Ended and archived are kept and no longer used." },
       {
         word: "The game's own name (of a creature, an item, an object)",
         means:
@@ -528,6 +564,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Lair type",
         means: "One of the game's own lairs: a den with the creatures that live around it and come back when killed. A world change of the kind lair places one, picked from the game's list. For example: Bantha herd.",
       },
+      { word: "Season", means: "Two to six arcs linked one after the other over a few months, written from one theme. In the Studio, Write a season under the greeting of a new conversation, or A season where you say what you are making, asks for the theme, the first and last month and how many arcs; the Writer saves each arc as a draft, and you approve them and arm the first on the Roadmap page. Example: \"The smugglers of Tatooine are squeezed by the Empire\", January to May, three arcs." },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
       { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },
@@ -577,6 +614,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Starting setting", means: "A draft the Lore page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
       { word: "Eight questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts and a setting is asked eight questions: four it can answer (three from its facts, who rules the galaxy from the setting) and four it cannot (three about its own place, one from later in the films). A reply passes when it gives the fact, or says it does not know without making up a name, a number, a place or an event still to come." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
+      { word: "A phase's stories", means: "Up to five approved playable stories that belong to a phase of an arc, picked under Its stories on the arc's form. While the phase runs, the game master is told them and starts them for players; whoever plays one to its end is put in the phase's ledger, once for each story, if the arc is for them. With Its count is moved by its stories, each player's first finished story of the phase counts one, and nothing else moves that count. Example: \"The crates\" counts to 2 by \"The Lost Crate\": when Kira and Tobin have finished it, the phase ends and both are paid. A story archived while its arc runs still counts for those playing it, and the arc's page says so." },
       { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so. While the Rules page's switch \"Reward caps and budgets\" is off, nothing is cut and no budget stops a payout." },
       {
         word: "Budget",
@@ -631,6 +669,41 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Attendance", means: "Who came to an event of the Lore that counts it: each character who stayed within 16 m of its herald for the event's minutes (10 by default), or said its word to it. Counted by account, so a player's two characters count once; the account is read from the game's database and never shown. Example: Kira stands at the herald for eleven minutes and her second character says \"present\": one attendance, one token." },
       { word: "Herald", means: "The character an event that counts attendance places at its place, from its start to its end. It listens and cannot be fought; it says nothing by itself. Example: \"The Herald\", a commoner by the Mos Eisley cantina." },
       { word: "Event token", means: "The one thing every account that attended an event gets, once, at its next login: one of the game's live-event badges, or a holiday's currency while that holiday runs. Each has a worth in the budgets: a badge 1,000, a holiday coin 100. The game's gear tokens buy gear with stats: Official refuses them. Example: 20 Galactic Moon Festival coins for everyone who came to a festival night." },
+      {
+        word: "Every year (a server event)",
+        means:
+          "A server event whose time from its start to its end comes back each year by itself, ticked on its form. Agents are told of it again from two weeks before each year's window, its holiday is started and stopped again, and its attendance is counted and paid anew, once for each account each year. It needs a start and an end less than a year apart, and it is never ended. Example: \"Life Day\" from 20 December to 6 January, every year.",
+      },
+      {
+        word: "In force (a server event)",
+        means:
+          "Whether a server event is on now. It is worked out from the event's dates each time it is read and is not a switch: in force (and until when), begins (and when), out of its time (and when it comes back, for an event of every year), over, or not in force with the reason. What cannot be read is never taken for in force. Example: \"in force until 2027-01-06\" beside an event on the Lore page.",
+      },
+      {
+        word: "Ended (a server event)",
+        means:
+          "The state this application gives a server event whose end has passed and that does not come back every year: within a minute, with a line in the Activity by \"clock\" and one in the event's History. Agents are told nothing of it any more; its holiday is stopped and its attendance is closed and paid. To run it again, give it new dates, save, and Switch on again. Example: \"The Boonta Eve races\" is ended the minute after its end on the 14th.",
+      },
+      {
+        word: "Time (a theme's)",
+        means:
+          "When a theme is true, on its form under its dates: its dates (and Every year, for a season), while a server event runs, while an arc runs, after an arc ended (with which ending, how many days later and for how many days), until a resource type has so few days left on a planet. Everything you give must hold at once. With none, it is in force whenever it is approved and switched on, as every theme was before. The form says in one sentence what you gave. Example: \"In force each year from 12-20 to 01-06, and while the event Life Day runs.\"",
+      },
+      {
+        word: "In force (a theme)",
+        means:
+          "Whether a theme is told now: approved, switched on, its time has come, and room for it among the themes at once. Only a theme in force is told to agents and known by characters; one whose time begins within seven days is told to agents as coming, so a story can lead into it. The Lore page says why one is not: off, begins on a day, out of its time, waits for room, or its time cannot be read (never taken for in force). Each turn is a line in the Activity by \"clock\", and its headline in the news. A theme whose time cannot come again is ended, as an event is. Example: \"in force until 2027-01-06\" beside a theme on the Lore page.",
+      },
+      {
+        word: "Switch on, switch off (a theme)",
+        means:
+          "The button on an approved theme's page and on the Roadmap that stops it being told without archiving it, and brings it back. It keeps its state, its time and its history, and it is written in the Activity with who pressed it. Switched off, it is not told even in its time; switched on, it is told when its time comes. Example: Switch off on \"The Spice Shortage\" while a story about plenty runs.",
+      },
+      {
+        word: "Themes at once",
+        means:
+          "How many themes may be in force at once on one planet, set on the Roadmap page: 3 unless set, at most 50. A theme for everywhere counts on every planet. Over it, the ones that came first stay and the others wait, and the Lore page says which ones hold their place. Example: with 3, a fourth theme for Tatooine waits until one of the three ends.",
+      },
       { word: "Holiday (the game's)", means: "One of the four holidays the game ships complete, with decorations, vendors, quests and gifts: the Galactic Moon Festival, Life Day, Love Day, Empire Day. An event in the Lore can name one: this application starts it on the event's start and stops it on its end. It runs only on a game started with its key in the game's configuration; Settings shows which. Example: an event \"Life Day\" from 20 to 31 December that names Life Day." },
       { word: "Arc pattern", means: "An arc approved with slots where a resource type's name, its planet and its richest point will go, because the game makes a type's name up when it spawns one. It is never started itself: each time the resource report shows a new type that fits, this application writes the arc as a draft with the slots filled in, and the draft waits for you on the Lore page. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on naboo\"." },
       { word: "Slot (of an arc pattern)", means: "A word in braces in an arc pattern's title, summary or text that this application replaces when it writes the draft: {type} and {class} for the new resource type and its class, {planet}, and {x}, {z} and {density} for its richest point. The arc form puts one in at the cursor and shows the result. Example: \"The {type} rush on {planet}\" becomes \"The Oxaxis rush on Tatooine\"." },
@@ -656,7 +729,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Effort",
-        means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio's chat. Example: a story on high effort, a quick question on low.",
+        means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio, where the composer shows it beside the model's name (claude-sonnet-5-5 · Low). Example: a story on high effort, a quick question on low.",
       },
       {
         word: "Thinking",

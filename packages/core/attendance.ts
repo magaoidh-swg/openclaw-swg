@@ -7,8 +7,9 @@
  *   → the account of each character, read once from the game's database (accountScript, read only), kept as a keyed hash
  *   → at the end: payees (here), one character for each account that attended → one payout each (arc = the event's id)
  *
- * The herald's reach is the game's: `gm.gm_actor` makes a 16 m trigger volume and writes `near` on entering it and `left`
- * on leaving it, for players only, and `heard` when a player speaks within earshot (docs/design/gm-bridge-protocol.md).
+ * The herald's near and left are the game's: `gm.gm_actor` makes a 16 m trigger volume and writes `near` on entering it
+ * and `left` on leaving it, for players only. `heard` is speech the game delivers, 50 m for ordinary speech, not that
+ * volume (docs/knowledge/ordinary-speech-is-heard-at-50-m.md).
  * The defaults are the research's on issue #325 (owner's question 4, recommended): ten minutes within reach, or the
  * herald's word said once.
  *
@@ -21,7 +22,7 @@ import type { Attendance } from "./store.js";
 import { EVENT_TOKENS, gearTokenOf, tokenOf, type TokenKind } from "./tokens.js";
 import { checkWorldSpec, WorldProblem, type WorldSpec } from "./world.js";
 
-/** How far the herald hears and sees, in metres: the game's own constant (`NEAR_RANGE` of gm_actor.java). */
+/** How far `near` and `left` reach, in metres: `NEAR_RANGE` of gm_actor.java. Not how far speech is heard (50 m for ordinary speech). */
 export const HERALD_REACH_M = 16;
 /** The default rule: this many minutes within reach of the herald. */
 export const ATTENDANCE_MINUTES_DEFAULT = 10;
@@ -35,6 +36,17 @@ export const ACCOUNT_LOOKUP_MAX = 200;
 export const HERALD_ID = /^wh-[a-z0-9]{8}$/;
 
 export class AttendanceProblem extends Error {}
+
+/**
+ * The key an event's run, its attendance rows, its herald's world change and its payouts are kept under. An event
+ * with one window: its own id, as always. An event that comes back every year (#495) has a run for each window, so
+ * the key is its id and the year its window began in (`the-fete@2027`): last year's count stays as it was, and an
+ * account is paid once a year. `@` is in no entry's id, so the two never meet.
+ */
+export const runKey = (event: string, yearly: boolean, windowFrom: number | undefined): string => (yearly && windowFrom !== undefined ? `${event}@${new Date(windowFrom).getUTCFullYear()}` : event);
+/** The event a run's key belongs to, and the year of its window when the event comes back every year. */
+export const eventOfRun = (key: string): string => key.split("@")[0] ?? key;
+export const yearOfRun = (key: string): number | undefined => (/@([0-9]{4})$/.exec(key) ? Number(/@([0-9]{4})$/.exec(key)?.[1]) : undefined);
 
 /** What an event pays every attendee: one of the game's tokens, the same for all. */
 export interface EventReward {

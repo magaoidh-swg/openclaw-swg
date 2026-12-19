@@ -1,7 +1,7 @@
 # A zone's restart is told by its process number
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [A zone's restart is told by its process number](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/a-zones-restart-is-a-new-process-number.md). Read it there. This note
+kept in the shared skill: [A zone's restart is told by its process number](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/a-zones-restart-is-a-new-process-number.md). Read it there. This note
 keeps what is specific to this product.
 
 **What it means for us.**

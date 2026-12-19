@@ -1,7 +1,7 @@
 # Bad input can stop a game server
 
 **The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
-kept in the shared skill: [Bad input can stop a game server](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/bad-input-stops-the-process.md). Read it there. This note
+kept in the shared skill: [Bad input can stop a game server](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/bad-input-stops-the-process.md). Read it there. This note
 keeps what is specific to this product.
 
 **Seen with this product.**

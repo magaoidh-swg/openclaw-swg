@@ -56,7 +56,7 @@ that starts with what your actors sensed after you left is not a tell from the p
 
 | Kind | Means | Usual answer |
 |---|---|---|
-| `heard` | A player spoke within earshot; `text` is what they said | A line in character from the actor being addressed |
+| `heard` | A player spoke where the game delivers speech (ordinary speech at 50 m, `docs/knowledge/ordinary-speech-is-heard-at-50-m.md`); `text` is what they said. The 16 m volume is `near` and `left` only | A line in character from the actor being addressed |
 | `near`, `left` | A player came within 16 m, or walked away | Greet or call after them; end the scene if they are gone for good |
 | `attacked` | First hit on the actor; `text` gives the hit's damage and the actor's health | Nothing, if a reaction is loaded. If one hit took most of its health, the fight is unbalanced: say so to the owner rather than staging another |
 | `half`, `low` | Half health, a quarter. `lethal` in `text` means that hit killed the actor, and no reaction ran | A turn in the story: yield, call for help, flee |

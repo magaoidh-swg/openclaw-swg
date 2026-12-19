@@ -32,8 +32,10 @@ import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
-import { createAgents, offText } from "../../packages/core/agents.js";
+import { createAgents, externalAgents, offText } from "../../packages/core/agents.js";
 import { clockArcs } from "../../packages/core/arc-clock.js";
+import { endOver } from "../../packages/core/when-clock.js";
+import { clockThemes } from "../../packages/core/themes.js";
 import { isSlot, liveText } from "../../packages/core/prompts.js";
 import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
@@ -49,6 +51,7 @@ import { onlyLooks } from "./changes.js";
 import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
+import { parseStaffFlags, teamCheck } from "../../packages/core/tells.js";
 import { accessOf, auditBlocked, webStartLines } from "../../packages/web/again.js";
 import { createReach } from "../../packages/core/reach.js";
 import { lookup } from "node:dns/promises";
@@ -64,7 +67,7 @@ import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.52.0";
+export const VERSION = "0.57.0";
 
 /** A rehearsal as the Lore page reads it (/api/rehearsals): running, or ended with how (#379). Its quest is counted from 1. */
 const rehearsalView = (r: RunState & { log: string[] }) => ({ id: r.story, content: r.content, version: r.version, player: r.player, state: r.state, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log });
@@ -168,6 +171,8 @@ async function main(): Promise<void> {
     mapPlaces: (signal) => game?.gm.mapPlaces(signal) ?? Promise.resolve(undefined),
     holds: (player, item, signal) => game?.gm.holds(player, item, signal) ?? Promise.resolve(undefined),
     templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
+    // who is on the team, for the Rules that decide by who a call touches (#510): the game's admin table, as inspect reads it
+    team: teamCheck(async (player, signal) => (game ? parseStaffFlags(await game.gm.inspect({ player }, signal)).admin : undefined)),
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
@@ -305,6 +310,7 @@ async function main(): Promise<void> {
   const web = webOn
     ? createWeb({
         driver: "swg-source",
+        ...(settings.setting ? { setting: settings.setting } : {}),
         password: webPassword || undefined,
         declaredPrivate: webPrivate,
         ...(webAllow ? { allow: webAllow.entries } : {}),
@@ -406,6 +412,8 @@ async function main(): Promise<void> {
         },
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
         resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }), classes: async () => (await game?.resources.classes()) ?? [] },
+        // A theme that is out of force when a fact of the game is true reads the same reading the arcs' phases do (#486).
+        resourceFacts: async () => game?.gm.arcFacts(),
         // The forms' selects of the game's names (#432): searched in the game's own tables, and one name checked with nothing saved.
         ...(game ? { catalog: { search: async (kind, text, limit) => (await game?.gm.lookup.search(kind, text, limit)) ?? { rows: [], more: false }, one: async (kind, id) => (await game?.gm.lookup.one(kind, id)) ?? { state: "unchecked" as const, why: "this server has no game to ask" } } } : {}),
         // The arc form's war regions: the rows of the game's own war score table.
@@ -451,8 +459,9 @@ async function main(): Promise<void> {
     sendTell: (to, text, signal, from) => (game ? game.gm.sendTell(to, text, signal, from) : Promise.reject(new Error("no game"))),
     turns: desk,
     log: (message) => console.error(`[swg-gamemaster] ${message}`),
-    // the ruleset as it stands, for every tell: who may use the Sandbox, and whether a name may be the team's alone (#324)
-    rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name)),
+    // the ruleset as it stands, for every tell: what a player may ask for themselves, whether a name may be the team's
+    // alone (#324), and the agents that are not told in game, answered with where they are (#510)
+    rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name), externalAgents((mode) => MODES.some((r) => r.name === mode))),
   }).start(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
   let clockWarned = false;
@@ -471,12 +480,19 @@ async function main(): Promise<void> {
         // The arcs: what their schedules expire, the phases that end (a phase that ends on a fact of the game reads
         // the resource report's newest reading), what the schedules start and miss. Without a game nothing is
         // started by a schedule (nothing answers), and the rest runs as always.
-        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
+        // Then the events: one whose time cannot come again (its end has passed, and it does not come back every
+        // year) is ended, with a line in the activity (packages/core/when-clock.ts).
+        if (game) return game.gm.clock();
+        const arcs = await clockArcs(store, Date.now(), { budgetArc: capsHeld(await rulesetNow(settings)) ? settings.budgetArc : Number.POSITIVE_INFINITY, news: { names: settings.newsNames }, gameUp: async () => false });
+        // the themes after the events they may be in force during: their turns, and their end (packages/core/themes.ts)
+        return { ...arcs, lore: await endOver(store, Date.now()), themes: await clockThemes(store, Date.now()) };
       })
-      .then(({ moves, schedule }) => {
+      .then(({ moves, schedule, lore, themes }) => {
         clockWarned = false;
         for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);
         for (const m of schedule) console.error(`[swg-gamemaster] schedule: ${m.text}`);
+        for (const m of lore) console.error(`[swg-gamemaster] lore: ${m.text}`);
+        for (const m of themes) console.error(`[swg-gamemaster] theme: ${m.text}`);
         // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
         // minutes the rest are looked at again: a login event that was missed must not cost a player.
         if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();

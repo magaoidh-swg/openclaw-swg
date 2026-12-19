@@ -7,25 +7,24 @@ import { DataList } from "@/components/data-table";
 import { Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
-import { outsidePlanets, planetsBadge, whereOptions } from "@/lib/scope";
-import { Group, Pairs } from "@/components/schema-form";
+import { forEveryone, levelsProblem, outsidePlanets, planetsBadge, takesWho, whereOptions, whoBadge, whoOptions } from "@/lib/scope";
+import { Group } from "@/components/schema-form";
 import { CatalogSelect } from "@/components/catalog-select";
 import type { CatalogKind } from "@/lib/catalog";
 import { KindsTable } from "@/pages/words";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS } from "@/lib/words";
-import { fromTemplate, isTemplate } from "@/lib/kinds";
-import { CAST_KNOWS, formProblems, problemOf, stillNeeded, used, type FieldProblem } from "@/lib/lore-form";
+import { ARC_PATTERN, isPattern, RETIRED_NOTE } from "@/lib/kinds";
+import { CAST_KNOWS, formProblems, problemOf, repeatsYearly, stillNeeded, strayDetails, strayWords, used, whenLine, type FieldProblem } from "@/lib/lore-form";
 import { DescribeBox, type Writer } from "@/components/describe-box";
 import { SuggestButton, Suggested, SuggestingFields } from "@/components/suggest";
 import { notSuggestedAnswer, suggestAsk, suggestedAnswer, suggestedFields, suggestField, suggestFieldTool, suggestionUsed, type Suggestion } from "@/lib/suggest";
 import type { Suggesting } from "@/lib/suggesting";
 import { WriterMark, WriterMarks } from "@/components/writer-mark";
 import { useWriterSet } from "@/lib/writer-marks";
-import { CONTENT_FORM } from "@/lib/content-form.generated";
 import { arcTool, arcTools } from "@/lib/arc-tools";
 import { setStory, setStoryTool, STORY_FIELDS } from "@/lib/story-tools";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn } from "@/lib/form-tools";
-import { audienceSet, dataOf, detailSet, detailsOf } from "@/lib/form-changes";
+import { audienceSet, dataOf, detailSet, detailsOf, repeatSet } from "@/lib/form-changes";
 import { EMPTY_DRAFT, entryOf, readBack, toLocal, type LoreDraft } from "@/lib/form-state";
 import { createFormStore } from "@/lib/form-store";
 import { Badge } from "@/components/ui/badge";
@@ -37,8 +36,9 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Textarea } from "@/components/ui/textarea";
 import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { WhenItRuns } from "@/components/when-it-runs";
+import { ThemeSwitch, ThemeTime } from "@/components/theme-time";
 import { PatternEditor, PhasesEditor, useArcLists, useArcNeeded } from "@/pages/lore-arc";
-import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { api, CONTENT_KINDS, isRetired, STORED_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, type FieldSpec } from "@/lib/schema";
 import { useHas } from "@/lib/server";
@@ -65,10 +65,11 @@ export function LorePage() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "all";
   const where = params.get("planet") ?? "all";
+  const side = params.get("side") ?? "all";
   const { planets } = usePlanets();
-  const query = new URLSearchParams({ ...(state === "all" ? {} : { state }), ...(where === "all" ? {} : { planet: where }) }).toString();
+  const query = new URLSearchParams({ ...(state === "all" ? {} : { state }), ...(where === "all" ? {} : { planet: where }), ...(side === "all" ? {} : { side }) }).toString();
   const content = useLoad(() => api.get<Content[]>(`content${query ? `?${query}` : ""}`), [query]);
-  const choose = (key: "state" | "planet", value: string) => {
+  const choose = (key: "state" | "planet" | "side", value: string) => {
     const next = new URLSearchParams(params);
     if (value === "all") next.delete(key);
     else next.set(key, value);
@@ -87,6 +88,18 @@ export function LorePage() {
             </SelectTrigger>
             <SelectContent>
               {whereOptions(planets ?? []).map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={side} onValueChange={(v) => choose("side", v)}>
+            <SelectTrigger className="w-40" aria-label="Which sides">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {whoOptions().map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -112,7 +125,7 @@ export function LorePage() {
       }
     >
       <details className="rounded-lg border px-4 py-3 text-sm">
-        <summary className="cursor-pointer font-medium">The ten kinds of entry: who each reaches, and the game system that carries it</summary>
+        <summary className="cursor-pointer font-medium">The seven kinds of entry: who each reaches, and the game system that carries it</summary>
         <div className="mt-3">
           <KindsTable />
         </div>
@@ -120,10 +133,11 @@ export function LorePage() {
       <Loading of={content}>
         {(rows) => (
           <>
-            {state === "all" && where === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
+            {state === "all" && where === "all" && side === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
+            {where === "all" && side === "all" ? <ConfigSetting /> : null}
             <DataList
               // by kind, in the order the kinds are explained: a page of the list is whole sections, or the part of one that fits
-              rows={[...rows].sort((x, y) => CONTENT_KINDS.indexOf(x.kind) - CONTENT_KINDS.indexOf(y.kind))}
+              rows={[...rows].sort((x, y) => STORED_KINDS.indexOf(x.kind) - STORED_KINDS.indexOf(y.kind))}
               rowKey={(c) => c.id}
               filters={[
                 { id: "kind", label: "Kind", value: (c) => c.kind, word: (k) => kindLabel(k as ContentKind) },
@@ -134,8 +148,8 @@ export function LorePage() {
               empty="Nothing written yet. Write the first piece here, or ask the Writer in the Studio."
             >
               {(shown) =>
-                CONTENT_KINDS.filter((k) => shown.some((c) => c.kind === k)).map((kind) => (
-                  <Section key={kind} title={`${kindLabel(kind)}: ${KINDS[kind].what}`}>
+                STORED_KINDS.filter((k) => shown.some((c) => c.kind === k)).map((kind) => (
+                  <Section key={kind} title={`${kindLabel(kind)}: ${isRetired(kind) ? "kept archived to be read, not told to agents." : KINDS[kind].what}`}>
                     <div className="grid gap-3 md:grid-cols-2">
                       {shown
                         .filter((c) => c.kind === kind)
@@ -150,9 +164,12 @@ export function LorePage() {
                                 <CardDescription>{c.summary}</CardDescription>
                               </CardHeader>
                               <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                {isPattern(c.kind, c.data) ? <Badge variant="secondary">{ARC_PATTERN.label}</Badge> : null}
                                 {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
+                                {whoBadge(c.scope) ? <Badge variant="secondary">{whoBadge(c.scope)}</Badge> : null}
                                 <Badge variant="outline">written by {authorWord(c.author)}</Badge>
-                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
+                                {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}{(c.kind === "event" || c.kind === "theme") && repeatsYearly(c.data) ? ", every year" : ""}</span> : null}
+                                {c.when ? <Badge variant="outline">{c.when}</Badge> : null}
                                 {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
                                 <span>updated {ago(c.updated)}</span>
                               </CardContent>
@@ -168,6 +185,32 @@ export function LorePage() {
         )}
       </Loading>
     </Page>
+  );
+}
+
+/**
+ * The configuration's one line `setting` (#482, D1), shown as "from the configuration": agents are told it only while
+ * the lore has no approved setting for everywhere. Nothing when the configuration has none.
+ */
+function ConfigSetting() {
+  const setting = useLoad(() => api.get<{ text: string | null; told: boolean }>("lore/setting"), []);
+  const text = setting.data?.text;
+  if (!text) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between gap-2 text-base">
+          <span>Setting from the configuration</span>
+          <Badge variant="outline">{setting.data?.told ? "told to agents now" : "not told: the lore has a setting for everywhere"}</Badge>
+        </CardTitle>
+        <CardDescription>
+          {setting.data?.told
+            ? "Agents are told this line while the lore has no approved setting for everywhere. Write one and approve it to take its place."
+            : "An approved setting for everywhere has taken its place. It comes back if that setting is archived."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="text-sm whitespace-pre-wrap">{text}</CardContent>
+    </Card>
   );
 }
 
@@ -203,7 +246,7 @@ function StartingSetting() {
   );
 }
 
-/** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
+/** The details a kind carries, as fields. It carries no other: the service refuses one (#494), and StrayDetails lists what an older entry holds. */
 const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help?: string; number?: boolean; placeholder: string; catalog?: CatalogKind; optional?: boolean }>>> = {
   cast: [
     { key: "mobile", label: "Appears as", help: "The creature it is when placed.", placeholder: "noble", catalog: "creature" },
@@ -423,6 +466,7 @@ function EventAttendance({ id }: { id: string }) {
             Counted: {v.rule}. Every account that attended gets {v.reward}, once.{v.herald ? ` The herald: ${v.herald}.` : ""}
             {v.opened ? ` Opened ${when(v.opened)}.` : ""}
             {v.closed ? ` Closed ${when(v.closed)}.` : ""}
+            {v.year !== undefined ? ` This is its ${v.year} run: it is counted and paid anew each year.` : ""}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
@@ -454,6 +498,16 @@ function EventAttendance({ id }: { id: string }) {
               ))}
             </div>
           ) : null}
+          {v.earlier?.length ? (
+            <div className="flex flex-col gap-1">
+              <p className="font-medium">Earlier years</p>
+              {v.earlier.map((e) => (
+                <p key={e.year} className="text-muted-foreground">
+                  {e.year}: {resultWords(e.result)}
+                </p>
+              ))}
+            </div>
+          ) : null}
           {loaded.data?.canClose && (v.state === "open" || v.state === "closing") ? (
             <div>
               <Button variant="outline" disabled={busy} onClick={() => void close()}>
@@ -470,15 +524,9 @@ function EventAttendance({ id }: { id: string }) {
 function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; data: string; problems: readonly FieldProblem[]; onChange: (data: string) => void }) {
   const held = detailsOf(data);
   const lists = LISTS[kind] ?? [];
-  // a list has rows of its own below: it is not one of the "other details"
-  const known = [...(DETAILS[kind] ?? []), ...lists.map((list) => ({ ...list, number: false, list: true }))];
   const fields = DETAILS[kind] ?? [];
   const write = (next: Record<string, unknown>) => onChange(dataOf(next));
   const set = (key: string, value: unknown) => write(detailSet(held, key, value));
-  const own = (key: string) => kind === "event" && (key === "holiday" || key === "attendance");
-  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || own(key)));
-  // an event's holiday and its attendance have their own fields above
-  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key) && !own(key)));
   return (
     <div className="flex flex-col gap-4">
       {kind === "event" ? <HolidayPicker value={typeof held.holiday === "string" ? held.holiday : ""} onChange={(v) => set("holiday", v || undefined)} /> : null}
@@ -523,11 +571,33 @@ function DetailsEditor({ kind, data, problems, onChange }: { kind: ContentKind; 
           </div>
         );
       })}
-      <div className="flex flex-col gap-1.5">
-        <Label>Other details (optional)</Label>
-        <p className="text-xs text-muted-foreground">Facts an agent gets with this entry, each with a name.</p>
-        <Pairs id="detail" value={others} placeholders={{ name: "faction", value: "hutt" }} onChange={(more) => write({ ...fixed, ...more })} />
-      </div>
+    </div>
+  );
+}
+
+/**
+ * The details an entry holds that its kind does not have (#494). The service refuses a save with one, so an entry
+ * kept from before it did is shown with each of them, what it holds, and a button that takes it out. Nothing adds one.
+ */
+function StrayDetails({ kind, data, problem, onChange }: { kind: ContentKind; data: string; problem?: FieldProblem; onChange: (data: string) => void }) {
+  const stray = strayDetails(kind, data);
+  if (!stray.length) return null;
+  const held = detailsOf(data);
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-destructive/50 p-3">
+      <Label>Fields this entry cannot keep</Label>
+      <Problem of={problem} />
+      <ul aria-label="Fields this entry cannot keep" className="flex flex-col gap-1.5">
+        {stray.map((key) => (
+          <li key={key} className="flex flex-wrap items-baseline gap-2 text-sm">
+            <span className="font-medium">{key}</span>
+            <span className="min-w-0 break-words text-muted-foreground">{strayWords(held[key])}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => onChange(dataOf(detailSet(held, key, undefined)))}>
+              Take out {key}
+            </Button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -575,11 +645,14 @@ function StoryEditor({ id, data, all, problem, onChange }: { id?: string; data: 
   );
 }
 
-/** A kind in its four parts, beside the form: what it is, who it reaches, the game system that carries it, what a player sees. */
-function KindCard({ kind }: { kind: ContentKind }) {
-  const words = KINDS[kind];
+/**
+ * A kind in its four parts, beside the form: what it is, who it reaches, the game system that carries it, what a player
+ * sees. An arc pattern has a card of its own (#482, D4): it is stored as an arc.
+ */
+function KindCard({ kind, pattern = false }: { kind: ContentKind; pattern?: boolean }) {
+  const words = pattern ? ARC_PATTERN : KINDS[kind];
   return (
-    <Card className="lg:sticky lg:top-4 lg:order-last">
+    <Card className="@min-[49rem]/main:sticky @min-[49rem]/main:top-4 @min-[49rem]/main:order-last">
       <CardHeader>
         <CardTitle className="text-base first-letter:uppercase">{words.label}</CardTitle>
       </CardHeader>
@@ -592,7 +665,7 @@ function KindCard({ kind }: { kind: ContentKind }) {
             </div>
           ))}
         </dl>
-        {kind === "arc" ? (
+        {kind === "arc" && !pattern ? (
           <dl className="flex flex-col gap-3 border-t pt-4">
             {ARC_FACTS.map((fact) => (
               <div key={fact.label} className="flex flex-col gap-0.5">
@@ -622,7 +695,9 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const problems = formProblems(draft);
   // one list under the save button: the form's own fields by their labels, then an arc's fields with the reason (lib/arc-form.ts)
   const arcNeeded = useArcNeeded(draft);
-  const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded];
+  // who it is for (#496): levels that cross, or sides and levels on an event that is for everyone, are refused on save
+  const whoNeeded = takesWho(draft.kind) ? [...(levelsProblem(draft.where.levels) ? ["Which levels: the lowest is above the highest"] : []), ...(forEveryone(draft.kind, draft.data) && (draft.where.sides?.length || draft.where.levels?.min !== undefined || draft.where.levels?.max !== undefined) ? ["Who and where: this event is for everyone"] : [])] : [];
+  const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded, ...whoNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
   // what the Writer may choose from on this server, when the game listed it: its planets, and for an arc its war regions and resource classes
   const { planets } = usePlanets();
@@ -725,12 +800,14 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   return (
     <WriterMarks marks={marks}>
     <SuggestingFields value={suggesting}>
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <KindCard kind={draft.kind} />
+    <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
+      <KindCard kind={draft.kind} pattern={isPattern(draft.kind, draft.data)} />
       <Card>
         <CardContent className="flex flex-col gap-4">
           <DescribeBox
-            form={() => ({ kind: store.getState().draft.kind, entry: id, fields: readBack(store.getState().draft) })}
+            kind={draft.kind}
+            entry={id}
+            fields={() => readBack(store.getState().draft)}
             job={draft.kind === "story" ? "story" : draft.kind === "arc" ? "arc" : "chat"}
             tools={tools}
             run={writerRuns}
@@ -740,7 +817,6 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
             onUndoAll={() => store.getState().undoTurn()}
             placeholder={id ? "What should change. For example: shorten the summary, and say the Hutts already know." : "What the entry is about, in a sentence or two. For example: a spice shortage on Tatooine, smugglers profit, the Hutts are nervous."}
             after="save it yourself"
-            title={id ? "Changing a lore entry" : "Filling in a lore entry"}
             onWriter={setWriter}
             onBusy={onBusy}
           />
@@ -829,35 +905,57 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
                 <Input id="ends" type="datetime-local" aria-invalid={wrong("ends")} value={draft.ends} onChange={(e) => set("ends", e.target.value)} />
                 <Problem of={problemOf(problems, "ends")} />
               </div>
+              {/* the one word of when an event takes beside its dates (packages/core/when.ts): kept as data.schedule.repeat */}
+              <div className="flex flex-col gap-1.5 md:col-span-2">
+                <span className="flex items-baseline gap-2">
+                  <label className="flex items-center gap-2 text-sm font-medium" htmlFor="repeat">
+                    <input
+                      id="repeat"
+                      type="checkbox"
+                      aria-invalid={wrong("repeat")}
+                      checked={repeatsYearly(draft.data)}
+                      onChange={(e) => {
+                        const next = repeatSet(detailsOf(draft.data), e.target.checked);
+                        set("data", Object.keys(next).length ? dataOf(next) : "");
+                      }}
+                    />
+                    Every year
+                  </label>
+                  <WriterMark part="data.schedule" />
+                </span>
+                {problemOf(problems, "repeat") ? <Problem of={problemOf(problems, "repeat")} /> : <p className="max-w-2xl text-xs text-muted-foreground">{whenLine(draft) ?? "Ticked: the time from starts to ends comes back each year by itself, with its holiday and its attendance."}</p>}
+              </div>
             </div>
           ) : null}
           {draft.kind === "arc" ? (
             <>
-              <div className="flex flex-col gap-1.5">
-                <span className="flex items-baseline gap-2">
-                  <Label htmlFor="audience">Who it is for (optional)</Label>
-                  <WriterMark part="data.audience" />
-                  <SuggestButton field="audience" label="Who it is for" />
-                </span>
-                <Input
-                  id="audience"
-                  maxLength={CONTENT_FORM.limits.audience}
-                  placeholder="Rebel characters on Tatooine"
-                  value={typeof detailsOf(draft.data).audience === "string" ? (detailsOf(draft.data).audience as string) : ""}
-                  onChange={(e) => set("data", dataOf(audienceSet(detailsOf(draft.data), e.target.value)))}
-                />
-                <Suggested field="audience" label="Who it is for" />
-                <p className="text-xs text-muted-foreground">Empty: everyone. Agents are told it; this application does not check it.</p>
-              </div>
+              {typeof detailsOf(draft.data).audience === "string" && detailsOf(draft.data).audience ? (
+                <div role="note" aria-label="A line of who it is for" className="flex flex-col gap-1.5 rounded-md border border-dashed p-3">
+                  <span className="flex items-baseline gap-2 text-sm font-medium">
+                    A line of who it is for, kept from before
+                    <WriterMark part="data.audience" />
+                  </span>
+                  <p className="text-sm">&ldquo;{detailsOf(draft.data).audience as string}&rdquo;</p>
+                  <p className="text-xs text-muted-foreground">Agents are told this line as written, and nothing holds it. Replace this line with who and where: tick the sides and pick the levels above, then take the line out.</p>
+                  <div>
+                    <Button type="button" variant="outline" size="sm" onClick={() => set("data", dataOf(audienceSet(detailsOf(draft.data), "")))}>
+                      Take the line out
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               <PatternEditor data={draft.data} title={draft.title} summary={draft.summary} onChange={(data) => set("data", data)} />
               <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
               {isRecord(detailsOf(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
             </>
+          ) : draft.kind === "theme" ? (
+            <ThemeTime data={draft.data} starts={draft.starts} ends={draft.ends} problems={problems} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />
           ) : draft.kind === "story" ? (
             <StoryEditor id={id} data={draft.data} all={storyData} problem={problemOf(problems, "story")} onChange={(data) => set("data", data)} />
           ) : (
             <DetailsEditor kind={draft.kind} data={draft.data} problems={problems} onChange={(data) => set("data", data)} />
           )}
+          <StrayDetails kind={draft.kind} data={draft.data} problem={problemOf(problems, "details-stray")} onChange={(data) => set("data", data)} />
           <div className="flex flex-wrap items-center gap-3">
             <Button onClick={save} disabled={saving || needed.length > 0}>
               {id ? "Save a new version" : "Create draft"}
@@ -883,42 +981,15 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   );
 }
 
-/** The new-entry form as "Use this template" opens it: a playable story that starts with the template's summary and text. */
-function FromTemplate({ id, onSaved }: { id: string; onSaved: (c: Content) => void }) {
-  const source = useLoad(() => api.get<{ content: Content }>(`content/${id}`), [id]);
-  return (
-    <Loading of={source}>
-      {({ content }) => {
-        const start = fromTemplate(content);
-        return (
-          <>
-            <p className="text-sm text-muted-foreground">
-              {start ? (
-                <>
-                  From the {kindLabel(content.kind)} <Link className="underline underline-offset-4" to={`/lore/${content.id}`}>{content.title}</Link>: put in the names, then add the steps.
-                </>
-              ) : (
-                `${content.title} is not a template, so the form starts empty.`
-              )}
-            </p>
-            <Editor initial={{ ...EMPTY_DRAFT, ...(start ?? {}) }} onSaved={onSaved} />
-          </>
-        );
-      }}
-    </Loading>
-  );
-}
-
 export function LoreNewPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const asked = params.get("kind");
-  const from = params.get("from");
   const kind = (CONTENT_KINDS as readonly string[]).includes(asked ?? "") ? (asked as ContentKind) : "theme";
   const saved = (c: Content) => void navigate(`/lore/${c.id}`);
   return (
     <Page title="New lore entry" hint={LORE_LINE}>
-      {from && /^[a-z0-9-]{3,60}$/.test(from) ? <FromTemplate id={from} onSaved={saved} /> : <Editor initial={{ ...EMPTY_DRAFT, kind }} onSaved={saved} />}
+      <Editor initial={{ ...EMPTY_DRAFT, kind }} onSaved={saved} />
     </Page>
   );
 }
@@ -1070,7 +1141,7 @@ function RehearseStory({ content }: { content: Content }) {
             ))}
           </div>
         ) : null}
-        <p className="text-xs text-muted-foreground">In game, the character steers it by a tell to a Sandbox name: again, next, back or end.</p>
+        <p className="text-xs text-muted-foreground">In game, the character steers it by a tell to a Game Master name: again, next, back or end.</p>
       </CardContent>
     </Card>
   );
@@ -1099,26 +1170,23 @@ export function LoreItemPage() {
           }
           hint={
             <>
-              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""} · version {c.version} · written by {authorWord(c.author)} · updated {ago(c.updated)}
+              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""}{whoBadge(c.scope) ? ` · ${whoBadge(c.scope)}` : ""} · version {c.version} · written by {authorWord(c.author)} · updated {ago(c.updated)}
             </>
           }
           actions={
             <div className="flex flex-wrap gap-2">
-              {isTemplate(c.kind) && c.state !== "archived" ? (
-                <Button asChild>
-                  <Link to={`/lore/new?from=${c.id}`}>Use this template</Link>
-                </Button>
-              ) : null}
               {c.kind === "arc" && c.state !== "draft" ? (
                 <Button asChild>
                   <Link to={`/arcs/${c.id}`}>The arc's run</Link>
                 </Button>
               ) : null}
-              {/* An arc is switched on by starting it on its own page. */}
+              {/* An arc is switched on by starting it on its own page; a theme by its own switch (#486), which is not a state. */}
+              {c.kind === "theme" && c.theme && (c.state === "approved" || c.state === "active") ? <ThemeSwitch id={c.id} title={c.title} on={c.theme.on} onChanged={() => detail.reload()} /> : null}
+              {/* An entry of a retired kind stays archived (#482): the service refuses any other state for it. */}
               {NEXT[c.state]
-                .filter((n) => !(c.kind === "arc" && n.to === "active"))
+                .filter((n) => !(c.kind === "arc" && n.to === "active") && !(c.kind === "theme" && c.state === "approved" && n.to === "active") && !(isRetired(c.kind) && n.to !== "archived"))
                 .map((n, i) => (
-                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" && !isTemplate(c.kind) ? "default" : "outline"} onClick={() => move(n.to)}>
+                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" ? "default" : "outline"} onClick={() => move(n.to)}>
                     {n.label}
                   </Button>
                 ))}
@@ -1126,7 +1194,11 @@ export function LoreItemPage() {
           }
         >
           <p className="text-sm text-muted-foreground">
-            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the lore: in-game agents read it." : "Kept, but not shown to in-game agents."}
+            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.kind === "theme" && (c.state === "approved" || c.state === "active") ? "In the lore: in-game agents are told it while it is in force (approved, switched on, and its time has come)." : c.state === "approved" || c.state === "active" ? "In the lore: in-game agents read it." : "Kept, but not shown to in-game agents."}
+            {c.when ? ` Now: ${c.when}.` : ""}
+            {c.kind === "theme" && c.theme && (c.state === "approved" || c.state === "active") ? ` Its time: ${c.theme.time}.${c.theme.state !== "in_force" && c.theme.why && !c.when?.includes(c.theme.why) ? ` Why it is not told now: ${c.theme.why}.` : ""}${c.theme.switchedBy && c.theme.on ? ` Switched on by ${c.theme.switchedBy}${c.theme.switchedAt ? `, ${when(c.theme.switchedAt)}` : ""}.` : ""}` : ""}
+            {c.kind === "theme" && c.state === "ended" ? " A theme is ended by this application when its time cannot come again (its end has passed and it does not come back every year, or the arc it went with is over). To tell it again: give it a new time, save, and Switch on again." : ""}
+            {c.kind === "event" && c.state === "ended" ? " A server event is ended by this application when its end has passed and it does not come back every year (its History says who ended it). To run it again: give it new dates, save, and Switch on again." : ""}
           </p>
           {c.warnings?.length ? (
             <Section title="Its dates overlap what is planned">
@@ -1152,7 +1224,21 @@ export function LoreItemPage() {
               </Card>
             </Section>
           ) : null}
-          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [] } }} onSaved={() => detail.reload()} />
+          {isRetired(c.kind) ? (
+            <Section title="Its words">
+              <Card>
+                <CardHeader>
+                  <CardDescription>{RETIRED_NOTE}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3 text-sm">
+                  <p className="font-medium">{c.summary}</p>
+                  <p className="leading-relaxed whitespace-pre-wrap">{c.text}</p>
+                </CardContent>
+              </Card>
+            </Section>
+          ) : (
+          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
+          )}
           <Section title="History">
             <Card>
               <CardContent className="flex flex-col divide-y text-sm">

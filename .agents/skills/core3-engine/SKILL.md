@@ -9,13 +9,13 @@ Core3 is an emulator of the game before the Combat Upgrade: a C++ engine, Lua sc
 The driver in `drivers/core3` gives a game master the server's own Lua, with guards.
 
 **How Core3 itself behaves is the shared plugin `core3`** of
-[magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills), installed by
+[magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills), installed by
 `bun run agents:setup` (AGENTS.md section 3, "Agent setup"):
-[`core3-lua`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-lua/SKILL.md)
+[`core3-lua`](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/core3/skills/core3-lua/SKILL.md)
 for Lua and engine pitfalls,
-[`core3-server`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-server/SKILL.md)
+[`core3-server`](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/core3/skills/core3-server/SKILL.md)
 for the build, the console (`runLuaFunction` and the rest) and the logs, and
-[`core3-tuning`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-tuning/SKILL.md)
+[`core3-tuning`](https://github.com/magaoidh-swg/swg-agent-skills/blob/main/plugins/core3/skills/core3-tuning/SKILL.md)
 for rates and switches. What is particular to our server (its hosts, its build and deploy) is in
 the fork, [magaoidh-swg/swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Core3), `AGENTS.md`
 and `.agents/skills/` (`swg-build-test`). Read those before writing Lua; this skill keeps only

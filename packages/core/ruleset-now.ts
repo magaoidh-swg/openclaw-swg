@@ -57,7 +57,7 @@ export interface WebRuleset {
   by?: string;
   at?: string;
   configured?: RulesetNow["ruleset"];
-  /** What this server's driver says about the ruleset on it: on Core3, that the Sandbox is its only agent in game. */
+  /** What this server's driver says about the ruleset on it: on Core3, that the Game master is its only agent in game and does nothing but requests. */
   notes?: string[];
   /** The name the profile was saved under before an upgrade wrote it out as Custom, every switch as it was. */
   renamedFrom?: string;

@@ -248,6 +248,14 @@ describe("bridge calls", () => {
   });
 });
 
+describe("treasure maps", () => {
+  it("a treasure map's bare template is refused: it is given as the static item (#400)", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.grant({ player: "kira", kind: "template", name: "object/tangible/treasure_map/treasure_map_base.iff" })).rejects.toThrow(/kind=static_item name=item_treasure_map_<tier>/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("inspect and quests", () => {
   it("inspect returns the result's text and journals nothing", async () => {
     const { server, calls } = await boot({ script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: { ok: true, player: "kira", detail: "level=12 profession=smuggler_1a faction=Rebel" } }) });
@@ -275,13 +283,14 @@ describe("inspect and quests", () => {
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
   });
 
-  it("signal wakes a waiting step: checked, guarded, sent as signal, journalled and not undoable (#391)", async () => {
-    // a game whose bridge answers quest action=signal
+  it("signal updates a waiting step: checked, guarded, sent as signal, journalled and not undoable (#391)", async () => {
+    const refusal = "not sent: signal cb_pointer_sinis would also wake another_quest task 1 (the game wakes every step that waits for it)";
+    let result = { ok: true, detail: "sent signal cb_pointer_sinis to quest corellia_cb_1_pointer task 0 (before: cb_pointer_sinis(0/2))" };
     const { server, calls } = await boot({
       script: (c) =>
         c.method === "hello"
           ? { reply: `OK ${c.params.id} protocol=2 bridge=${BRIDGE_ANSWERS_SINCE.questSignal} verbs=hello,quest eval=0` }
-          : { reply: `OK ${c.params.id} accepted`, result: { ok: true, detail: `sent signal ${c.params.signal} to quest ${c.params.name} task 0` } },
+          : { reply: `OK ${c.params.id} accepted`, result },
     });
     const quests = () => calls.filter((c) => c.method === "quest");
     await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer" })).rejects.toThrow(/needs signal_name/);
@@ -292,9 +301,12 @@ describe("inspect and quests", () => {
     expect(quests()).toHaveLength(0);
     const text = await server.gm.quest({ player: "kira", action: "signal", name: "quest/corellia_cb_1_pointer", signal_name: " cb_pointer_sinis " });
     expect(quests()[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal: "cb_pointer_sinis" } });
-    expect(text).toContain("sent signal cb_pointer_sinis to quest corellia_cb_1_pointer task 0");
+    expect(text).toContain(result.detail);
     expect(text).toContain("journalled (not undoable)");
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
+    result = { ok: false, detail: refusal };
+    expect(await server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).toContain(refusal);
+    expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: false });
   });
 
   it("a failed read is a refusal with the game's reason; bad arguments never reach the bridge", async () => {

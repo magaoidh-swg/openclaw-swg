@@ -6,6 +6,30 @@ in a skill (section 3); the facts about the game engines are in
 [docs/knowledge/](docs/knowledge/README.md). This file stays short: when you add to it, ask
 whether a skill or the knowledge base is the better place.
 
+## Where the product stands
+
+The owner's statement of what this is today:
+
+1. **Nobody uses the application right now.** The owner is its only user. It is developed and
+   tried on the owner's private game servers.
+2. **The game's database and the game master's store may be cleared and reset.** Nothing is at
+   stake and nobody is playing for real.
+3. **It is early development, and the risk is low.**
+4. **Anything developed or changed is designed and built with no backwards compatibility.** No
+   running service is supported. A change does not read an old configuration value, keep a
+   redirect for an old link, or keep a row only for the past's sake, unless the feature itself
+   needs it. See "Rules that have cost us before" for what a change that invalidates stored rows
+   or a setting says.
+5. **The scale to design for**, should it become a product others run: about 500 players online
+   and 1,000 to 1,300 different players logging in a day, and no more
+   ([docs/stack.md](docs/stack.md#the-scale-to-design-for)).
+
+**What does not change.** The principles of section 2 (the service decides, a person approves, who
+an agent may act on, the economy, everything recorded) are the product's design, not
+compatibility. The repository is public. Keys are kept as before (their hash, never the key).
+Verifying a change with evidence before its issue closes, trying it on the test stack first, and
+creating nothing test-like on a deployed game master all hold.
+
 ## 1. What this is
 
 A service that lets AI agents work inside a running Star Wars Galaxies server, through the
@@ -20,7 +44,7 @@ trust.
 | What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
 | Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
 | Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
-| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval), **Sandbox** (id `staff`: what the one who asks asks for, for them; who may ask is the server's ruleset) | **Game master** (stories inside what is approved and inside a budget; a name of it may be set to start words only, which runs as the `narrator` role), **Writer** (id `author`: drafts, in the web application only, never reached from the game), and **a character's voice** (words only, and no token: it is not a mode) |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (one agent in game, reached by `/tell gm`: what a player asks for, as far as the server's Rules allow by who it touches, and stories inside what is approved and inside a budget; a name of it may be set to start words only, which runs as the `narrator` role; the Sandbox, id `staff`, is merged into it, #510, and on Core3 the Game master keeps that id), **Writer** (id `author`: drafts, in the web application only, never reached from the game), and **a character's voice** (words only, and no token: it is not a mode) |
 
 One instance of the application serves one game server. A second server gets a second instance.
 
@@ -45,16 +69,20 @@ One instance of the application serves one game server. A second server gets a s
    the service holds for every key it comes with. A key carries one role, and the agent is never
    told about tools outside it. The log, the approvals and the budgets name the agent, also for a
    key of the configuration. The service keeps a key's hash, never the key. Text from a player must never reach an agent that holds
-   administrator tools: which mode a player's tell would reach is decided by the service from the
+   administrator tools wider than the server's ruleset allows: which mode a player's tell would reach is decided by the service from the
    name that was told and what the game says about the sender (`packages/core/route.ts`), and a
-   mode that holds every tool cannot be bound to a name everyone may use. One that gives the one
-   who asks what they ask for (`forStaff`, the Sandbox, id `staff`) is bound no wider than the
-   server's ruleset lets it (`packages/core/ruleset.ts`): nobody under Official, the team, or
-   everyone only when a person chose Developer or a Custom Sandbox for everyone, which asks for the
-   password again and is never set by an upgrade (the profiles are Official, Relaxed, Developer and
-   Custom; a server that had chosen a profile whose values changed keeps every switch it had, written out
-   as Custom, store migration 43); `checkName` refuses a wider name and `routeTell`
-   refuses a tell to one kept from before. A turn of this
+   mode that holds every tool cannot be bound to a name everyone may use. The Game master, which a
+   player reaches, does what a player asks only as far as the ruleset lets it, decided by the service
+   on every call of a turn by what the call does and who it touches (#510, `packages/core/ruleset.ts`,
+   `touchRefusal` in `packages/core/roles.ts`, each tool's class in the driver's `roles.ts`): a
+   request for the one who asked (`forSelf`), a call that touches another player (`forOthers`), or a
+   change for everyone (`forWorld`); a refused call names the rule and is never parked, and a request
+   is made only in a turn a player's tell started (or an answer that continues it), never in one the
+   game or the clock started. A switch is looser only when a person chose Developer or a Custom
+   value, which asks for the password again (the profiles are Official, Relaxed, Developer and
+   Custom). A mode that does nothing but requests (`forStaff`: Core3's Game master, id `staff`) is
+   bound no wider than `forSelf` lets it: `checkName` refuses a wider name and `routeTell` refuses a
+   tell to a name that is wider than the ruleset allows. A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
    (`packages/core/turns.ts`). Each driver's roles are in its `roles.ts`
@@ -78,8 +106,8 @@ One instance of the application serves one game server. A second server gets a s
    the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
    table for the character's level or over a budget (a character's day, an agent's day, an arc)
    waits for a person, and an arc's payout stops at the arc's budget. One switch of the server's
-   ruleset lifts these caps and budgets, and only these: `caps`, held under Official, Relaxed and every
-   upgrade, off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
+   ruleset lifts these caps and budgets, and only these: `caps`, held under Official and Relaxed,
+   off under Developer or a Custom a person chose with the password again (`capsHeld`; the owner's
    decision in #426, for a server where nothing is at stake). With it off nothing is cut, parked or
    refused for its size, and everything given is still recorded and can still be undone; the asker rule
    and protected characters hold under every profile. Whatever cuts, parks or refuses by a cap or a
@@ -113,7 +141,9 @@ around it.
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
 been tried), [docs/design/game-master.md](docs/design/game-master.md) (layers, state, flows, what
-happens across a restart), [docs/stack.md](docs/stack.md) (running it),
+happens across a restart), [docs/design/domain.md](docs/design/domain.md) (every entity of the
+world's content, its fields and relations, and the loop: read it before a change to a kind of
+lore, a field of one, or what agents are told), [docs/stack.md](docs/stack.md) (running it),
 [docs/proposals/design-review.md](docs/proposals/design-review.md) (what is weak, and the issues
 that fix it). History is only in `docs/history/`; every other file describes the present.
 
@@ -142,10 +172,10 @@ clone, and again to update:
   Agents documentation server for `apps/studio` (needs `uv`). A harness asks you to approve them,
   and reads them only in a folder you trust.
 - **The shared SWG server skills**, the plugins `swg-source` and `core3` of
-  [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): what is
+  [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): what is
   true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
   you trust the folder; the setup installs them for this clone with the `claude` and `codex`
-  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-server-skills`.
+  command lines it finds on the PATH. Another harness: `bunx skills add magaoidh-swg/swg-agent-skills`.
 - **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
   and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
   git ignores them. To update one, change its commit there.
@@ -215,14 +245,15 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   server-side grants). Exercise the minimum of the game system the change hooks into; say in the
   evidence what was stubbed.
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
-- The game is restarted only with nobody online and after a backup.
-- A new default must not make a running server less safe without saying so at the top of the
-  changelog entry: the developer mode's "nobody is asked" is such a one.
-- A name that a store or a configuration already holds is never given another meaning in place: the
-  saved choice is written out as what it was (store migration 43: a saved `relaxed` becomes Custom with
-  every switch it had, and a row that says so), so an update neither loosens nor narrows a server. Where
-  the owner decides a name in the configuration takes a new meaning, the service says so in its log at
-  the start and on the page for as long as the configuration is the source (`configuredNote`, #426).
+- The game is restarted only with nobody online (check first: it is cheap). A backup is not asked
+  for, and a reset of the game's database or the game master's store is a step that needs no
+  question, said in the issue's closing comment.
+- **No backwards compatibility** (see "Where the product stands"). A change that makes stored rows
+  or a setting invalid, or that loosens a limit by default (the developer mode's "nobody is asked"
+  is one), says so at the top of its changelog entry in one line. The upgrade step is a reset of
+  the store, or a migration that drops what no longer fits. No old configuration value is still
+  read, no redirect is kept for an old link, no hidden row is kept for history's sake, unless the
+  feature needs it.
 - A tool's name says what it does and nothing about the kind of server: `status`, never a prefix
   for the driver or the era. One instance offers one driver's tools, and a host names them
   `<server name>__<tool>` by itself ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).
@@ -255,6 +286,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.
+- A rule of the service that starts a story makes its own checks. `story action=start` holds a start
+  to who an arc is for, the budgets, the reward table and a protected character, and those checks do
+  nothing inside `asService` (`holdToBudget` in `packages/core/gifts.ts`, `needsPerson` in
+  `packages/core/approvals.ts`).
 - A price is data with a date, and an unknown price is shown as unknown. Never write a price into
   `PRICES` (`apps/studio/src/studio/usage.py`) from memory
   ([`gm-studio`](.agents/skills/gm-studio/SKILL.md)).
@@ -279,8 +314,13 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   ([design](docs/design/game-master.md#zones-that-come-and-go)).
 - A check that rebuilds what an agent sent refuses a field it does not know, with where it belongs;
   it never drops one. A story's level put one object too deep vanished, and its reward check with it
-  (`PLAN_FIELDS` in `packages/core/plan.ts`). A tool that saves something answers with what was
-  saved, read back, so an agent reports the store and not its intention.
+  (`PLAN_FIELDS` in `packages/core/plan.ts`). A lore entry's `data` holds its kind's fields and no other
+  (`KIND_DATA_FIELDS` in `packages/core/kind-fields.ts`, #494): a new field of a kind is added there, or a save
+  refuses it. A tool that saves something answers with what was saved, read back, so an agent reports the store
+  and not its intention.
+- A check that becomes stricter refuses at the save, in a sentence that names what to change. An
+  entry the store holds that fails it is dropped by a migration or by a reset of the store, and no
+  new code is written to keep reading it.
 - A read an agent is told to make before it writes something dated covers the dates it writes for,
   not a fixed horizon from today, and the service checks the saved draft against the same rows: an
   author asked in December for May read 90 days and drafted over an arc armed in May (#318,
@@ -295,7 +335,7 @@ of your session: what is not in the repository is lost.
 
 | What you learned | Where it goes |
 |---|---|
-| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index. A fact true of any server, not only with this product, also goes to [swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills) by its own pull request, and the note here keeps what it means for us |
+| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index. A fact true of any server, not only with this product, also goes to [swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills) by its own pull request, and the note here keeps what it means for us |
 | A way of working: a command, a place a change must touch, a check that would have caught the mistake | The skill it belongs to in `.agents/skills/`. A new skill when none fits, with its pointer in `.claude/skills/` and its row in section 3 |
 | A decision, or a rule a mistake taught | The section of this file it belongs to: a principle in section 2, one line under "Rules that have cost us before", a row of section 7 |
 | A game system found or newly used | The table in section 7, and [docs/proposals/game-systems.md](docs/proposals/game-systems.md) |
