@@ -195,6 +195,10 @@ describe("the lease on each game server process (#539)", () => {
     c.lease.setHandback("10", false);
     c.lease.setHandback("13", false);
     expect(c.sent.length).toBe(before);
+    expect((await c.lease.view()).processes.map(({ pid, state, left }) => [pid, state, left])).toEqual([
+      ["10", "off", 0],
+      ["13", "off", 0],
+    ]);
     await c.lease.round();
     expect(c.renewals().slice(-2)).toEqual(["10", "13"]);
     // a planet started again is a new process: not in handback mode
@@ -1004,11 +1008,18 @@ describe("the game's own effects (#542)", () => {
 
 describe("what the bridge left (#540)", () => {
   it("reads it server-wide and says what to do", async () => {
-    const g = effectGame();
+    const g = modeGame({});
     const out = await g.ten.handback({});
-    expect(out.here).toEqual({ motd: true, mode: false, scene: "tatooine" });
-    expect(out.text).toMatch(/^The login message is set .* news action=login_clear takes it out\.\ntatooine is not in handback mode\.$/);
-    expect(g.sent).toEqual([{ method: "handback", params: {} }]);
+    expect(out.processes).toEqual([
+      { pid: "10", scene: "naboo", read: { motd: false, mode: false, scene: "naboo" } },
+      { pid: "13", scene: "tatooine", read: { motd: true, mode: true, scene: "tatooine" } },
+    ]);
+    expect(out.text).toContain("Game server 10 (naboo):\nNo login message is set");
+    expect(out.text).toContain("Game server 13 (tatooine):\nThe login message is set");
+    expect(out.text).toContain("tatooine is in handback mode and holds no lease.");
+    expect(out.text).toContain("then detaches the observer if the check is clean");
+    expect(out.text).toContain("End handback mode stops queued cleans");
+    expect(g.order).toEqual(["10 handback read", "13 handback read"]);
     expect(parseHandbackHere("motd=0 mode=1 scene=naboo")).toEqual({ motd: false, mode: true, scene: "naboo" });
     // bridge 10's first scripts said no mode: words this service no longer reads
     expect(parseHandbackHere("motd=0 scene=naboo")).toBeUndefined();
@@ -1043,7 +1054,7 @@ describe("what the bridge left (#540)", () => {
       "Tester: the bridge's scripts and objvars taken off 3 of the 37 objects of the inventory and datapad, and 37 checked after; kept: invulnerable (the game's own GM command sets it too).",
       "  still there: object 987: scripts gm.gm_prop; objvars gm.prop",
       "  and 2 more object(s) that did not fit the answer",
-      "NOT clean: something is still there, and the observer stays on the character. Clean them again while they are online; what stays is taken off when the bridge is uninstalled and the game restarted.",
+      "NOT clean: something is still there, and the observer stays on the character. On the Setup page, clean them again while they are online. Handback mode also cleans characters when they log in or arrive.",
     ]);
     // nothing left, but the observer could not be taken off
     expect(parseHandbackClean("handback Tester cleaned: items=0 looked=5 checked=5 kept=none left=none observer=stays")?.how === "cleaned" && handbackCleanLines(parseHandbackClean("handback Tester cleaned: items=0 looked=5 checked=5 kept=none left=none observer=stays")!).at(-1)).toMatch(/^NOT clean: nothing is left, but the observer stays on the character\./);
@@ -1078,7 +1089,7 @@ describe("what the bridge left (#540)", () => {
   });
 
   /** A cluster of two game servers answering handback mode as gm_bridge does, and the service's switch-off and lease marks. */
-  function modeGame(queued: Record<string, number>, withOff = true) {
+  function modeGame(queued: Record<string, number>, withOff = true, failure?: "list" | "read") {
     const order: string[] = [];
     const marks: string[] = [];
     let clock = Date.parse("2026-12-19T10:00:00.000Z");
@@ -1092,10 +1103,18 @@ describe("what the bridge left (#540)", () => {
       iso: () => new Date(clock).toISOString(),
       now: () => clock,
       readTable: async () => TABLE,
-      processes: async () => [{ pid: "10", scene: "naboo" }, { pid: "13", scene: "tatooine" }],
+      processes: async () => {
+        if (failure === "list") throw new Error("enumeration timed out");
+        return [{ pid: "10", scene: "naboo" }, { pid: "13", scene: "tatooine" }];
+      },
+      knownProcesses: async () => [{ pid: "10", scene: "naboo" }],
       bridgeOn: async (pid, _method, params) => {
         order.push(`${pid} handback ${params.action}`);
         const scene = pid === "10" ? "naboo" : "tatooine";
+        if (params.action === "read") {
+          if (failure === "read" && pid === "13") throw new Error("timed out");
+          return { ok: true, id: `h${pid}`, text: `motd=${pid === "10" ? 0 : 1} mode=${pid === "10" ? 0 : 1} scene=${scene}` };
+        }
         return { ok: true, id: `h${pid}`, text: params.action === "clean" ? `mode=1 lease=0 queued=${queued[pid] ?? 0} scene=${scene}` : `mode=0 scene=${scene}` };
       },
       ...(withOff
@@ -1111,6 +1130,22 @@ describe("what the bridge left (#540)", () => {
     const ev = (o: Record<string, unknown>) => ten.heard(parseEventLine(JSON.stringify({ ts: new Date(clock).toISOString(), type: "handback", oid: "8100", ...o })) as AgentEvent);
     return { ten, order, marks, ev, advance: (ms: number) => void (clock += ms) };
   }
+
+  it("names an unreachable process and still reports the reachable one", async () => {
+    const g = modeGame({}, true, "read");
+    const out = await g.ten.handback({});
+    expect(out.text).toContain("Game server 10 (naboo):\nNo login message is set");
+    expect(out.text).toContain("Game server 13 (tatooine):\nCould not read handback: the game server did not answer.");
+    expect(g.order).toEqual(["10 handback read", "13 handback read"]);
+  });
+
+  it("falls back to the last processes known to the lease when enumeration fails", async () => {
+    const g = modeGame({}, true, "list");
+    const out = await g.ten.handback({});
+    expect(out.text).toContain("Could not list the game servers. Reading the last processes known to the lease.");
+    expect(out.text).toContain("Game server 10 (naboo):");
+    expect(g.order).toEqual(["10 handback read"]);
+  });
 
   it("handback mode switches the game master off first, marks each game server's lease, and resume brings nothing back (#566)", async () => {
     const g = modeGame({ "10": 0, "13": 3 });
@@ -1175,7 +1210,7 @@ describe("what the bridge left (#540)", () => {
       "Kira: the bridge's scripts gm.gm_bridge_observer are attached; none of the bridge's objvars is set",
       "  object 8001: scripts gm.gm_story_relic; objvars gm.story",
       "  more: the inventory and datapad hold more objects; the next page is handback player=kira from=25",
-      "The bridge's scripts come off when the bridge is uninstalled and the game restarted (bridge/README.md, Uninstalling); objects the bridge put into the game are taken out with the tools that placed them, or by the game when it removes what has no script.",
+      "On the Setup page, clean this character while they are online. The game cleans their inventory and datapad in steps, checks them again, then detaches the observer if the check is clean.",
     ]);
     const next = await g.ten.handback({ player: "kira", from: 25 });
     expect(g.sent[1]).toEqual({ method: "handback", params: { player: "kira", from: 25 } });

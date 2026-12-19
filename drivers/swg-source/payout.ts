@@ -13,7 +13,12 @@
  */
 import type { GiftItem } from "../../packages/core/budget.js";
 import { ITEM_VALUE } from "../../packages/core/budget.js";
+import { stockLootRefusal } from "../../packages/core/ruleset.js";
 import { Refusal } from "./parse.js";
+
+/** The refusal of a direct placement, whether it was called by a person, an agent or the service. */
+export const stockLootPlacementWords = (label: string): string =>
+  `${stockLootRefusal(label)}: nothing was placed. Place it with loot=none, or a person changes the ruleset on the Rules page`;
 
 export const LOOT_VALUES = ["none", "stock"] as const;
 export const XP_VALUES = ["stock", "none"] as const;

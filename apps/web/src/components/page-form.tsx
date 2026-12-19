@@ -50,7 +50,7 @@ export interface PageFormOptions {
  */
 export function usePageForm(form: PlainForm, values: Readonly<Record<string, string>>, apply: (next: Record<string, string>) => void, options: PageFormOptions): PageFormWriter {
   const { saved, on = true } = options;
-  const { has, info, attach } = useWriter();
+  const { has, info, attach, recordProposalDecision } = useWriter();
   const { kind, entry } = form;
   // what the Writer did is held for the form's entry: another entry's form starts with nothing of the one before
   const here = `${kind}\u0000${entry ?? ""}`;
@@ -72,7 +72,7 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
         job: "chat",
         tools: [fillTool(now.current.form)],
         form: () => ({ kind: now.current.form.kind, ...(now.current.form.entry ? { entry: now.current.form.entry } : {}), fields: shownFields(now.current.form, now.current.values) }),
-        run: async (tool, args) => {
+        run: async (tool, args, conversation) => {
           if (tool !== FILL) throw new Error(`${tool} is not a tool of this form.`);
           let at: Awaited<ReturnType<typeof current>>;
           try {
@@ -86,7 +86,7 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
           const answer = fillAnswer(f, filled);
           if (!filled.ok) throw new Error(answer);
           if (filled.set.length) now.current.apply(filled.values);
-          now.current.change((old) => marked(old, f, v, s, filled));
+          now.current.change((old) => marked(old, f, v, s, filled, conversation));
           return answer;
         },
         onAsk: () => undefined,
@@ -129,14 +129,21 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
           now.current.change((old) => ({ ...dismissProposal(old, group), dropped: { ...old.dropped, [group]: "The Writer's proposal was not used: the page could not read what the server holds now. Try Use again." } }));
           return;
         }
+        if (at.form.kind !== kind || at.form.entry !== entry) return;
+        const proposal = now.current.marks.proposals[group];
         const taken = takeProposal(now.current.marks, at.form, at.values, at.saved, group);
         now.current.change((old) => takeProposal(old, at.form, at.values, at.saved, group).marks);
         if (!taken.use) return;
         if (now.current.use) now.current.use(taken.use);
         else now.current.apply({ ...now.current.values, ...taken.use });
+        if (proposal?.conversation) recordProposalDecision(proposal.conversation, { form: kind, entry, group, values: taken.use, decision: "used" });
       })();
     },
-    dismiss: (group) => change((old) => dismissProposal(old, group)),
+    dismiss: (group) => {
+      const proposal = shown.proposals[group];
+      if (proposal?.conversation) recordProposalDecision(proposal.conversation, { form: kind, entry, group, values: proposal.values, decision: "dismissed" });
+      change((old) => dismissProposal(old, group));
+    },
   };
 }
 

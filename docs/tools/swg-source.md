@@ -22,7 +22,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`objvar`](#objvar) | For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists. |
 | [`inventory`](#inventory) | To see what a character carries: to check a grant arrived, to find an object's id, or to answer "did I lose my item". Read-only. |
 | [`effect`](#effect) | For a moment a player should see happen, with nothing left behind: an explosion where a story's bomb goes off, an artillery strike on a camp an arc's phase names, smoke where a ship came down. The names are the game's own (action=list). |
-| [`handback`](#handback) | After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only. |
+| [`handback`](#handback) | To read the login message and handback mode on each game server process, or check the bridge's scripts and objvars on an online character and what they carry. The Setup page starts a clean, starts handback mode or ends it. |
 | [`lots`](#lots) | When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed. |
 | [`broadcast`](#broadcast) | To announce something to many players: an event starting nearby, a planned restart. For one player use tell. |
 | [`player`](#player) | To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server. |
@@ -469,10 +469,10 @@ Examples:
 
 ```text
 Read-only. What the GM bridge left in the game, so that its removal can be checked (bridge/README.md, Uninstalling). Bridge 10.
-- With no player: what the bridge changed that the game keeps for everyone (the login message), and whether the game server is in handback mode (the step before the bridge is taken out: the game master's work stops there).
+- With no player: what the bridge changed that the game keeps for everyone (the login message), and whether each game server process is in handback mode. It names any process it could not read.
 - With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says. A character a person cleaned since this service started is answered from that clean until their next login.
 Cleaning and handback mode are a person's, on the Setup page: this tool only reads. Not journalled.
-Use when: After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only.
+Use when: To read the login message and handback mode on each game server process, or check the bridge's scripts and objvars on an online character and what they carry. The Setup page starts a clean, starts handback mode or ends it.
 Examples:
 - "Did the bridge leave anything server-wide?" → {}
 - "What did the bridge leave on kira?" → {"player":"kira"}
@@ -579,7 +579,7 @@ Examples:
 | `count` | integer |  | Default 1. |
 | `radius` | integer |  | Metres, up to 100 (the game's own range). Default 15. |
 | `level` | integer |  |  |
-| `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
+| `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
 | `xp` | `stock` / `none` |  | The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience. |
 
 ## undo
@@ -894,7 +894,7 @@ What this game master has put into the world for every player, not for one playe
 - place: add a change by hand. It stays until removed. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 - remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.
 - sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.
-- gcw_status: who holds a war region now, read from the game's own score: region=<category> for one, or planet=<name> for every war region of it. It changes nothing. Each says the Imperial and the Rebel share and the points in all; a region with under one point in all is held by no side (the game's own reads would call that 50). Needs the game's bridge 9.
+- gcw_status: who holds a war region now, read from the game's own score: region=<category> for one, or planet=<name> for every war region of it. It changes nothing. Each says the Imperial and the Rebel share and the points in all; the game may report no points yet while a change is queued or when the total is under one point. Needs the game's bridge 9.
 An arc's phase can list world changes (draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.
 onMap {name, category} lists a character's or an object's place on the planetary map of every player on that planet while the change is in the game: a camp players should be able to find. The game does not save it: it is added after the change is placed, put back after a restart, and taken off when the change is removed.
 A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.
@@ -938,7 +938,7 @@ Examples:
 | `lair` | string |  | lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables. |
 | `attackable` | boolean |  | npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked. |
 | `respawn` | integer |  | npc: seconds before a defeated one is put back. Default 300. |
-| `loot` | `none` / `stock` |  | npc, lair: what a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps. |
+| `loot` | `none` / `stock` |  | npc, lair: what a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps. |
 | `xp` | `stock` / `none` |  | npc, lair: the combat experience a kill gives. Default stock: the game's own. none: no experience. |
 | `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
 | `listens` | boolean |  | npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable. |
@@ -1103,7 +1103,7 @@ Examples:
 | `minutes` | integer |  | Lifetime. Default 30. |
 | `hold` | boolean |  | Default true: stand still and be safe from attack until told to attack. |
 | `story` | string |  | A story id from story: the cast is logged there. |
-| `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
+| `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: the corpse grants no loot permission and yields no cash. Weapons the creature already carried can stay on it, but cannot be looted. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
 | `xp` | `stock` / `none` |  | The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience. |
 
 ## actor

@@ -167,7 +167,7 @@ export function handbackCleanLines(c: HandbackClean): string[] {
   for (const item of c.left) out.push(`  still there: object ${item.oid}: ${item.scripts.length ? `scripts ${item.scripts.join(", ")}` : "no script of the bridge's"}; ${item.objvars.length ? `objvars ${item.objvars.join(", ")}` : "no objvar of the bridge's"}`);
   if (c.more) out.push(`  and ${c.more} more object(s) that did not fit the answer`);
   if (c.ok) out.push("Clean: nothing of the bridge is left on this character, and its observer is off. Until their next login no observer answers a read of them, so this is what the game master says of them.");
-  else out.push(`NOT clean: ${c.left.length || c.more ? "something is still there" : "nothing is left, but"}${c.observer === "stays" ? `${c.left.length || c.more ? ", and " : " "}the observer stays on the character` : ""}. Clean them again while they are online; what stays is taken off when the bridge is uninstalled and the game restarted.`);
+  else out.push(`NOT clean: ${c.left.length || c.more ? "something is still there" : "nothing is left, but"}${c.observer === "stays" ? `${c.left.length || c.more ? ", and " : " "}the observer stays on the character` : ""}. On the Setup page, clean them again while they are online. Handback mode also cleans characters when they log in or arrive.`);
   return out;
 }
 
@@ -178,6 +178,14 @@ export function handbackModeLine(pid: string, set: HandbackModeSet | undefined, 
   return set.mode
     ? `${set.scene || `game server ${pid}`}: in handback mode, which ended the lease there (lease=0); the clean of ${set.queued ?? 0} character(s) there queued, and every login or arrival after is cleaned`
     : `${set.scene || `game server ${pid}`}: out of handback mode; the cleans still queued there stop. Nothing was leased or attached again: observers come back at each character's next login, and the lease when a person switches the game master on`;
+}
+
+/** One process's read, or why its handback state could not be read. */
+export interface HandbackProcess {
+  pid: string;
+  scene: string;
+  read?: HandbackHere;
+  problem?: string;
 }
 
 /** One object of a character's inventory or datapad that carries the bridge's scripts or objvars. */
@@ -235,19 +243,19 @@ export function handbackPlayerLines(h: HandbackPlayer): string[] {
   }
   else
     out.push(
-      "The bridge's scripts come off when the bridge is uninstalled and the game restarted (bridge/README.md, Uninstalling); objects the bridge put into the game are taken out with the tools that placed them, or by the game when it removes what has no script.",
+      "On the Setup page, clean this character while they are online. The game cleans their inventory and datapad in steps, checks them again, then detaches the observer if the check is clean.",
     );
   return out;
 }
+
+const HANDBACK_STEPS = "On the Setup page, clean an online character, or start handback mode to switch off the game master and clean the characters on each game server. The game cleans each inventory and datapad in steps, checks them again, then detaches the observer if the check is clean. Handback mode also cleans characters when they log in or arrive. End handback mode stops queued cleans without taking a lease or reattaching observers. Observers come back at each character's next login, and the lease when a person switches the game master on.";
 
 export function handbackHereLines(h: HandbackHere): string[] {
   return [
     h.motd
       ? `The login message is set (the objvar galaxyMessage on the Tatooine planet object, read on ${h.scene}). The bridge's motd sets it, and so does the game's own /setLoginMessage: news action=login_clear takes it out.`
-      : `No login message is set (read on ${h.scene}): the bridge left nothing the game keeps for everyone.`,
-    h.mode
-      ? `${h.scene} is in handback mode: it holds no lease, the game master's work stops there, and every character who logs in or arrives there is cleaned of what the bridge left. A person ends it on the Setup page (End handback mode), which leases and attaches nothing again: observers come back at each character's next login, and the lease when a person switches the game master on.`
-      : `${h.scene} is not in handback mode.`,
+      : `No login message is set (read on ${h.scene}).`,
+    h.mode ? `${h.scene} is in handback mode and holds no lease.` : `${h.scene} is out of handback mode.`,
   ];
 }
 
@@ -270,6 +278,8 @@ export interface BridgeTenDeps {
   /** The game server processes that run now, and a call to one of them: handback mode is each game server's own. */
   processes?: (signal?: AbortSignal) => Promise<Array<{ pid: string; scene: string }>>;
   bridgeOn?: (pid: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
+  /** The lease's last known processes, for a read when enumeration fails. */
+  knownProcesses?: () => Promise<Array<{ pid: string; scene: string }>>;
   /**
    * Switch the game master off in the game, as the Setup page's switch does (gm.ts `switchOffInGame`): the lease's latch,
    * the setting, `lease action=off` to every game server, the world's changes given back. Its lines for the answer.
@@ -436,7 +446,7 @@ export function createBridgeTen(d: BridgeTenDeps) {
     },
 
     /** handback: what the bridge left server-wide, or on one character (a page of their inventory and datapad). Read only. */
-    async handback(p: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; here?: HandbackHere; player?: HandbackPlayer; clean?: HandbackClean; at?: string }> {
+    async handback(p: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; processes?: HandbackProcess[]; player?: HandbackPlayer; clean?: HandbackClean; at?: string }> {
       const action = text(p.action);
       if (action && action !== "read") throw new Refusal("action: read. A clean, and handback mode, are the operator's, on the Setup page");
       await d.need("handback", signal);
@@ -448,12 +458,31 @@ export function createBridgeTen(d: BridgeTenDeps) {
       }
       if (!player) {
         if (p.from !== undefined && p.from !== null && p.from !== "") throw new Refusal("from: a page of one character's inventory; give player too");
-        const reply = await d.bridge("handback", {}, signal);
-        if (!reply.ok) throw new Refusal(`the bridge refused handback: ${reply.text || "no reason given"}`, 4);
-        const here = parseHandbackHere(reply.text);
-        if (!here) throw new Refusal(`the bridge answered handback in words this service does not read: ${reply.text.slice(0, 200)}`, 5);
-        const counted = [...sweeps.values()].map((w) => sweepView(w, d.now()).lines).flat();
-        return { text: [...handbackHereLines(here), ...(counted.length ? ["Handback mode's cleans:", ...counted] : [])].join("\n"), here };
+        const { processes, bridgeOn } = d;
+        if (!processes || !bridgeOn) throw new Refusal("this service cannot read handback on each game server");
+        const lines: string[] = [];
+        const rows = await processes(signal).catch(async () => {
+          lines.push("Could not list the game servers. Reading the last processes known to the lease.");
+          return (await d.knownProcesses?.().catch(() => [])) ?? [];
+        });
+        const reads = await Promise.all(rows.map(async (row): Promise<HandbackProcess> => {
+          try {
+            const reply = await bridgeOn(row.pid, "handback", { action: "read" }, signal);
+            if (!reply.ok) return { ...row, problem: `the game refused the read (${reply.text || "no reason given"})` };
+            const read = parseHandbackHere(reply.text);
+            return read ? { ...row, read } : { ...row, problem: "the game returned an unrecognised answer" };
+          } catch {
+            return { ...row, problem: "the game server did not answer" };
+          }
+        }));
+        if (!reads.length) lines.push("No game server process could be read.");
+        for (const row of reads) {
+          lines.push(`Game server ${row.pid} (${row.scene}):`, ...(row.read ? handbackHereLines(row.read) : [`Could not read handback: ${row.problem}.`]));
+        }
+        const counted = [...sweeps.values()].flatMap((w) => sweepView(w, d.now()).lines);
+        if (counted.length) lines.push("Handback mode's cleans:", ...counted);
+        lines.push(HANDBACK_STEPS);
+        return { text: lines.join("\n"), processes: reads };
       }
       const from = whole(p.from, "from (the first object of the page, from 0)", 0, 1_000_000);
       const reply = await d.bridge("handback", { player, ...(from !== undefined ? { from } : {}) }, signal);

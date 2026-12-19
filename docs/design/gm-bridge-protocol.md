@@ -491,7 +491,7 @@ and places it again after a restart.
 | `place`, `kind=npc` | `change`, `scene`, `x`, `z`, `mobile`, `name`, `count` (1–8), `radius` (0–60), `level` (0 = the creature's own), `yaw`, `mood`, `attackable`, `wander`, `listens` (0/1), `respawn` (30–3600 s), and from bridge 10 `loot` (`none`, the default, or `stock`), `xp` (`stock`, the default, or `none`) | `objects=<keeper oid> actors=<oid>,…`, from bridge 10 then `loot=<none\|stock> xp=<none\|stock>`, and with `loot=stock` `stock=<entry>,…` ([below](#what-a-placed-creature-pays-bridge-10)) |
 | `check` | `oids` | `alive=<oid>,…`: those that are still there |
 | `remove` | `oids` | `removed=<oid>,…` |
-| `gcw` | `side` (`imperial`, `rebel`), `points` (1–50000), and `region` (a row of `gcw_score_category`) or `scene`, `x`, `z` (the `gcw_region…` at that point) | `region=<name> imperial=<percent>` |
+| `gcw` | `side` (`imperial`, `rebel`), `points` (1–50000), and `region` (a row of `gcw_score_category`) or `scene`, `x`, `z` (the `gcw_region…` at that point) | submission: `region=<name> side=<side> points=<n>` |
 | `gcw_status` | Bridge 9. `region` (a row of `gcw_score_category`) **or** `scene` (a planet). Read only; any game server | `region=<name> imperial=<percent\|unknown> points=<n>`, or `scene=<planet> regions=<name>:<percent\|unknown>:<points>,…` |
 | `read` | Bridge 10. `oids` (1 to 3). Read only; no lease; any game server | `scene=<scene> read=<n>`, then one entry per id ([below](#reading-objects-back-bridge-10)) |
 
@@ -534,10 +534,11 @@ made, before anything can fight it, and read at its death.
 **Loot: none by default** (`loot=none`, or left out), by `atmosphericFlight.npcNoLoot`
 (`atmospheric_npc_targets.NO_LOOT`). With it:
 
-- `ai.ai` `aiCorpsePrepared` returns before anything is added to the corpse: no credits, no items,
-  no collection item, no rare chest, no Chronicles loot, no card;
-- `library.corpse` refuses looting the corpse (`hasLootPermissions`) and harvesting it
-  (`harvestCreatureCorpse`).
+- `ai.ai` `aiCorpsePrepared` returns before it adds loot. It adds no credits, loot items, collection
+  item, rare chest, Chronicles loot or card. Weapons the NPC already carried can remain on its
+  corpse, including a pistol.
+- `library.corpse` refuses loot permission for the entire corpse, including those weapons
+  (`hasLootPermissions`), and refuses harvesting it (`harvestCreatureCorpse`).
 
 It does **not** stop what the kill itself gives, outside the corpse:
 
@@ -696,8 +697,12 @@ it is decided again from the template each time the change is placed, after a re
 `hello` answers `scripted=refuse` from bridge 10, and no longer `detached=1`.
 
 `gcw` adds points with the engine's own `adjustGcwImperialScore` / `adjustGcwRebelScore`. The
-percentile in the reply is the one before the game's next recalculation. There is no undo in the
-game: the caller adds the same points for the other side.
+reply `region=<category> side=<side> points=<n>` confirms submission of the adjustment. The engine
+queues it by that same category in `PlanetObject::adjustGcwImperialScore` or its Rebel counterpart.
+A non-authoritative process forwards its batch on a 10-second timer, and the authoritative process
+writes the score objvars on a 60-second timer. Until then, `gcw_status` reads the previous totals
+and can answer `region=<category> imperial=unknown points=0` when there was no score yet. There is
+no undo in the game. The caller adds the same points for the other side.
 
 #### `gcw_status` (who holds a war region; bridge 9, not in a game yet; issue #499)
 
@@ -1613,6 +1618,9 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
   starts no turn.
 - **An effect touches everyone.** `effect` is classed as a change for every player who sees it,
   at a player as at a place, in every turn.
+- **`handback` without a player reads each game server by process ID.** The answer reports the
+  mode and login-message read from each process and names any process that could not be read. If
+  enumeration fails, the service says so and tries the processes last known to the lease.
 - **`handback` says "nothing is left" only for a whole read** (`from=0`, `more=0`); a page says
   what it read, and that the rest is not read. After a clean that detached the observer, a read of
   that character is answered from the clean's own result until the character's next login, since

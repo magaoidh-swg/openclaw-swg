@@ -18,8 +18,8 @@ import type { FormTool } from "@/lib/form-tools";
 import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
 import { toThread, type StoredMessage } from "@/lib/stored-thread";
-import { WriterContext, type FormAt, type OwnTurn, type WriterForm, type Writing } from "@/lib/writer";
-import { KEPT_KEY, askLine, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, writerOwner, type Kept } from "@/lib/writer-panel";
+import { WriterContext, type FormAt, type OwnTurn, type ProposalDecision, type WriterForm, type Writing } from "@/lib/writer";
+import { KEPT_KEY, askLine, docked, formChoice, keptAs, keptFrom, lastAsk, panelOn, turnOf, writerId, writerOwner, type Kept } from "@/lib/writer-panel";
 import { SeasonForm } from "@/pages/season-form";
 
 /** What this browser kept of the panel. A browser that keeps nothing (a private window) starts closed, every time. */
@@ -36,6 +36,18 @@ function keep(now: Kept): void {
     window.localStorage.setItem(KEPT_KEY, keptAs(now));
   } catch {
     // nothing is kept: the panel still works for as long as the page is open
+  }
+}
+
+const PROPOSAL_DECISIONS_KEY = "gm:writer-proposal-decisions";
+type KeptDecision = ProposalDecision & { id: string; conversation: string };
+
+function readProposalDecisions(): KeptDecision[] {
+  try {
+    const saved: unknown = JSON.parse(window.sessionStorage.getItem(PROPOSAL_DECISIONS_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
   }
 }
 
@@ -66,6 +78,17 @@ export function WriterProvider({ children }: { children: ReactNode }) {
 
   // What a request reads when it is sent: none of it starts the thread again when it changes.
   const talking = useRef<string | undefined>(undefined);
+  const proposalDecisions = useRef<KeptDecision[] | undefined>(undefined);
+  proposalDecisions.current ??= readProposalDecisions();
+  const recordProposalDecision = useCallback((conversation: string, decision: ProposalDecision) => {
+    const decisions = [...(proposalDecisions.current ?? []), { ...decision, conversation, id: writerId() }].slice(-60);
+    proposalDecisions.current = decisions;
+    try {
+      window.sessionStorage.setItem(PROPOSAL_DECISIONS_KEY, JSON.stringify(decisions));
+    } catch {
+      // The open tab can still report the decisions.
+    }
+  }, []);
   const chosen = useRef<ChatChoice | undefined>(undefined);
   chosen.current = choice;
   const known = useRef<StudioSettings | undefined>(undefined);
@@ -207,7 +230,11 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     const shown = form && own ? { ...form, suggestion: own.field } : form;
     offer.current = { path: where.current, ...(lent && shown ? { form: { kind: shown.kind, ...(shown.entry !== undefined ? { entry: shown.entry } : {}) } } : {}) };
     const page = pageOf(where.current, [...facts.current.values()], shown, offeredNow(own, held).map((tool) => tool.name));
-    return { owner, ...turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) }) };
+    const decisions = (proposalDecisions.current ?? [])
+      .filter((item) => item.conversation === talking.current)
+      .slice(-30)
+      .map(({ conversation: _conversation, ...decision }) => decision);
+    return { owner, ...turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) }), proposal_decisions: decisions };
   }, [owner, talk]);
   const runtime = useDataStreamRuntime({
     api: atStudio ? "/studio/write" : "/studio/chat",
@@ -255,7 +282,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
                       const now = attached.current?.();
                       if (!now || !heldHere(now)) throw new Error("The form is no longer open: nothing was set.");
                       if (!now.tools.some((t) => t.name === tool.name)) throw new Error(`${tool.name} is not a tool of the form open now: nothing was set.`);
-                      return now.run(tool.name, args);
+                      return now.run(tool.name, args, talking.current);
                     }),
                 },
               ]),
@@ -454,13 +481,14 @@ export function WriterProvider({ children }: { children: ReactNode }) {
       form,
       attach,
       ask,
+      recordProposalDecision,
       stop,
       running,
       problem,
       turns,
       season: () => setSeasonOpen(true),
     }),
-    [has, info, open, setOpen, reveal, focus, conversation, loading, openConversation, begin, gone, choice, settings, form, attach, ask, stop, running, problem, turns],
+    [has, info, open, setOpen, reveal, focus, conversation, loading, openConversation, begin, gone, choice, settings, form, attach, ask, recordProposalDecision, stop, running, problem, turns],
   );
   return (
     <AssistantRuntimeProvider runtime={runtime}>

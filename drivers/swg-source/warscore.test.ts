@@ -42,7 +42,7 @@ describe("who holds a war region, as the game answers world action=gcw_status", 
     expect(scoreText({ region: "gcw_region_tatooine_9", imperial: 62, points: 1834 })).toBe("gcw_region_tatooine_9: Imperial 62%, Rebel 38% (the Empire holds it; 1834 points in all)");
     expect(scoreText({ region: "gcw_region_tatooine_2", imperial: 41, points: 1 })).toBe("gcw_region_tatooine_2: Imperial 41%, Rebel 59% (the Rebels hold it; 1 point in all)");
     expect(scoreText({ region: "gcw_region_naboo_1", imperial: 50, points: 12 })).toBe("gcw_region_naboo_1: Imperial 50%, Rebel 50% (a tie; 12 points in all)");
-    expect(scoreText({ region: "gcw_region_tatooine_1", points: 0 })).toBe("gcw_region_tatooine_1: no side holds it (under one point in all)");
+    expect(scoreText({ region: "gcw_region_tatooine_1", points: 0 })).toBe("gcw_region_tatooine_1: points are not yet reported. The game also gives this answer when the total is under one point.");
     expect(warScoreText({ kind: "scene", scene: "naboo", regions: [{ region: "gcw_region_naboo_1", imperial: 50, points: 12 }] })).toBe("naboo: 1 war region\n- gcw_region_naboo_1: Imperial 50%, Rebel 50% (a tie; 12 points in all)");
   });
 });
