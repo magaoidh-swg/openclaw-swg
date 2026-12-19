@@ -129,7 +129,7 @@ import { createPhaseBar } from "./phasebar.js";
 import { readWarScore, warScoreText } from "./warscore.js";
 import { bridgeWarReader, createWarFacts, warUntilProblems } from "./warfacts.js";
 import { createVerbs } from "./verbs.js";
-import { LEASE_LAPSED, LEASE_OFF_KEY, leaseOffValue, leaseRefused, type GiveBack, type LeaseView, type OffReport } from "./lease.js";
+import { LEASE_LAPSED, LEASE_OFF_KEY, leaseConfirmed, leaseOffValue, leaseRefused, type GiveBack, type LeaseView, type OffReport } from "./lease.js";
 import { createBridgeTen, EFFECT_TABLE } from "./bridge10.js";
 import { createInterests } from "./interests.js";
 import { deskOf } from "./tickets.js";
@@ -216,6 +216,7 @@ import { createOffers } from "./offers.js";
 import { OFFERS_SWITCH_KEY } from "../../packages/core/offers.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, STORY_START_DAYS, storyStartCutoff, storyId, type Store } from "../../packages/core/store.js";
+import { READ_MAX, readAnswer, readLine, type ObjectRead } from "./world-read.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
@@ -778,19 +779,28 @@ export function createGm(given: GmDeps) {
   }
 
   /**
-   * Does the planet's game server hold the objects a world change just made (#557)? world action=check answers the ones
-   * still there. The cell, the exact position and the owner tag are not read: that needs a verb that reads one object.
+   * Read back the objects a world change just made, from the planet's own game server (#557; bridge 10's `world
+   * action=read`, at most READ_MAX ids a call): whether it holds each, where it stands (outdoors, in a cell, in a
+   * container), how far from where it was placed, and the change and lease it carries. Never throws.
    */
-  async function worldReadBack(planet: string, oids: readonly string[], signal?: AbortSignal): Promise<string> {
+  async function worldReadBack(planet: string, oids: readonly string[], want: { change: string; x?: number; z?: number }, signal?: AbortSignal): Promise<string> {
     try {
-      const r = await worldCall(planet, { action: "check", oids: oids.join(",") }, signal);
-      const alive = r.ok ? /alive=([0-9,]*)/.exec(r.text)?.[1] : undefined;
-      if (alive === undefined) return `read back: not known (${r.text || "the game did not say which objects it holds"})`;
-      const held = new Set(alive.split(",").filter(Boolean));
-      const gone = oids.filter((o) => !held.has(o));
-      return gone.length ? `read back: the game does not hold ${gone.join(", ")} on ${planet}` : `read back: the game holds ${oids.join(", ")} on ${planet}`;
+      const read: ObjectRead[] = [];
+      for (let i = 0; i < oids.length; i += READ_MAX) {
+        const asked = oids.slice(i, i + READ_MAX);
+        const r = await worldCall(planet, { action: "read", oids: asked.join(",") }, signal);
+        if (!r.ok) return `read back: not established (${r.text || "the game did not say where the objects are"})`;
+        // the planet's own game server, and the ids asked, each once: anything else establishes nothing
+        const said = readAnswer(r.text, planet, asked);
+        if ("notEstablished" in said) return `read back: not established (${said.notEstablished})`;
+        read.push(...said.objects);
+      }
+      const held = read.filter((o) => o.here);
+      const gone = oids.filter((oid) => !held.some((o) => o.oid === oid));
+      const parts = [gone.length ? `the game does not hold ${gone.join(", ")}` : "", held.length ? `${gone.length ? "it" : "the game"} holds ${held.map((o) => readLine(o, want)).join("; ")}` : ""];
+      return `read back on ${planet}: ${parts.filter(Boolean).join("; ")}`;
     } catch (e) {
-      return `read back: not known (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`;
+      return `read back: not established (${(e instanceof Error ? e.message : String(e)).slice(0, 160)})`;
     }
   }
 
@@ -801,6 +811,8 @@ export function createGm(given: GmDeps) {
     let placeNote = "";
     /** A character that only offers a story: whether it was placed listening (#500). */
     let heeds: boolean | undefined;
+    /** The point the place verb was sent, which the read-back compares with where the game says it stands. */
+    let placedAt: { x: number; z: number } | undefined;
     try {
       if (spec.kind === "weather") return await weatherIn(store, c, spec, boot, signal);
       if (spec.kind === "lair") return await lairIn(store, c, spec, boot, signal);
@@ -843,6 +855,7 @@ export function createGm(given: GmDeps) {
         if (spec.kind === "npc" || !free.same) await needSite(planet, at.x, at.z, signal, at.action === "moved" ? undefined : at.verdict);
         placeNote = notes.filter(Boolean).join("; ");
         const { x, z } = at;
+        placedAt = { x, z };
         // a character that only offers a story listens only while the switch is on (#500): with it off, nothing said
         // near it reaches the service. Which way it was placed is kept, so the switch places it again (syncWorld).
         heeds = offerOnly(spec) ? await offersOnNow() : undefined;
@@ -879,7 +892,7 @@ export function createGm(given: GmDeps) {
       const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
       // Read back that the game holds what it made (#557): the planet's own game server answers for its objects
       if (spec.kind === "object" && objects.length) {
-        const back = await worldReadBack(spec.planet ?? "", objects, signal);
+        const back = await worldReadBack(spec.planet ?? "", objects, { change: c.id, ...(placedAt ?? {}) }, signal);
         placeNote = placeNote ? `${placeNote}; ${back}` : back;
       }
       // Its place on the planetary map, when the change asks for one: added after it is placed, and looked at.
@@ -2721,6 +2734,8 @@ export function createGm(given: GmDeps) {
     notice: verbs.notice,
   });
   verbs.onOfferEnded(offers.ended);
+  // a reward's window held back by a question of ours (an offer, an agent's ask) opens as soon as that question ends
+  verbs.onQuestionEnded((q) => choices.reopen(q.player, "freed"));
 
   /** The pattern drafting under way (draftFromPatterns). */
   let drafting: Promise<string[]> | undefined;
@@ -5184,6 +5199,9 @@ export function createGm(given: GmDeps) {
       }
       // After the rewards are paid: stories the server runs move on (the next step, the next quest, the end).
       await runner.onEvents(events);
+      // A story's window, or a reward's, answered or closed: a reward's window it held back opens now (one of ours at a time)
+      const answeredBy = new Set(events.filter((e) => e.type === "answer" && e.player).map((e) => (e.player as string).toLowerCase()));
+      for (const player of answeredBy) await choices.reopen(player, "freed", signal);
     },
 
     /** ask: a question to a player in a window, and its answer (verbs.ts). */
@@ -5191,7 +5209,16 @@ export function createGm(given: GmDeps) {
     /** What the game's bridge is (hello): for status, the Now page, and every path that needs a verb. */
     bridgeInfo: verbs.bridgeInfo,
     bridgeStatus: verbs.bridgeStatus,
-    bridgeView: verbs.bridgeView,
+    /**
+     * The bridge for the Now page and the overview. Its lease is the one the service last confirmed with the game (each
+     * renewal's answer, with when it came: lease.ts `leaseConfirmed`), never the start-up hello's, which is not asked again.
+     */
+    bridgeView: async (signal?: AbortSignal) => {
+      const view = await verbs.bridgeView(signal);
+      if (!view) return view;
+      const confirmed = d.lease ? leaseConfirmed(await d.lease.view().catch(() => ({ on: false, processes: [] }))) : undefined;
+      return { ...view, ...(confirmed ?? {}) };
+    },
     /** The clock's part: questions nobody answered, and the login message of a running arc. */
     sweepAsks: verbs.sweepAsks,
     /** The clock's part of a reward with a choice: one not made in time lapses (reward-choice.ts). */

@@ -1237,7 +1237,7 @@ The game reports a quest's progress as chronicle events (events types=chronicle:
 Each task is built on a relic (catalog kind=relic); its UIType is the kind of task:
 - Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.
 - Location: travel to the relic's place; relic_goto_global_generic goes to the planet, x, z, place you give.
-- Message: a comm call from the relic's speaker saying message; completes by itself. Craft: craft count of the relic's item. PvP: count kills.
+- Message: a comm call from the relic's speaker saying message; meant to complete six seconds after it starts, but seen to stay open: check status a minute later and advance it if it is still the open task. Craft: craft count of the relic's item. PvP: count kills.
 - Perform: start dancing, playing music or juggling after the task opens, and keep performing in a room with the relic's cell name for its duration. The game matches the cell name alone, so any cantina's main room works for a cantina perform task. Requires a bridge that reports chroniclePerform=1.
 The game cannot complete a retrieve relic. Use find=true for an object the player can use.
 - Find: a task with find=true and no relic, for something to find at its waypoint. The game cannot complete it: place the thing with prop (chronicle=<this quest's id>, task=<the task's number>) and it completes when the player opens or uses it.

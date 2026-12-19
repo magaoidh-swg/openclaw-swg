@@ -1288,17 +1288,31 @@ The game's side is above. The service built for bridge 10 (`drivers/swg-source`)
   what the game runs.
 - **Off is a latch, set before any other shutdown work.** Once it is set no renewal starts. The
   `off` to each process is sent after that process's renewal in flight has ended, inside one
-  deadline. When `game enumerate` does not answer within 2 seconds, or fails, the `off` goes to the
+  deadline; a renewal that answers after the latch is followed at once by an `off` to its process,
+  so no renewal answer leaves a process leased after an off. One renewal is in flight on a process at
+  a time, whoever asks for it. When `game enumerate` does not answer within 2 seconds, or fails, the `off` goes to the
   processes last known, and the answer says so. The answer names apart the processes that confirmed
   `lease=0`, those that refused and those that did not answer.
 - **Fail closed.** When the switch cannot be read from the store, the service treats the game
   master as off: it renews nothing, and says so in its log and on the overview.
-- **A renewal only for the lease's own refusal.** Only the exact refusals above, of `world place`
-  and `lair place` (the reply), `scene`, `prop` and `spawn` (the result) and `interest add` (the
-  result), renew the lease: on the process that refused (a placement on a planet), or, for a player
-  verb, whose process the result does not name, on each process that holds no lease. One renewal
-  at a time for each process, not again within 15 seconds; the call is sent once more, and a second
-  refusal is said plainly. Any other refusal is said as the game wrote it.
+- **Any "not leased" answer renews at once.** Any reply or result that carries the game's words
+  `the bridge is not leased on this game server (lease action=renew first)`, of any verb, marks the
+  lease lost on the process that said it and renews it at once, without waiting for the next round:
+  one recovery at a time for each process, not again within 15 seconds, unless the process's last
+  answer was `lease=1`. For a player verb, whose process the result does not name, every process not
+  confirmed leased since that refusal is asked `lease action=get`, and one that answers `lease=0` is
+  renewed; another refusal's recovery is never reused. Only the exact refusals above, of `world
+  place` and `lair place` (the reply), `scene`, `prop` and `spawn` (the result) and `interest add`
+  (the result), are sent once more after it; a second refusal is said plainly. Any other refusal is
+  said as the game wrote it.
+- **The lease shown is the game's last answer.** `status`, the pages and the overview say what each
+  process last answered (`lease=`, `left=`) and how long ago, never a time left counted down on the
+  service's clock: a lease ended from outside shows in the game's next answer.
+- **A read-back uses `world action=read`.** After a world object is placed, the service reads it
+  back on its planet's process with `read` (three ids a call), and says where it stands, how far
+  from the point it was sent, and a tag or a lease stamp that is not the one it gave. An answer of
+  another `scene=`, of other ids than those sent (one missing, one more, one twice), or an entry
+  `here=1` without every field above, establishes nothing ("not established"), never a default.
 - **An interest event counts only for the registration the game confirmed.** Each `add` carries a
   new revision at the end of `run`. The service keeps the add it sent apart from the one the game's
   result confirmed, and moves a story only on an event whose player, `key`, `run` (with that
