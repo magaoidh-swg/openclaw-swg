@@ -76,7 +76,8 @@ describe("scene", () => {
   it("spawns holding actors and journals them so undo removes them", async () => {
     const { server, calls } = await boot();
     const text = await server.gm.scene({ player: "Kira", scene: "alley-ambush", mobile: "thug", count: 2, name: "Dune Cutter" });
-    expect(calls[0]).toMatchObject({ method: "scene", params: { player: "kira", scene: "alley-ambush", mobile: "thug", count: "2", radius: "6", minutes: "30", hold: "1", name: "Dune Cutter" } });
+    // what its creatures pay is sent every time: no loot and the game's own experience unless the call says (#566)
+    expect(calls.find((c) => c.method === "scene")).toMatchObject({ method: "scene", params: { player: "kira", scene: "alley-ambush", mobile: "thug", count: "2", radius: "6", minutes: "30", hold: "1", name: "Dune Cutter", loot: "none", xp: "stock" } });
     expect(text).toContain("objects=501,502");
     expect(text).toContain("undo with undo");
     await server.gm.undo(undefined);
@@ -176,8 +177,9 @@ describe("scene balance", () => {
   it("leaves level to the game (the character's own) and passes toughness", async () => {
     const { server, calls } = await boot();
     const text = await server.gm.scene({ player: "kira", scene: "duel", mobile: "bounty_hunter", toughness: "elite" });
-    expect(calls[0]?.params.level).toBeUndefined();
-    expect(calls[0]?.params.toughness).toBe("elite");
+    const sent = calls.find((c) => c.method === "scene");
+    expect(sent?.params.level).toBeUndefined();
+    expect(sent?.params.toughness).toBe("elite");
     expect(text).toContain("at the character's level elite");
     await expect(server.gm.scene({ player: "kira", scene: "duel", mobile: "bounty_hunter", toughness: "godlike" })).rejects.toThrow(/toughness must be one of/);
   });

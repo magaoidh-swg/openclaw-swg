@@ -39,7 +39,7 @@ import {
   type JournalEntry,
   forGameChat,
 } from "./bridge.js";
-import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_REQUIRED, bridgeName, bridgeSummary, bridgeZero, detachesScripts, hasVerb, interestCap, lacking, missingAnswer, missingVerb, parseHello, requiredSentence, reservedWarnings, speaksRequired, type BridgeInfo } from "./hello.js";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, BRIDGE_REQUIRED, bridgeName, bridgeSummary, bridgeZero, hasVerb, interestCap, lacking, missingAnswer, missingVerb, parseHello, requiredSentence, reservedWarnings, speaksRequired, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
@@ -858,6 +858,10 @@ export function createVerbs(d: VerbDeps) {
 
   return {
     bridgeInfo,
+    /** Ask hello again on the next call: what it says changed in this run of the game (handback mode, #566). */
+    forgetHello: () => {
+      known = undefined;
+    },
     /** One line about the bridge for `status`, and a warning line for each name the game does not reserve (#538). */
     async bridgeStatus(signal?: AbortSignal): Promise<string> {
       const info = await bridgeInfo(signal);
@@ -873,7 +877,14 @@ export function createVerbs(d: VerbDeps) {
           hello: boolean;
           protocol: number;
           eval?: boolean;
-          detached: boolean;
+          /** bridge 10: what the game does with a template that has scripts of its own (`refuse`, unless the call keeps them). */
+          scripted?: string;
+          /** bridge 10: what a placed creature pays when a call does not say (loot none, the game's own XP). */
+          payout?: { loot: string; xp: string };
+          /** bridge 10: the game server that answered is in handback mode (no new work; handback action=resume ends it). */
+          handbackMode?: boolean;
+          /** bridge 10: handback action=clean is there. */
+          handbackClean?: boolean;
           builder?: boolean;
           builderCredits?: boolean;
           verbs: string[];
@@ -897,7 +908,10 @@ export function createVerbs(d: VerbDeps) {
             hello: info.hello,
             protocol: info.protocol,
             ...(info.eval !== undefined ? { eval: info.eval } : {}),
-            detached: detachesScripts(info),
+            ...(info.scripted !== undefined ? { scripted: info.scripted } : {}),
+            ...(info.payout ? { payout: info.payout } : {}),
+            ...(info.handbackMode !== undefined ? { handbackMode: info.handbackMode } : {}),
+            ...(info.handbackClean !== undefined ? { handbackClean: info.handbackClean } : {}),
             // left out when the game did not say (bridge 7 or older): the pages say "not known"
             ...(info.builder !== undefined ? { builder: info.builder } : {}),
             ...(info.builderCredits !== undefined ? { builderCredits: info.builderCredits } : {}),

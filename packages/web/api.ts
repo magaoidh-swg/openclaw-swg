@@ -14,12 +14,12 @@ import { OFFERS_SWITCH_KEY } from "../core/offers.js";
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { accessOf, againCheck, agentNamed, openToolsRefusal, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
-import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
+import { RulesetProblem, stockLootRefusal, stockLootRule, SWITCHES, type RulesetChange, type RulesetPlan, type Switches } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
 import { AgentToolsProblem, type ToolsChange, type ToolsPlan } from "../core/agent-tools.js";
 import type { WebAgentTools } from "../core/agent-tools-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
+import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, stockLootRows, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
 import { archivable, bars, chainOf, conflicts, draftOverlaps, inYear } from "../core/roadmap.js";
 import { draftWarnings, roadmapArcs } from "../core/roadmap-read.js";
@@ -523,6 +523,11 @@ export interface WebOptions {
   bridgeLease?: { view: () => Promise<unknown>; set?: (on: boolean, why: string | undefined) => Promise<unknown> };
   /** What the GM bridge left in the game (#540): server-wide, or on one online character a page at a time. Read only. Unset: no bridge. */
   handback?: (player: string | undefined, from: number | undefined) => Promise<unknown>;
+  /**
+   * The operator's handback acts (GM bridge 10, #566; SWG_MCP_WEB_ACTIONS): `clean` without a player puts every game
+   * server in handback mode, `resume` ends it, `clean` with a player cleans that character. Never an agent's tool.
+   */
+  handbackAct?: (action: "clean" | "resume", player: string | undefined) => Promise<unknown>;
   now?: () => number;
 }
 
@@ -852,6 +857,19 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     // The game master switched on or off in the game (#539): the bridge's lease given up on every game server, or taken again.
+    if (path === "/api/handback" && req.method === "POST") {
+      if (!o.handback) return json(res, 404, { error: "this server has no GM bridge" });
+      if (!o.handbackAct) return json(res, 403, { error: "this server does not let the web application change the game (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (body.action !== "clean" && body.action !== "resume") return json(res, 400, { error: "action: clean (handback mode on every game server, or one character with player) or resume (handback mode off)" });
+      const player = body.player === undefined || body.player === null || body.player === "" ? undefined : typeof body.player === "string" && /^[A-Za-z][A-Za-z'-]{1,39}$/.test(body.player.trim()) ? body.player.trim().toLowerCase() : null;
+      if (player === null) return json(res, 400, { error: "player: a character's first name" });
+      try {
+        return json(res, 200, await o.handbackAct(body.action, player));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
     if (path === "/api/lease" && req.method === "POST") {
       if (!o.bridgeLease) return json(res, 404, { error: "this server has no GM bridge to lease" });
       if (!o.bridgeLease.set) return json(res, 403, { error: "this server does not let the web application change the game (SWG_MCP_WEB_ACTIONS)" });
@@ -989,6 +1007,17 @@ export function createWeb(o: WebOptions): WebHandler {
       if (held.kind === "arc" && body.state === "approved") {
         const problems = await scheduleProblemsIn(store, held, true);
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
+      }
+      // Creatures that drop their own loot (#566): an arc that places them is not approved under a ruleset that refuses them,
+      // and the rows are named. Its placements are checked again under the rules in force each time (the driver).
+      if (held.kind === "arc" && body.state === "approved") {
+        const rows = stockLootRows(phasesOf(held));
+        const v = rows.length ? await o.ruleset?.view() : undefined;
+        const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
+        if (rows.length && stockLootRule({ agentGives: of("agentGives") as Switches["agentGives"], caps: of("caps") as Switches["caps"] }) === "refused") {
+          const label = v?.rulesets.find((r) => r.id === v.ruleset)?.label ?? "This server's ruleset";
+          return json(res, 400, { error: `It was not approved: it places creatures that drop their own loot, and ${stockLootRefusal(label)}. ${rows.map((r, i) => `${i + 1}. ${r}`).join(" ")} Set loot to none on these rows, or change the ruleset on the Rules page.` });
+        }
       }
       // A theme's time names an event and arcs that exist (#486): one that named nothing real would never be in force.
       if (held.kind === "theme" && body.state === "approved" && o.verifyTheme) {
@@ -2138,7 +2167,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const from = rawFrom === null || rawFrom === "" ? undefined : Number(rawFrom);
       if (from !== undefined && (!Number.isInteger(from) || from < 0 || from > 1_000_000)) return json(res, 400, { error: "from: a whole number from 0, as the last page said" });
       try {
-        return json(res, 200, await o.handback(player?.toLowerCase(), from));
+        return json(res, 200, { ...((await o.handback(player?.toLowerCase(), from)) as object), actions: o.handbackAct !== undefined });
       } catch (e) {
         return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
       }

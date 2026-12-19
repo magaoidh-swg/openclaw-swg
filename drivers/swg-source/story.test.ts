@@ -20,7 +20,7 @@ import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
 import { saveMode, modesView, policyFrom, roleContext } from "./modes.ts";
-import { MODES, OPERATOR_BLOCKED as OPERATOR_BLOCKED_TOOLS, refusal, roleNamed, roleOptions } from "./roles.ts";
+import { gives, MODES, OPERATOR_BLOCKED as OPERATOR_BLOCKED_TOOLS, refusal, roleNamed, roleOptions } from "./roles.ts";
 import { holds as holdsTool } from "../../packages/core/roles.ts";
 import { createServer } from "./server.ts";
 import { CITY_RANK_TABLE, MASTER_ITEM_TABLE, NO_TRADE_TABLES, REGION_TABLE } from "./fit.ts";
@@ -99,6 +99,34 @@ const WORKING_TPF: Record<string, string> = {
   "object/tangible/made_up/humming_statue": '@class tangible_object_template 0\n// a script the service has never read\nscripts = ["made_up.hum"]\n',
   "object/tangible/terminal/shared_terminal_bank": "@base object/tangible/terminal/base/shared_base_terminal.iff\n@class tangible_object_template 0\ngameObjectType = GOT_terminal_bank\n",
   "object/tangible/terminal/base/shared_base_terminal": "@class tangible_object_template 0\ngameObjectType = GOT_terminal_misc\n",
+  // the default prop, as the game's files have it: a container whose scripts do nothing a player can take from
+  "object/tangible/container/loot/loot_crate": '@base object/tangible/container/base/base_container.iff\n@class tangible_object_template 0\nsharedTemplate = "object/tangible/container/loot/shared_loot_crate.iff"\nscripts =+ [ "item.container.loot_crate_opened" ]\n',
+  "object/tangible/container/loot/shared_loot_crate": "@class tangible_object_template 0\ngameObjectType = GOT_misc_container\n",
+  "object/tangible/container/base/base_container": '@base object/tangible/base/tangible_base.iff\n@class tangible_object_template 0\nscripts = ["item.container.base.base_container"]\n',
+};
+
+/**
+ * The end of an answer that placed creatures (gm_bridge_lib.payoutWords): " loot=<none|stock> xp=<none|stock>", and with
+ * loot=stock " stock=" and each creature's own loot as the game read it (gm_bridge_lib.stockLoot), or none. A lair's
+ * creatures come later: its answer has no stock (`stock` undefined).
+ */
+function paidTail(params: Record<string, string | undefined>, oids: readonly string[] | undefined): string {
+  const loot = params.loot === "stock" ? "stock" : "none";
+  const words = ` loot=${loot} xp=${params.xp === "none" ? "none" : "stock"}`;
+  if (loot === "none" || oids === undefined) return words;
+  return `${words} stock=${oids.length ? oids.map((o) => `${o}(table=creature_loot items=2 level=${params.level ?? 34} cash=10-50)`).join(",") : "none"}`;
+}
+
+/**
+ * The scripts the made-up game finds on what it makes of a template (gm_bridge_lib.ownScripts): GM bridge 10 refuses a
+ * world object or a prop that has any unless the call says scripts=keep, after they ran (#566).
+ */
+const SCRIPTED_TPF: Record<string, string> = {
+  "object/tangible/container/loot/loot_crate": "item.container.loot_crate_opened+item.container.base.base_container",
+  "object/tangible/terminal/terminal_bank": "terminal.bank+planet_map.map_loc",
+  "object/tangible/terminal/terminal_character_builder": "terminal.terminal_character_builder",
+  "object/tangible/terminal/terminal_mission": "systems.missions.base.mission_terminal+planet_map.map_loc",
+  "object/tangible/made_up/humming_statue": "made_up.hum",
 };
 
 const BANK_TEMPLATE = "object/tangible/terminal/terminal_bank.iff";
@@ -127,7 +155,6 @@ const INERT_TPF = new Set([
   "object/static/structure/general/camp_tent_s01",
   "object/tangible/base/tangible_base",
   "object/tangible/camp/camp_spit",
-  "object/tangible/container/loot/loot_crate",
   "object/tangible/crate",
   "object/tangible/npe/npe_generic_uniform_box",
   "object/tangible/quest/speeder_wiring",
@@ -195,7 +222,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000, readAnswer: undefined as ((said: string) => string) | undefined };
+  const world = { next: 9000, scriptsRan: [] as string[], gone: new Set<string>(), silent: false, noWindow: more.noWindow === true, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, grantFails: false, abandonFails: false, inventory: new Map<string, string[]>(), grantMakes: undefined as number | undefined, spawnMakes: undefined as number | undefined, grantLost: false, lostResults: [] as string[], release: () => {}, given: new Map<string, Array<[string, string]>>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[], sides: new Map<string, string>(), journal: new Map<string, number>(), bar: new Map<string, string>(), barGone: false, barStuck: false, news: new Map<string, { title: string; text: string; until: number; stamp: string }>(), clock: 1000 , readAnswer: undefined as ((said: string) => string) | undefined };
   // world.news: the edition each process of a planet holds (bridge 9: in the planet object's script variables, so a new
   // process starts with none), until world.clock (the game server's own clock, in seconds, which a test moves) passes its end
   // bar: the page id of each player's open countdown bar (bridge 9's gm_timer.pid); barGone: the game has dropped that page
@@ -229,7 +256,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // (quest=active task=active unless a test says), the collection slots' values; effects played and what handback finds
   // bridge 10's world action=read: where each object the world verb placed stands, as the game answers it (a test moves one, or strips its stamp)
   const placed = new Map<string, { scene: string; x: string; z: string; cell: string; template: string; change: string; lease: string }>();
-  const ten = { leased: new Map<string, number>(), interests: new Map<string, Map<string, Record<string, string>>>(), baselines: new Map<string, string>(), slots: new Map<string, number>(), refuseRenew: false, motd: false, left: new Map<string, string>() };
+  const ten = { leased: new Map<string, number>(), interests: new Map<string, Map<string, Record<string, string>>>(), baselines: new Map<string, string>(), slots: new Map<string, number>(), refuseRenew: false, motd: false, left: new Map<string, string>(), modes: new Set<string>(), cleans: [] as Array<{ pid: string; action: string; player?: string }>, cleanLost: false, stays: new Map<string, string>() };
   const leasedAt = (target: string | undefined) => (ten.leased.get(target === "any" || target === undefined ? (world.zones.tatooine ?? "13") : target) ?? 0) > world.clock;
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -270,7 +297,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const pid = line[1] === "any" ? (world.zones.tatooine ?? "13") : (line[1] ?? "");
           const left = more.bridge10 === true ? Math.max(0, (ten.leased.get(pid) ?? 0) - world.clock) : 900;
           const evalOn = more.eval ?? (["bridge10", "bridge9", "bridge8", "detaching", "placeSight", "placeVerb"].some((k) => more[k] === true) ? 0 : 1);
-          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine detached=1 builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}\n` };
+          return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=10 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday", "timer_close", "lease", "interest", "effect", "handback"].join(",")} eval=${evalOn} scene=tatooine scripted=refuse builder=${more.builder ?? 0} builderCredits=${more.builderCredits ?? 0} lease=${left > 0 ? 1 : 0} leaseLeft=${left} interestCap=8 reserved=gm:${more.reservedGm === false ? 0 : 1},support:1${more.lootGrant ? " lootGrant=1" : ""}${more.chroniclePerform ? " chroniclePerform=1" : ""}${more.finalTen === false ? "" : ` payout=loot:none,xp:stock handbackClean=1 handbackMode=${ten.modes.size ? 1 : 0}`}\n` };
         }
         if (m[1] === "weather") {
           // as the game answers it (issue #213): kept in the planet object's script variable, so a new process of the planet starts clear
@@ -314,6 +341,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
               const ttl = Number(params.ttl ?? 900);
               if (!Number.isInteger(ttl) || ttl < 60 || ttl > 3600) return { code: 0, stdout: `ERROR ${params.id} ttl: 60 to 3600 seconds\n` };
               if (ten.refuseRenew) return { code: 0, stdout: `ERROR ${params.id} the lease cannot be renewed now\n` };
+              // a game server in handback mode refuses a renewal (#566)
+              if (ten.modes.has(pid)) return { code: 0, stdout: `ERROR ${params.id} handback: this game server is in handback mode (handback action=resume first)\n` };
               ten.leased.set(pid, world.clock + ttl);
             } else if (params.action === "off") ten.leased.delete(pid);
             else if (params.action !== "get") return { code: 0, stdout: `ERROR ${params.id} action: renew, off or get\n` };
@@ -324,6 +353,18 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           if ((m[1] === "world" || m[1] === "lair") && !["check", "read", "remove", "gcw", "gcw_status"].includes(params.action ?? "place") && more.bridge10 === true && !leasedAt(line[1]))
             return { code: 0, stdout: `ERROR ${params.id} the bridge is not leased on this game server (lease action=renew first); nothing placed\n` };
           if ((m[1] === "scene" || m[1] === "prop" || m[1] === "spawn") && online.includes(params.player ?? "") && more.bridge10 === true && !leasedAt(line[1])) return result(false, "the bridge is not leased on this game server (lease action=renew first); nothing placed");
+          // bridge 10 (#566): a template with scripts of its own is refused unless the call keeps them, after they ran
+          const ownScripts = SCRIPTED_TPF[(params.template ?? "").replace(/\.iff$/, "")];
+          if ((m[1] === "prop" || (m[1] === "world" && params.action === "place" && params.kind === "object")) && ownScripts && params.scripts !== "keep") {
+            world.scriptsRan.push(params.template ?? "");
+            const why = `template: it works through scripts of its own (${ownScripts}), which ran before it was removed; placed only with scripts=keep`;
+            return m[1] === "prop" ? result(false, why) : { code: 0, stdout: `ERROR ${params.id} ${why}\n` };
+          }
+          // what a placed creature pays (#566), refused in the game's own words: a failed result, or an ERROR in the console
+          if (m[1] === "spawn" || m[1] === "scene" || (m[1] === "world" && params.action === "place" && params.kind === "npc") || (m[1] === "lair" && params.action === "place")) {
+            const bad = params.loot !== undefined && params.loot !== "none" && params.loot !== "stock" ? "loot: none (the default) or stock" : params.xp !== undefined && params.xp !== "stock" && params.xp !== "none" ? "xp: stock (the default) or none" : undefined;
+            if (bad) return m[1] === "spawn" || m[1] === "scene" ? result(false, bad) : { code: 0, stdout: `ERROR ${params.id} ${bad}\n` };
+          }
           if (m[1] === "interest") {
             const player = params.player ?? "";
             if (!online.includes(player)) return { code: 0, stdout: `ERROR ${params.id} player offline\n` };
@@ -369,10 +410,44 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
             if (params.scene !== planetOf(line[1])) return { code: 0, stdout: `ERROR ${params.id} this game server runs ${planetOf(line[1])}, not ${params.scene}\n` };
             return { code: 0, stdout: `OK ${params.id} played=${params.name} file=${fx} scene=${params.scene} x=${params.x} z=${params.z} players=0\n` };
           }
+          // bridge 10's final scripts (#566): read, clean and resume without a player on the game server the line reached;
+          // read or clean with one, the clean's one result when its job ends; handback mode's jobs write handback events
           if (m[1] === "handback") {
-            if (!params.player) return { code: 0, stdout: `OK ${params.id} motd=${ten.motd ? 1 : 0} scene=${planetOf(pid)}\n` };
+            const action = params.action ?? "";
+            const cap = (p: string) => p[0]?.toUpperCase() + p.slice(1);
+            if (!params.player) {
+              if (action === "resume") {
+                // only the mode ends: no lease is taken again here (#566)
+                ten.modes.delete(pid);
+                ten.cleans.push({ pid, action });
+                return { code: 0, stdout: `OK ${params.id} mode=0 scene=${planetOf(pid)}\n` };
+              }
+              if (action === "clean") {
+                // handback mode ends the lease on this game server, as lease action=off does (#566)
+                ten.modes.add(pid);
+                ten.leased.delete(pid);
+                ten.cleans.push({ pid, action });
+                const here = online.filter((p) => (world.where.get(p) ?? "tatooine") === planetOf(pid));
+                for (const p of here) {
+                  const left = ten.stays.get(p);
+                  const detail = `handback ${cap(p)} cleaned: items=1 looked=37 checked=37 kept=none left=${left ?? "none"} observer=${left ? "stays" : "detached"}`;
+                  file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "handback", id: params.id, player: cap(p), oid: "8100", how: "planet", ok: !left, detail })}\n`)]);
+                }
+                return { code: 0, stdout: `OK ${params.id} mode=1 lease=0 queued=${here.length} scene=${planetOf(pid)}\n` };
+              }
+              if (action !== "" && action !== "read") return { code: 0, stdout: `ERROR ${params.id} action: read, clean or resume\n` };
+              return { code: 0, stdout: `OK ${params.id} motd=${ten.motd ? 1 : 0} mode=${ten.modes.has(pid) ? 1 : 0} scene=${planetOf(pid)}\n` };
+            }
             if (!online.includes(params.player)) return { code: 0, stdout: `ERROR ${params.id} player offline\n` };
-            const name = params.player[0]?.toUpperCase() + params.player.slice(1);
+            const name = cap(params.player);
+            if (action !== "" && action !== "read" && action !== "clean") return result(false, "action: read or clean (resume has no player)");
+            if (action === "clean") {
+              if (params.from !== undefined) return result(false, "from: not with action=clean (a clean starts at the first object and keeps its own place)");
+              ten.cleans.push({ pid, action, player: params.player });
+              if (ten.cleanLost) return { code: 0, stdout: `OK ${params.id} accepted\n` };
+              const left = ten.stays.get(params.player);
+              return result(!left, `handback ${name} cleaned: items=1 looked=37 checked=37 kept=none left=${left ?? "none"} observer=${left ? "stays" : "detached"}`);
+            }
             return result(true, `handback ${name}: scripts=${ten.left.get(params.player) ?? "none"} objvars=none items=none from=${params.from ?? 0} looked=12 more=0`);
           }
         }
@@ -395,7 +470,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const made = String(++world.next);
           world.lairs.set(made, line[1]);
           if (world.lairsDie) world.gone.add(made);
-          return { code: 0, stdout: `OK ${params.id} objects=${made}\n` };
+          return { code: 0, stdout: `OK ${params.id} objects=${made}${paidTail(params, undefined)}\n` };
         }
         // bridge 6: the verb place says when its line of sight is not to be trusted (issue #238)
         // bridge 7: what world (kind object) and prop create loses its template's scripts unless the call says scripts=keep (issue #267)
@@ -547,7 +622,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const made = ++world.next;
           world.made.add(String(made));
           placed.set(String(made), { scene: planetOf(line[1]), x: params.x ?? "0", z: params.z ?? "0", cell: "none", template: params.template ?? params.mobile ?? "none", change: params.change ?? "none", lease: "lz1" });
-          return { code: 0, stdout: `OK ${params.id} objects=${made}${params.kind === "npc" ? ` actors=${++world.next}` : ""}\n` };
+          if (params.kind !== "npc") return { code: 0, stdout: `OK ${params.id} objects=${made}\n` };
+          const actor = String(++world.next);
+          // a world npc's answer ends with what its creatures pay; with loot=stock, each one's stock loot (#566)
+          return { code: 0, stdout: `OK ${params.id} objects=${made} actors=${actor}${paidTail(params, [actor])}\n` };
         }
         if (m[1] === "eval" && params.from !== undefined) {
           // a page of the planet's own map, from that planet's game server
@@ -664,8 +742,11 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const madeIds = grantsObjects ? Array.from({ length: Math.min(asked, world.grantMakes ?? 0) }, () => String(++world.next)) : undefined;
         if (madeIds) world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...madeIds.map((id): [string, string] => [id, params.name ?? ""])]);
         const performTask = m[1] === "chronicle" && params.action === "task" && params.what !== undefined;
-        const said = performTask ? `task 1 added: perform ${params.relic}` : madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
-        const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? objects })}\n`;
+        // world.spawnMakes: the game makes at most that many of a spawn, and says "x<made> of <asked>" (gm_bridge_player.java doSpawn)
+        const spawned = m[1] === "spawn" ? Array.from({ length: Math.min(Number(params.count ?? 1), world.spawnMakes ?? Infinity) }, () => String(++world.next)) : undefined;
+        const short = spawned && spawned.length < Number(params.count ?? 1) ? ` of ${params.count} (unknown mobile or create failed)` : "";
+        const said = performTask ? `task 1 added: perform ${params.relic}` : m[1] === "spawn" ? `spawned ${params.mobile} x${spawned?.length}${short}${params.level ? ` level ${params.level}` : ""};${paidTail(params, spawned ?? [])}` : m[1] === "scene" ? `scene ${params.scene}: ${params.mobile} x${(objects ?? []).length};${paidTail(params, objects ?? [])}` : madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
+        const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? spawned ?? objects })}\n`;
         // world.grantLost: the game did the grant, and its result is not in the events file until the test puts it there
         if (m[1] === "grant" && world.grantLost) world.lostResults.push(resultLine);
         else file = Buffer.concat([file, Buffer.from(resultLine)]);
@@ -1205,6 +1286,59 @@ describe("arc", () => {
     ].sort());
     // nothing of it runs or is on the roadmap until a person approves and arms it
     for (const id of [winter, reprisal, port]) expect(await store.getArcSchedule(id)).toBeUndefined();
+  });
+
+  it("an arc's creatures that drop their own loot obey the ruleset in force: refused on the roadmap and at its start naming the row, and not put back once the ruleset refuses them (#566)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-loot-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true, { ruleset: "personal" });
+    const store = await sharedStore({ file }, {});
+    const at = "2026-12-19T12:00:00.000Z";
+    const row = { kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: " Stock " };
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raiders' Hoard", summary: "S", text: "x", data: { phases: [{ title: "The hoard", text: "x", world: [row] }] } }))?.[1] ?? "";
+    expect(id).not.toBe("");
+    await store.setContentState(id, "approved", "operator", at);
+    // under Official the arc is refused on the roadmap and at its start, with the row named
+    await store.setSetting("ruleset", "official", "operator", at);
+    const named = 'places creatures that drop their own loot, and Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: phase 1 "The hoard", world change 1: thug on naboo at -4800 4100';
+    await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).rejects.toThrow(named);
+    await expect(asPerson("operator", () => server.gm.arc({ action: "schedule", arc: id }))).rejects.toThrow(named);
+    expect(await store.getArcSchedule(id)).toBeUndefined();
+    // under Personal it starts, and its change is placed with the creatures' own loot
+    await store.setSetting("ruleset", "personal", "operator", at);
+    expect(await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).toContain("started: phase 1 of 1");
+    await server.gm.syncWorld();
+    const [change] = (await store.worldChanges()).filter((c) => c.arc === id);
+    expect(change?.state).toBe("applied");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ loot: "stock" });
+    const placedBefore = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
+    // the ruleset turns to Official and naboo is started again: the change is not put back, and it says why
+    await store.setSetting("ruleset", "official", "operator", at);
+    world.zones.naboo = "21";
+    const lines = (await server.gm.syncWorld()).join("\n");
+    expect(lines).toContain("not placed: Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift. Take the loot off (loot=none), or a person changes the ruleset on the Rules page");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place")).toHaveLength(placedBefore);
+    const after = await store.getWorldChange(change?.id ?? "");
+    expect(after).toMatchObject({ state: "failed" });
+    expect((await store.arcLog(id, 20)).map((l) => l.text).join("\n")).toContain("NOT placed: thug on naboo at -4800 4100");
+  });
+
+  it("a world change by hand whose creatures drop their own loot is put back only with a person behind it, under the ruleset in force (#566)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-hand-loot-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: "stock" }));
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(JSON.parse((await store.getWorldChange(id))?.spec ?? "{}")).toMatchObject({ loot: "stock", lootBy: "operator" });
+    // a change kept from before, with nobody named behind its loot: not put back while the caps are held
+    await store.addWorldChange({ id: "w-noperson", key: "w-noperson", kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4700, z: 4000, loot: "stock" }) }, "2026-12-19T12:00:00.000Z");
+    world.zones.naboo = "21";
+    const lines = (await server.gm.syncWorld()).join("\n");
+    expect(lines).toContain("could not place w-noperson");
+    // the operator's change, with a person behind its loot, is put back on naboo's new process
+    expect(calls.some((c) => c.target === "21" && c.method === "world" && c.params.action === "place" && c.params.change === id)).toBe(true);
+    expect((await store.getWorldChange(id))?.state).toBe("applied");
+    expect((await store.getWorldChange("w-noperson"))?.result).toContain("not placed: while the ruleset holds caps, creatures that drop their own loot wait for a person, and nobody stood behind this change when it was made");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place" && c.params.change === "w-noperson")).toEqual([]);
   });
 
   it("an approved arc starts with the owner's yes, counts, advances on an outcome and ends; every agent reads its phase", async () => {
@@ -2717,7 +2851,16 @@ describe("world", () => {
     const place = calls.find((c) => c.method === "world" && c.params.action === "place");
     expect(place).toMatchObject({ target: "10", params: { kind: "npc", change: id, scene: "naboo", x: "-4895", z: "4106", yaw: "180", mobile: "noble", name: "Vess Tarkin", listens: "1" } });
     expect(place?.params.attackable).toBeUndefined();
+    // what its creatures pay is sent every time (#566), and the answer's tail is held to it
+    expect(place?.params).toMatchObject({ loot: "none", xp: "stock" });
     expect(await server.gm.world({ action: "list" })).toBe(`${id}  in the game  placed by hand  noble "Vess Tarkin" on naboo at -4895 4106 (cannot be attacked, standing, listens)  [actors 9002]`);
+    // creatures that drop their own loot and give no experience: what the game attached is in the change's result
+    const looted = await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot: "stock", xp: "none" }));
+    expect(looted).toContain("thug on naboo at -4800 4100 (can be fought, back 300 s after a defeat, standing, drops its own loot, gives no XP)");
+    expect(looted).toMatch(/in the game now \(actors \d+; stock loot on 1: table creature_loot, 2 items, up to 50 credits\)/);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ loot: "stock", xp: "none" });
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", ...tent, loot: "stock" }))).rejects.toThrow("the change: loot is for kind npc or lair (what a placed creature pays)");
+    await asPerson("operator", () => server.gm.world({ action: "remove", change: /world change (w-[a-z0-9]{8})/.exec(looted)?.[1] ?? "" }));
 
     // a planet with no game server, and a creature the game does not know
     const far = await asPerson("operator", () => server.gm.world({ action: "place", ...tent, planet: "dantooine" }));
@@ -2733,7 +2876,8 @@ describe("world", () => {
 
     await expect(server.gm.world({ action: "remove", change: id })).rejects.toThrow(/needs a person's approval/);
     expect(await asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).toContain(`removed ${id}`);
-    expect(calls.filter((c) => c.method === "world" && c.params.action === "remove").map((c) => `${c.target} ${c.params.oids}`)).toEqual(["10 9001"]);
+    // the stock-loot thug placed and removed above, then this change
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "remove").map((c) => `${c.target} ${c.params.oids}`)).toEqual(["10 9003", "10 9001"]);
     await expect(asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).rejects.toThrow(/no world change/);
     expect(await server.gm.world({ action: "list", all: true })).toContain(`${id}  removed  placed by hand`);
   });
@@ -4045,6 +4189,129 @@ describe("approvals: a risky action waits for a person", () => {
       expect(s.sent("grant")).toHaveLength(expected === "given" ? 1 : 0);
     });
 
+    it.each([
+      ["official", "refused"],
+      ["personal", "given"],
+      ["testing", "given"],
+    ])("creatures that drop their own loot (loot=stock) are a gift under %s, held like any other; the default pays no loot (#566)", async (ruleset, expected) => {
+      const s = await service(undefined, { ruleset });
+      const turn = (args: Record<string, unknown>) => asTurn(s, "gamemaster", "kira", "scene", args);
+      if (expected === "refused") {
+        // Official lets nobody ask a scene for themselves at all, and an agent's gift is refused there in any turn
+        expect((await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false })).text).toContain("lets nobody ask for it");
+        // and the stock loot is refused as a gift first: not kept for approval
+        expect((await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false, loot: "stock" })).text).toContain("gives nothing because it was asked");
+        expect(await s.store.approvals({})).toEqual([]);
+        expect(s.sent("scene")).toEqual([]);
+        expect(gives("scene", { loot: "stock" })).toBe(true);
+        expect(gives("scene", { loot: "none", xp: "stock" })).toBe(false);
+        return;
+      }
+      // the default: no loot, the game's own experience, sent every time
+      const plain = await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false });
+      expect(plain.isError, plain.text).toBe(false);
+      expect(s.sent("scene").map((c) => `${c.params.loot} ${c.params.xp}`)).toEqual(["none stock"]);
+      const stock = await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false, loot: "stock" });
+      expect(stock.isError, stock.text).toBe(false);
+      // what the game said it attached is what is recorded, by the scene's own id
+      expect(stock.text).toContain("stock loot on 1: table creature_loot, 2 items, up to 50 credits");
+      const id = s.sent("scene").at(-1)?.params.id;
+      expect((await s.store.gifts({ player: "kira" })).filter((g) => g.ref === `scene:${id}`).map((g) => `${g.kind} ${g.amount}`).sort()).toEqual(["credits 50", "item 2"]);
+      // xp=none takes the game's own experience off: no gift, so no ruleset refuses it
+      const none = await turn({ player: "kira", scene: "duel", mobile: "thug", hold: false, xp: "none" });
+      expect(none.isError, none.text).toBe(false);
+      expect(s.sent("scene").at(-1)?.params).toMatchObject({ loot: "none", xp: "none" });
+    });
+
+    it("while the ruleset holds caps, creatures' experience is counted against the budgets at its bound and recorded; their own loot waits for a person, and a bad value is refused in the bridge's words (#566)", async () => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE } });
+      // the developer's spawn: its creatures' experience at the bound of the game's table, recorded by the spawn's own id
+      const spawned = await s.agent("spawn", { player: "kira", mobile: "thug", count: 2, level: 20 });
+      expect(spawned.isError, spawned.text).toBe(false);
+      const sent = s.sent("spawn").at(-1);
+      expect(sent?.params).toMatchObject({ loot: "none", xp: "stock", count: "2", level: "20" });
+      const xp = (await s.store.gifts({ player: "kira" })).filter((g) => g.ref === `spawn:${sent?.params.id}`);
+      expect(xp).toMatchObject([{ kind: "xp", state: "given", source: "tool" }]);
+      expect(xp[0]?.amount).toBeGreaterThanOrEqual(2 * Math.ceil(337 * 1.05));
+      // stock loot: up to 160,000 credits a creature, and what no table bounds: it waits for a person
+      const held = await s.agent("spawn", { player: "kira", mobile: "thug", loot: "stock" });
+      expect(held.text).toMatch(/^waiting for approval \d+/);
+      expect(held.text).toContain("drop their own loot");
+      expect(s.sent("spawn")).toHaveLength(1);
+      // a value the bridge does not take is refused before anything is sent, in the bridge's own words
+      await expect(s.server.gm.spawn({ player: "kira", mobile: "thug", loot: "all" })).rejects.toThrow("loot: none (the default) or stock");
+      await expect(s.server.gm.scene({ player: "kira", scene: "x", mobile: "thug", xp: "double" })).rejects.toThrow("xp: stock (the default) or none");
+      // a world change's creatures come back after every kill: stock loot waits for a person even inside a running phase
+      const world = await s.agent("world", { action: "place", kind: "npc", mobile: "thug", planet: "tatooine", x: 3470, z: -4850, attackable: true, loot: "stock" });
+      expect(world.text).toMatch(/^waiting for approval \d+/);
+      // a world change waits for a person anyway; its reason names the loot
+      expect((await s.store.approvals({})).find((a) => a.tool === "world")?.reason).toContain("thug on tatooine at 3470 -4850 (can be fought, back 300 s after a defeat, standing, drops its own loot)");
+    });
+
+    it.each(["stock", " stock ", "STOCK", "\tStock\n"])("loot %j is read once, before the ruleset: refused as a gift on spawn, scene, world npc and lair under a ruleset that gives only what was earned (#566)", async (loot) => {
+      const s = await service(undefined, { ruleset: "official", lairVerb: true });
+      // a player's turn: spawn and scene with their own loot are a gift, refused, not kept for approval
+      expect((await asTurn(s, "gamemaster", "kira", "spawn", { player: "kira", mobile: "thug", loot })).text).toContain("gives nothing because it was asked");
+      expect((await asTurn(s, "gamemaster", "kira", "scene", { player: "kira", scene: "duel", mobile: "thug", hold: false, loot })).text).toContain("gives nothing because it was asked");
+      // a person's world change: refused under the ruleset, before anything is kept, whatever the spelling
+      const refusal = "Official gives only what was earned, and creatures that drop their own loot (loot=stock) are a gift: nothing was placed";
+      const npc = await s.operator("world", { action: "place", kind: "npc", mobile: "thug", attackable: true, planet: "naboo", x: -4800, z: 4100, loot });
+      expect(npc.text).toContain(refusal);
+      const lair = await s.operator("world", { action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000, loot });
+      expect(lair.text).toContain(refusal);
+      expect([...s.sent("spawn"), ...s.sent("scene"), ...s.sent("world"), ...s.sent("lair")]).toEqual([]);
+      expect(await s.store.worldChanges()).toEqual([]);
+      // refused, never kept for a person: nothing waits
+      expect((await s.store.approvals({})).filter((a) => a.state === "waiting")).toEqual([]);
+    });
+
+    it("while caps are held, creatures that drop their own loot wait for a person for every role, the developer's and QA's policy none included (#566)", async () => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE, testList: "free" }, testCharacters: ["Testa"], approvalPolicy: { developer: "none", qa: "none" } });
+      // the developer, whom nothing else waits for: a spawn without their own loot runs
+      expect((await s.agent("spawn", { player: "testa", mobile: "thug" })).text).not.toMatch(/waiting for approval/);
+      const ids: number[] = [];
+      for (const loot of ["stock", " Stock "]) {
+        const dev = await s.agent("spawn", { player: "testa", mobile: "thug", loot });
+        expect(dev.text).toMatch(/^waiting for approval \d+/);
+        const qa = await s.agent("spawn", { player: "testa", mobile: "thug", loot }, "qa");
+        expect(qa.text).toMatch(/^waiting for approval \d+/);
+        ids.push(s.id(dev.text), s.id(qa.text));
+      }
+      // " Stock " is the same call as "stock": it joins the one already waiting, for each role
+      expect(ids.slice(2)).toEqual(ids.slice(0, 2));
+      expect(s.sent("spawn")).toHaveLength(1);
+      // the stored call keeps the value as it was read, and the reason names the loot: a person approves what runs
+      const waiting = (await s.store.approvals({})).filter((a) => a.tool === "spawn");
+      expect(waiting.map((a) => `${a.role} ${JSON.parse(a.args).loot}`).sort()).toEqual(["developer stock", "qa stock"]);
+      expect(waiting.every((a) => a.reason.includes("drop their own loot"))).toBe(true);
+      // a world change by the developer waits too; approved, the change keeps who stood behind it
+      const world = await s.agent("world", { action: "place", kind: "npc", mobile: "thug", planet: "naboo", x: -4800, z: 4100, attackable: true, loot: "STOCK" });
+      expect(world.text).toMatch(/^waiting for approval \d+/);
+      expect(await s.approvals.approve(s.id(world.text), "operator")).toMatchObject({ state: "done" });
+      const [change] = await s.store.worldChanges();
+      expect(change?.state).toBe("applied");
+      expect(JSON.parse(change?.spec ?? "{}")).toMatchObject({ loot: "stock", lootBy: "operator" });
+    });
+
+    it("a spawn's radius is the game's own range, and a partial spawn records the experience bound of the creatures the game placed (#566)", async () => {
+      const s = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE } });
+      await expect(s.server.gm.spawn({ player: "kira", mobile: "thug", radius: 150 })).rejects.toThrow("radius (m) must be a whole number from 1 to 100");
+      expect((await s.agent("spawn", { player: "kira", mobile: "thug", radius: 100 })).isError).toBe(false);
+      // asked for four, the game placed one: one creature's bound is recorded, not four
+      s.world.spawnMakes = 1;
+      const one = await s.agent("spawn", { player: "kira", mobile: "thug", count: 4, level: 20 });
+      expect(one.isError, one.text).toBe(false);
+      const id = s.sent("spawn").at(-1)?.params.id;
+      const xp = (await s.store.gifts({ player: "kira" })).filter((g) => g.ref === `spawn:${id}`);
+      expect(xp).toHaveLength(1);
+      s.world.spawnMakes = undefined;
+      const four = await s.agent("spawn", { player: "kira", mobile: "thug", count: 4, level: 20 });
+      expect(four.isError, four.text).toBe(false);
+      const all = (await s.store.gifts({ player: "kira" })).filter((g) => g.ref === `spawn:${s.sent("spawn").at(-1)?.params.id}`);
+      expect(xp[0]?.amount).toBe(Math.ceil((all[0]?.amount ?? 0) / 4));
+      expect(xp[0]?.name).toContain("for 1 x thug");
+    });
+
     it.each(["official", "personal", "testing", "custom"])("writes a perform Chronicle as earned story work under %s", async (ruleset) => {
       const s = await service(undefined, { ruleset, helloBridge: 10, chroniclePerform: true });
       const quest = {
@@ -4570,7 +4837,10 @@ describe("approvals: a risky action waits for a person", () => {
         expect((await s.agent("chronicle", quest)).isError).toBe(false);
         expect(await s.store.kvGet("chronicle:777")).toBeUndefined();
         expect(JSON.parse((await s.store.kvGet("chronicle:700")) ?? "{}")).toMatchObject({ player: "kira", spec: { title: "objects=777" } });
-        expect(new Set((await s.store.gifts({ player: "kira" })).map((g) => g.ref))).toEqual(new Set(["chronicle:700"]));
+        // the scene's creatures' experience is counted too, by the scene's own id (#566)
+        const gifts = await s.store.gifts({ player: "kira" });
+        expect(new Set(gifts.filter((g) => !g.ref?.startsWith("scene:")).map((g) => g.ref))).toEqual(new Set(["chronicle:700"]));
+        expect(gifts.filter((g) => g.ref?.startsWith("scene:")).map((g) => g.kind)).toEqual(["xp"]);
         await s.agent("prop", { player: "kira", name: "objects=888", text: "Inside.", story: w.story });
         expect(await s.store.kvGet("prop:888")).toBeUndefined();
         expect(JSON.parse((await s.store.kvGet("prop:900")) ?? "{}")).toMatchObject({ story: w.story, name: "objects=888" });
@@ -4909,40 +5179,37 @@ describe("approvals: a risky action waits for a person", () => {
       expect(sent("world").map((c) => c.params.action)).toEqual(["place", "read"]);
     });
 
-    for (const [age, more, bridge, detached] of [
-      ["bridge 10, which takes the scripts off", { detaching: true }, 10, true],
-    ] as const) {
-      it(`only the developer's working object keeps its template's scripts: scripts=keep is sent for nothing else (${age}; issue #267)`, async () => {
-        const { agent, sent, store, server, world, woken } = await service(undefined, { approvalPolicy: {}, ...more });
-        const bank = "object/tangible/terminal/terminal_bank.iff";
-        const builder = "object/tangible/terminal/terminal_character_builder.iff";
-        const tent = "object/static/structure/general/camp_tent_s01.iff";
-        const at = { planet: "tatooine", x: 64, z: -5104 };
-        // the Now page's card is told whether this game takes the scripts off
-        expect(await server.gm.bridgeView()).toMatchObject({ bridge, detached });
-        expect(await server.gm.bridgeStatus()).toContain(detached ? ", the scripts of what it places detached" : `bridge ${bridge}, protocol 2`);
-        // the developer's terminal keeps its scripts, and the stored change says so for when it is placed again after a restart
-        expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).toContain("with its template's scripts kept (the developer's mode): it works as its template says");
-        // scenery placed by the developer loses them
-        expect((await agent("world", { action: "place", kind: "object", template: tent, ...at, x: 70 })).text).not.toContain("scripts kept");
-        expect(sent("world").filter((c) => c.params.action === "place").map((c) => `${c.params.template} ${c.params.scripts ?? "-"}`)).toEqual([`${bank} keep`, `${tent} -`]);
-        const kept = (await store.worldChanges()).map((c) => (JSON.parse(c.spec) as { scripts?: string }).scripts ?? "-");
-        expect(kept.sort()).toEqual(["-", "keep"]);
-        // when the game has lost both, they are placed again as each change says: the bank still keeps its scripts
-        for (const c of await store.worldChanges()) for (const oid of JSON.parse(c.objects) as string[]) world.gone.add(oid);
-        await server.gm.syncWorldNow();
-        const again = sent("world").filter((c) => c.params.action === "place").slice(2);
-        expect(new Set(again.map((c) => `${c.params.template} ${c.params.scripts ?? "-"}`))).toEqual(new Set([`${bank} keep`, `${tent} -`]));
-        // a prop: the developer's character builder keeps its scripts, the default crate does not
-        expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder })).text).not.toContain("error");
-        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." })).text).not.toContain("error");
-        // the game master's crate never keeps them, and its working objects are refused as before
-        // (in a turn the game started about kira, for her story: a prop is story work there, #510)
-        const w = await woken("kira");
-        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside.", story: w.story }, "gamemaster", "kira", false, w.turn)).text).not.toContain("error");
-        expect(sent("prop").map((c) => `${c.params.name} ${c.params.scripts ?? "-"}`)).toEqual(["A terminal keep", "A crate -", "A crate -"]);
-      });
-    }
+    it("a template with scripts of its own is sent with scripts=keep only when the caller may keep them, and refused before it is sent otherwise (bridge 10's final scripts; issues #267, #566)", async () => {
+      const { agent, sent, store, server, world, woken } = await service(undefined, { approvalPolicy: {}, detaching: true });
+      const bank = "object/tangible/terminal/terminal_bank.iff";
+      const builder = "object/tangible/terminal/terminal_character_builder.iff";
+      const tent = "object/static/structure/general/camp_tent_s01.iff";
+      const at = { planet: "tatooine", x: 64, z: -5104 };
+      // the Now page's card is told that this game refuses a template with scripts of its own, and what a creature pays
+      expect(await server.gm.bridgeView()).toMatchObject({ bridge: 10, scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackMode: false, handbackClean: true });
+      expect(await server.gm.bridgeStatus()).toContain(", a template with scripts of its own refused, what it places pays no loot and the game's own experience unless a call says otherwise");
+      // the developer's terminal keeps its scripts, now and when it is placed again after a restart
+      expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).toContain("with its template's scripts kept (the developer's mode): it works as its template says");
+      // scenery has none: sent without scripts
+      expect((await agent("world", { action: "place", kind: "object", template: tent, ...at, x: 70 })).text).not.toContain("scripts kept");
+      expect(sent("world").filter((c) => c.params.action === "place").map((c) => `${c.params.template} ${c.params.scripts ?? "-"}`)).toEqual([`${bank} keep`, `${tent} -`]);
+      // when the game has lost both, they are placed again by what their templates say: the bank still keeps its scripts
+      for (const c of await store.worldChanges()) for (const oid of JSON.parse(c.objects) as string[]) world.gone.add(oid);
+      await server.gm.syncWorldNow();
+      const again = sent("world").filter((c) => c.params.action === "place").slice(2);
+      expect(new Set(again.map((c) => `${c.params.template} ${c.params.scripts ?? "-"}`))).toEqual(new Set([`${bank} keep`, `${tent} -`]));
+      // a prop: the developer's character builder keeps its scripts; the default crate is a container, whose scripts are kept for anyone
+      expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder })).text).not.toContain("error");
+      expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." })).text).not.toContain("error");
+      // the game master's crate too (in a turn the game started about kira, for her story: a prop is story work there, #510)
+      const w = await woken("kira");
+      expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside.", story: w.story }, "gamemaster", "kira", false, w.turn)).text).not.toContain("error");
+      expect(sent("prop").map((c) => `${c.params.name} ${c.params.scripts ?? "-"}`)).toEqual(["A terminal keep", "A crate keep", "A crate keep"]);
+      // and the game master's working object is refused before anything is sent: the game never ran a template's scripts to refuse it
+      expect((await agent("prop", { player: "kira", name: "A terminal", text: "x", template: bank, story: w.story }, "gamemaster", "kira", false, w.turn)).text).toMatch(/^error: .*bank terminal/);
+      expect(sent("prop")).toHaveLength(3);
+      expect(world.scriptsRan).toEqual([]);
+    });
 
     it("support cannot give credits, skills, experience or any item that is not a quest item, even when a person approves", async () => {
       const { agent, approvals, store, calls, sent } = await service();
@@ -6997,8 +7264,8 @@ describe("the bridge says what it is", () => {
 
   it("says whether the game was started with the character builder on, from the hello (since bridge 8), and nothing of it on bridge 7 (#267)", async () => {
     const credits = await boot(undefined, ["kira"], false, { bridge8: true, builder: 1, builderCredits: 1 });
-    expect(await credits.server.gm.bridgeView()).toMatchObject({ bridge: 10, detached: true, builder: true, builderCredits: true, lacks: [] });
-    expect(await credits.server.status()).toMatch(/ {2}bridge: bridge 10, protocol 2, \d+ verbs, eval off, the scripts of what it places detached, the character builder ON, handing out credits/);
+    expect(await credits.server.gm.bridgeView()).toMatchObject({ bridge: 10, scripted: "refuse", builder: true, builderCredits: true, lacks: [] });
+    expect(await credits.server.status()).toMatch(/ {2}bridge: bridge 10, protocol 2, \d+ verbs, eval off, a template with scripts of its own refused, what it places pays no loot and the game's own experience unless a call says otherwise, the character builder ON, handing out credits/);
     const off = await boot(undefined, ["kira"], false, { bridge8: true });
     expect(await off.server.gm.bridgeView()).toMatchObject({ bridge: 10, builder: false, builderCredits: false });
     const seven = await boot(undefined, ["kira"], false, { helloBridge: 7 });
@@ -7584,6 +7851,9 @@ describe("zones that come and go", () => {
     const oid = [...world.lairs.keys()][0] ?? "";
     expect(lairCalls()).toEqual([`10 place bantha_herd 20 -3000 3000`, `10 check ${oid}`]);
     expect(calls.find((c) => c.method === "lair" && c.params.action === "place")?.params.change).toBe(id);
+    // what its creatures pay is sent every time (#566): no loot and the game's own experience, unless the change says
+    expect(calls.find((c) => c.method === "lair" && c.params.action === "place")?.params).toMatchObject({ loot: "none", xp: "stock" });
+    await expect(asPerson("operator", () => server.gm.world({ ...herd, loot: "all" }))).rejects.toThrow("the change loot: none (the default) or stock");
     // while it stands nothing is placed again
     expect(await server.gm.syncWorld()).toEqual([]);
     // players destroyed it: it is not placed again in this run of naboo
@@ -10554,7 +10824,7 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
 
   it("reads what the bridge left, server-wide and on one character (#540)", async () => {
     const { server, calls, ten } = await boot(undefined, ["kira"], false, TEN);
-    expect(await server.gm.handback({})).toBe("No login message is set (read on tatooine): the bridge left nothing the game keeps for everyone.");
+    expect(await server.gm.handback({})).toBe("No login message is set (read on tatooine): the bridge left nothing the game keeps for everyone.\ntatooine is not in handback mode.");
     ten.left.set("kira", "gm.gm_bridge_observer");
     expect(await server.gm.handback({ player: "kira", from: 0 })).toBe(
       [
@@ -10564,6 +10834,82 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
       ].join("\n"),
     );
     expect(calls.filter((c) => c.method === "handback").map((c) => ({ ...c.params, id: undefined }))).toEqual([{ id: undefined }, { player: "kira", from: "0", id: undefined }]);
+  });
+
+  it("handback mode and a clean are the operator's (#566): on every game server, one result for one character, a handback event for each of the mode's jobs, and a read answered from the clean", async () => {
+    const { server, calls, ten, online } = await boot(undefined, ["kira", "testa"], true, TEN);
+    const sentHandback = () => calls.filter((c) => c.method === "handback").map((c) => `${c.target} ${c.params.action ?? "read"}${c.params.player ? ` ${c.params.player}` : ""}`);
+    // the agents' tool only reads
+    await expect(server.gm.handback({ action: "clean" })).rejects.toThrow("action: read. A clean, and handback mode, are the operator's, on the Setup page");
+    expect(sentHandback()).toEqual([]);
+    // clean with a player: one result when its job ends; ok only with nothing left and the observer off
+    const one = await server.gm.handbackAct({ action: "clean", player: "kira" });
+    expect(one).toMatchObject({ ok: true, clean: { how: "cleaned", player: "Kira", items: 1, looked: 37, checked: 37, kept: [], left: [], more: 0, observer: "detached", ok: true } });
+    expect(one.text).toContain("Clean: nothing of the bridge is left on this character, and its observer is off.");
+    // a read of kira is answered from that clean until her next login: no observer is left to answer
+    expect(await server.gm.handback({ player: "kira" })).toMatch(/^Cleaned at .* \(by the operator\):\nKira: the bridge's scripts and objvars taken off 1 of the 37 objects/);
+    expect(sentHandback()).toEqual(["any clean kira"]);
+    // what stays, and its overflow, is not clean
+    ten.stays.set("testa", "8200(scripts=gm.gm_story_relic objvars=gm.story),8201(scripts=none objvars=gm.prop) (+2 more)");
+    const stays = await server.gm.handbackAct({ action: "clean", player: "testa" });
+    expect(stays.ok).toBe(false);
+    expect(stays.clean).toMatchObject({ how: "cleaned", observer: "stays", more: 2, left: [{ oid: "8200", scripts: ["gm.gm_story_relic"], objvars: ["gm.story"] }, { oid: "8201", scripts: [], objvars: ["gm.prop"] }] });
+    expect(stays.text).toContain("NOT clean: something is still there, and the observer stays on the character.");
+    // from is refused with a clean before anything is sent, and resume has no player
+    await expect(server.gm.handbackAct({ action: "clean", player: "kira", from: 3 })).rejects.toThrow("from: not with action=clean");
+    await expect(server.gm.handbackAct({ action: "resume", player: "kira" })).rejects.toThrow("resume has no player");
+    // a clean whose result does not come in time is not sent again: it goes on in the game
+    ten.cleanLost = true;
+    const lost = await server.gm.handbackAct({ action: "clean", player: "kira" });
+    expect(lost.ok).toBe(false);
+    expect(lost.text).toMatch(/did not end within 60 s\. It goes on in the game and is not sent again/);
+    ten.cleanLost = false;
+    expect(sentHandback().filter((l) => l === "any clean kira")).toHaveLength(2);
+    // handback mode: the game master is switched off in the game first (the lease given up on every game server, the
+    // setting written), then sent to each game server, each answering for itself that its lease ended (#566)
+    await server.lease.round();
+    expect(ten.leased.size).toBe(2);
+    const before = sentHandback().length;
+    const leaseAt = calls.length;
+    const on = await server.gm.handbackAct({ action: "clean" });
+    expect(sentHandback().slice(before)).toEqual(["10 clean", "13 clean"]);
+    const after = calls.slice(leaseAt).map((c) => `${c.target} ${c.method} ${c.params.action ?? ""}`).filter((l) => / (lease|handback) /.test(l));
+    expect(after).toEqual(["10 lease off", "13 lease off", "10 handback clean", "13 handback clean"]);
+    expect((await server.gm.leaseView())?.on).toBe(false);
+    expect(on.ok).toBe(true);
+    expect(on.modes).toEqual([{ pid: "10", scene: "naboo", mode: true, queued: 0 }, { pid: "13", scene: "tatooine", mode: true, queued: 2 }]);
+    expect(on.text.split("\n").slice(-2)).toEqual([
+      "naboo: in handback mode, which ended the lease there (lease=0); the clean of 0 character(s) there queued, and every login or arrival after is cleaned",
+      "tatooine: in handback mode, which ended the lease there (lease=0); the clean of 2 character(s) there queued, and every login or arrival after is cleaned",
+    ]);
+    // switched on again while handback mode lasts: no renewal is sent to a game server in handback mode
+    await server.gm.setLease(true, undefined, "operator");
+    await server.lease.round(undefined, true);
+    expect(calls.slice(leaseAt).filter((c) => c.method === "lease" && c.params.action === "renew")).toEqual([]);
+    expect((await server.gm.leaseView())?.processes.map((p) => `${p.pid} ${p.state}`)).toEqual(["10 handback", "13 handback"]);
+    await server.gm.setLease(false, "handback goes on", "operator");
+    // each job ends in a handback event, read by the intake: what the Setup page lists, and what a read of them says
+    await server.waitForResult("nothing", 0);
+    expect(server.gm.handbackCleans().map((c) => `${c.player} ${c.how} ${c.clean.how === "cleaned" && c.clean.ok}`).sort()).toEqual(["kira planet true", "testa planet false"]);
+    expect(await server.gm.bridgeView()).toMatchObject({ handbackMode: true });
+    expect(await server.gm.handback({})).toContain("tatooine is in handback mode: it holds no lease, the game master's work stops there");
+    // a login clears what was said of a character: the next read asks the game again
+    await server.gm.gameEvents([{ ts: "t", type: "login", player: "Kira", raw: "{}" }]);
+    expect(server.gm.handbackCleans().map((c) => c.player)).toEqual(["testa"]);
+    // the jobs counted against what each game server queued, on the Setup page's read
+    expect(server.gm.handbackSweeps().find((w) => w.pid === "13")).toMatchObject({ queued: 2, cleaned: 1, notClean: 1, missing: 0 });
+    // resume ends it on every game server, and only that: nothing is leased again (the game master is still off)
+    const resumeAt = calls.length;
+    const off = await server.gm.handbackAct({ action: "resume" });
+    expect(off).toMatchObject({ ok: true, modes: [{ pid: "10", mode: false }, { pid: "13", mode: false }] });
+    expect(sentHandback().slice(-2)).toEqual(["10 resume", "13 resume"]);
+    await server.lease.round();
+    expect(calls.slice(resumeAt).filter((c) => c.method === "lease" && c.params.action === "renew")).toEqual([]);
+    expect(ten.leased.size).toBe(0);
+    // the lease comes back when a person switches the game master on
+    await server.gm.setLease(true, undefined, "operator");
+    expect(ten.leased.size).toBe(2);
+    expect(online).toContain("kira");
   });
 
   it("a bridge that does not reserve gm is a warning on the overview, with what to do (#538)", async () => {

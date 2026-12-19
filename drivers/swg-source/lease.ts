@@ -38,6 +38,12 @@
  * lease that ends from outside (an off sent by hand, a game server's own clock) shows in the game's next answer, never
  * in a guess. `status`, the Home page and the overview say the answer and how long ago it came.
  *
+ * **Handback mode ends the lease** (GM bridge 10, #566). A game server process in handback mode has given its lease up
+ * and refuses a renewal in the words `HANDBACK_REFUSAL`. The service enters handback mode only after switching the game
+ * master off (the latch above), and never sends a renewal to a process it knows is in handback mode (`setHandback`, or
+ * such a refusal): its row says `handback`. Ending handback mode (`setHandback(pid, false)`, or a new process for the
+ * planet) lets the next round renew it, once the game master is switched on; ending it leases nothing by itself.
+ *
  * Nothing is stored: the rows are what the game answered since this service started. The switch is a setting
  * (`LEASE_OFF_KEY`), so it holds across a restart of the service.
  */
@@ -56,6 +62,9 @@ export const LIST_STALL_MS = 2_000;
 /** The setting that switches the game master off in the game: no lease is held while it is set. Its value: `{"why": …}`. */
 export const LEASE_OFF_KEY = "bridge.lease.off";
 export const leaseOffValue = (why: string): string => JSON.stringify({ why: why.trim().slice(0, 300) });
+
+/** The game's refusal of a renewal on a game server in handback mode (gm.gm_bridge), word for word (#566). */
+export const HANDBACK_REFUSAL = "handback: this game server is in handback mode (handback action=resume first)";
 
 /** The game's own refusals for want of the lease (gm_bridge_lib.NOT_LEASED and what each verb adds), word for word. */
 export const NOT_LEASED_PLACED = "the bridge is not leased on this game server (lease action=renew first); nothing placed";
@@ -94,10 +103,11 @@ export interface LeaseRow {
   /**
    * leased: the last renewal was answered `lease=1`. off: this service gave the lease up there (the switch is off).
    * refused: the game answered an error. unanswered: no reply line (a process that is starting, or stopped).
+   * handback: the process is in handback mode (#566): it holds no lease and none is sent until handback mode ends there.
    * lost: an answer of the game said this process holds no lease (a verb refused for want of it, `get` answered
    * `lease=0`): ended from outside, or run out; a renewal is under way.
    */
-  state: "leased" | "off" | "refused" | "unanswered" | "lost";
+  state: "leased" | "off" | "refused" | "unanswered" | "lost" | "handback";
   /**
    * When the game's last answer about this process's lease came, and the seconds the game said were left then. Never
    * counted down on this service's clock: the game's lease can end from outside, and only the game's answers say so.
@@ -183,6 +193,8 @@ export function leaseLine(row: LeaseRow, now: number): string {
       return `${row.scene} (process ${row.pid}): no lease (the game master is switched off in the game)`;
     case "refused":
       return `${row.scene} (process ${row.pid}): not leased, the game refused: ${row.why ?? "no reason given"}`;
+    case "handback":
+      return `${row.scene} (process ${row.pid}): no lease: in handback mode, which ended the lease there; nothing is renewed there until handback mode ends (End handback mode on the Setup page) and the game master is switched on`;
     default:
       return `${row.scene} (process ${row.pid}): not leased, no answer (${row.why ?? "the process may be starting"}); tried again within a minute`;
   }
@@ -211,6 +223,16 @@ export function createLease(d: LeaseDeps) {
   let again = false;
   const recovering = new Map<string, Promise<boolean>>();
   const recovered = new Map<string, { ms: number; ok: boolean }>();
+  /** The processes in handback mode (#566), by game server id, with the ospid they had then (a new ospid is a new process). */
+  const inHandback = new Map<string, string | undefined>();
+  const handbackHere = (game: Pick<GameServerRow, "pid" | "ospid">): boolean => {
+    if (!inHandback.has(game.pid)) return false;
+    const ospid = inHandback.get(game.pid);
+    if (ospid === undefined || ospid === game.ospid) return true;
+    inHandback.delete(game.pid); // started again: the new process is not in handback mode
+    return false;
+  };
+  const handbackRow = (game: GameServerRow): LeaseRow & { ms: number } => ({ pid: game.pid, ospid: game.ospid, scene: game.scene, at: iso(), state: "handback", ms: d.now(), left: 0 });
 
   const iso = () => new Date(d.now()).toISOString();
   const games = async (signal?: AbortSignal) => {
@@ -250,13 +272,19 @@ export function createLease(d: LeaseDeps) {
     const at = iso();
     const base = { pid: game.pid, ospid: game.ospid, scene: game.scene, at };
     if (action === "renew" && latched) return rows.get(keyOf(game)) ?? { ...base, state: "off" };
+    // never a renewal to a process in handback mode (#566)
+    if (action === "renew" && handbackHere(game)) return record(game, handbackRow(game));
     const sent = next();
     let row: LeaseRow & { ms: number };
     try {
       const reply = await d.send(game.pid, action === "renew" ? { action, ttl: LEASE_TTL_S } : { action }, signal);
       const said = reply.ok ? parseLeaseReply(reply.text) : undefined;
       const scene = said?.scene || game.scene;
-      if (!reply.ok || !said) row = { ...base, state: "refused", ms: d.now(), why: reply.text || "no reason given" };
+      if (action === "renew" && !reply.ok && reply.text.trim() === HANDBACK_REFUSAL) {
+        // in handback mode, set there by a person or the console: kept, and not renewed again until it ends
+        inHandback.set(game.pid, game.ospid);
+        row = { ...handbackRow(game), scene };
+      } else if (!reply.ok || !said) row = { ...base, state: "refused", ms: d.now(), why: reply.text || "no reason given" };
       else if (action === "off") row = said.lease ? { ...base, scene, state: "refused", ms: d.now(), why: "it answered lease=1 to an off" } : { ...base, scene, state: "off", ms: d.now(), left: 0 };
       else if (said.lease) row = { ...base, scene, state: "leased", ms: action === "get" ? d.now() - Math.max(0, LEASE_TTL_S - said.left) * 1000 : d.now(), left: said.left };
       else row = action === "get" ? { ...base, scene, state: "lost", ms: d.now(), left: 0, why: "lease action=get answered lease=0" } : { ...base, scene, state: "refused", ms: d.now(), why: "it answered lease=0 to a renewal" };
@@ -345,6 +373,10 @@ export function createLease(d: LeaseDeps) {
           if (prev?.state === "off") return;
           const row = await offOne(game, signal);
           if (row !== "late") out.push(leaseLine(row, d.now()));
+          return;
+        }
+        if (handbackHere(game)) {
+          if (prev?.state !== "handback") out.push(leaseLine(record(game, handbackRow(game)), d.now()));
           return;
         }
         if (!force && prev?.state === "leased" && now - prev.ms < LEASE_RENEW_MS) return;
@@ -440,7 +472,7 @@ export function createLease(d: LeaseDeps) {
     const sw = await switchNow();
     if (sw.off || sw.unreadable) return false;
     const game = (await games(signal)).find((g) => g.pid === pid);
-    return game ? (await renewSince(game, since, signal)).state === "leased" : false;
+    return game && !handbackHere(game) ? (await renewSince(game, since, signal)).state === "leased" : false;
   }
 
   /** Each process's check since a refusal whose process is unknown: joined by a later refusal's check when it started after it. */
@@ -456,7 +488,7 @@ export function createLease(d: LeaseDeps) {
     if (sw.off || sw.unreadable) return false;
     const list = await games(signal);
     const states = await Promise.all(
-      list.map((game) => {
+      list.filter((game) => !handbackHere(game)).map((game) => {
         const k = keyOf(game);
         const row = rows.get(k);
         if (row?.state === "leased" && (asked.get(k) ?? 0) > since) return row;
@@ -543,6 +575,27 @@ export function createLease(d: LeaseDeps) {
       latched = undefined;
       recovered.clear();
       return round(signal, true);
+    },
+
+    /**
+     * Handback mode on one game server process (#566), as its answer to `handback action=clean` or `action=resume` said:
+     * on, the process holds no lease and none is sent there; off, the next round may renew it, if the game master is
+     * switched on (nothing is renewed by this call).
+     */
+    setHandback(pid: string, on: boolean): void {
+      if (!on) {
+        inHandback.delete(pid);
+        for (const [k, r] of rows) if (r.pid === pid && r.state === "handback") rows.delete(k);
+        return;
+      }
+      const known = lastList.find((g) => g.pid === pid) ?? [...rows.values()].find((r) => r.pid === pid);
+      inHandback.set(pid, known?.ospid);
+      if (known) record({ pid, ospid: known.ospid, address: "", scene: known.scene }, handbackRow({ pid, ospid: known.ospid, address: "", scene: known.scene }));
+    },
+
+    /** The game server processes this service knows are in handback mode (#566). */
+    handbackPids(): string[] {
+      return [...inHandback.keys()];
     },
 
     /** The stop's latch: set at the first moment of a graceful stop, before any shutdown work. Never lifted. */

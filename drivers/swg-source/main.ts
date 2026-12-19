@@ -436,8 +436,18 @@ async function main(): Promise<void> {
               },
               handback: async (player: string | undefined, from: number | undefined) => {
                 if (!game) throw new Error("this server has no game to ask");
-                return game.gm.handbackView({ ...(player ? { player } : {}), ...(from !== undefined ? { from } : {}) });
+                const read = await game.gm.handbackView({ ...(player ? { player } : {}), ...(from !== undefined ? { from } : {}) });
+                return player ? read : { ...read, cleans: game.gm.handbackCleans(), sweeps: game.gm.handbackSweeps() };
               },
+              // the operator's acts (#566): only with SWG_MCP_WEB_ACTIONS, like the lease's switch; never an agent's tool
+              ...(webActions
+                ? {
+                    handbackAct: async (action: "clean" | "resume", player: string | undefined) => {
+                      if (!game) throw new Error("this server has no game to ask");
+                      return game.gm.handbackAct({ action, ...(player ? { player } : {}) });
+                    },
+                  }
+                : {}),
             }
           : {}),
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.

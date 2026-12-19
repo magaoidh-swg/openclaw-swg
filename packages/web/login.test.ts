@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILDER_BRIDGE, BUILDER_TONE, bridgeWords, builderWords, DETACHING_BRIDGE, loginKept, loginNow, scriptsWords } from "../../apps/web/src/lib/login.ts";
+import { BUILDER_BRIDGE, BUILDER_TONE, bridgeWords, builderWords, HANDBACK_MODE_WORDS, loginKept, loginNow, payoutLine, scriptsWords } from "../../apps/web/src/lib/login.ts";
 import { builderFitsRules } from "../../apps/web/src/lib/rules.ts";
 import { webRuleset } from "../core/ruleset-now.ts";
 import { OFFICIAL, PRESETS } from "../core/ruleset.ts";
@@ -32,15 +32,18 @@ describe("the bridge line of the Now page", () => {
     });
   });
 
-  it("says whether the game takes the template's scripts off what the game master places, and warns for an older bridge (issue #267)", () => {
-    const seven = bridgeWords({ text: "bridge 7, protocol 2, 40 verbs, eval off, the scripts of what it places detached", bridge: 7, hello: true, detached: true, lacks: [] });
-    expect(seven?.scripts?.detached).toBe(true);
-    expect(seven?.scripts?.text).toMatch(/^What the game master places as a world object or a prop has its template's scripts taken off by the game/);
-    const six = bridgeWords({ text: "bridge 6, protocol 2, 40 verbs, eval off", bridge: 6, hello: true, detached: false, lacks: [] });
-    expect(six?.scripts).toEqual({ detached: false, text: `This game runs bridge 6, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this application's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` });
-    expect(scriptsWords({ hello: false, bridge: 0, detached: false })?.text).toMatch(/^This game runs bridge 0,/);
-    // an older service says nothing of it: nothing is shown
+  it("says that the game refuses a template with scripts of its own, what a placed creature pays, and warns of handback mode (GM bridge 10, issue #566)", () => {
+    const ten = bridgeWords({ text: "bridge 10, protocol 2, 44 verbs, eval off", bridge: 10, hello: true, scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackMode: false, lacks: [] });
+    expect(ten?.scripts?.refused).toBe(true);
+    expect(ten?.scripts?.text).toMatch(/^The game refuses a world object or a prop whose template has scripts of its own, unless the game master keeps them/);
+    expect(ten?.payout).toBe("A creature the game master places drops no loot and gives the game's own combat experience, unless the call says otherwise (its own loot is a gift, held by the ruleset like one)");
+    expect(ten?.handback).toBeUndefined();
+    expect(bridgeWords({ text: "bridge 10", scripted: "refuse", handbackMode: true, lacks: [] })?.handback).toBe(HANDBACK_MODE_WORDS);
+    expect(payoutLine({ loot: "stock", xp: "none" })).toMatch(/^A creature the game master places drops its own loot and gives no experience/);
+    expect(scriptsWords({ scripted: "detach" })).toEqual({ refused: false, text: 'The game says it does "detach" with a template\'s scripts, which this service does not know: update the game\'s scripts to GM bridge 10' });
+    // an older service, or an older bridge, says nothing of it: nothing is shown
     expect(bridgeWords({ text: "bridge 6", lacks: [] })?.scripts).toBeUndefined();
+    expect(bridgeWords({ text: "bridge 6", lacks: [] })?.payout).toBeUndefined();
   });
 });
 

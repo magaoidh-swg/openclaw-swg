@@ -86,6 +86,8 @@ export interface TemplateVerdict {
   what: string;
   /** A terminal: it works from an inventory too, for the one who holds it (the blue frog is one). */
   terminal?: true;
+  /** The scripts its object gets (its own and its bases'), as the game's files list them: the game runs these at creation. */
+  scripts: readonly string[];
 }
 
 /** What the driver could tell of a template: its verdict, or why its files could not be read. */
@@ -137,7 +139,7 @@ const WORKING_TYPES: ReadonlyArray<[RegExp, string]> = [
 /** What a template does, from its facts. A template is working unless every script it lists is read to do nothing. */
 export function templateClass(facts: TemplateFacts): TemplateVerdict {
   const terminal = /^GOT_terminal/.test(facts.type ?? "") || facts.scripts.some((s) => /^(terminal|systems\.missions)\./.test(s));
-  const mark = terminal ? { terminal: true as const } : {};
+  const mark = { ...(terminal ? { terminal: true as const } : {}), scripts: [...facts.scripts] };
   // a script names what it is better than its type: "a bank terminal" before "a terminal"
   for (const script of facts.scripts) {
     const known = WORKING_SCRIPTS.find(([re]) => re.test(script));
@@ -148,19 +150,31 @@ export function templateClass(facts: TemplateFacts): TemplateVerdict {
   const unread = facts.scripts.find((s) => !INERT_SCRIPTS[s]);
   if (unread) return { class: "working", what: `an object with the script ${unread}, which this service has not read and so cannot vouch for`, ...mark };
   const kinds = facts.scripts.map((s) => INERT_SCRIPTS[s]);
-  if (kinds.includes("readable") || facts.type === "GOT_misc_sign") return { class: "readable", what: "a sign" };
-  if (kinds.includes("container") || /^GOT_misc_container/.test(facts.type ?? "")) return { class: "container", what: "a container" };
-  return { class: "scenery", what: "scenery" };
+  if (kinds.includes("readable") || facts.type === "GOT_misc_sign") return { class: "readable", what: "a sign", scripts: [...facts.scripts] };
+  if (kinds.includes("container") || /^GOT_misc_container/.test(facts.type ?? "")) return { class: "container", what: "a container", scripts: [...facts.scripts] };
+  return { class: "scenery", what: "scenery", scripts: [...facts.scripts] };
 }
 
 /**
- * Whether a world object or a prop is placed with its template's scripts kept (`scripts=keep`): bridge 7 and later
- * otherwise take them off what `world` (kind object) and `prop` create, the second lock of issue #267. Only a call of
- * the developer's mode keeps them, and only for a template read to do something: scenery, a container or a sign
- * loses them, and so does a template whose files could not be read. An older bridge ignores the parameter.
+ * How a world object or a prop is sent, by its template's scripts (GM bridge 10, issue #566): the game refuses a template
+ * with scripts of its own unless the call says `scripts=keep`, and their OnAttach and OnInitialize have run by then, so
+ * the service decides before it sends.
+ *
+ * - `plain`: its files list no script; sent without `scripts`.
+ * - `keep`: sent with `scripts=keep`. A template whose every script is read to do nothing a player can take from (a
+ *   container, a sign: INERT_SCRIPTS) is kept for anyone; a working one for the developer's mode alone (issue #267).
+ *   The developer's mode also keeps a template whose files could not be read: it may place any template, scripts and all.
+ * - a refusal, in words a person reads: a working template outside the developer's mode, or one whose files could not
+ *   be read (nobody can then say what its scripts would do when the game makes it).
  */
-export function keepsScripts(developer: boolean, read: TemplateRead | undefined): boolean {
-  return developer && read?.class === "working";
+export function scriptsFor(template: string, developer: boolean, read: TemplateRead | undefined): "plain" | "keep" | { refusal: string } {
+  if (!read || read.class === "unread") {
+    if (developer) return "keep";
+    return { refusal: `what ${template} does could not be read from the game's files (${read?.class === "unread" ? read.why : "not asked"}): the game runs a template's own scripts as it makes the object, before it could refuse it, so nothing is sent for a template whose scripts are not known` };
+  }
+  if (!read.scripts.length) return "plain";
+  if (read.class !== "working" || developer) return "keep";
+  return { refusal: `${workingRefusal(template, read)}. The game would run its scripts (${read.scripts.join(", ")}) as it made the object, before refusing it, so nothing was sent` };
 }
 
 /** The sentence a refusal of a working template gives. */
@@ -267,6 +281,13 @@ export interface WorldSpec {
    * the arc is for, the budgets and the journal first, and starts the story only on the player's Yes (offers.ts).
    */
   offers?: { story: string; word: string };
+  /**
+   * npc, lair (GM bridge 10): what a placed creature pays when a player kills it. `loot` none (the default: no corpse
+   * loot and no cash) or stock (the creature's own loot table and cash, a gift the ruleset may hold back); `xp` stock
+   * (the default: the game's own combat XP) or none. A placed creature respawns, so stock loot has no bound.
+   */
+  loot?: "none" | "stock";
+  xp?: "stock" | "none";
   /** object: the server object template. */
   template?: string;
   /**
@@ -296,6 +317,27 @@ const flag = (value: unknown, what: string): boolean => {
   throw new WorldProblem(`${what}: true or false`);
 };
 
+/** npc, lair: `loot` and `xp`, in the bridge's own refusal words (GM bridge 10). Kept only when not the default. */
+function payoutOf(r: Record<string, unknown>, what: string, spec: WorldSpec): void {
+  // read as the service reads them everywhere (#566): trimmed and lower-cased, so " STOCK " is stock, never a way past the gift rule
+  const value = (v: unknown): string => (v === undefined || v === null || v === "" ? "" : typeof v === "string" ? v.trim().toLowerCase() : "?");
+  const loot = value(r.loot);
+  if (loot) {
+    if (loot !== "none" && loot !== "stock") throw new WorldProblem(`${what} loot: none (the default) or stock`);
+    if (loot === "stock") spec.loot = "stock";
+  }
+  const xp = value(r.xp);
+  if (xp) {
+    if (xp !== "stock" && xp !== "none") throw new WorldProblem(`${what} xp: stock (the default) or none`);
+    if (xp === "none") spec.xp = "none";
+  }
+}
+
+/** What a placed creature pays, for a line a person reads; empty for the defaults (no loot, the game's own XP). */
+export function payoutText(spec: WorldSpec): string {
+  return [spec.loot === "stock" ? "drops its own loot" : "", spec.xp === "none" ? "gives no XP" : ""].filter(Boolean).join(", ");
+}
+
 /** One change, checked. Throws WorldProblem naming what is wrong. */
 export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new WorldProblem(`${what}: an object with kind, planet, x and z`);
@@ -315,7 +357,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
       out.x = coordinate(r.x, `${what} x`);
       out.z = coordinate(r.z, `${what} z`);
     }
-    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap", "offers"]) {
+    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap", "offers", "loot", "xp"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind gcw`);
     }
     return out;
@@ -326,7 +368,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (kind === "weather") {
     if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet whose weather it sets, such as tatooine`);
     if (typeof r.weather !== "string" || !(WORLD_WEATHERS as readonly string[]).includes(r.weather.trim().toLowerCase())) throw new WorldProblem(`${what} weather: one of ${WORLD_WEATHERS.join(", ")}`);
-    for (const key of ["x", "z", "template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap", "offers"]) {
+    for (const key of ["x", "z", "template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap", "offers", "loot", "xp"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind weather (it is the whole planet's)`);
     }
     return { kind, planet: r.planet.trim().toLowerCase(), weather: r.weather.trim().toLowerCase() as Weather };
@@ -346,6 +388,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
       if (typeof category !== "string" || !MAP_CATEGORIES.includes(category.trim())) throw new WorldProblem(`${what} onMap category: one of the game's map categories (${MAP_CATEGORIES.join(", ")})`);
       lair.onMap = { name: name.trim(), category: category.trim() };
     }
+    payoutOf(r, what, lair);
     return lair;
   }
   if (given("lair")) throw new WorldProblem(`${what}: lair is for kind lair`);
@@ -369,6 +412,9 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     spec.template = r.template.trim();
     for (const key of ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "offers"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind npc`);
+    }
+    for (const key of ["loot", "xp"]) {
+      if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind npc or lair (what a placed creature pays)`);
     }
     return spec;
   }
@@ -406,6 +452,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
     if (typeof word !== "string" || !ATTENDANCE_WORD.test(word.trim())) throw new WorldProblem(`${what} offers word: one word of 2 to 30 letters (and ' or -), such as Bounty`);
     spec.offers = { story: story.trim(), word: word.trim() };
   }
+  payoutOf(r, what, spec);
   if (spec.offers && spec.attackable) throw new WorldProblem(`${what}: a character that offers a story cannot also be attackable`);
   if (spec.offers && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that offers a story is one character (count 1)`);
   if (spec.offers && spec.listens) throw new WorldProblem(`${what}: offers (the service answers its word) or listens (an agent speaks through it), not both`);
@@ -454,7 +501,7 @@ export function mapSeen(result: string): string {
 export function worldText(spec: WorldSpec, regionName?: (region: string) => string | undefined): string {
   const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
   if (spec.kind === "weather") return `${spec.weather} weather on ${spec.planet}`;
-  if (spec.kind === "lair") return `lair ${spec.lair} at level ${spec.level} on ${spec.planet} at ${spec.x} ${spec.z}${spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : ""}`;
+  if (spec.kind === "lair") return `lair ${spec.lair} at level ${spec.level} on ${spec.planet} at ${spec.x} ${spec.z}${payoutText(spec) ? ` (${payoutText(spec)})` : ""}${spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : ""}`;
   if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ? regionWords(spec.region, regionName?.(spec.region)) : `the war region ${where}`}`;
   const onMap = spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : "";
   if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}${onMap}`;
@@ -465,6 +512,7 @@ export function worldText(spec: WorldSpec, regionName?: (region: string) => stri
     spec.answers ? "answers by itself" : "",
     spec.offers ? `offers the story ${spec.offers.story} to whoever says "${spec.offers.word}"` : "",
     spec.level ? `level ${spec.level}` : "",
+    payoutText(spec),
   ].filter(Boolean);
   return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})${onMap}`;
 }

@@ -110,6 +110,8 @@ export interface AgentEvent {
   points?: number;
   /** A scene event's `who_oid`: the object id of the player who caused it. */
   whoOid?: string;
+  /** A `handback` event (bridge 10): which job of handback mode ended, `planet` (the game server's clean) or `login`. */
+  how?: string;
   /** The line as written, for display. */
   raw: string;
 }
@@ -141,6 +143,7 @@ export function parseEventLine(line: string): AgentEvent | undefined {
   if (typeof v.who === "string") ev.who = v.who;
   if ((typeof v.who_oid === "string" || typeof v.who_oid === "number") && /^[1-9][0-9]{0,18}$/.test(String(v.who_oid))) ev.whoOid = String(v.who_oid);
   if (typeof v.text === "string") ev.text = v.text;
+  if (typeof v.how === "string" && /^[a-z]{1,20}$/.test(v.how)) ev.how = v.how;
   if (typeof v.answer === "string") ev.answer = v.answer;
   if (typeof v.index === "number" && Number.isInteger(v.index)) ev.index = v.index;
   if (typeof v.resource === "string" && /^[A-Za-z0-9_]{0,60}$/.test(v.resource)) ev.resource = v.resource;
@@ -175,6 +178,7 @@ export function formatEvent(ev: AgentEvent): string {
   if (ev.actor) parts.push(`actor=${ev.actor}`);
   if (ev.kind) parts.push(ev.kind);
   if (ev.who) parts.push(`who=${ev.who}`);
+  if (ev.how) parts.push(`how=${ev.how}`);
   if (ev.type === "survey") parts.push(`surveyed ${ev.resource || "?"}${ev.density !== undefined ? ` best ${ev.density.toFixed(3)}` : ""}${ev.x !== undefined && ev.z !== undefined ? ` at ${Math.round(ev.x)} ${Math.round(ev.z)}` : ""}${ev.points !== undefined ? ` (${ev.points} points)` : ""}`);
   if (ev.answer) parts.push(`answer=${ev.answer}${ev.index !== undefined ? ` index=${ev.index}` : ""}`);
   if (ev.text) parts.push(JSON.stringify(ev.text));
@@ -366,6 +370,8 @@ export const RELIC_GOTO_ANYWHERE = "relic_goto_global_generic";
 
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
+/** The farthest a spawn's creatures are placed from the character, in metres: the game's own range (gm_bridge_player clamps to it). */
+export const SPAWN_RADIUS_MAX = 100;
 /** Most objects one grant may make, whatever the confirmation (Java caps too). */
 export const GRANT_ITEM_MAX = 100;
 /** §2: a tell is at most 512 characters. */
@@ -440,7 +446,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop" | "waypoint" | "ask" | "login_message" | "holiday" | "effect";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop" | "waypoint" | "ask" | "login_message" | "holiday" | "effect" | "handback";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

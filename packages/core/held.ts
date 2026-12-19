@@ -12,7 +12,8 @@
  */
 
 /**
- * held: it waits under every policy but "nothing waits" (`needsPerson`). risky: it waits unless its
+ * held: it waits under every policy but "nothing waits" (`needsPerson`; `needsAPerson` waits under that one too,
+ * and its entry says so). risky: it waits unless its
  * agent acts alone and this is on its list (`needsApproval`, a ticket's plan). setting: it waits only
  * while a setting a person chose is in force (an approval policy, a switch of the ruleset).
  */

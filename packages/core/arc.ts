@@ -8,7 +8,7 @@
  */
 import { arcPlanet, headlineFrom, newsPeople, postNews, type NewsFact, type NewsOptions } from "./news.js";
 import { CONTENT_ID, type ArcRun, type Content, type Store } from "./store.js";
-import { checkWorld, type WorldSpec } from "./world.js";
+import { checkWorld, worldText, type WorldSpec } from "./world.js";
 import { check, RESOURCE_DAYS_MAX, sentence, WAR_SHARE_MIN, WAR_SIDES, warNow, type Condition, type Facts } from "./conditions.js";
 
 /** A phase's `until` (and a theme's): a fact of the game. A resource type is gone or has N days left, or a side holds a war region (packages/core/conditions.ts). */
@@ -558,4 +558,17 @@ export async function correctOutcome(store: Store, arc: Content, outcome: string
   await store.updateArcRun(arc.id, { outcome }, now);
   await store.addArcLog(arc.id, "outcome", `the outcome was corrected by ${by}: ${outcomeLabel(outcomes, run.outcome) ?? "none"} became ${outcomeLabel(outcomes, outcome)}`, now);
   return (await store.getArcRun(arc.id)) as ArcRun;
+}
+
+/**
+ * The world changes of an arc's phases whose creatures drop their own loot (`loot=stock`, GM bridge 10, #566), each named
+ * for a person: `phase 2 "The raid", world change 1: <what it places>`. A ruleset that refuses them refuses the arc's
+ * approval, its place on the roadmap and its start, naming these rows (`stockLootRule` in ruleset.ts).
+ */
+export function stockLootRows(phases: readonly ArcPhase[]): string[] {
+  const out: string[] = [];
+  phases.forEach((phase, i) => (phase.world ?? []).forEach((w, j) => {
+    if (w.loot === "stock") out.push(`phase ${i + 1} "${phase.title}", world change ${j + 1}: ${worldText(w)}`);
+  }));
+  return out;
 }

@@ -453,7 +453,7 @@ export interface LeaseView {
   /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
   unreadable?: string;
   /** Each process as the game last answered about its lease (`at`), with the seconds left it said then: never counted down. */
-  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost"; at: string; left?: number; why?: string }>;
+  processes: Array<{ pid: string; ospid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost" | "handback"; at: string; left?: number; why?: string }>;
   /** What the last switch-off gave back that the lease does not (the weather, the war score, the login message), and what it could not. */
   giveBack?: { at: string; done: string[]; notDone: string[] };
 }
@@ -461,8 +461,46 @@ export interface LeaseView {
 /** What the bridge left (GET /api/handback, #540): server-wide, or one character's page. */
 export interface HandbackView {
   text: string;
-  here?: { motd: boolean; scene: string };
+  here?: { motd: boolean; mode: boolean; scene: string };
   player?: { player: string; scripts: string[]; objvars: string[]; items: Array<{ oid: string; scripts: string[]; objvars: string[] }>; from: number; looked: number; more: boolean };
+  /** A character cleaned since this service started, read from their clean (no observer is left to answer, #566). */
+  clean?: HandbackClean;
+  at?: string;
+  /** Without a player: the last clean of each character since this service started. */
+  cleans?: Array<{ player: string; at: string; how: string; clean: HandbackClean }>;
+  /** Without a player: each game server's handback mode, its jobs counted against what it queued (#566). */
+  sweeps?: HandbackSweep[];
+}
+
+/** One game server's handback mode: the clean jobs it queued, how many ended and how, and what is unaccounted for after the wait (#566). */
+export interface HandbackSweep {
+  id: string;
+  pid: string;
+  scene: string;
+  queued: number;
+  at: string;
+  waitS: number;
+  cleaned: number;
+  notClean: number;
+  stopped: number;
+  failed: number;
+  missing: number;
+  late: boolean;
+  logins: number;
+  lines: string[];
+}
+
+/** How a clean of one character ended (GM bridge 10, #566). */
+export type HandbackClean =
+  | { how: "cleaned"; player: string; items: number; looked: number; checked: number; kept: string[]; left: Array<{ oid: string; scripts: string[]; objvars: string[] }>; more: number; observer: "detached" | "stays"; ok: boolean }
+  | { how: "stopped" | "failed"; player: string; why: string };
+
+/** What an operator's handback act answered (POST /api/handback, #566). */
+export interface HandbackActed {
+  text: string;
+  ok: boolean;
+  modes?: Array<{ pid: string; scene?: string; mode?: boolean; queued?: number; refused?: string }>;
+  clean?: HandbackClean;
 }
 
 export interface Overview {
@@ -479,7 +517,13 @@ export interface Overview {
     hello: boolean;
     protocol: number;
     eval?: boolean;
-    detached?: boolean;
+    /** bridge 10: what the game does with a template that has scripts of its own (`refuse`, unless the call keeps them). */
+    scripted?: string;
+    /** bridge 10: what a placed creature pays when a call does not say. */
+    payout?: { loot: string; xp: string };
+    /** bridge 10: the game server that answered is in handback mode; and whether handback action=clean is there. */
+    handbackMode?: boolean;
+    handbackClean?: boolean;
     /** Whether the game was started with the character builder on, and whether it hands out credits; left out when the game did not say (bridge 7 or older). */
     builder?: boolean;
     builderCredits?: boolean;
@@ -1385,6 +1429,8 @@ export const api = {
   setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
   /** The game master switched on or off in the game (#539): the bridge's lease given up on every game server, or taken again. */
   setLease: (on: boolean, why?: string) => post<LeaseView | null>("/api/lease", { on, ...(why ? { why } : {}) }),
+  /** The operator's handback acts (#566): clean or resume handback mode on every game server, or clean one character. */
+  handback: (action: "clean" | "resume", player?: string) => post<HandbackActed>("/api/handback", { action, ...(player ? { player } : {}) }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
   /** access: how this web application is reached (#386): behind a password, declared private, or open. */
   me: () => request<{ signedIn: boolean; auth?: boolean; access?: "password" | "private" | "open"; reach?: Reach }>("/api/me"),

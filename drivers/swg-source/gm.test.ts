@@ -258,7 +258,8 @@ describe("bridge calls", () => {
     });
     const text = await server.gm.spawn({ player: "kira", mobile: "krayt_dragon", count: 3 });
     expect(text).toMatch(/no result within 2 s/);
-    const id = calls[0]?.params.id ?? "";
+    // the spawn's own id: what its creatures may pay is read from the game before it is sent (#566)
+    const id = calls.find((c) => c.method === "spawn")?.params.id ?? "";
     expect(await server.gm.undo(undefined)).toMatch(/cannot undo .* yet/);
     events.append(JSON.stringify({ ts: "2026-12-14T21:00:05Z", type: "result", id, ok: true, objects: ["77", "78", "79"] }));
     withhold = false;

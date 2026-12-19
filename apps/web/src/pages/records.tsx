@@ -231,9 +231,15 @@ export function NowPage() {
                     tools that need them say so.
                   </div>
                 ) : null}
-                {bridgeWords(o.bridge)?.scripts ? (
-                  <div className={bridgeWords(o.bridge)?.scripts?.detached ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}>{bridgeWords(o.bridge)?.scripts?.text}.</div>
+                {bridgeWords(o.bridge)?.handback ? (
+                  <div className="text-amber-600 dark:text-amber-400" role="alert">
+                    {bridgeWords(o.bridge)?.handback}.
+                  </div>
                 ) : null}
+                {bridgeWords(o.bridge)?.scripts ? (
+                  <div className={bridgeWords(o.bridge)?.scripts?.refused ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}>{bridgeWords(o.bridge)?.scripts?.text}.</div>
+                ) : null}
+                {bridgeWords(o.bridge)?.payout ? <div className="text-muted-foreground">{bridgeWords(o.bridge)?.payout}.</div> : null}
                 <BuilderLine bridge={o.bridge} />
                 {(o.bridge?.warnings ?? []).map((w) => (
                   <div key={w} className="text-amber-600 dark:text-amber-400" role="alert">

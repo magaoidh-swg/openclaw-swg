@@ -28,6 +28,7 @@ export const HELD: readonly Held[] = [
   { what: "A ground quest whose payout cannot be bounded", kind: "held", tools: ["quest"], says: ["pays what this server cannot read"], caps: true },
   { what: "A collection's slot (a complete collection pays its own reward)", kind: "held", tools: ["collection"], says: ["pays what this server cannot read"], caps: true },
   { what: "A Chronicle with unreadable game experience", kind: "held", tools: ["chronicle", "story"], says: ["the Chronicle experience bound cannot be proved"], caps: true },
+  { what: "Creatures that drop their own loot (loot=stock): what they pay cannot be bounded. It waits for every role, the developer's and QA's \"nothing waits\" included", kind: "held", tools: ["spawn", "scene", "world"], says: ["drop their own loot"], caps: true },
   { what: "A queued story whose approval reasons change at login", kind: "setting", tools: ["story"], says: ["a queued story needs a new decision at login"] },
   { what: "Advancing a quest this server did not write: the game may complete it and pay what cannot be read", kind: "held", tools: ["chronicle"], says: ["a quest this server did not write"], caps: true },
 ];

@@ -197,6 +197,14 @@ function untilProblems(value: unknown, path: string, where: string, add: Add, re
 }
 
 const NPC_ONLY = ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "offers"] as const;
+/** What a placed creature pays (GM bridge 10, #566): for characters and lairs only. */
+const PAYOUT_KEYS = ["loot", "xp"] as const;
+
+/** loot and xp of characters or a lair, in the game's own words. */
+function payoutProblems(w: Rec, at: string, what: string, add: Add): void {
+  if (given(w.loot) && w.loot !== "none" && w.loot !== "stock") add(`${at}.loot`, what, "loot: none (the default) or stock");
+  if (given(w.xp) && w.xp !== "stock" && w.xp !== "none") add(`${at}.xp`, what, "xp: stock (the default) or none");
+}
 /** The word a player says to be offered a story: as an event's herald's word (packages/core/attendance.ts). */
 const OFFER_WORD = /^[A-Za-z][A-Za-z'-]{1,29}$/;
 
@@ -226,13 +234,13 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
         else if (regions?.length && !regions.includes(w.region.trim())) add(`${at}.region`, what, `${w.region} is not a war region of this game: choose one`);
       } else if (given(w.planet) || given(w.x) || given(w.z)) placeProblems(w, at, what, add);
       else add(`${at}.region`, what, "choose the region, or the place whose region it is");
-      return not([...NPC_ONLY, "template", "name", "yaw", "onMap", "weather", "lair"], "is not for a push on the war score");
+      return not([...NPC_ONLY, ...PAYOUT_KEYS, "template", "name", "yaw", "onMap", "weather", "lair"], "is not for a push on the war score");
     }
     not(["region", "side", "points"], "is for a push on the war score");
     if (w.kind === "weather") {
       if (typeof w.planet !== "string" || !ARC_SHAPES.planet.test(w.planet.trim().toLowerCase())) add(`${at}.planet`, what, "choose the planet whose weather it sets");
       if (!(ARC_WEATHERS as readonly unknown[]).includes(w.weather)) add(`${at}.weather`, what, "choose the weather");
-      return not([...NPC_ONLY, "x", "z", "template", "name", "yaw", "onMap", "lair"], "is not for the weather: it is the whole planet's");
+      return not([...NPC_ONLY, ...PAYOUT_KEYS, "x", "z", "template", "name", "yaw", "onMap", "lair"], "is not for the weather: it is the whole planet's");
     }
     not(["weather"], "is for the weather");
     placeProblems(w, at, what, add);
@@ -241,6 +249,7 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
       else if (typeof w.lair !== "string" || !ARC_SHAPES.lair.test(w.lair.trim())) add(`${at}.lair`, what, "the lair type: lower-case letters, digits and _, such as bantha_herd");
       if (!given(w.level)) add(`${at}.level`, what, `give the level, from 1 to ${ARC_LIMITS.level}`);
       else if (!whole(w.level, 1, ARC_LIMITS.level)) add(`${at}.level`, what, `level: a whole number from 1 to ${ARC_LIMITS.level}`);
+      payoutProblems(w, at, what, add);
       return not([...NPC_ONLY.filter((k) => k !== "level"), "template", "name", "yaw"], "is not for a lair: its table says what spawns");
     }
     not(["lair"], "is for a lair");
@@ -249,9 +258,10 @@ function worldProblems(value: unknown, path: string, where: string, add: Add, re
     if (w.kind === "object") {
       if (!given(w.template)) add(`${at}.template`, what, "name the object's template");
       else if (typeof w.template !== "string" || !ARC_SHAPES.template.test(w.template.trim())) add(`${at}.template`, what, "the template: a path under object/static/ or object/tangible/ that ends in .iff");
-      return not(NPC_ONLY, "is for characters");
+      return not([...NPC_ONLY, ...PAYOUT_KEYS], "is for characters");
     }
     not(["template"], "is for an object");
+    payoutProblems(w, at, what, add);
     if (given(w.mobile) === given(w.cast)) add(`${at}.mobile`, what, given(w.mobile) ? "a creature or a cast member, not both" : "name the creature, or choose a cast member");
     else if (given(w.mobile) && (typeof w.mobile !== "string" || !ARC_SHAPES.creature.test(w.mobile.trim()))) add(`${at}.mobile`, what, "the creature: lower-case letters, digits and _, such as tusken_raider");
     else if (given(w.cast) && (typeof w.cast !== "string" || !ARC_SHAPES.cast.test(w.cast.trim()))) add(`${at}.cast`, what, "choose a cast member of the lore");

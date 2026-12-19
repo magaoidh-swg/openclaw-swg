@@ -216,6 +216,8 @@ export function worldChangeSchema(): Json {
       level: whole(1, L.level, "npc: their level. lair: the level of what it spawns (needed)."),
       attackable: { type: "boolean", description: "npc: can be fought." },
       respawn: whole(M.respawnMin, M.respawnMax, "npc: seconds until one that was defeated is back."),
+      loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. none (the default): nothing. stock: its own loot table and cash, a gift the ruleset may hold back." },
+      xp: { type: "string", enum: ["stock", "none"], description: "npc, lair: the combat experience a kill gives. stock (the default): the game's own. none: nothing." },
       wander: { type: "boolean", description: "npc: walks around the point." },
       listens: { type: "boolean", description: "npc: one an agent speaks through. Never with answers, attackable or a count above 1." },
       answers: { type: "boolean", description: "npc: one that answers players by itself. Needs cast or about." },

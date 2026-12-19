@@ -26,7 +26,7 @@ const sources = (folder: string): string[] =>
     .filter((f) => f.endsWith(".ts") && !/\.(test|fixture|generated)\.ts$/.test(f) && !f.includes("/scenarios/"));
 
 /**
- * Every place a file says "this waits": `needsPerson(…)` is held, `needsApproval(…)` risky, and a
+ * Every place a file says "this waits": `needsPerson(…)` and `needsAPerson(…)` are held, `needsApproval(…)` risky, and a
  * `new NeedsApproval(…)` thrown by a rule of its own waits under a setting. In budget.ts the reasons are the sentences
  * `overBudget` and `aboveTable` collect (`out.push`), which gifts.ts hands to `needsPerson` joined.
  */
@@ -39,7 +39,7 @@ function sitesIn(file: string): Site[] {
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const callee = node.expression.getText(source);
-      if (callee === "needsPerson") add(node, "held");
+      if (callee === "needsPerson" || callee === "needsAPerson") add(node, "held");
       else if (callee === "needsApproval") add(node, "risky");
       else if (callee === "out.push" && file.endsWith("/budget.ts")) {
         const arg = node.arguments[0];

@@ -34,12 +34,34 @@ export function loginKept(kept: NonNullable<LoginView["kept"]>): string {
 }
 
 /** One line about the game's bridge for the Now page; undefined when the service said nothing (the game is down, or an older service). */
-export function bridgeWords(bridge: { text: string; bridge?: number; hello?: boolean; detached?: boolean; lacks: Array<{ use: string; since: number }> } | null | undefined): { text: string; lacks: string[]; needs?: number; scripts?: { detached: boolean; text: string } } | undefined {
+export function bridgeWords(
+  bridge: { text: string; bridge?: number; hello?: boolean; scripted?: string; payout?: { loot: string; xp: string }; handbackMode?: boolean; lacks: Array<{ use: string; since: number }> } | null | undefined,
+): { text: string; lacks: string[]; needs?: number; scripts?: { refused: boolean; text: string }; payout?: string; handback?: string } | undefined {
   if (!bridge) return undefined;
   const lacks = bridge.lacks.map((l) => l.use);
   const head = bridge.text.split("; not in this game:")[0] ?? bridge.text;
   const scripts = scriptsWords(bridge);
-  return { text: head, lacks, ...(lacks.length ? { needs: Math.max(...bridge.lacks.map((l) => l.since)) } : {}), ...(scripts ? { scripts } : {}) };
+  const payout = payoutLine(bridge.payout);
+  return {
+    text: head,
+    lacks,
+    ...(lacks.length ? { needs: Math.max(...bridge.lacks.map((l) => l.since)) } : {}),
+    ...(scripts ? { scripts } : {}),
+    ...(payout ? { payout } : {}),
+    ...(bridge.handbackMode ? { handback: HANDBACK_MODE_WORDS } : {}),
+  };
+}
+
+/** A game server in handback mode (GM bridge 10, #566): said as a warning on Home, since the game master does nothing there. */
+export const HANDBACK_MODE_WORDS =
+  "The game server that answered is in handback mode: it observes no player, refuses what the game master would place and cleans what a character carries of it at login. It is the step before the bridge is taken out of the game; handback action=resume on the Setup page ends it";
+
+/** What a creature the game master places pays when a call does not say (GM bridge 10's hello). */
+export function payoutLine(payout: { loot: string; xp: string } | undefined): string | undefined {
+  if (!payout) return undefined;
+  const loot = payout.loot === "none" ? "drops no loot" : payout.loot === "stock" ? "drops its own loot" : `loot ${payout.loot}`;
+  const xp = payout.xp === "stock" ? "gives the game's own combat experience" : payout.xp === "none" ? "gives no experience" : `experience ${payout.xp}`;
+  return `A creature the game master places ${loot} and ${xp}, unless the call says otherwise (its own loot is a gift, held by the ruleset like one)`;
 }
 
 /** The lease as the service holds it (bridge 10, #539): see LeaseView in api.ts. Kept here without React, so it is tested as it is. */
@@ -49,7 +71,7 @@ export interface LeaseWordsIn {
   note?: string;
   /** The switch cannot be read: nothing is renewed until it can be (fail closed). */
   unreadable?: string;
-  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost"; at: string; left?: number; why?: string }>;
+  processes: Array<{ pid: string; scene: string; state: "leased" | "off" | "refused" | "unanswered" | "lost" | "handback"; at: string; left?: number; why?: string }>;
 }
 
 /**
@@ -66,6 +88,8 @@ export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.no
     if (p.state === "lost") return `${p.scene} (process ${p.pid}): not leased; the game said so ${ago} (${p.why ?? "it holds no lease"}), and it is being renewed`;
     if (p.state === "off") return `${p.scene} (process ${p.pid}): no lease, switched off`;
     if (p.state === "refused") return `${p.scene} (process ${p.pid}): not leased, the game refused: ${p.why ?? "no reason given"}`;
+    // handback mode ended the lease there (#566): nothing is renewed until it ends and the game master is switched on
+    if (p.state === "handback") return `${p.scene} (process ${p.pid}): no lease, in handback mode: nothing is renewed there until handback mode ends (End handback mode) and the game master is switched on`;
     return `${p.scene} (process ${p.pid}): not leased, no answer (${p.why ?? "it may be starting"}); tried again within a minute`;
   });
   if (lease.unreadable) return { level: "off", head: lease.unreadable, lines };
@@ -80,6 +104,8 @@ export function leaseWords(lease: LeaseWordsIn | null | undefined, now = Date.no
   if (lease.note) return { level: "none", head: lease.note, lines };
   if (!lease.processes.length) return { level: "none", head: "No game server has been leased yet: it is tried every minute", lines };
   const without = lease.processes.filter((p) => p.state !== "leased").length;
+  const handback = lease.processes.filter((p) => p.state === "handback").length;
+  if (handback) return { level: "partial", head: `${handback} of ${lease.processes.length} game servers are in handback mode, which ended the lease there: no lease is renewed there until a person ends handback mode, and the game master is switched on`, lines };
   if (!without) return { level: "on", head: `The game master holds its lease on every game server (${lease.processes.length}): renewed every 5 minutes for 15`, lines };
   return {
     level: "partial",
@@ -95,20 +121,20 @@ export const LEASE_TONE: Record<"on" | "off" | "partial" | "none", string> = {
   none: "text-amber-600 dark:text-amber-400",
 };
 
-/** The bridge that takes a template's scripts off what the game master places (the protocol's version table). */
-export const DETACHING_BRIDGE = 7;
-
 /**
- * Whether what the game master places works as its template says: the second lock of issue #267. Undefined when the
- * service did not say (an older service, or the game is down).
+ * What the game does with a template that has scripts of its own (GM bridge 10, issue #566): the second lock of issue
+ * #267. Undefined when the service did not say (an older service, the game is down, or an older bridge, which the
+ * bridge's own warning already names).
  */
-export function scriptsWords(bridge: { bridge?: number; hello?: boolean; detached?: boolean }): { detached: boolean; text: string } | undefined {
-  if (bridge.detached === undefined) return undefined;
-  if (bridge.detached) {
-    return { detached: true, text: "What the game master places as a world object or a prop has its template's scripts taken off by the game: a terminal placed so cannot bank, sell or build. Only the Developer key keeps them, for a template that does something" };
+export function scriptsWords(bridge: { scripted?: string }): { refused: boolean; text: string } | undefined {
+  if (bridge.scripted === undefined) return undefined;
+  if (bridge.scripted === "refuse") {
+    return {
+      refused: true,
+      text: "The game refuses a world object or a prop whose template has scripts of its own, unless the game master keeps them: it keeps them for a container or a sign, and for any template only with the Developer key. Any other is refused before it is sent, since the game runs a template's scripts as it makes the object",
+    };
   }
-  const name = bridge.hello ? `bridge ${bridge.bridge ?? "?"}` : "bridge 0";
-  return { detached: false, text: `This game runs ${name}, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this application's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` };
+  return { refused: false, text: `The game says it does "${bridge.scripted}" with a template's scripts, which this service does not know: update the game's scripts to GM bridge 10` };
 }
 
 /** The bridge whose hello says whether the game was started with the character builder on (the protocol's version table). */

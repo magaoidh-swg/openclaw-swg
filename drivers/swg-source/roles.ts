@@ -467,8 +467,10 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   faction: ["faction", "status"],
   player: ["planet", "color"],
   story: ["move", "result", "status"],
-  world: ["kind", "side", "weather"],
-  scene: ["toughness"],
+  // what a placed creature pays (GM bridge 10, #566): loot=stock makes the call a gift (`gives`), never another class
+  world: ["kind", "side", "weather", "loot", "xp"],
+  scene: ["toughness", "loot", "xp"],
+  spawn: ["loot", "xp"],
   // what an actor does when a player comes near or attacks: still the actor's, held by whom it names
   actor: ["when", "then"],
   ask: ["kind"],
@@ -485,9 +487,14 @@ const promisesReward = (args: Record<string, unknown>): boolean =>
  * Every way an agent gives a character something by its own call (#323, #510): `true` for what is not earned (credits,
  * items, experience, skills, a buff, a badge, a collection's slot, a quest completed or signalled); "earned" for what the game pays
  * for something the character will do (a quest of the game granted, a quest written with a reward).
+ *
+ * Creatures placed with `loot=stock` (GM bridge 10, #566) drop the game's own loot and cash: a gift like any other, held by
+ * the same switches (Official: never). Their combat experience (`xp=stock`, the default) is what the game pays for any
+ * kill: not a gift here, but counted in the budgets like one (payout.ts).
  */
 export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
   if (tool === "grant") return args.action !== "clear_unsettled";
+  if ((tool === "spawn" || tool === "scene" || tool === "world") && args.loot === "stock") return true;
   // a direct advance may complete the last task, and the game pays the quest's experience and its rewards (#543)
   if (tool === "chronicle" && args.action === "advance") return true;
   if (tool === "quest") return args.action === "grant" ? "earned" : args.action === "complete" || args.action === "signal";

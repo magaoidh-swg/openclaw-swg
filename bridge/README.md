@@ -14,7 +14,7 @@ reports itself (`hello`): **`gm-bridge-<version>`**.
 
 | In the release | What it is |
 |---|---|
-| `files/dsrc/…/script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, `gm_lease.java`, `…/script/library/gm_bridge_lib.java` | The bridge's own scripts, whole. New files in the game |
+| `files/dsrc/…/script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, `gm_lease.java`, `gm_lair.java`, `…/script/library/gm_bridge_lib.java` | The bridge's own scripts, whole. New files in the game |
 | `files/dsrc/GM-BRIDGE.md` | The fork's own record of the bridge: what each file does and what outlives it. Copied to the top of `dsrc`; the game does not read it |
 | `patches/dsrc.patch` | The edits to five of the game's files: `base_player.java` (attaches the player script at login), `base_class.java` (a tell from any chat name), `survey_tool_script.java` (the survey event), `terminal_newsnet.tpf` (the news on NewsNet terminals), `datatables/name/reserved.tab` (the names `gm` and `support` reserved) |
 | `patches/src.patch` | The chat server's change (`ChatServer.cpp`, `ConfigChatServer.*`: tells to the names in `[ChatServer] agentChatName` go to `logs/agent-inbox.jsonl`). C++: only for tells, and it needs a build of the server |
@@ -44,6 +44,7 @@ are reserved ([the protocol](../docs/design/gm-bridge-protocol.md#hello-what-thi
 | `gm_world.java` | Attached to the keeper of a `world` npc change | No character kept or put back |
 | `gm_news.java` | Attached to NewsNet terminals by `terminal_newsnet.tpf`; their menu, `OnInitialize`, a trigger volume | The game's own headline only, and no call-out |
 | `gm_lease.java` | Attached to everything the bridge places | Placed things stay after the service has gone |
+| `gm_lair.java` | The lair script of a lair the bridge places: the stock `npc_lair` script, attached by the game's own launcher because the bridge names it in the lair's `poi.script`; it marks each creature as it is made | A placed lair spawns nothing (its script is missing) |
 | `gm_bridge_lib.java` | Shared by the scripts above | Nothing compiles |
 | `base_player.java` (edit) | The game's login handler | The player script is never attached |
 | `base_class.java` (edit) | A tell sent with a sender of the caller's choosing | `tell` cannot answer as the agent's name |
@@ -117,10 +118,43 @@ The game keeps some of what the bridge did, so take it out in two steps.
    action=login_clear`, or `motd action=clear`); with a player, a page of that character's
    inventory and datapad at a time (`from=` names the next page), it lists the bridge's scripts and
    objvars on the character (the objvar `invulnerable`) and the objects that carry them (a
-   Chronicle holocron with its watcher). Take those away (`act action=vulnerable`,
-   `chronicle action=abandon`, and `waypoint action=remove` for the waypoints the service made) and
-   set the weather back. Grants, quests and war score are the game's own and stay, as any player's
-   would.
+   Chronicle holocron with its watcher). Before the clean, for each character the service touched:
+   `act action=vulnerable` (the clean keeps `invulnerable`, which the game's GM command also sets),
+   `chronicle action=abandon` for an open chronicle, and `waypoint action=remove` for the waypoints
+   the service's journal says it made (a waypoint carries no mark of the bridge's); and set the
+   weather back.
+
+   Then **clean**: on the Setup page, "Handback mode on, clean everyone". The service switches the
+   game master off in the game first (as above), then sends `handback action=clean` to every game
+   server, each pid of `game enumerate` (`game <pid> runScript gm.gm_bridge handback
+   id=<id>&action=clean`, answered `mode=1 lease=0 queued=<n> scene=<planet>`). Handback mode
+   **ends the lease** on that game server, as `lease action=off` does, and refuses a renewal while it
+   lasts. It reaches only that game server: each character it is authoritative for gets a clean job,
+   ten characters a second. A job removes the bridge's scripts and objvars from the objects of the
+   character's inventory and datapad (holocrons active, completed or returned) and then from the
+   character, with its script variables of the bridge; reads everything again; and only when that
+   read finds nothing detaches the player script `gm.gm_bridge_player`. A job works a little at a
+   time: one game server spends at most 400 objects or containers a second on all its jobs together.
+   **Each job ends in exactly one `handback` event**: `cleaned` (`ok` true when the character came out
+   clean, `left=none observer=detached`), `stopped: <why>` (moved to another game server, logged
+   out, handback mode resumed, a newer clean), or `failed: <why>` (an error, caught: the observer
+   stays). The Setup page counts the events against each game server's `queued` and names what has
+   not ended after the wait. The game server stays in **handback mode** (in memory, until `handback
+   action=resume` or its restart): every character who logs in or arrives there is cleaned the same
+   way, just after its login. One character at a time: `handback action=clean&player=<name>`, one
+   call (it takes no `from`); its single result comes when the clean ends, `left=none
+   observer=detached` meaning nothing is left. Grants, quests and war score are the game's own and
+   stay, as any player's would.
+
+   **End handback mode** (`handback action=resume`) only ends the mode: it leases nothing and
+   attaches nothing again. The observer comes back at each character's next login, and the lease
+   when a person switches the game master on (the Setup page).
+
+   `handback` answers only the game's console: whoever can run `ServerConsole` against
+   CentralServer's console port, with or without a lease (in the game master's stacks, whoever can
+   run a command in the game's container). No player, no in-game command, no eval and no other
+   script reaches it. An eval is no isolation boundary, though: whoever may run one is trusted like
+   an operator.
 2. **Remove the files.** Use the unpacked release that was installed. From its directory,
    set the absolute checkout and release paths:
 
@@ -143,9 +177,11 @@ The game keeps some of what the bridge did, so take it out in two steps.
    ```
 
    Remove the `agentChatName` setting if you added it, then compile and restart.
-   A character that logged in while the bridge was installed keeps
-   `gm.gm_bridge_player` in its saved list of scripts, which the game can then no longer load
-   (*unverified* in a running game: a line in the game's log is expected).
+   A character that did not log in while handback mode was on keeps `gm.gm_bridge_player` in its
+   saved list of scripts, which the game can then no longer load (*unverified* in a running game:
+   a line in the game's log is expected), and the objects of its inventory keep what the bridge put
+   on them. Keep the mode on and the files in until those characters have logged in once, or reset
+   the game's database.
 
 ## Check it
 
@@ -168,7 +204,7 @@ cd /swg-main/exe/linux && printf '%s\n' 'game any runScript gm.gm_bridge hello i
 ```
 
 The answer holds `OK h1 protocol=2 bridge=10 verbs=…`, then `reserved=gm:1,support:1` when the
-reserved names are in the running game, and at its end `chroniclePerform=1 lootGrant=1`. No `OK` line at all, after the game has started,
+reserved names are in the running game, and at its end `chroniclePerform=1 lootGrant=1 payout=loot:none,xp:stock handbackClean=1 handbackMode=0`. No `OK` line at all, after the game has started,
 means the scripts are not in the running game (or are older than bridge 1).
 
 The chat server's change is seen by a tell: `/tell GM hello` from a test character, then

@@ -67,9 +67,17 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   interest: 10,
   // an immediate effect of the game's storyteller table, at a place or at a player (issue #542)
   effect: 10,
-  // what the bridge left that the game keeps, read only (issue #540)
+  // what the bridge left that the game keeps, read (issue #540) and cleaned (issue #566)
   handback: 10,
 };
+
+/**
+ * What the final scripts of bridge 10 answer in `hello` (issue #566; swgsource-dsrc pull request 33), and the service
+ * needs: a template with scripts of its own is refused (`scripted=refuse`), what a placed creature pays
+ * (`payout=loot:none,xp:stock`), and `handback` that cleans (`handbackClean=1`). A bridge 10 without them is from before
+ * its final scripts, and is refused as an older bridge is.
+ */
+export const FINAL_TEN = { scripted: "refuse", payout: { loot: "none", xp: "stock" }, handbackClean: true } as const;
 
 /** The bridge this service needs (docs/design/gm-bridge-protocol.md, section 6): it speaks bridge 10 and no older one. */
 export const BRIDGE_REQUIRED = 10;
@@ -82,9 +90,6 @@ export const BRIDGE_ANSWERS_SINCE = {
   // place's v= also answers "@" (within a building's bounds) and "~" (the engine's cached answer of an earlier point)
   // (issue #238; swgsource-dsrc pull request 24)
   placeSight: 6,
-  // what world (kind object) and prop create has its template's scripts detached unless the call says scripts=keep;
-  // hello says so with detached=1 (issue #267; swgsource-dsrc pull request 25)
-  detached: 7,
   // ask takes kind=ok: a message with an OK button only, answered "yes" on OK and "closed" otherwise; a playable story's
   // plain message is shown with it and completed on OK (issue #313; swgsource-dsrc pull request 26)
   askOk: 8,
@@ -147,8 +152,16 @@ export interface BridgeInfo {
   eval?: boolean;
   /** The planet of the game server that answered. */
   scene?: string;
-  /** Whether the game says it detaches a template's scripts from what world (kind object) and prop create (`detached=1`, bridge 7 and later); undefined when it did not say. */
-  detached?: boolean;
+  /**
+   * What the game does with a template that has scripts of its own, placed by world (kind object) or prop without
+   * scripts=keep: `refuse` (`scripted=refuse`, bridge 10's final scripts). Undefined when it did not say.
+   */
+  scripted?: string;
+  /** What a creature spawn, scene, world (kind npc) or lair places pays by default (`payout=loot:<v>,xp:<v>`); undefined when not said. */
+  payout?: { loot: string; xp: string };
+  /** `handback` takes action=clean and resume (`handbackClean=1`), and whether the game server that answered is in handback mode. */
+  handbackClean?: boolean;
+  handbackMode?: boolean;
   /**
    * Whether the game was started with the character builder switched on (`[CharacterBuilder] builderEnabled`), and
    * whether it hands out credits (`creditsEnabled`): `builder=` and `builderCredits=`, bridge 8 and later. Undefined
@@ -177,8 +190,9 @@ export function bridgeZero(boot: string): BridgeInfo {
 }
 
 /**
- * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine` (bridge 7 adds `detached=1`,
- * bridge 8 `builder=<0|1> builderCredits=<0|1>`).
+ * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine` (bridge 8 adds
+ * `builder=<0|1> builderCredits=<0|1>`, bridge 10 `lease= leaseLeft= interestCap= reserved= chroniclePerform= lootGrant=`
+ * and, in its final scripts, `scripted=refuse payout=loot:none,xp:stock handbackClean=1 handbackMode=<0|1>`).
  * Undefined when it is not one (no bridge version, or no verbs).
  */
 export function parseHello(text: string, boot: string): BridgeInfo | undefined {
@@ -189,7 +203,8 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const protocol = Number(field("protocol"));
   const evalOn = field("eval");
   const scene = field("scene");
-  const detached = field("detached");
+  const scripted = field("scripted");
+  const payout = /^loot:([a-z]{1,10}),xp:([a-z]{1,10})$/.exec(field("payout") ?? "");
   const flag = (v: string | undefined) => (v === "1" || v === "0" ? v === "1" : undefined);
   const builder = flag(field("builder"));
   const builderCredits = flag(field("builderCredits"));
@@ -199,6 +214,8 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const reserved = /^gm:([01]),support:([01])$/.exec(field("reserved") ?? "");
   const lootGrant = flag(field("lootGrant"));
   const chroniclePerform = flag(field("chroniclePerform"));
+  const handbackClean = flag(field("handbackClean"));
+  const handbackMode = flag(field("handbackMode"));
   return {
     boot,
     hello: true,
@@ -207,7 +224,10 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     verbs: verbs.sort(),
     ...(evalOn === "1" || evalOn === "0" ? { eval: evalOn === "1" } : {}),
     ...(scene && /^[a-z0-9_]{1,40}$/.test(scene) ? { scene } : {}),
-    ...(detached === "1" || detached === "0" ? { detached: detached === "1" } : {}),
+    ...(scripted && /^[a-z]{1,20}$/.test(scripted) ? { scripted } : {}),
+    ...(payout ? { payout: { loot: payout[1] as string, xp: payout[2] as string } } : {}),
+    ...(handbackClean !== undefined ? { handbackClean } : {}),
+    ...(handbackMode !== undefined ? { handbackMode } : {}),
     ...(builder !== undefined ? { builder } : {}),
     ...(builderCredits !== undefined ? { builderCredits } : {}),
     ...(lease !== undefined ? { lease } : {}),
@@ -240,19 +260,36 @@ export function reservedWarnings(info: BridgeInfo | undefined): string[] {
   return out;
 }
 
-/** Whether this game's bridge is the one this service speaks (bridge 10): an older one is told to update, never driven half-way. */
-export const speaksRequired = (info: BridgeInfo | undefined): boolean => !!info?.hello && info.bridge >= BRIDGE_REQUIRED;
-
-/** The sentence for a game whose bridge is older than the one this service speaks. */
-export const requiredSentence = (info: BridgeInfo): string =>
-  `this service speaks GM bridge ${BRIDGE_REQUIRED}; the game runs ${bridgeName(info)}: install the bridge release gm-bridge-${BRIDGE_REQUIRED}, compile, and restart the game`;
+/**
+ * What a bridge 10 (or later) lacks of the final scripts of bridge 10 (FINAL_TEN), in the hello's own words; empty when
+ * it has them all.
+ */
+export function finalTenLacks(info: BridgeInfo): string[] {
+  const out: string[] = [];
+  if (info.scripted !== FINAL_TEN.scripted) out.push(`scripted=${FINAL_TEN.scripted}`);
+  if (info.payout?.loot !== FINAL_TEN.payout.loot || info.payout?.xp !== FINAL_TEN.payout.xp) out.push(`payout=loot:${FINAL_TEN.payout.loot},xp:${FINAL_TEN.payout.xp}`);
+  if (info.handbackClean !== FINAL_TEN.handbackClean) out.push("handbackClean=1");
+  return out;
+}
 
 /**
- * Whether this game takes its template's scripts off what world (kind object) and prop create: what its hello says,
- * or, when it says nothing of it, whether its bridge is 7 or later. False for an older bridge, whose objects work as
- * their templates say: the service's refusal of working templates is then the only lock.
+ * Whether this game's bridge is the one this service speaks (bridge 10, its final scripts): an older one is told to
+ * update, never driven half-way.
  */
-export const detachesScripts = (info: BridgeInfo | undefined): boolean => (info?.hello ? (info.detached ?? answers(info, "detached")) : false);
+export const speaksRequired = (info: BridgeInfo | undefined): boolean => !!info?.hello && info.bridge >= BRIDGE_REQUIRED && !finalTenLacks(info).length;
+
+/** The sentence for a game whose bridge is older than the one this service speaks. */
+export const requiredSentence = (info: BridgeInfo): string => {
+  const lacks = info.hello && info.bridge >= BRIDGE_REQUIRED ? finalTenLacks(info) : [];
+  const runs = lacks.length ? `${bridgeName(info)} from before its final scripts (its hello does not answer ${lacks.join(" ")})` : bridgeName(info);
+  return `this service speaks GM bridge ${BRIDGE_REQUIRED}; the game runs ${runs}: install the bridge release gm-bridge-${BRIDGE_REQUIRED}, compile, and restart the game`;
+};
+
+/** What the game's creatures pay by default and what it does with a scripted template, in a few words; undefined when not said. */
+export function payoutSummary(info: BridgeInfo): string | undefined {
+  if (!info.payout) return undefined;
+  return `what it places pays ${info.payout.loot === "none" ? "no loot" : `loot ${info.payout.loot}`} and ${info.payout.xp === "stock" ? "the game's own experience" : `experience ${info.payout.xp}`} unless a call says otherwise`;
+}
 
 /**
  * Whether this game shows a message with an OK button only and answers it (`ask kind=ok`, bridge 8 and later). A playable
@@ -311,7 +348,7 @@ export function lacking(info: BridgeInfo): Array<{ verb: BridgeMethod; since: nu
 export function bridgeSummary(info: BridgeInfo): string {
   const lacks = lacking(info);
   const head = info.hello
-    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}${detachesScripts(info) ? ", the scripts of what it places detached" : ""}${builderSummary(info) ? `, ${builderSummary(info)}` : ""}`
+    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}${info.scripted === "refuse" ? ", a template with scripts of its own refused" : ""}${payoutSummary(info) ? `, ${payoutSummary(info)}` : ""}${info.handbackMode ? ", IN HANDBACK MODE on the game server that answered (handback action=resume ends it)" : ""}${builderSummary(info) ? `, ${builderSummary(info)}` : ""}`
     : "bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version)";
   if (!lacks.length) return head;
   const need = Math.max(...lacks.map((l) => l.since));
@@ -337,12 +374,16 @@ export function bridgeCheck(info: BridgeInfo | undefined): { ok: boolean; lines:
     ...(info.builder !== undefined
       ? [`character builder: ${info.builder ? `ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills${info.builderCredits ? ", and credits (creditsEnabled)" : ""}` : "off"}`]
       : []),
+    ...(info.payout ? [`placed creatures pay by default: loot ${info.payout.loot}, experience ${info.payout.xp}`] : []),
+    ...(info.handbackMode !== undefined ? [`handback mode: ${info.handbackMode ? "ON on the game server that answered (every character who logs in there is cleaned; handback action=resume ends it)" : "off"}`] : []),
     `this service uses: GM bridge ${BRIDGE_NEWEST}, protocol ${PROTOCOL_SPOKEN}`,
   ];
   const protocolOk = !info.hello || info.protocol === PROTOCOL_SPOKEN;
   if (!protocolOk) lines.push(`the game speaks protocol ${info.protocol}; this service speaks ${PROTOCOL_SPOKEN}: install the bridge release that matches this service`);
   for (const l of lacks) lines.push(`missing: ${l.verb} (GM bridge ${l.since}): ${l.use}`);
-  const ok = info.hello && protocolOk && !lacks.length && info.bridge >= BRIDGE_NEWEST;
+  const finalLacks = info.hello && info.bridge >= BRIDGE_REQUIRED ? finalTenLacks(info) : [];
+  for (const l of finalLacks) lines.push(`missing: ${l} in hello (the final scripts of GM bridge ${BRIDGE_REQUIRED})`);
+  const ok = info.hello && protocolOk && !lacks.length && info.bridge >= BRIDGE_NEWEST && !finalLacks.length;
   for (const w of reservedWarnings(info)) lines.push(`warning: ${w}`);
   if (ok) lines.push("ok: the game has everything this service uses");
   else if (protocolOk) lines.push(`not complete: install GM bridge ${BRIDGE_NEWEST} (the release gm-bridge-${BRIDGE_NEWEST}), compile, and restart the game`);

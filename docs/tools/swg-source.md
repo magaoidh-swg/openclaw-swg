@@ -469,9 +469,9 @@ Examples:
 
 ```text
 Read-only. What the GM bridge left in the game, so that its removal can be checked (bridge/README.md, Uninstalling). Bridge 10.
-- With no player: what the bridge changed that the game keeps for everyone (the login message).
-- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says.
-Not journalled.
+- With no player: what the bridge changed that the game keeps for everyone (the login message), and whether the game server is in handback mode (the step before the bridge is taken out: the game master's work stops there).
+- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says. A character a person cleaned since this service started is answered from that clean until their next login.
+Cleaning and handback mode are a person's, on the Setup page: this tool only reads. Not journalled.
 Use when: After the bridge is uninstalled, or before: to check what it left in the game (the login message, its scripts and objvars on a character and on what they carry). Read-only.
 Examples:
 - "Did the bridge leave anything server-wide?" → {}
@@ -564,6 +564,7 @@ Examples:
 
 ```text
 Spawn 1-20 creatures (creatures.tab names: catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.
+They drop no loot unless loot=stock (a gift, which the ruleset may refuse), and give the game's own combat experience unless xp=none: both are counted against the character's budgets before anything is placed.
 A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled; undo despawns them. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Names are checked against the game before anything is sent (the creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so undo removes them.
@@ -576,8 +577,10 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `mobile` | string | yes | Creature name from creatures.tab (catalog kind=creature). |
 | `count` | integer |  | Default 1. |
-| `radius` | integer |  | Metres. Default 15. |
+| `radius` | integer |  | Metres, up to 100 (the game's own range). Default 15. |
 | `level` | integer |  |  |
+| `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
+| `xp` | `stock` / `none` |  | The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience. |
 
 ## undo
 
@@ -935,6 +938,8 @@ Examples:
 | `lair` | string |  | lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables. |
 | `attackable` | boolean |  | npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked. |
 | `respawn` | integer |  | npc: seconds before a defeated one is put back. Default 300. |
+| `loot` | `none` / `stock` |  | npc, lair: what a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps. |
+| `xp` | `stock` / `none` |  | npc, lair: the combat experience a kill gives. Default stock: the game's own. none: no experience. |
 | `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
 | `listens` | boolean |  | npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable. |
 | `answers` | boolean |  | npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens. |
@@ -1075,7 +1080,7 @@ Examples:
 Spawn 1-6 actors next to a character: NPCs you direct with actor and that report what happens around them (read with scene_events). All actors and events of one encounter share the scene id you choose.
 By default an actor holds: it stands where it is and cannot be attacked until you tell it to attack. Pass hold=false for creatures that should behave as the game makes them.
 Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.
-Actors remove themselves after minutes (default 30) and do not survive a server restart.
+Actors remove themselves after minutes (default 30) and do not survive a server restart. Killed, they drop no loot unless loot=stock (a gift, which the ruleset may refuse) and give the game's own combat experience unless xp=none: both are counted against the character's budgets.
 A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled; undo removes the actors. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Names are checked against the game before anything is sent (the creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use spawn.
@@ -1098,6 +1103,8 @@ Examples:
 | `minutes` | integer |  | Lifetime. Default 30. |
 | `hold` | boolean |  | Default true: stand still and be safe from attack until told to attack. |
 | `story` | string |  | A story id from story: the cast is logged there. |
+| `loot` | `none` / `stock` |  | What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets). |
+| `xp` | `stock` / `none` |  | The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience. |
 
 ## actor
 

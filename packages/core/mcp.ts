@@ -283,6 +283,15 @@ export async function runTool(
   // Everything below, the log included, knows the call by the tool's name of today.
   const name = toolName(o.tools, sent);
   const tool = o.tools.find((t) => t.name === name);
+  // The arguments as the tool reads them, normalised once before any check (#566): the limits, the approval and the tool see the same.
+  let unprepared: string | undefined;
+  if (tool?.prepare) {
+    try {
+      args = tool.prepare(args);
+    } catch (e) {
+      unprepared = e instanceof Error ? e.message : String(e);
+    }
+  }
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;
   // The policy is read inside the try: until it is known, the strictest stands.
@@ -296,6 +305,8 @@ export async function runTool(
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.
     content = [{ type: "text", text: `${ERROR_PREFIX}unknown tool ${name}` }];
+  } else if (unprepared !== undefined) {
+    content = [{ type: "text", text: `${ERROR_PREFIX}${unprepared}` }];
   } else {
     try {
       // The view's limits come first: what a role may never do is refused, not kept for a person.

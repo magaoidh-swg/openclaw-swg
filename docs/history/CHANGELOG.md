@@ -6,6 +6,46 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The service speaks the final GM bridge 10** (#566). Bridge 10 only in its final form: a bridge 10
+  whose `hello` lacks `scripted=refuse`, `payout=`, `handbackClean=1` or `handbackMode=` is refused
+  like an older bridge, and the Records page and the health check say which mark is missing.
+  - **What a placed creature pays.** `spawn`, `scene`, `world kind=npc` and a `lair` take `loot`
+    (`none`, the default, or `stock`) and `xp` (`stock`, the default, or `none`), sent every time; a
+    bad value is refused before anything is sent, in the bridge's words. Both are read ONCE, trimmed and
+    lower-cased, before the ruleset, the approvals and the tool see them (a tool's new `prepare`), so
+    ` stock ` no longer slips past a ruleset that refuses gifts. `loot=stock` is a gift (refused under
+    Official, for `world` and `lair` by a person too); while the ruleset holds caps a spawn's or scene's
+    experience is counted against the budgets at the bound of the game's table and recorded as given
+    (for the creatures the game placed, on a partial spawn), and stock loot waits for a person for
+    EVERY role, the developer's and QA's policy `none` included (`needsAPerson`), as does a world change
+    or lair with it, which keeps who stood behind it. What the game says it attached (`stock=`) is
+    recorded and shown; a payout the game did not answer as asked is noted. The Writers' room and the
+    arc form take both values for an npc and a lair. A spawn's radius is at most 100 m, the game's own.
+  - **Stock loot in arcs and put-backs.** An arc whose world change has `loot=stock` is refused, naming
+    the rows, when it is approved on the web, put on the roadmap or started under a ruleset that refuses
+    the gift; every placement and put-back asks the rule again under the ruleset in force then, and a
+    change it now refuses is not placed (state `failed`, `NOT placed` on the arc's log), as a template
+    that now carries scripts is not. While caps are held a change by hand is put back only if a person
+    stood behind it.
+  - **Templates with scripts of their own.** The service reads a template's scripts before a `world`
+    object or a `prop` is sent: scripts that only make it what it is (a container, a sign) are kept
+    for anyone; any other template is placed only from the developer's mode, and refused for every
+    other caller in plain words, since the game would run its scripts before refusing it. A world
+    change no longer stores `scripts=keep`; it is decided again at each placement.
+  - **Handback.** The agents' `handback` tool reads only (with the game server's handback mode). A
+    clean of a character, handback mode and its end are the operator's, on the Setup page with the
+    web application's actions on (`POST /api/handback`); a clean's single result is waited for and
+    never resent by time. The `handback` events of mode jobs are read and kept; the overview shows
+    the mode and the payout. **Handback mode is the game master switched off first** (the latch, the
+    setting, `lease action=off` everywhere, the world's changes given back), and the game's answer
+    `mode=1 lease=0 queued=<n> scene=<planet>` says the mode ended the lease there; the service never
+    renews a game server in handback mode (a `handback` row on the Setup page and Home), and `resume`
+    only ends the mode: observers come back at each character's next login, the lease when a person
+    switches the game master on. Each game server's `queued` is counted against its `handback` events
+    (`cleaned`, `stopped`, and the new `failed`) as the intake reads them, and what has not ended after
+    two minutes and five seconds a character is named as unaccounted for. An `eval` whose code names
+    handback is refused in every mode (eval is not an isolation boundary; the game checks the console
+    path too).
 - **Bridge 10 trial fixes** (#566, #402). Changed meaning, no upgrade path: the overview's `bridge.lease`
   and `bridge.leaseLeft` are now the lease as the game last confirmed it (with `bridge.leaseAt`), not the
   start-up `hello`; and a waiting approval can now be closed by the service (shown as closed, not run).

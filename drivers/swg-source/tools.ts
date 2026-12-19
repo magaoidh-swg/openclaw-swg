@@ -53,6 +53,7 @@ import {
   RELIC_GOTO_ANYWHERE,
   TOUGHNESS,
   SPAWN_MAX,
+  SPAWN_RADIUS_MAX,
   TELL_MAX,
   ASK_ACTIONS,
   ASK_KINDS,
@@ -64,6 +65,7 @@ import {
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { EFFECT_RANGE } from "./bridge10.js";
+import { preparePayout } from "./payout.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { commonFields, dataFields, placingFields } from "../../packages/core/content-form.js";
@@ -988,9 +990,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "What the bridge left",
         description: [
           "Read-only. What the GM bridge left in the game, so that its removal can be checked (bridge/README.md, Uninstalling). Bridge 10.",
-          "- With no player: what the bridge changed that the game keeps for everyone (the login message).",
-          "- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says.",
-          "Not journalled.",
+          "- With no player: what the bridge changed that the game keeps for everyone (the login message), and whether the game server is in handback mode (the step before the bridge is taken out: the game master's work stops there).",
+          "- With player (online): the bridge's scripts and objvars on that character, and on the objects of their inventory and datapad, a page at a time: from is where the next page starts, as the answer says. A character a person cleaned since this service started is answered from that clean until their next login.",
+          "Cleaning and handback mode are a person's, on the Setup page: this tool only reads. Not journalled.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -1088,9 +1090,12 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "spawn",
+        // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
+        prepare: preparePayout,
         label: "Spawn creatures",
         description: [
           `Spawn 1-${SPAWN_MAX} creatures (creatures.tab names: catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.`,
+          "They drop no loot unless loot=stock (a gift, which the ruleset may refuse), and give the game's own combat experience unless xp=none: both are counted against the character's budgets before anything is placed.",
           `${protectedNote} Journalled; undo despawns them. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
@@ -1101,8 +1106,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             player: PLAYER,
             mobile: { type: "string", description: "Creature name from creatures.tab (catalog kind=creature)." },
             count: { type: "integer", minimum: 1, maximum: SPAWN_MAX, description: "Default 1." },
-            radius: { type: "integer", minimum: 1, maximum: 200, description: "Metres. Default 15." },
+            radius: { type: "integer", minimum: 1, maximum: SPAWN_RADIUS_MAX, description: `Metres, up to ${SPAWN_RADIUS_MAX} (the game's own range). Default 15.` },
             level: { type: "integer", minimum: 1, maximum: 90 },
+            loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
+            xp: { type: "string", enum: ["stock", "none"], description: "The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience." },
           },
         },
       },
@@ -1283,6 +1290,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables." },
             attackable: { type: "boolean", description: "npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked." },
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
+            loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps." },
+            xp: { type: "string", enum: ["stock", "none"], description: "npc, lair: the combat experience a kill gives. Default stock: the game's own. none: no experience." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable." },
             answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
@@ -1482,6 +1491,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "world",
+        // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
+        prepare: preparePayout,
         label: "Change the world for everyone",
         description: [
           "What this game master has put into the world for every player, not for one player's scene: characters who stand or walk at a place, objects, and pushes on a region's war score. The game keeps none of the characters and objects over a restart: this server remembers each change, puts it back when the game is up again, and puts a keeper's defeated characters back by itself.",
@@ -1521,6 +1532,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             lair: { type: "string", description: "lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (catalog kind=lair). Checked against the game's tables." },
             attackable: { type: "boolean", description: "npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked." },
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
+            loot: { type: "string", enum: ["none", "stock"], description: "npc, lair: what a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift (the ruleset may refuse it); since they come back after every kill, it waits for a person while the ruleset holds caps." },
+            xp: { type: "string", enum: ["stock", "none"], description: "npc, lair: the combat experience a kill gives. Default stock: the game's own. none: no experience." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with actor. Not with attackable." },
             answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
@@ -1659,12 +1672,14 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       server,
       {
         name: "scene",
+        // loot and xp normalised and checked once, before the ruleset and the approvals read them (#566)
+        prepare: preparePayout,
         label: "Start a scene",
         description: [
           `Spawn 1-${SCENE_ACTORS_MAX} actors next to a character: NPCs you direct with actor and that report what happens around them (read with scene_events). All actors and events of one encounter share the scene id you choose.`,
           "By default an actor holds: it stands where it is and cannot be attacked until you tell it to attack. Pass hold=false for creatures that should behave as the game makes them.",
           "Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.",
-          "Actors remove themselves after minutes (default 30) and do not survive a server restart.",
+          "Actors remove themselves after minutes (default 30) and do not survive a server restart. Killed, they drop no loot unless loot=stock (a gift, which the ruleset may refuse) and give the game's own combat experience unless xp=none: both are counted against the character's budgets.",
           `${protectedNote} Journalled; undo removes the actors. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
@@ -1683,6 +1698,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             minutes: { type: "integer", minimum: 1, maximum: 180, description: "Lifetime. Default 30." },
             hold: { type: "boolean", description: "Default true: stand still and be safe from attack until told to attack." },
             story: { type: "string", description: "A story id from story: the cast is logged there." },
+            loot: { type: "string", enum: ["none", "stock"], description: "What a creature drops when killed. Default none: no loot and no cash. stock: its own loot table and cash, a gift like any other (the ruleset may refuse it, and it is counted against the budgets)." },
+            xp: { type: "string", enum: ["stock", "none"], description: "The combat experience a kill gives. Default stock: the game's own (counted against the budgets). none: no experience." },
           },
         },
       },

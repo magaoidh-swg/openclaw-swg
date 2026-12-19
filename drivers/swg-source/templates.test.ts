@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepsScripts, templateClass } from "../../packages/core/world.js";
+import { scriptsFor, templateClass } from "../../packages/core/world.js";
 import { createTemplateReader, placedTemplates, readTpf, workingObjects } from "./templates.js";
 
 // The lines below are the game's own files, as SWG Source ships them (dsrc, object/…): a template is read as the game has it.
@@ -58,22 +58,23 @@ describe("what a template does, read from the game's files (issue #267)", () => 
   });
 
   it("classes a template by its scripts and its type", () => {
-    expect(templateClass({ scripts: ["terminal.bank", "planet_map.map_loc"], type: "GOT_terminal_bank" })).toEqual({ class: "working", what: "a bank terminal (script terminal.bank)", terminal: true });
+    expect(templateClass({ scripts: ["terminal.bank", "planet_map.map_loc"], type: "GOT_terminal_bank" })).toEqual({ class: "working", what: "a bank terminal (script terminal.bank)", terminal: true, scripts: ["terminal.bank", "planet_map.map_loc"] });
     expect(templateClass({ scripts: ["terminal.terminal_character_builder"] })).toMatchObject({ class: "working", what: "the character builder terminal, which hands out items, skills and credits (script terminal.terminal_character_builder)", terminal: true });
-    expect(templateClass({ scripts: [], type: "GOT_terminal_travel" })).toEqual({ class: "working", what: "a terminal (type GOT_terminal_travel)", terminal: true });
-    expect(templateClass({ scripts: ["item.structure_deed.player_structure_deed"] })).toEqual({ class: "working", what: "a deed (script item.structure_deed.player_structure_deed)" });
+    expect(templateClass({ scripts: [], type: "GOT_terminal_travel" })).toEqual({ class: "working", what: "a terminal (type GOT_terminal_travel)", terminal: true, scripts: [] });
+    expect(templateClass({ scripts: ["item.structure_deed.player_structure_deed"] })).toEqual({ class: "working", what: "a deed (script item.structure_deed.player_structure_deed)", scripts: ["item.structure_deed.player_structure_deed"] });
     expect(templateClass({ scripts: ["systems.camping.template.camp_spit"] }).what).toContain("has not read");
     expect(templateClass({ scripts: [], type: "GOT_misc_crafting_station" }).class).toBe("working");
-    expect(templateClass({ scripts: ["item.container.loot_crate_opened", "item.container.base.base_container"], type: "GOT_misc_container" })).toEqual({ class: "container", what: "a container" });
-    expect(templateClass({ scripts: ["object.sign"] })).toEqual({ class: "readable", what: "a sign" });
-    expect(templateClass({ scripts: [], type: "GOT_misc_furniture" })).toEqual({ class: "scenery", what: "scenery" });
+    expect(templateClass({ scripts: ["item.container.loot_crate_opened", "item.container.base.base_container"], type: "GOT_misc_container" })).toEqual({ class: "container", what: "a container", scripts: ["item.container.loot_crate_opened", "item.container.base.base_container"] });
+    expect(templateClass({ scripts: ["object.sign"] })).toEqual({ class: "readable", what: "a sign", scripts: ["object.sign"] });
+    expect(templateClass({ scripts: [], type: "GOT_misc_furniture" })).toEqual({ class: "scenery", what: "scenery", scripts: [] });
   });
 
   it("follows the chain: a base's scripts count until one replaces them; the type comes from the shared template's chain", async () => {
     const { read } = reader();
-    expect(await read("object/tangible/terminal/terminal_bank.iff")).toEqual({ class: "working", what: "a bank terminal (script terminal.bank)", terminal: true });
-    expect(await read("object/tangible/container/loot/loot_crate.iff")).toEqual({ class: "container", what: "a container" });
-    expect(await read("object/static/structure/general/camp_tent_s01.iff")).toEqual({ class: "scenery", what: "scenery" });
+    expect(await read("object/tangible/terminal/terminal_bank.iff")).toEqual({ class: "working", what: "a bank terminal (script terminal.bank)", terminal: true, scripts: ["terminal.bank", "planet_map.map_loc"] });
+    // the scripts a template lists are kept: GM bridge 10 refuses one with scripts unless they are kept (#566)
+    expect(await read("object/tangible/container/loot/loot_crate.iff")).toMatchObject({ class: "container", what: "a container", scripts: expect.arrayContaining(["item.container.loot_crate_opened"]) });
+    expect(await read("object/static/structure/general/camp_tent_s01.iff")).toEqual({ class: "scenery", what: "scenery", scripts: [] });
   });
 
   it("says why when the files cannot be read, and asks again next time; a read verdict is kept", async () => {
@@ -111,14 +112,21 @@ describe("what a template does, read from the game's files (issue #267)", () => 
   });
 });
 
-describe("which placement keeps its template's scripts on bridge 7 (issue #267)", () => {
-  it("only the developer's, and only for a template that does something", () => {
+describe("how a world object or a prop is sent by its template's scripts on bridge 10 (issues #267, #566)", () => {
+  it("plain without scripts; kept for a container or a sign; a working one only in the developer's mode; refused otherwise, before sending", () => {
+    expect(scriptsFor("object/static/x.iff", false, templateClass({ scripts: [] }))).toBe("plain");
+    // the default prop, a crate, has the container's scripts: kept for anyone, since they do nothing a player can take from
+    for (const inert of [templateClass({ scripts: ["object.sign"] }), templateClass({ scripts: ["item.container.base.base_container", "item.container.loot_crate_opened"] })]) {
+      expect(scriptsFor("object/tangible/x.iff", false, inert)).toBe("keep");
+      expect(scriptsFor("object/tangible/x.iff", true, inert)).toBe("keep");
+    }
     const bank = templateClass({ scripts: ["terminal.bank"], type: "GOT_terminal_bank" });
-    expect(keepsScripts(true, bank)).toBe(true);
-    expect(keepsScripts(false, bank)).toBe(false);
-    for (const inert of [templateClass({ scripts: [] }), templateClass({ scripts: ["object.sign"] }), templateClass({ scripts: ["item.container.base.base_container"] })]) expect(keepsScripts(true, inert)).toBe(false);
-    // files that could not be read: nothing says it does something, so its scripts go
-    expect(keepsScripts(true, { class: "unread", why: "x" })).toBe(false);
-    expect(keepsScripts(true, undefined)).toBe(false);
+    expect(scriptsFor("object/tangible/terminal/terminal_bank.iff", true, bank)).toBe("keep");
+    const refused = scriptsFor("object/tangible/terminal/terminal_bank.iff", false, bank);
+    expect(refused).toEqual({ refusal: expect.stringContaining("The game would run its scripts (terminal.bank) as it made the object, before refusing it, so nothing was sent") });
+    // files that could not be read: nobody can say what its scripts would do, so nothing is sent, but for the developer
+    expect(scriptsFor("object/static/x.iff", false, { class: "unread", why: "no file" })).toEqual({ refusal: expect.stringContaining("what object/static/x.iff does could not be read from the game's files (no file)") });
+    expect(scriptsFor("object/static/x.iff", false, undefined)).toEqual({ refusal: expect.stringContaining("(not asked)") });
+    expect(scriptsFor("object/static/x.iff", true, { class: "unread", why: "no file" })).toBe("keep");
   });
 });
