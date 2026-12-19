@@ -1073,8 +1073,8 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
 
 
 FORM_TURN_GONE = (
-    "The turn that was filling this form has ended: it waited too long for the page, or the Studio service was restarted."
-    " Nothing was saved. Describe what you want again."
+    "The turn that was filling this form has ended: it waited too long for the page, or the Studio service was"
+    " restarted. Nothing was saved. Describe what you want again."
 )
 FORM_TURN_BUSY = "This form's turn is being answered already. Wait for it to end, then ask again."
 

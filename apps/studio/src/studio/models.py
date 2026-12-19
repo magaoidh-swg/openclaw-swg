@@ -369,7 +369,8 @@ class ModelChoice(BaseModel):
     max_tokens: int = 16000
     thinking: Thinking = "default"
     # Where the choice came from: "settings" (the page), "environment" (the server's variables), "chat" (the
-    # person chose it in the Writers' room chat, for one conversation), or "agent" (the agent's own model, the Agents page).
+    # person chose it in the Writers' room chat, for one conversation), or "agent" (the agent's own model, the Agents
+    # page).
     source: Literal["settings", "environment", "chat", "agent"] = "settings"
 
 

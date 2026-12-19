@@ -52,6 +52,6 @@ def not_offered(jobs: frozenset[JobId]) -> str:
 
 
 NO_AUTHOR = (
-    "the authoring agent is not connected: this game master service has no author mode, so Writers' room chat, writing a"
-    " story and writing an arc are not offered on this server"
+    "the authoring agent is not connected: this game master service has no author mode, so Writers' room chat,"
+    " writing a story and writing an arc are not offered on this server"
 )
