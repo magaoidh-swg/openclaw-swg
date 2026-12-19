@@ -260,11 +260,11 @@ included.
 
 ### Direct loot grants (#392)
 
-From bridge 10 (`hello` answers `lootGrant=1`; not in a game yet) `grant` takes `kind=loot`: one
-roll of the game's own loot code (`library/loot.java`, `makeLootInContainer`) into the player's
-inventory, as a creature's corpse is filled. It is a player verb like every `grant`: the reply is
+From bridge 10 (`hello` answers `lootGrant=1`; not in a game yet) `grant` takes `kind=loot`: rolls
+of the game's own loot code (`library/loot.java`, as `makeLootInContainer` fills a creature's
+corpse) into the player's inventory. It is a player verb like every `grant`: the reply is
 `OK <id> accepted` (or `ERROR <id> no such player` / `player offline`), and the outcome is a
-`result` event with `objects`.
+`result` event with `objects`, written three seconds after the roll ([the answer](#the-answer-of-a-loot-grant)).
 
 ```text
 game any runScript gm.gm_bridge grant id=g8&player=Testa&kind=loot&name=creature%2Fpeko_peko_albatross_high&count=2&level=80&allow=object%2Ftangible%2Fcomponent%2Farmor%2Ffeather_peko_albatross.iff
@@ -294,37 +294,75 @@ game any runScript gm.gm_bridge grant id=g8&player=Testa&kind=loot&name=creature
 - `<name> can roll <outcome>, which allow does not hold`: every outcome the table can reach, in its
   item tables and in the nested `loot_items/<table>:<column>` rows they name (followed as
   `createLootItem` follows them), must be in `allow`.
-- `count: at most <k> rolls of <name> fit in one answer`: the answer names every object and
-  `detail` is at most 3,000 characters, so `k` is counted from the longest outcome the table can
-  reach and an object id of 19 digits. With today's tables: 32 for
-  `creature/ris_armor_components:woolamander`, 37 for `creature/peko_peko_albatross_high`, 41 for
-  `creature/ris_armor_components:gurk_king`; the two Krayt tables take all 50.
-- `no inventory`; `the inventory has room for <free> of <count> item(s)` (`getVolumeFree`, one
-  place for each roll).
+- `count: at most <k> rolls of <name> fit in one answer`: the answer names every object and a
+  result's `detail` is at most 3,000 characters (the bridge's own bound, `DETAIL_MAX` in
+  `gm_bridge_lib.java`: the result goes to the event log, not through the console), so `k` is
+  counted from the longest outcome the table can reach, an object id of 19 digits and units of up
+  to five digits. With today's tables: 30 for `creature/ris_armor_components:woolamander`, 34 for
+  `creature/peko_peko_albatross_high`, 38 for `creature/ris_armor_components:gurk_king`; the two
+  Krayt tables take all 50.
+- `no inventory`; `the inventory has room for <free> of <count> item(s)`. The test is the game's
+  own for creating an object in a container (`VolumeContainer::checkVolume`, through
+  `ServerWorld::createNewObject`): the inventory's current volume plus the object's must stay within
+  its total. The inventory's current volume already counts what its bags hold, and `getVolumeFree`
+  is its total less that, so room inside a bag is never counted. Every outcome of today's tables has
+  volume 1 (its object template), so `count` rolls need `count` of it.
 - `player offline: not connected and in the world when the verb ran; nothing done`, when the
   player left between the reply and the verb.
 
 A failure before the roll that is none of these (a script exception) answers `ok:false` with
 `detail` `exception: …`; nothing was rolled.
 
-**The roll.** `makeLootInContainer` is called once, with `count` and `level`. The answer is what
-the inventory gained: its contents are read before the roll and again in a `finally` block after
-it, so a roll that fails part way still answers what it made. An object whose outcome (its static
-item name, else its template) is not in `allow` is destroyed at once, is not counted, and is
-written to the game server's log, channel `gm_bridge`. Then the `result` is `ok:true`, even when
-nothing was made:
+**The roll.** `count` rolls, each made as `makeLootInContainer` makes one: a random row of the
+table's column, a random row of the item table that row names (a nested `loot_items/<table>:<column>`
+row followed to its outcome as `createLootItem` follows it), then the game's own
+`loot.createLootItem` for that outcome (`static_item.makeDynamicObject` for a `dynamic_` row, the
+call `createLootItem` makes for it). The bridge takes the two random picks itself, with the game's
+`rand`, instead of calling `makeLootInContainer`: that call answers only whether it made anything,
+and what it made could not be told from anything else in the inventory. The creators return the
+object they made, so the bridge knows exactly the objects of this roll and never reports or
+destroys any other. A `resource` row makes nothing, as in the game.
+
+Each roll first needs room for one more object; without it the rolls stop. The game makes a
+template only where it fits (else it makes nothing); it makes a static item even past the room
+(overloaded), so a static item that leaves the inventory past its room is destroyed at once (it
+was made by this roll a moment before), written to the game server's log (channel `gm_bridge`),
+and the rolls stop. A script error part way stops the rolls; what was made stays and is answered.
+Then the result is `ok:true`, even when nothing was made.
+
+#### The answer of a loot grant
+
+Some objects stack by themselves: `item_junk_*` and `item_consumable_drop_*` carry the game's
+`object.autostack`, which one second after the object arrives adds its count to a like stack in
+the inventory (same static item, else same template) and destroys it (`loot.stackItem`); when the
+stack it joined lacked that script it is attached there, and stacks again a second later. An object
+id taken at the roll can so be gone a second later. The bridge therefore writes the result
+**three seconds after the roll** (`gmBridgeLootSettle`, a guaranteed message: should the character
+leave the game server first, the game keeps it and the result is written when the character is
+next loaded), and answers for each object made the object that holds it then.
 
 ```json
-{"ts":"2026-12-15T12:00:00Z","type":"result","id":"g8","ok":true,"player":"Testa","detail":"rolled loot creature/peko_peko_albatross_high L80 x1 of 2: 123=object/tangible/component/armor/feather_peko_albatross.iff","objects":["123"]}
+{"ts":"2026-12-15T12:00:03Z","type":"result","id":"g8","ok":true,"player":"Testa","detail":"rolled loot creature/ris_armor_components:woolamander L80 x2 of 2: 123=item_consumable_drop_agi_lvl70_01_02:3 777=item_junk_creature_71thru80_01_02:1","objects":["123","777"]}
 ```
 
-`detail` is `rolled loot <name> L<level> x<made> of <count>:`, then ` <oid>=<outcome>` for each
-object made, in the order of `objects`; when nothing was made it ends at the colon. A roll of
-`resource` makes nothing. The game makes a static item even in a full inventory (overloaded);
-a template it cannot place in the inventory is not made.
+`detail` is `rolled loot <name> L<level> x<made> of <count>:`, then ` <oid>=<outcome>:<units>` for
+each object made, in the order made; when nothing was made it ends at the colon. `objects` holds
+the same `<oid>`s in the same order, one for each pair, so an id can repeat.
+
+- `<outcome>` is the row rolled: a static item's name or an object template, always one of `allow`.
+- `<units>` (a whole number, at least 1) is what that object brought: its count when made, a
+  count of 0 being one, as the game's stacking counts. A static item with `charges` in
+  `master_item.tab` is one object holding that many uses (3 for the woolamander and gurk king
+  consumables); a component the game drops several of at once is one object with that count.
+- `<oid>` is where those units are at the check: the object itself when it is still there (also
+  when other objects of the roll stacked into it); when the game's stacking destroyed it, the like
+  object of the inventory whose units rose since the roll (or, for an object of this roll, since it
+  was made) by at least as many, else the one that rose most. The inventory is read before the roll
+  for that: only a rise over what an object held then counts, and an object that came from
+  elsewhere since counts nothing. `0` when none rose: the player moved, used or dropped it first.
 
 **What it leaves.** The objects made are the player's: the game's own state, which stays. The
-bridge keeps nothing of the roll. It needs no lease: like every grant it is a request, not
+bridge keeps nothing of the roll but the guaranteed message that writes its result. It needs no lease: like every grant it is a request, not
 something placed.
 
 ### `chronicle` (Chronicles quests)
@@ -369,7 +407,9 @@ onto the task (objvar `what` in its data), which the game reads before the relic
 the player's (the game answers -1 for an object that is not a player), so the time left never runs
 out; and a start outdoors reads the name of no cell. The watcher `gm.gm_chronicle`, attached last
 and so first in the quest item's script list, handles `startPerform` and `CheckPerformanceComplete`
-on the quests the bridge starts and returns `SCRIPT_OVERRIDE`, so the game's handlers do not run:
+on the quests the bridge starts and returns `SCRIPT_OVERRIDE`, so the game's handlers do not run.
+A `CheckPerformanceComplete` that is not one of its own timers (they carry `gmEnd`) is the game's:
+the watcher returns `SCRIPT_CONTINUE` and leaves it to the game's handler.
 
 - When the player starts a performance, each open perform task of the current phase whose kind
   fits (`what` 0, or the same kind) and whose cell the player stands in (by the cell's name, as the
@@ -482,22 +522,31 @@ creation destroys what was made and answers an error (`… ; nothing placed`).
 
 `read` (issue #557; not in a game yet) says where objects are, so the service can confirm where a
 placed object landed. It changes nothing, needs no lease and no player, and answers on any game
-server for the objects that game server holds. `oids` is 1 to 3 object ids, separated by commas
-(an answer is one line, cut at 1,500 characters); the reply has one entry per id, in the order
-asked:
+server for the objects that game server holds. It answers only for **objects the bridge placed**:
+those carrying the lease stamp (objvar `gm_lease.id`) or a `gm_world` tag. Any other object (a
+player, a player's item, anything of the game's own) answers `here=0`, exactly as an object this
+game server does not hold. `oids` is 1 to 3 object ids, separated by commas; the reply has one entry
+per id, in the order asked:
 
 ```text
 game <pid> runScript gm.gm_bridge world id=w5&action=read&oids=123,456
   OK w5 scene=tatooine read=2 | oid=123 here=1 in=0 cell=none x=3470 y=12 z=-4850 template=object/tangible/container/drum/large_plain_crate_s01.iff change=c7 lease=mk3v9q2 | oid=456 here=0
 ```
 
-- `here=0`: this game server does not hold the object: there is none, or another game server is
-  authoritative for it (ask each pid of `game enumerate`).
+- `here=0`: this game server holds no object of the bridge's by that id: there is none, another
+  game server is authoritative for it (ask each pid of `game enumerate`), or it is not one the
+  bridge placed.
 - `here=1`, then: `in=` the cell or container that holds it (`0` in the world); `cell=` the name of
   the cell it stands in (`none` outdoors); `x= y= z=` its position in the world, in whole metres;
   `template=`; `change=` its `gm_world` tag (what `world` and `lair` placed; `none` otherwise); and
   `lease=` the id of the lease it was placed under (objvar `gm_lease.id`, on everything the bridge
-  places; `none` otherwise). Any object is read, not only the bridge's.
+  places; `none` otherwise).
+
+Each word is at most 64 characters (a template 200), so an entry is at most 519 characters, and the
+bridge cuts the answer after `OK <id> ` at 1,800 characters, which three entries never reach. The
+console itself cuts no reply: the game carries it back as a string with a 32-bit length (the game
+server's `CentralConnection` answers with a `ConGenericMessage`, which the central server passes to
+the console as it is).
 
 Refused: `ERROR <id> bad oid <text>`; `ERROR <id> oids: 1 to 3 object ids, separated by commas`.
 
