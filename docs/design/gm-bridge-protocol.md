@@ -1,6 +1,6 @@
 # GM bridge protocol (SWG Source)
 
-Protocol version **2**, bridge version **7** ([section 6](#6-versions) says what each number
+Protocol version **2**, bridge version **9** ([section 6](#6-versions) says what each number
 means, and which bridge first had each verb). The contract between the game-side endpoint
 `gm.gm_bridge` (Java, in the server's `dsrc` scripts) and any caller.
 
@@ -68,7 +68,7 @@ voice chat details are never written. The service opens a ticket for it
 | `ping` | | `OK <id> pong` |
 | `whois` | `player` | `oid=<n> online=<0/1>` |
 | `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed= god= admin=` (`admin`: the account is in the server's admin table; `adminLevel=<n>`, its `AdminLevel` there, is issue #200 and is read when present) |
-| `quest` | `player`, `action`; see below | event |
+| `quest` | `player`, `action`; see below (bridge 9: `signal`) | event |
 | `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count` | event with `objects` |
 | `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`, `kill`, `freeze`, `unfreeze`, `invulnerable`, `vulnerable`) | event |
 | `faction` | `player`, `action` = `get`; `set` with `faction` (Rebel, Imperial, neutral) and `status` (covert, declared, onleave); `standing` with `faction` and `value` (-5000 to 5000) | event |
@@ -87,10 +87,11 @@ voice chat details are never written. The service opens a ticket for it
 | `actor` | `oid`, `do`, and per action `text`, `target` (player), `dx`, `dz`, `run`, `when`, `then`; see below | event |
 | `situation` | `player`, `range` (16–128 m) | event: lines under WHERE, WAR, CHARACTER and NEARBY. Read-only; each part is gathered separately, so one that fails is reported in place |
 | `chronicle` | `player`, `action`; see below | event; `start` and `status` with `objects` (the chronicles) |
-| `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
-| `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
+| `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`, and from bridge 9 `timer`), `text`, and `title`, `portrait`, `seconds`, `from`, `elapsed`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
+| `timer_close` | Bridge 9. `player`, optional `page`; see [the countdown bar](#the-countdown-bar-narrate-howtimer-and-timer_close-bridge-9) | event |
+| `world` | `action` (`place`, `check`, `remove`, `gcw`, and from bridge 9 `gcw_status`); see below. No player | reply: `objects=`, `alive=`, `removed=`, `region= imperial=`, or for `gcw_status` `region= imperial= points=` / `scene= regions=` |
 | `wake` | `player`, `story` (a story id: 3 to 60 of `a-z`, `0-9` and `-`), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
-| `news` | `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
+| `news` | `action` (`set`, `clear`, and from bridge 9 `get`), `scene`, and for `set` `title` (up to 60 characters), `text` (1 to 1000 characters), from bridge 9 `ttl` (60 to 86400 s, required) and `stamp`; see below. No player | reply: `set scene=<scene> chars=<n> ttl=<s>`, `cleared scene=<scene>`, or `set=0 scene=` / `set=1 scene= chars= left= stamp=` |
 | `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, from bridge 7 `detached=`, from bridge 8 `builder= builderCredits=` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`, and from bridge 8 `ok`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
@@ -112,21 +113,44 @@ delivered.
 | `action` | Params | Behaviour |
 |---|---|---|
 | `list` | `state` = `active` (default) or `completed`; `match` = substring | Names without the `quest/` prefix |
-| `status` | `name` | `active=` and `complete=`; from bridge 9, each step of the quest that waits for a signal: ` \| waits task=<n> signals=<name>(<got>/<needed>),…`, read from the objvars the game's `wait_for_signal` script keeps on the player (`quest.wait_for_signal.<quest>.<task>`), the list its handler walks |
+| `status` | `name` | `active=` and `complete=`; from bridge 9 followed by ` \| waits task=<n> signals=<name>(<got>/<needed>),…` for each step of the quest that waits for a signal (`signals=(no signal name in the table)` for a waiting step whose quest table names no signal) |
 | `grant` | `name` | Activates the quest without the acceptance window; the engine's result code is reported when it refuses |
+| `signal` | `name`, `signal` (`[A-Za-z0-9_-]{1,64}`) | Bridge 9; see below |
 | `complete` | `name` | Only an **active** quest. Completes each active task first (a completed task can activate the next), then the quest itself if it is still open. The follow-on quest and the signals hang on the tasks, so this is what lets the game start the next quest; completing the quest alone skips them |
 | `clear` | `name` | Removes the quest, active or completed |
-| `signal` | `name`, `signal` (`[A-Za-z0-9_-]{1,64}`) | Bridge 9. Only an **active** quest with a step that waits for that signal name (its `SIGNAL_NAME` list, split on commas and matched exactly, as the game's handler does). Refused when any other waiting step, of this quest or another, listens for the same name: the game's handler wakes every one. The bridge applies the signal inline. One signal increments a multi-signal step's count by one. The step completes when the requirement is met. The result event reports what happened and `status` shows the current state |
 
 A name is resolved with `questGetQuestId`, a lookup by checksum in a table loaded at start-up that
 returns 0 for an unknown name; an unknown name is refused before any other quest call. Space quests
 are a different system and are not covered.
 
-A successful signal result is
-`sent signal <s> to quest <q> task <n> (before: <counts>); one signal counted: read status`.
-The counts describe the step before the call. A fresh status read shows the updated count
-or omits the step once it ends. The result event carries the game's refusal if the quest is
-inactive, has no step waiting for the signal, or another step also listens for it.
+**`signal` (bridge 9, not in a game yet; issue #391).** Sends one signal to a step of a ground quest
+that waits for a signal (a `wait_for_signal` task), as the game's own senders do
+(`groundquests.sendSignal`). The
+waiting steps are read from the objvars the game's `wait_for_signal` script keeps on the player
+(`quest.wait_for_signal.<quest>.<task>`, set when a step starts, removed when it ends): the same list
+its handler (`quest/task/ground/wait_for_signal.java`, `questSignal`) walks. That handler wakes
+**every** waiting step that listens for the name, in every quest of the player, so the bridge sends
+the signal only when exactly one step listens, the one in the named quest.
+
+The signal is applied before the answer: `sendSignal` is a `messageTo` with no delay to the player,
+and the bridge's player script runs on the player, so `base_class.messageTo` calls the game's
+`questSignal` handler on the spot. The handler counts **one** signal for that step; the step ends
+when that signal's count reaches the number the step needs (`NUM_REQUIRED`). On a step that needs
+several, one call only raises the count, and the caller sends it again for each signal it means.
+Results:
+
+- `sent signal <s> to quest <q> task <n> (before: <counts>); one signal counted: read status` (ok).
+  `<counts>` is the step's counts before this signal, one `<name>(<got>/<needed>)` for each signal
+  name the step listens for, separated by commas (`(no signal name in the table)` when the table
+  names none); `status` shows the counts after it, or no waiting step once it ended;
+- refused: `signal: a signal name of letters, digits, _ and - (1 to 64)`; `<state> (only an active
+  quest can get a signal)`; `quest <q> does not wait for signal <s> (it waits for: <names>)` or
+  `(no step of it waits for a signal now)`; `not sent: signal <s> would also wake <quest> task <n>, …
+  (the game wakes every step that waits for it)`.
+
+The bridge stores nothing. What the signal changes (the step's count, the step completed) is the
+game's own quest state and is saved with the character like any quest. With the service off nothing
+is sent; a restart changes nothing.
 
 ### `scene`, `actor` and scene events
 
@@ -220,6 +244,7 @@ and places it again after a restart.
 | `check` | `oids` | `alive=<oid>,…`: those that are still there |
 | `remove` | `oids` | `removed=<oid>,…` |
 | `gcw` | `side` (`imperial`, `rebel`), `points` (1–50000), and `region` (a row of `gcw_score_category`) or `scene`, `x`, `z` (the `gcw_region…` at that point) | `region=<name> imperial=<percent>` |
+| `gcw_status` | Bridge 9. `region` (a row of `gcw_score_category`) **or** `scene` (a planet). Read only; any game server | `region=<name> imperial=<percent\|unknown> points=<n>`, or `scene=<planet> regions=<name>:<percent\|unknown>:<points>,…` |
 
 A creature cannot be created from a console handler, which has no script context. So an `npc`
 change places an unseen **keeper** (`object/tangible/ground_spawning/patrol_waypoint.iff` with
@@ -261,6 +286,51 @@ parameter and keeps every script. `hello` answers `detached=1` from bridge 7.
 percentile in the reply is the one before the game's next recalculation. There is no undo in the
 game: the caller adds the same points for the other side.
 
+#### `gcw_status` (who holds a war region; bridge 9, not in a game yet; issue #499)
+
+A read: it changes nothing, and it may be sent to any game server (`game any …`).
+
+```text
+game any runScript gm.gm_bridge world id=<id>&action=gcw_status&region=gcw_region_tatooine_9
+  OK <id> region=gcw_region_tatooine_9 imperial=62 points=1834
+game any runScript gm.gm_bridge world id=<id>&action=gcw_status&scene=tatooine
+  OK <id> scene=tatooine regions=gcw_region_tatooine_1:unknown:0,gcw_region_tatooine_2:55:240,gcw_region_tatooine_3:100:12,…
+```
+
+- `region`: a war score category, checked against `datatables/gcw/gcw_score_category` before any
+  native (`[a-z0-9_]{3,64}` and a row of the table). Any category of the table is taken, also
+  `<planet>_pvp`; the service sends regions.
+- `scene`: every row named `gcw_region_<scene>_<n>` (all 148 such rows are the regions a side can
+  hold, `GcwRegionDefender` 1), in the table's order; 11 to 18 a planet, the planet's "Uncontested
+  Region" and "System" included ([the regions](../knowledge/war-score-regions-and-resource-classes.md)).
+- `imperial` and `points` are **both from the raw score**, read in the same call: the score is kept
+  on the Tatooine planet object as the objvars `gcwScore.Imp.<category>` and
+  `gcwScore.Reb.<category>`, two numbers each, scaled by 1000 and removed when they fall to 0
+  (`…/object/PlanetObject.cpp:1262-1303`, `:1345-1380`; read back at start, `:1413-1432`). Each side
+  is the sum of its two numbers, each at least 0. `imperial` is the engine's own formula on them
+  (`Pvp::calculateGcwImperialScorePercentile`, `…/pvp/Pvp.cpp:837-862`): Imperial times 100 over
+  both together, rounded down; the Rebel share is 100 minus it. `points` is both sides together,
+  in the game's points (one point is `c_gcwScoreScaleFactor` = 1000, `…/pvp/Pvp.h:136`), rounded
+  down.
+- **`unknown` instead of 50**, only when both sides together hold under one point: the engine calls
+  that a tie. The verb does not use the engine's `getGcwImperialScorePercentile`, which answers the
+  master guild's cached figure, recalculated on the game's own clock: it can be older than the
+  objvars, and it is 50 both for a real tie and for no data (no master guild object,
+  `ServerUniverse::getGcwImperialScorePercentile`,
+  `engine/server/library/serverGame/src/shared/core/ServerUniverse.cpp:980-985`; a category the guild
+  has not counted, `GuildObject::getGcwImperialScorePercentile`, `…/object/GuildObject.cpp:2331-2339`).
+  A real tie with at least one point is `50`. File and line are in
+  [swgsource-src](https://github.com/magaoidh-swg/swgsource-src) at `4fe32183`, under
+  `engine/server/library/serverGame/src/shared/`.
+- Refusals: `region or scene: one of the two`; `region: not a war score category
+  (gcw_region_<planet>_<n>)`; `scene: a planet's name`; `scene: <scene> has no war regions`; `this
+  game server has no tatooine planet object, which keeps the war score`.
+- Stores nothing. The score is the game's and **the game saves it** (the objvars on the Tatooine
+  planet object): a restart keeps it, and a read just after gives the same answer. It decays by the game's own clock. With
+  the service off nothing is read.
+- *Unverified*: that the Tatooine planet object's objvars are readable on a game server that does not
+  run Tatooine (the `motd` verb relies on the same). The reply for a planet is at most about 650 characters.
+
 ### `news` (the edition on a planet's NewsNet terminals)
 
 Why it is built this way, with the script `gm.gm_news` and the one changed line of the
@@ -272,10 +342,98 @@ planet object (`gm_news.title`, `gm_news.text`); `clear` removes them. Nothing i
 caller sends the edition again after a restart. While a planet has an edition, "Read Headline" on
 a NewsNet terminal there shows it; without one the terminal shows the game's own headline.
 
+**From bridge 9 (not in a game yet; issues #394, #407, #395) the edition ends by itself.**
+
+| `action` | Params | Reply |
+|---|---|---|
+| `set` | `scene`, `title` (up to 60), `text` (1 to 1000), `ttl` (60 to 86400 seconds, **required**), optional `stamp` (`[A-Za-z0-9_.:-]{1,40}`) | `set scene=<scene> chars=<n> ttl=<s>` |
+| `clear` | `scene` | `cleared scene=<scene>` |
+| `get` | `scene` | `set=0 scene=<scene>` (none, or its time is over), or `set=1 scene=<scene> chars=<n> left=<seconds> stamp=<stamp>`; `stamp=` is always there, empty when the edition has none |
+
+- **The game's text filter.** Players read the title and the text in a message box, so `set` passes
+  both through the game's filter (`pgc_quests.useFilteredQuestText`, as every free-text window of
+  the bridge) before it keeps them; `chars=` counts the filtered text. A `set` replaces the whole
+  edition, and when a write to the planet object fails it removes the edition and answers a failure.
+- `get` reads the clock once: `left` is at least 1 when `set=1`.
+- **A planet object is needed.** A game server can run the scene before it has the planet object
+  (`getPlanetByName` answers none). Then `set`, `clear` and `get` are refused before anything is read
+  or written, and a terminal there shows the game's own headline.
+- `set` keeps, besides the text and title, the time the edition ends (`gm_news.until`, the game
+  server's calendar time plus `ttl`) and the stamp (`gm_news.stamp`), all script variables on the
+  planet object. `gm.gm_news` shows the edition only while that time is not over; after it, or after
+  `clear`, "Read Headline" shows the game's own headline again. So **a game master that stops
+  sending leaves the game's own news behind within `ttl`**, with nothing saved and no call needed.
+  The caller sends the edition again before `ttl` runs out (the service resends every ten minutes, so
+  a `ttl` of a few resends is the margin). The time is the game server's own clock: the caller's
+  clock never meets it.
+- `stamp` marks the newest headline of the edition (#395); the same text sent again keeps the same
+  stamp. Each terminal keeps the last stamp it showed in its own script variable (`gm_news.shown`),
+  so a later bridge can make a terminal call out once for each fresh headline. **The call-out is not
+  built**: fly text over a terminal is not proven in the client. A `set` without `stamp` removes it.
+- Refusals: `action: set, clear or get`; `this game server runs <x>, not <scene>`; `planet
+  unavailable: this game server has no planet object for <scene>`; `the edition could not be kept on
+  the planet object; the terminals show the game's own headline` (`set`); `ttl: 60 to 86400
+  seconds`; `stamp: [A-Za-z0-9_.:-]{1,40}, or leave it out`; `text: 1 to 1000 characters`; `title: up
+  to 60 characters`.
+- A restart of the planet empties all of it, and the terminals show the game's headline until the
+  service sends the edition again. A bridge before 9 ignores `ttl` and `stamp` and keeps an edition
+  until `clear` or a restart.
+
 A game built before this verb has no such console handler. The service does not find that out
 by calling it: the bridge says what it has (`hello`), a game that does not answer `hello` is
 bridge 0, and the service treats `news` as a verb of bridge 1. It says once for each start of
 the game that this game has no news terminals, and sends nothing.
+
+### The countdown bar: `narrate how=timer` and `timer_close` (bridge 9)
+
+Not in a game yet (issue #396). Player verbs, each ending in one `result` event. The game's own
+countdown bar (`Script.CountdownTimerBar`, `sui.SUI_COUNTDOWNTIMER`) with a prompt of our own: what
+the client does with it is in [the countdown bar takes our text](../knowledge/the-countdown-bar-takes-our-text.md).
+
+| Call | Params | Result `detail` |
+|---|---|---|
+| `narrate how=timer` | `text` (1 to 200 characters), `seconds` (1 to 3600: the bar's whole time), `elapsed` (0 to `seconds` - 1: the time already gone; default 0) | `timer shown page=<pid> seconds=<n> left=<n>`, with ` (closed page=<old>)` or ` (gone page=<old>)` when a bar was open; the failure `the bar could not be opened` can carry the same suffix |
+| `timer_close` | optional `page` (the `pid` the timer answered: a non-negative int, up to ten digits) | `closed page=<pid>`, `gone page=<pid>` or `no bar open` (all ok); failed: `page <n> is not the open bar (page=<m>); left open`, `page <n> could not be closed (the player's client is not connected); still the open bar` |
+
+- The prompt goes through the game's text filter, as every free-text window of the bridge does
+  (`pgc_quests.useFilteredQuestText`). The client draws it as written, then a colon and the seconds
+  left; the bar has **no title** (`title` is not used). The number is plain seconds, so the prompt
+  says what it counts.
+- **One bar a player.** The page id of the open bar is the script variable `gm_timer.pid` on the
+  player; a timer closes the open bar (`forceCloseSUIPage`) before it opens another. When that
+  bar cannot be closed, the timer fails with `the open bar (page=<old>) could not be closed; no new
+  bar`.
+- **Every step is checked**, as the game's own countdown does (`sui.countdownTimerSUI`): setting the
+  prompt and the time, showing the page, keeping its id and scheduling its end. When one fails, the
+  page is closed and its id forgotten, and the answer is `the bar could not be opened`. A native
+  fails when the page is gone or the player's client is not connected
+  (`ServerUIManager.cpp:178-197`, `:221-236`).
+- **Closed, or known to be gone.** `forceCloseSUIPage` fails only for a page the game no longer has
+  (the engine drops a player's pages at logout) or one whose player has no client. The bridge tells
+  the two apart by setting a property on the page (which fails only for a missing page; the page is
+  never shown again): `closed page=<pid>` when it closed, `gone page=<pid>` when the game no longer
+  has it, both forgetting the id; otherwise a failure that keeps the id, so the next timer or
+  `timer_close` tries again.
+- **The server closes it at zero**, because the client does not: the timer sends itself
+  `gmBridgeTimerEnd` with its page id after `seconds - elapsed` (`messageTo`), and that closes the bar
+  only if it is still the open one, so an earlier timer never closes a later bar.
+- With `page`, `timer_close` closes only that bar; without it, whatever bar is open. At zero,
+  `gmBridgeTimerEnd` closes it the same way; a bar it cannot close keeps its id.
+- Refusals (failed result): `text: 1 to 200 characters for timer`, `seconds: 1 to 3600 (the bar's
+  whole time)`, `elapsed: 0 to seconds - 1 (the time already gone)`, `the bar could not be opened`, `the open bar
+  (page=<old>) could not be closed; no new bar`,
+  `page: the page id narrate how=timer answered, or leave it out`. `how` other than the five:
+  `how: message, box, comm, mail or timer`.
+- **Stores nothing durable.** The engine drops a player's windows at logout, and the script variable
+  goes with the player's session: a bar is not shown again by the game after a logout or a restart.
+  The caller shows it again at the next login with `elapsed` worked out from its own deadline (and
+  sends nothing when the deadline has passed). With the service off, an open bar still closes itself
+  at zero.
+- *Unverified*: the bar and its script variable across a planet change (an authority transfer), the
+  player closing the bar themselves (the callback is `noHandler`, so nothing is told; the variable
+  then names a closed page until the timer's end or the next bar, whose close then answers `closed`
+  or `gone`), and the game's own short bar (a
+  holocron) over ours.
 
 ### `hello` (what this bridge is)
 
@@ -564,7 +722,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 6 | No new verb. `place` answers `v=@` and `v=~` (issue #238): the service reads them from this bridge on (`BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 24 |
 | 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
 | 8 | No new verb. `ask` takes `kind=ok`, a message with an OK button only (issue #313); `hello` answers `builder=` and `builderCredits=` (issue #267); a line of the game's own message window (`ChroniclesMessageBoxCompleted`) in the game server's log, channel `gm_bridge` (`BRIDGE_ANSWERS_SINCE`: `askOk`, `builder`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 26 |
-| 9 | No new verb. `quest` takes `action=signal` and its `status` lists the steps waiting for a signal (issue #391; `BRIDGE_ANSWERS_SINCE`: `questSignal`). Not in the game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 |
+| 9 | `timer_close` (issue #396). Answers of existing verbs: `quest action=signal` and the waiting steps in `quest action=status` (issue #391); `narrate how=timer` (issue #396); `world action=gcw_status` (issue #499); `news set` takes `ttl` and `stamp`, the edition ends by itself, and `news action=get` (issues #394, #407, #395). Not in a game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 (open) |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above
