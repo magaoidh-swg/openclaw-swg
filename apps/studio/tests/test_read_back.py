@@ -37,7 +37,7 @@ REFUSED_TABLE = (
 SAVED = (
     'draft a-couriers-message-k3f9 saved (story, version 1): "A Courier\'s Message", applies everywhere. Every'
     " creature, item, relic and planet in it was checked against the game. It is not approved lore yet: a person"
-    " approves it on the Lore page, and then it can be started for a character.\n"
+    " approves it on the Server lore page, and then it can be started for a character.\n"
     "WHAT WAS SAVED (read back from the lore: tell the person what this says, and nothing it does not)\n"
     "For level 5: its rewards are inside the reward table there.\n"
     "QUEST 1 of 1: A Courier's Message\n"

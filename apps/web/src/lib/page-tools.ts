@@ -96,7 +96,7 @@ export function entryAddress(args: unknown): Move {
   const entry = text(a.entry)?.trim() ?? "";
   if (!ENTRY_SHAPE.test(entry)) return { ok: false, refused: "That is not an entry's id or name: look the entry up and give its id as the service wrote it." };
   const to = page.replace(/:[a-z]+$/, encodeURIComponent(entry));
-  // what was built must be that page again, and not another one ("new" is the Lore form, not an entry)
+  // what was built must be that page again, and not another one ("new" is the Server lore form, not an entry)
   return routeAt(to)?.route === page ? { ok: true, to } : { ok: false, refused: `${JSON.stringify(entry)} is not an entry of ${page}.` };
 }
 

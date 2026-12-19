@@ -6,7 +6,7 @@ private test server that you can rebuild. The service can use the Docker socket 
 and its developer token can change characters and stop the server.
 
 You can also [start without a game](#2-download-the-stack). The web application, its own database,
-and Studio start on their own. Game data and game tools require a running game. Studio chat and
+and the Studio service start on their own. Game data and game tools require a running game. Writers' room chat and
 in-game replies also need a model and its API key.
 
 ## What you need
@@ -221,7 +221,7 @@ that each process listed by `game enumerate` reports an active lease. See
 Log in with your test character. Under **Connect a coding agent → Tools**, run `status` for
 the containers and cluster, then `inspect` with your test character's first name. An answer with
 the character's level, profession and location confirms that the request reached the game
-through the bridge. With a model configured, the **Settings** page's **Try it** for **Studio
+through the bridge. With a model configured, the **Settings** page's **Try it** for **Writers' room
 chat** checks the model connection.
 
 ### 6. Connect an external coding agent (optional)

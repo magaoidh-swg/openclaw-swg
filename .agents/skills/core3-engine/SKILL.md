@@ -79,7 +79,7 @@ what the driver adds.
 
 Chronicles (player-made quests), collections, and a war score by region do not exist before the
 NGE; Core3 has a score per planet, which Lua reads (`getControllingFaction`, `getImperialScore`,
-`getRebelScore`) and cannot push. The lore, the Studio, stories and arcs are the service's own and
+`getRebelScore`) and cannot push. The server lore, the Writers' room, stories and arcs are the service's own and
 need no Chronicles: what Core3 lacks is the game-facing end, a quest the game runs and the events
 that count it ([gap-analysis-core3.md](../../../docs/proposals/gap-analysis-core3.md), sections 4
 and 6). On Core3 an event is Lua (a screenplay). Say so in an issue that asks for parity, and ask

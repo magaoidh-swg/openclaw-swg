@@ -1,6 +1,6 @@
 // The conversation with the Writer as it is drawn (#481): the chat's own thread with the composer's controls of
 // #483, read from the one conversation above the pages (components/writer-provider.tsx). The panel shows it beside
-// a page and the Studio page at full width; it is the same thread in both, so a control added here must fit a
+// a page and the Writers' room at full width; it is the same thread in both, so a control added here must fit a
 // narrow one. On a page with a form the form says what is being made, so that control reads as the form.
 import { Link, useLocation } from "react-router";
 import { ChoiceProblem, MakingSelect, ModelMenu } from "@/components/composer-choice";
@@ -47,7 +47,7 @@ function Problem() {
 
 /**
  * An empty conversation: what the Writer does from here, and under it what can be started from a form. Beside any
- * other page than the Studio the Writer saves nothing (#481): it reads and answers, and drafts on the Studio page.
+ * other page than the Studio the Writer saves nothing (#481): it reads and answers, and drafts in the Writers' room.
  */
 function Welcome() {
   const { settings, season, form } = useWriter();
@@ -60,7 +60,7 @@ function Welcome() {
         <p className="text-sm text-muted-foreground">
           Here the Writer looks things up and answers about this page; it saves nothing. To have something written as a draft, ask on the{" "}
           <Link className="underline underline-offset-3 hover:text-foreground" to="/author">
-            Studio page
+            Writers' room
           </Link>
           .
         </p>
@@ -76,7 +76,7 @@ function Welcome() {
           <>
             Drafts wait for you on the{" "}
             <Link className="underline underline-offset-3 hover:text-foreground" to="/lore?state=draft">
-              Lore page
+              Server lore page
             </Link>
             .
           </>

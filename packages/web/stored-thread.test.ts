@@ -1,5 +1,5 @@
 // A stored conversation as the chat's thread shows it (apps/web/src/lib/stored-thread.ts): what the panel and the
-// Studio page read back when a conversation is opened again (#481).
+// Writers' room read back when a conversation is opened again (#481).
 import { describe, expect, it } from "vitest";
 import { toThread, type StoredMessage } from "../../apps/web/src/lib/stored-thread.ts";
 

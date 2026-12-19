@@ -40,7 +40,7 @@ const Stat = ({ value, label }: { value: number; label: string }) => (
   </Card>
 );
 
-const JOB_WORDS: Record<string, string> = { chat: "Studio chat", story: "Writing a story", arc: "Writing an arc", voice: "A character answering a player" };
+const JOB_WORDS: Record<string, string> = { chat: "Writers' room chat", story: "Writing a story", arc: "Writing an arc", voice: "A character answering a player" };
 
 /** What needs a person's eye: a job whose model keeps failing, a character that has said all it may this hour. */
 /** A line for each mode that acts alone, and a warning with Resume for each whose autonomy is paused. */

@@ -2,7 +2,7 @@
 
 **Status: proposal, built as a first working version.** Built: content records with versions and
 approval, `canon` and `draft`, the `author` role, the React application with its Canon
-editor and Studio chat, and the studio service on Strands Agents
+editor and Writers' room chat, and the studio service on Strands Agents
 ([how to run it](../stack.md), [how it fits together](../design/game-master.md)). Not built: the
 Calendar and Templates pages, checking a draft's names against the game before approval, arcs,
 and accounts for admins who may write but not approve.

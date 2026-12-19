@@ -75,7 +75,7 @@ describe("the navigation of this server", () => {
   });
 
   it("hides what the server does not have, and a group that is left empty", () => {
-    expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "Glossary"]);
+    expect(pages(["lore"])).toEqual(["Home", "Server lore", "Records", "Settings", "Glossary"]);
     expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["Home", "Records", "Setup"]);
     expect(RECORDS.filter((t) => has({ features: ["usage"] }, t.needs)).map((t) => t.label)).toContain("Model use");
     // Home, Records (with its activity), Settings and the words are on every server
@@ -115,7 +115,7 @@ describe("the navigation of this server", () => {
 
 describe("the navigation after #329", () => {
   it("groups the pages by what a person came to do, with Records one page of tabs", () => {
-    expect(NAV.map((g) => g.group)).toEqual(["Home", "In the game", "Write", "Team", "Records", "Setup"]);
+    expect(NAV.map((g) => g.group)).toEqual(["Home", "In the game", "Story content", "Team", "Records", "Setup"]);
     expect(NAV.find((g) => g.group === "Records")?.items.map((i) => i.label)).toEqual(["Records"]);
     expect(RECORDS.map((t) => t.label)).toEqual(["Activity", "Tells", "Turns", "Changes", "Given", "Feedback", "Model use", "Game log", "Audit"]);
     // the pages that went: Modes, Names (#328), Team by that name (#425), Prompts, Memory, Tools and Now by that name
@@ -143,6 +143,6 @@ describe("Model use on a server with a runner and no authoring tools (#370)", ()
     expect(RECORDS.filter((t) => has(core3, t.needs)).map((t) => t.label)).toEqual(["Activity", "Tells", "Turns", "Given", "Feedback", "Model use"]);
     expect(needOf(NAV, "/usage")).toBe("usage");
     // the page by its address gives the reason that is true: nothing here calls a model (#370)
-    expect(missingText("usage", { driver: "core3", features: [] })).toBe("This server does not have a record of what this application's models used: no agent of this application answers players in game here (the service does not read the game's tells), and there is no writing in the Studio.");
+    expect(missingText("usage", { driver: "core3", features: [] })).toBe("This server does not have a record of what this application's models used: no agent of this application answers players in game here (the service does not read the game's tells), and there is no Writers' room.");
   });
 });

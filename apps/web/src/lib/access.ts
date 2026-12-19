@@ -88,7 +88,7 @@ export function reachWords(access: WebAccess | undefined, reach: Reach | undefin
     : undefined;
   if (reach.allow?.length)
     return {
-      list: `Served only to these addresses (SWG_MCP_WEB_ALLOW): ${reach.allow.join(", ")}. Any other machine or container gets "not served" before anything runs, on the pages, the data API and the Studio. The MCP endpoint (/mcp) is not covered: coding agents reach it from anywhere, with their keys.`,
+      list: `Served only to these addresses (SWG_MCP_WEB_ALLOW): ${reach.allow.join(", ")}. Any other machine or container gets "not served" before anything runs, on the pages, the data API and the Studio service. The MCP endpoint (/mcp) is not covered: coding agents reach it from anywhere, with their keys.`,
       ...(seen ? { seen } : {}),
     };
   if (access === "private")

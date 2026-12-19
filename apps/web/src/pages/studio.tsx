@@ -117,9 +117,9 @@ export function StudioPage() {
               {info.problem ? <div className="mt-1 text-destructive">{info.problem}</div> : null}
             </>
           ) : problem ? (
-            <span className="text-destructive">The Studio is not answering: {problem}</span>
+            <span className="text-destructive">The Studio service is not answering: {problem}</span>
           ) : (
-            "Connecting to the Studio…"
+            "Connecting to the Studio service…"
           )}
         </div>
         <ScrollArea className="min-h-0 flex-1">
@@ -140,7 +140,7 @@ export function StudioPage() {
         <p className="text-xs text-muted-foreground">
           The Writer reads the game and the lore and writes drafts. It cannot change the game or approve anything: drafts wait for you on the{" "}
           <Link className="underline" to="/lore?state=draft">
-            Lore page
+            Server lore page
           </Link>
           .
         </p>
@@ -161,9 +161,9 @@ export function StudioPage() {
           )
         ) : (
           <div className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
-            <h1 className="text-xl font-semibold tracking-tight">Studio: write with the Writer</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Writers&apos; room: write with the Writer</h1>
             <p className="text-sm text-muted-foreground">
-              Tell the Writer a story from start to end and it writes a complete, playable one: real places, real creatures, every line of every scene. Or ask it for a theme, a server event, an arc, a recurring character or a place. It checks the game for what exists, saves what it writes as a draft on the Lore page, and you approve it there.
+              Tell the Writer a story from start to end and it writes a complete, playable one: real places, real creatures, every line of every scene. Or ask it for a theme, a server event, an arc, a recurring character or a place. It checks the game for what exists, saves what it writes as a draft on the Server lore page, and you approve it there.
             </p>
             <Button onClick={start}>Start a conversation</Button>
           </div>

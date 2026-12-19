@@ -52,7 +52,7 @@ under Official every request, is the service's rule, tested without a model in
 
 **The Writer is not in the game** (#327): it is the Studio's jobs. Its scenarios are not tells but a
 run of the Studio's job (`via: "studio"`, `python -m studio.story_once`), which connects to the
-service with the author's token and names the Studio page (`/author`) as a Studio turn does (and uses the runner key for its
+service with the author's token and names the Writers' room (`/author`) as a Studio turn does (and uses the runner key for its
 live prompt and lessons).
 
 The made-up game (`drivers/swg-source/scenarios/game.ts`) answers the bridge as the protocol says,

@@ -9,7 +9,7 @@ import { useLoad } from "@/lib/live";
 import { aboutFor } from "@/lib/nav";
 import { ARC_FACTS, KIND_GROUPS, KIND_PARTS, KINDS, kindWhere, NAV, TESTER_WORDS, WORD_NEEDS, WORDS } from "@/lib/words";
 
-/** The ten kinds of lore entry, each in its four parts (kinds.ts), and an arc said exactly. Also shown on the Lore page. */
+/** The ten kinds of lore entry, each in its four parts (kinds.ts), and an arc said exactly. Also shown on the Server lore page. */
 export function KindsTable() {
   return (
     <div className="flex flex-col gap-4">

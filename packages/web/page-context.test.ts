@@ -61,7 +61,7 @@ describe("the registry of pages", () => {
     expect(Object.keys(pages).sort()).toEqual(Object.keys(PAGES).sort());
     for (const [route, page] of Object.entries(pages)) for (const words of [page.name, page.group, page.about]) expect(words.length, route).toBeGreaterThan(2);
     expect(pages["/characters/:name"]).toMatchObject({ name: "Characters", group: "In the game", entry: "character" });
-    expect(pages["/lore/new"]).toMatchObject({ name: "Lore", entry: "lore entry", fresh: true });
+    expect(pages["/lore/new"]).toMatchObject({ name: "Server lore", entry: "lore entry", fresh: true });
     expect(pages["/tools/:name"]).toMatchObject({ name: "Tools", entry: "tool" });
     const studio = readFileSync(new URL("../../apps/studio/src/studio/pages.json", import.meta.url), "utf8");
     expect(JSON.parse(studio)).toEqual(pages);

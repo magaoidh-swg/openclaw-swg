@@ -1,4 +1,4 @@
-// The Studio chat's choice, in the composer's bottom row (#483): what a person is making, beside the attach button,
+// The Writers' room chat's choice, in the composer's bottom row (#483): what a person is making, beside the attach button,
 // and the model, before the send button. Each is one small control, so that the row holds both at 390 pixels and
 // in a narrow panel. What they read as and offer is lib/composer-choice.ts; what a change keeps is lib/chat-choice.ts.
 import { ChevronDownIcon } from "lucide-react";

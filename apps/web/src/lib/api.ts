@@ -356,7 +356,7 @@ export { REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPha
 export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "arc"] as const;
 /** The three template kinds, retired (#482): an entry of them is archived and read only. */
 export const RETIRED_KINDS = ["story_template", "scene_template", "chronicle_template"] as const;
-/** Every kind the store holds, in the order the Lore list sorts them. */
+/** Every kind the store holds, in the order the Server lore list sorts them. */
 export const STORED_KINDS = [...CONTENT_KINDS, ...RETIRED_KINDS] as const;
 
 /** Where a story the server runs stands. */

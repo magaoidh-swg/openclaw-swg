@@ -75,7 +75,7 @@ describe("what switching an agent off does, as its switch's confirm says it (#42
   it("says every request is refused, with the configuration's key too, and what the Writer's off stops", () => {
     expect(offMeans({ defined: "support" })).toBe("Every request of it is refused until a person switches it on again.");
     expect(offMeans({ defined: "gamemaster" }, "SWG_MCP_TOKEN_GAMEMASTER")).toBe("Every request of it is refused until a person switches it on again, with the key SWG_MCP_TOKEN_GAMEMASTER too.");
-    expect(offMeans({ defined: "author" })).toBe("Every request of it is refused until a person switches it on again. The Studio chat cannot read the game or save drafts while it is off.");
+    expect(offMeans({ defined: "author" })).toBe("Every request of it is refused until a person switches it on again. The Writers' room chat cannot read the game or save drafts while it is off.");
   });
 });
 

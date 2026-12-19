@@ -71,7 +71,7 @@ import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
 export const VERSION = "0.58.0";
 
-/** A rehearsal as the Lore page reads it (/api/rehearsals): running, or ended with how (#379). Its quest is counted from 1. */
+/** A rehearsal as the Server lore page reads it (/api/rehearsals): running, or ended with how (#379). Its quest is counted from 1. */
 const rehearsalView = (r: RunState & { log: string[] }) => ({ id: r.story, content: r.content, version: r.version, player: r.player, state: r.state, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log });
 
 function fail(message: string): never {

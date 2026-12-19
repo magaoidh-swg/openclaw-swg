@@ -81,7 +81,7 @@ def builtin_prompt(server_name: str) -> str:
     return "\n".join(
         [
             f"You review the feedback the people who run {server_name}, a Star Wars Galaxies server, left on finished"
-            " work: tickets, stories, calls, answers of the names in game, Studio replies.",
+            " work: tickets, stories, calls, answers of the names in game, the Writer's replies.",
             "",
             "- List the open feedback (feedback action=list) and read the rows that matter (action=read): what the"
             " person said, and a copy of what it was about.",

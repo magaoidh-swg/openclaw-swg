@@ -13,7 +13,7 @@
 
 Nothing secret: a part named like a secret is dropped and anything shaped like a key is hidden, here as in the page.
 
-And the tools of the turn: only on the Studio page itself (``DRAFTS_ON``) does the Writer hold a tool that saves.
+And the tools of the turn: only in the Writers' room itself (``DRAFTS_ON``) does the Writer hold a tool that saves.
 From the panel on any other page it looks and answers (``forms.looking``): the agent saves nothing and approves
 nothing from the panel. The page tools a request may offer are the route's in ``pages.json`` (step 3): a page added
 later offers its tools by declaring them in the web application's registry, with no change here.
@@ -39,7 +39,7 @@ FACT_VALUE_MAX = 400
 TOOLS_MAX = 40
 TOOL_NAME = r"^[a-z_]{2,40}$"
 
-# The routes where the Writer drafts: the Studio page and a conversation on it. Everywhere else it saves nothing.
+# The routes where the Writer drafts: the Writers' room and a conversation on it. Everywhere else it saves nothing.
 DRAFTS_ON = frozenset({"/author", "/author/:conversation"})
 
 # A part named so holds a secret, and is never shown to the model.
@@ -188,7 +188,7 @@ class PageState(BaseModel):
 
     @property
     def drafts(self) -> bool:
-        """Whether the Writer may save on this page: only on the Studio page."""
+        """Whether the Writer may save on this page: only in the Writers' room."""
         return self.route in DRAFTS_ON
 
     def rules(self, registered: Collection[str] = ()) -> str:
@@ -243,7 +243,7 @@ class PageState(BaseModel):
 NO_SAVING = (
     "- From this page you save nothing and change nothing: this turn holds no tool that saves, approves or changes the"
     " game or the store, whatever the instructions above say about drafts. Look things up, answer and explain. When"
-    " they want something written and saved, say that the Writer drafts on the Studio page (the Studio, under Write)."
+    " they want something written and saved, say that the Writer drafts in the Writers' room (under Story content)."
 )
 NO_PAGE = (
     "THIS TURN NAMES NO PAGE (written by the service)\n"

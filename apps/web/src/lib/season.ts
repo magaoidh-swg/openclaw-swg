@@ -61,7 +61,7 @@ export function seasonMessage(s: Season): string {
     "- Save each arc as its own draft of kind arc, complete: its phases, its outcomes, every place and creature looked up, and when it runs.",
     `- The first arc has its dates inside the season (not before, start by). Each later one follows the one before (schedule.follows with the arc's id from the draft you saved), with the outcome it needs when the story depends on it, and none starts after ${monthWords(s.to)}.`,
     `- Beside the arcs, propose the season's mood as one or two themes, each its own draft of kind theme with its time: starts and ends inside the season (${monthWords(s.from)} to ${monthWords(s.to)}), or schedule.with an arc's id for a mood that lasts while that arc runs, or schedule.follows with an outcome and maxDays for how the world reads after it ended. A theme is words told to agents while it is in force: it places nothing in the world.`,
-    "- Approve and arm nothing: a person reads each draft on the Lore page, approves it, and arms the first with its chain on the Roadmap page.",
+    "- Approve and arm nothing: a person reads each draft on the Server lore page, approves it, and arms the first with its chain on the Roadmap page.",
     "- End with the arcs in order: their titles, their ids and when each would run; then the themes, with their ids and their times.",
   ].join("\n");
 }

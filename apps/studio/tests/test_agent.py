@@ -68,7 +68,7 @@ MAY = "planned 2027-05-01 to 2027-05-21: The May Watch: A signal from the dunes.
 WARNING = (
     "draft the-may-signal-0000 saved (arc, version 1). It is not approved lore yet.\n"
     "WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the"
-    " Lore and Roadmap pages before approving it:\n"
+    " Server lore and Roadmap pages before approving it:\n"
     "- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21)."
 )
 

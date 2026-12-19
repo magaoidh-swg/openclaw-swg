@@ -1,4 +1,4 @@
-// An event's attendance on the Lore page (issue #325): the tokens an event may pay, the herald's fields, and how each
+// An event's attendance on the Server lore page (issue #325): the tokens an event may pay, the herald's fields, and how each
 // character who came is worded. No imports, so it is tested as it is (packages/web/attendance.test.ts holds the list
 // equal to the service's, packages/core/tokens.ts).
 
