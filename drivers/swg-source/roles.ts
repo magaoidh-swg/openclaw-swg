@@ -460,8 +460,9 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   ticket: ["closed_as", "status"],
 };
 
-/** Does a chronicle's create promise a reward, its own or a quest's that follows it? */
-const promisesReward = (args: Record<string, unknown>): boolean => (Array.isArray(args.rewards) && args.rewards.length > 0) || (typeof args.then === "object" && args.then !== null);
+/** Does a chronicle's create promise a reward, its own (fixed, or one to choose, #402) or a quest's that follows it? */
+const promisesReward = (args: Record<string, unknown>): boolean =>
+  (Array.isArray(args.rewards) && args.rewards.length > 0) || (Array.isArray(args.choose) && args.choose.length > 0) || (typeof args.then === "object" && args.then !== null);
 
 /**
  * Every way an agent gives a character something by its own call (#323, #510): `true` for what is not earned (credits,
@@ -573,8 +574,8 @@ export const BOOK: RoleBook = {
  * with this driver's own rules). `planned`: the call is the next call of a support ticket's
  * approved plan (or is being checked as a call of a plan that is being written).
  */
-export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf): Promise<string | undefined> {
-  return refusalIn(BOOK, role, tool, args, ctx, signal, planned, turn);
+export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf, person?: string): Promise<string | undefined> {
+  return refusalIn(BOOK, role, tool, args, ctx, signal, planned, turn, person);
 }
 
 /** The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is. */

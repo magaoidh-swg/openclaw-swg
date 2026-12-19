@@ -1962,14 +1962,15 @@ does), and a call classed `read` that changes something. A call whose class cann
 | `others` | A call that reaches another character by what it is (`tell`) | `forOthers` |
 | `world` | A change for every player: an arc, a world change, a headline, the login message | `forWorld` |
 | `story` | The Game master's storytelling: a story of the lore started, restaged or closed, a quest it writes, a waypoint, words, a window, the countdown bar (`narrate how=timer`, `timer_close`), an actor directed | Who it names, and whom its story, actor or quest is for (#543) |
-| `staged` | Something a model puts beside a character: `scene`, `prop`, and a story that spawns a hunt (#543) | Story work only in a turn the game started for that same story; otherwise a request |
+| `staged` | Something a model puts beside a character: `scene`, `prop`, and a story that puts creatures that fight into the world: a hunt that spawns them, or a scene whose cast fights or ambushes (#543) | Story work only in a turn the game started for that same story; otherwise a request |
 
 A **staged** call is resolved by the turn before anything else holds it (`asCalled`): story work only
 when the turn was not asked **and the call serves the story that woke it** (#543). The service reads that
 story from the turn (`turnStory` in `drivers/swg-source/gm.ts`, through `RoleContext.turnStory`): a turn
-`about` a story is that story's; one about a scene is the story the scene was placed for (kept when it was
-placed, `scene:<id>` in the store's key-value table); an answer to a window, or a person's decision on a
-parked call, follows the turn it continues. The call serves the story its `story` argument names, or the
+`about` a story is that story's; one about a scene is the story its actors were placed for, read from their
+rows (`actor:<oid>`) when the turn is queued and kept on the turn (`about`: `scene <id> of story <story>`),
+so a scene's label used again under another story later never changes which story woke it; an answer to a
+window, or a person's decision on a parked call, follows the turn it continues. The call serves the story its `story` argument names, or the
 one the service has for it. A prop or a scene for another story, or for none, in a turn the game started is
 a request, and nobody asked: refused, with the story that woke the turn named. In a turn a player asked it
 is always a request, held by `forSelf`, whatever `story` it names: a model can name any story, the agent's
@@ -1987,14 +1988,29 @@ the call ("what story acts on cannot be read now"): nothing is decided on a gues
 
 | Tool | What the service reads | How it is held |
 |---|---|---|
-| `story action=start` | The character the plan is for (`for`), when the call names none; whether a quest of it has a hunt that spawns creatures (`spawn`); whether its quests pay | Who it is for, as a named character is (a protected one waits for a person, whoever starts it). A story that spawns a hunt is `staged`: anyone can fight what it spawns, as with `spawn`. One whose quests pay is a gift (`askedGifts`), its rewards held to the budgets with the game's own experience for each quest |
-| `story action=restage`, `close` | The run's character (or the kept record's), its story, and whether its plan spawns a hunt (`restage`) | Who it is for; a restage that spawns is `staged`, story work in the turn its own story woke. `close` of a running story goes through the runner (`runner.end`): the run is ended, what it placed is taken out and its quest is abandoned in the journal, as when the player gives it up |
-| `actor` | The character and the story its scene was placed for (`actor:<oid>`, kept when the scene placed it) | Who it was placed for, even when the call names no target. An actor no scene of this server placed is refused in a turn: whom it acts on is not known. `do=react when=near then=attack` is refused for every role but the developer: it would fight whoever walks by, a protected character too, when no call of the service is made; a fight starts with `do=attack target=`, or answers an attacker (`when=attacked`, `half`, `low`) |
+| `story action=start` | The character the plan is for (`for`), when the call names none; whether any quest or branch of it can put creatures that fight into the world (a hunt that spawns them, or a scene whose cast fights or ambushes: `stagesFight` in `storyrun.ts`); whether its quests pay, a reward to choose included | Who it is for, as a named character is (a protected one waits for a person, whoever starts it). A story that can stage a fight is `staged`: anyone can fight what it spawns, as with `spawn`. One whose quests pay is a gift (`askedGifts`), its rewards held to the budgets with the game's own experience for each quest |
+| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | Who it is for, and a protected character's waits for a person. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. `close` of a running story goes through the runner (`runner.end`): first its quest's promises are let go and its record marked ended, so a completion that still comes pays nothing more; then the run is ended, what it placed is taken out, and its quest is abandoned in the journal. The answer says the quest is out of the journal only when the game's result says so; otherwise it is kept and taken out at the player's next login, until the game says it is |
+| `actor` | The character and the story its scene placed it for (`actor:<oid>`, `existing`) | Who it was placed for, even when the call names no target. The row holds for the game's run it was placed in (the game's start mark) and the scene's minutes, and is removed when the actor is defeated, expires or is taken out (undo, stop everything, the runner): an object id the game gives again after a restart is nobody's. An actor with no row standing is refused in a turn: whom it acts on is not known. `do=react when=near then=attack` is refused for every role but the developer: it would fight whoever walks by, a protected character too, when no call of the service is made; a fight starts with `do=attack target=`, or answers an attacker (`when=attacked`, `half`, `low`) |
 | `chronicle action=advance`, `abandon` | Nothing more | A request (`forSelf`, only in a turn a player asked). `advance` may complete the quest, whose completion pays: a gift. Advancing a quest this server did not write waits for a person while the caps are held: what the game pays for it cannot be read |
-| `chronicle action=create` | Nothing more | Story work. The whole chain is held to the budgets, each quest's rewards and the game's own experience for completing it, and promised: the first quest's under `chronicle:<oid>`, its follow-ups' under `chronicle:<oid>:then`, dropped when the first is abandoned and written again for the next quest when it starts |
+| `chronicle action=create` | Nothing more (its rewards, a reward to choose included, say that it is a gift) | Story work. The whole chain is held to the budgets, each quest's rewards and the game's own experience for completing it, and promised: the first quest's under `chronicle:<oid>`, its follow-ups' under `chronicle:<oid>:then`, dropped when the first is abandoned and written again for the next quest when it starts |
+
+**Outside a turn.** A call that acts on what the game holds for a character, a running story (`close`,
+`restage`) or an actor a scene placed, or an actor whose placement the service does not know, is made from
+outside a turn only with a person behind it: `refusal` parks it (`NeedsApproval`) for a key that no turn
+binds, whatever the role's class says, and an approved run goes through. A role that keeps only a story's
+notes (the Writer, the narrator: `group` "reads") is refused by the tool itself, never parked. The Developer
+key under a ruleset whose code switch is "test characters only" is held to the character the service read,
+not only to the names in the arguments (`developerLimits` in `packages/core/mode-approvals.ts`): a call
+that names a test character and acts on a story of another is refused.
+
+**Object ids.** The id of what a scene, a quest or a prop placed is the game's result's own objects, carried
+typed from the bridge's event (`sentVerb` in `gm.ts`, `Placed` in `storyrun.ts`), never read out of the
+answer's text: that text carries the names and titles a plan or a model wrote, and one written to look like
+the bridge's object field would otherwise bind an actor's row, a quest's rewards or a find to another
+object.
 
 **Gifts.** A quest granted, completed or signalled, a badge given, a collection's slot, the rewards of a quest the
-Game master writes (`chronicle action=create` with `rewards` or `then`), a story whose quests pay, and a
+Game master writes (`chronicle action=create` with `rewards`, `choose` or `then`), a story whose quests pay, and a
 chronicle advanced are gifts, as a `grant` is: the driver's `gives` says so (for a story, `callFacts`),
 `askedGifts: never` refuses them in a turn a player asked, and each is held to the reward table and the
 budgets and recorded as given (`givenByTheGame` in `drivers/swg-source/gm.ts`; a quest's rewards when it is
@@ -2022,6 +2038,12 @@ written). What is counted is what the game pays (#543):
   a quest with no reward is still no gift by what it says.
 
 With the caps and budgets off (`caps: off`) nothing waits for what cannot be read: it is paid and recorded.
+
+Still open, in #549: a written quest's own experience is an estimate from the character's level, which can
+be under what the game pays; a story queued for a player who is offline reserves no budget until it
+starts; the reader of a ground quest's payout can answer an amount that is incomplete without saying so;
+a reaction an actor has loaded (`attacked`, `half`, `low`) is not checked again when it fires, which needs
+the bridge; and starting a story reads every active run and every running arc.
 
 The ruleset's three switches say who may ask what:
 

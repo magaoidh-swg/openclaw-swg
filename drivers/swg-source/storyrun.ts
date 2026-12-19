@@ -148,10 +148,19 @@ export interface StoryRunDeps {
   openStory: (player: string, title: string, brief: string) => Promise<string>;
   closeStory: (story: string, result: "done" | "abandoned", text: string) => Promise<void>;
   note: (story: string, kind: string, text: string) => Promise<void>;
-  /** chronicle, prop and scene as the service calls them; each answers the tool's text. */
-  chronicle: (p: Record<string, unknown>) => Promise<string>;
-  prop: (p: Record<string, unknown>) => Promise<string>;
-  scene: (p: Record<string, unknown>) => Promise<string>;
+  /**
+   * chronicle, prop and scene as the service calls them: each answers the tool's text, and what the game's result said
+   * (#543): whether it was done, and the objects it reported. An id is never read out of the text, which carries names
+   * and titles a plan or a model wrote.
+   */
+  chronicle: (p: Record<string, unknown>) => Promise<Placed>;
+  prop: (p: Record<string, unknown>) => Promise<Placed>;
+  scene: (p: Record<string, unknown>) => Promise<Placed>;
+  /**
+   * A story the server runs is closed before its end (#543): the quest `oid` pays nothing more, whatever the game does
+   * with it now (its promised rewards are let go, and a completion that still comes pays nothing). Unset: nothing kept.
+   */
+  settle?: (oid: string) => Promise<void>;
   /** One action of one actor. False when the actor did not answer. */
   actor: (oid: string, action: string, extra?: { text?: string; target?: string }) => Promise<boolean>;
   /** Throws when the game answered that it could not show it. */
@@ -181,6 +190,26 @@ export interface StoryRunDeps {
    */
   finished?: (run: RunState) => Promise<string | undefined>;
 }
+
+/** What a verb the runner sends answered (#543): the tool's text, whether the game's result said it was done (undefined: no result came), and the objects that result reported. */
+export interface Placed {
+  text: string;
+  ok?: boolean;
+  objects: readonly string[];
+}
+
+/**
+ * Does a step put creatures that fight into the world (#543): a hunt that spawns them, or a scene whose cast fights or
+ * ambushes the player? A story that can reach one is held as a scene is (`staged`).
+ */
+export const stagesFight = (step: PlanStep): boolean =>
+  (step.kind === "hunt" && step.spawn) || (step.kind === "scene" && (step.cast.some((c) => c.fights || c.enters === "ambush") || step.beats.some((b) => "ambush" in b)));
+
+/**
+ * Can setting a step up again complete its task by itself (#543): a plain message (its window on an older bridge, or a
+ * journal that holds the game's own window), or a scene with nobody to defeat? A restage of it is held as an advance is.
+ */
+export const stepCompletes = (step: PlanStep): boolean => (step.kind === "message" && !step.speaker) || (step.kind === "scene" && !step.cast.some((c) => c.fights));
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
 export const SCENE_ID_VOICED = /^sv-/;
@@ -225,7 +254,6 @@ export function taskOfStep(quest: PlanQuest, step: number): number | undefined {
   return undefined;
 }
 
-const oidsIn = (text: string): string[] => /objects=([0-9,]+)/.exec(text)?.[1]?.split(",").filter(Boolean) ?? [];
 const says = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The journal tasks of one quest, as chronicle takes them. A scene is two: the way there, and the scene. */
@@ -355,6 +383,23 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
   };
 
+  /**
+   * Take a quest out of a journal (#543): undefined once the game's result said it was done; otherwise why not (refused,
+   * no answer, the player away), and the quest is kept to be taken out at the player's next login.
+   */
+  async function takeOut(player: string, oid: string): Promise<string | undefined> {
+    let why: string;
+    try {
+      const r = await d.chronicle({ player, action: "abandon", chronicle: oid });
+      if (r.ok === true) return undefined;
+      why = r.ok === false ? `the game refused it (${r.text.split("\n").find((l) => l.startsWith("result:")) ?? "no reason given"})` : "the game did not answer";
+    } catch (e) {
+      why = says(e);
+    }
+    await (await d.store()).kvSet(LEFTOVER(player), JSON.stringify([...new Set([...(await leftovers(player)), oid])]));
+    return why;
+  }
+
   const load = async (story: string): Promise<RunState | undefined> => {
     const raw = await (await d.store()).kvGet(RUN(story));
     if (!raw) return undefined;
@@ -454,7 +499,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const look = stagedCast(run, group);
     const made: string[] = [];
     for (let left = group.count; left > 0; left -= SCENE_CALL_MAX) {
-      const text = await d.scene({
+      const placed = await d.scene({
         player: run.player,
         scene: sceneId,
         mobile: look.mobile,
@@ -468,7 +513,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         // a rehearsal has no story record to log to
         ...(run.rehearsal ? {} : { story: run.story }),
       });
-      const ids = oidsIn(text);
+      const ids = placed.ok === false ? [] : [...placed.objects];
       if (look.mood) for (const oid of ids) await d.actor(oid, "mood", { text: look.mood });
       made.push(...ids);
     }
@@ -635,8 +680,8 @@ export function createStoryRunner(d: StoryRunDeps) {
         run.staged = { task, world: key };
         await save(run);
       } else if (step.kind === "find") {
-        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, ...(run.chronicle ? { chronicle: run.chronicle, task } : {}), minutes: 720, ...(run.rehearsal ? {} : { story: run.story }) });
-        run.staged = { task, boot: zone?.mark ?? (await d.boot()), prop: oidsIn(text)[0] };
+        const placed = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, ...(run.chronicle ? { chronicle: run.chronicle, task } : {}), minutes: 720, ...(run.rehearsal ? {} : { story: run.story }) });
+        run.staged = { task, boot: zone?.mark ?? (await d.boot()), ...(placed.ok !== false && placed.objects[0] ? { prop: placed.objects[0] } : {}) };
         await save(run);
         if (run.rehearsal && run.staged.prop) await markRehearsed(run.staged.prop, run.story);
       } else if (step.kind === "scene") {
@@ -658,7 +703,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (!quest) return;
     // A rehearsal's quest is written with no rewards and for no story record: nothing is promised, paid or kept.
     if (run.rehearsal && (quest.rewards.length || quest.choose)) await note(run.story, "run", `"${quest.title}" not paid: rehearsal (${quest.rewards.length} reward(s)${quest.choose ? " and the reward to choose" : ""} left out)`);
-    const text = await d.chronicle({
+    const written = await d.chronicle({
       player: run.player,
       action: "create",
       ...(run.rehearsal ? {} : { story: run.story }),
@@ -670,8 +715,8 @@ export function createStoryRunner(d: StoryRunDeps) {
       // a reward with a choice: the chronicle asks for the pick in a list window when the quest completes (#402)
       ...(run.rehearsal || !quest.choose ? {} : { choose: quest.choose }),
     });
-    const oid = oidsIn(text)[0];
-    if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${text.split("\n")[0] ?? ""}`);
+    const oid = written.ok === false ? undefined : written.objects[0];
+    if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${written.text.split("\n")[0] ?? ""}`);
     run.chronicle = oid;
     run.messages = "service";
     run.task = 0;
@@ -699,12 +744,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (run.rehearsal) {
       // Ended before its last quest completed: the quest in the journal is abandoned. Its record has no story to close.
       if (how === "abandoned" && run.chronicle) {
-        try {
-          await d.chronicle({ player: run.player, action: "abandon", chronicle: run.chronicle });
-        } catch (e) {
-          await note(run.story, "run", `its quest could not be taken out of the journal now: ${says(e)}. It is taken out when ${run.player} next logs in`);
-          await (await d.store()).kvSet(LEFTOVER(run.player), JSON.stringify([...new Set([...(await leftovers(run.player)), run.chronicle])]));
-        }
+        const why = await takeOut(run.player, run.chronicle);
+        if (why) await note(run.story, "run", `its quest could not be taken out of the journal now: ${why}. It is taken out when ${run.player} next logs in`);
       }
       await note(run.story, "closed", text);
       try {
@@ -814,13 +855,9 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (!oid) return;
     run.chronicle = undefined;
     await save(run);
-    try {
-      await d.chronicle({ player: run.player, action: "abandon", chronicle: oid });
-      await note(run.story, "run", `"${title}" played to its end and taken out of the journal: the game completes no quest of a rehearsal, so it pays no quest experience`);
-    } catch (e) {
-      await note(run.story, "run", `"${title}" played to its end, but its quest could not be taken out of the journal now: ${says(e)}. It is taken out when ${run.player} next logs in`);
-      await (await d.store()).kvSet(LEFTOVER(run.player), JSON.stringify([...new Set([...(await leftovers(run.player)), oid])]));
-    }
+    const why = await takeOut(run.player, oid);
+    if (!why) await note(run.story, "run", `"${title}" played to its end and taken out of the journal: the game completes no quest of a rehearsal, so it pays no quest experience`);
+    else await note(run.story, "run", `"${title}" played to its end, but its quest could not be taken out of the journal now: ${why}. It is taken out when ${run.player} next logs in`);
     await questDone(run);
   }
 
@@ -926,18 +963,32 @@ export function createStoryRunner(d: StoryRunDeps) {
         const run = await load(story);
         if (!run || run.state !== "running") return undefined;
         const quest = run.chronicle;
+        // first: whatever the game does with the quest now, it pays nothing more (its promises are let go)
+        if (quest) await d.settle?.(quest);
         await finish(run, "abandoned", text);
         let journal = "";
         if (quest) {
-          try {
-            await d.chronicle({ player: run.player, action: "abandon", chronicle: quest });
-            journal = ", and its quest was taken out of the journal";
-          } catch (e) {
-            journal = `; its quest could not be taken out of the journal now (${says(e)})`;
-          }
+          // said taken out only when the game's result says so; otherwise it is taken out at the player's next login
+          const why = await takeOut(run.player, quest);
+          journal = why
+            ? `; its quest could NOT be taken out of the journal now (${why}): it is taken out when ${run.player} next logs in, and this server pays nothing more for it`
+            : ", and its quest was taken out of the journal";
+          if (why) await note(run.story, "run", `its quest could not be taken out of the journal now: ${why}. It is taken out when ${run.player} next logs in`);
         }
         return `story ${story} closed (abandoned): the server stopped running it, what it placed was taken out${journal}`;
       });
+    },
+
+    /**
+     * The step a restage of a running story would set up (#543): the open task's, or the first of the quest it writes
+     * again. Undefined when it sets up none (on the way there, or a story that is not running).
+     */
+    async restaged(story: string): Promise<PlanStep | undefined> {
+      const run = await load(story);
+      if (!run || run.state !== "running") return undefined;
+      const quest = questOf(run);
+      const at = quest ? stepOfTask(quest, run.chronicle ? Math.max(1, run.task) : 1) : undefined;
+      return at && !at.journey ? at.step : undefined;
     },
 
     /** story action=restage: put the open step of a story into the game again. */
@@ -1357,7 +1408,8 @@ export function createStoryRunner(d: StoryRunDeps) {
             const left = await leftovers(player);
             if (left.length) {
               const kept: string[] = [];
-              for (const oid of left) await d.chronicle({ player, action: "abandon", chronicle: oid }).catch(() => kept.push(oid));
+              // kept until the game's result says it is out of the journal (#543)
+              for (const oid of left) if ((await d.chronicle({ player, action: "abandon", chronicle: oid }).catch(() => undefined))?.ok !== true) kept.push(oid);
               await store.kvSet(LEFTOVER(player), JSON.stringify(kept));
             }
             // 1. stories that were waiting for this player

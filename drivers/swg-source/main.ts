@@ -271,7 +271,8 @@ async function main(): Promise<void> {
   // master (a scene, a quest, a find, a returning player) or the turn that opened a window; a person's
   // decision wakes the turn that asked for it. Only for a name answered here, while its agent is on.
   const wakes = createWakeIntake({
-    lookups: storeLookups(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)),
+    // the story an actor serves, read as its moment is queued (#543): the game master keeps whom actors were placed for
+    lookups: { ...storeLookups(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)), actor: async (oid) => game?.gm.actorStory(oid) },
     wake: (w) => desk.wake(w),
     log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
   });

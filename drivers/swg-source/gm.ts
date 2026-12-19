@@ -120,7 +120,7 @@ import { asService, callerNow, isService, needsApproval, needsPerson } from "../
 import { DEVELOPER_NAME, type CallFacts } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, dayStart, fmt, left, mostValuable, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { GameEvent, Gift } from "../../packages/core/store.js";
-import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET } from "./storyrun.js";
+import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, missingAnswer, missingVerb } from "./hello.js";
 import { closeSentence, readClose, readTimer, timerSentence } from "./countdown.js";
@@ -211,9 +211,21 @@ export const JOURNAL_MAX = 500;
 export const GAME_QUEST_XP = "quest experience (the game's own)";
 /** Where the promises of the quests that follow a chronicle are kept until the next one is written (#543). */
 const THEN_REF = (oid: string) => `chronicle:${oid}:then`;
-/** Whom a scene, and each actor it placed, was placed for, and the story it serves (#543). */
-const SCENE_KEY = (scene: string) => `scene:${scene}`;
+/**
+ * Whom an actor a scene placed was placed for, and the story it serves (#543): kept for the actor's lifetime in the game's
+ * run it was placed in (`ActorRow`), and removed when it is defeated, expires or is taken out.
+ */
 const ACTOR_KEY = (oid: string) => `actor:${oid}`;
+/** An actor's row: whom it was placed for, its scene and story, the game's run it was placed in, and until when it stands. */
+interface ActorRow {
+  player: string;
+  scene: string;
+  story?: string;
+  /** The mark of the game's run it was placed in: an object id is reused after the game restarts. Unset: the game could not say. */
+  boot?: string;
+  /** When the scene's minutes are over and the game takes it out. */
+  until: string;
+}
 /** javac in the cluster container; a cold JVM plus the script classpath takes a while. */
 export const COMPILE_TIMEOUT_MS = 180_000;
 /** Most characters of an eval's result shown to the agent. */
@@ -1358,6 +1370,20 @@ export function createGm(d: GmDeps) {
     /** What the result means, in a sentence, for a verb whose answers are read (the countdown bar). */
     meaning?: (ev: AgentEvent) => string,
   ): Promise<string> {
+    return (await sentVerb(method, params, entry, signal, meaning)).text;
+  }
+
+  /**
+   * asyncVerb with what the game's result said, typed (#543): whether it was done, and the objects it reported. The
+   * answer's text carries names and titles a plan or a model wrote, so an object id is read from here, never from it.
+   */
+  async function sentVerb(
+    method: BridgeMethod,
+    params: Record<string, string | number | undefined>,
+    entry: Omit<JournalEntry, "t" | "id">,
+    signal?: AbortSignal,
+    meaning?: (ev: AgentEvent) => string,
+  ): Promise<Placed> {
     const reply = await d.bridge(method, params, signal);
     accepted(method, reply);
     const e = record({ t: d.iso(), id: reply.id, ...entry });
@@ -1374,7 +1400,45 @@ export function createGm(d: GmDeps) {
     }
     if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
     else lines.push("journalled (not undoable)");
-    return lines.join("\n");
+    return { text: lines.join("\n"), ...(ev ? { ok: ev.ok !== false } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
+  }
+
+  /** What a call that fills `out` answered (#543): the caller reads the typed result there. */
+  const into = (out: Partial<Placed> | undefined, placed: Placed): string => {
+    if (out) Object.assign(out, placed);
+    return placed.text;
+  };
+
+  /**
+   * Whom an actor was placed for, and the story it serves (#543): undefined for an actor no scene of this server placed,
+   * one whose minutes are over, and one placed in an earlier run of the game (an object id is reused after a restart). A
+   * row that no longer stands is removed.
+   */
+  async function actorPlaced(oid: string, signal?: AbortSignal): Promise<ActorRow | undefined> {
+    const store = await stories();
+    const kept = await store.kvGet(ACTOR_KEY(oid));
+    if (!kept) return undefined;
+    let row: ActorRow;
+    try {
+      row = JSON.parse(kept) as ActorRow;
+    } catch {
+      row = { player: "", scene: "", until: "" };
+    }
+    const boot = await d.gameBoot?.(signal).catch(() => undefined);
+    const sameRun = row.boot === boot || (row.boot !== undefined && boot !== undefined && sameGame(row.boot, boot));
+    if (row.player && sameRun && Date.parse(row.until) > Date.parse(d.iso())) return row;
+    await store.kvDelete(ACTOR_KEY(oid)).catch(() => undefined);
+    return undefined;
+  }
+
+  /** The actors taken out of the game (defeated, expired, destroyed): their rows go with them (#543). */
+  async function forgetActors(oids: readonly string[]): Promise<void> {
+    try {
+      const store = await stories();
+      for (const oid of oids) await store.kvDelete(ACTOR_KEY(oid));
+    } catch (e) {
+      console.error(`[swg-gamemaster] the rows of actors ${oids.join(",")} were not removed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /** Send a verb that only reads, wait for its result and return the text. Not journalled. */
@@ -1944,9 +2008,34 @@ export function createGm(d: GmDeps) {
     },
     note: (story, kind, text) => logToStory(story, kind, text),
     // A started story was approved by a person, steps and rewards and all: what it places is not asked about again.
-    chronicle: (p) => asService(() => api.chronicle(p)),
-    prop: (p) => asService(() => api.prop(p)),
-    scene: (p) => asService(() => api.scene(p)),
+    // what the game's result said, typed (#543): an id is never read out of the text
+    chronicle: async (p) => {
+      const out: Partial<Placed> = {};
+      const text = await asService(() => api.chronicle(p, undefined, undefined, out));
+      return { objects: [], ...out, text };
+    },
+    prop: async (p) => {
+      const out: Partial<Placed> = {};
+      const text = await asService(() => api.prop(p, undefined, out));
+      return { objects: [], ...out, text };
+    },
+    scene: async (p) => {
+      const out: Partial<Placed> = {};
+      const text = await asService(() => api.scene(p, undefined, out));
+      return { objects: [], ...out, text };
+    },
+    // a story closed before its end: its quest pays nothing more, whatever the game does with it now (#543)
+    settle: async (oid) => {
+      const store = await stories();
+      const key = `chronicle:${oid}`;
+      const saved = await store.kvGet(key);
+      if (saved) {
+        const record = JSON.parse(saved) as ChronicleRecord;
+        if (!record.ended) await store.kvSet(key, JSON.stringify({ ...record, ended: "abandoned" }));
+      }
+      await store.dropPromises(key, d.iso());
+      await store.dropPromises(THEN_REF(oid), d.iso());
+    },
     actor: async (oid, action, extra) => {
       try {
         await readVerb("actor", { oid, do: action, text: extra?.text, target: extra?.target });
@@ -1963,6 +2052,7 @@ export function createGm(d: GmDeps) {
     },
     destroy: async (oids) => {
       if (oids.length) await d.bridge("destroy", { oids: oids.join(",") });
+      await forgetActors(oids);
     },
     worldKeep: async (key, spec) => {
       await (await stories()).addWorldChange({ id: worldId(), key, kind: String(spec.kind), spec: JSON.stringify(checkWorldSpec(spec, "the step's creatures")) }, d.iso());
@@ -2043,8 +2133,11 @@ export function createGm(d: GmDeps) {
     }
   }
 
-  /** Does a story's plan put creatures anyone can fight into the world: a hunt that spawns them (#543)? */
-  const spawnsHunt = (plan: Plan): boolean => everyQuest(plan).some((q) => q.steps.some((st) => st.kind === "hunt" && st.spawn));
+  /**
+   * Does a story's plan put creatures that fight into the world anywhere it can reach (#543): a hunt that spawns them, or
+   * a scene whose cast fights or ambushes the player, in any quest or branch?
+   */
+  const fightsIn = (plan: Plan): boolean => everyQuest(plan).some((q) => q.steps.some(stagesFight));
 
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
@@ -2052,10 +2145,11 @@ export function createGm(d: GmDeps) {
     /**
      * What a call of a story, an actor or a quest does beyond its arguments (#543, `RoleContext.callFacts`), read from this
      * server's own records before the call is decided: whom a story is for (the plan's character, a run's, a record's),
-     * whether it spawns a hunt anyone can fight, whether its quests pay, whom an actor was placed for and the story its
+     * whether it can put creatures that fight into the world (a start: anywhere in its plan; a restage: the step it sets
+     * up), whether its quests pay, whether a restage can complete a task, whom an actor was placed for and the story its
      * scene serves. Undefined for any other call, and for a record that is not there (the tool refuses that itself).
      */
-    async callFacts(tool: string, p: Record<string, unknown>, _signal?: AbortSignal): Promise<CallFacts | undefined> {
+    async callFacts(tool: string, p: Record<string, unknown>, signal?: AbortSignal): Promise<CallFacts | undefined> {
       const id = (v: unknown, pattern: RegExp) => (typeof v === "string" && pattern.test(v.trim()) ? v.trim() : undefined);
       const store = await stories();
       if (tool === "story" && p.action === "start") {
@@ -2069,10 +2163,11 @@ export function createGm(d: GmDeps) {
           return undefined;
         }
         const named = typeof p.player === "string" && p.player.trim() !== "";
-        const pays = Array.isArray(written.quests) && everyQuest(written).some((q) => q.rewards?.length);
+        // a reward to choose pays as a fixed reward does (#402): either makes the story a gift
+        const pays = Array.isArray(written.quests) && everyQuest(written).some((q) => q.rewards?.length || q.choose?.length);
         return {
           ...(!named && typeof written.for === "string" && written.for.trim() ? { for: written.for.trim().toLowerCase() } : {}),
-          ...(Array.isArray(written.quests) && spawnsHunt(written) ? { stages: true } : {}),
+          ...(Array.isArray(written.quests) && fightsIn(written) ? { stages: true } : {}),
           ...(pays ? { gives: "earned" as const } : {}),
         };
       }
@@ -2080,39 +2175,48 @@ export function createGm(d: GmDeps) {
         const story = id(p.story, STORY_ID);
         if (!story) return undefined;
         const run = await runner.run(story);
-        if (run && !run.rehearsal) return { for: run.player, story, ...(p.action === "restage" && spawnsHunt(run.plan) ? { stages: true } : {}) };
+        if (run && !run.rehearsal) {
+          const running = run.state === "running";
+          // a restage sets up the open step again: it stages what that step stages, and one that completes its task by
+          // itself (a plain message, a scene with nobody to defeat) is held as an advance is (#543)
+          const step = p.action === "restage" && running ? await runner.restaged(story) : undefined;
+          return {
+            for: run.player,
+            story,
+            ...(running ? { existing: true } : {}),
+            ...(step && stagesFight(step) ? { stages: true } : {}),
+            ...(step && stepCompletes(step) ? { request: true, gives: true } : {}),
+          };
+        }
         const kept = await store.getStory(story);
         return kept ? { for: kept.player, story } : undefined;
       }
       if (tool === "actor") {
         const oid = id(p.actor, OBJECT_ID);
         if (!oid) return undefined;
-        const kept = await store.kvGet(ACTOR_KEY(oid));
-        if (!kept) return { unknown: `actor ${oid} was not placed by a scene of this server, so whom it acts on is not known` };
-        const r = JSON.parse(kept) as { player?: string; story?: string };
-        return { ...(r.player ? { for: r.player } : {}), ...(r.story ? { story: r.story } : {}) };
+        const r = await actorPlaced(oid, signal);
+        if (!r) return { unknown: `actor ${oid} was not placed by a scene of this server in this run of the game, or is gone, so whom it acts on is not known` };
+        return { for: r.player, existing: true, ...(r.story ? { story: r.story } : {}) };
       }
       return undefined;
     },
 
     /**
      * The story the game's event that started turn `n` was about (#543, `RoleContext.turnStory`): a story's own, a scene's
-     * (as it was placed), or the one of the turn a question's answer or a person's decision continues. Undefined: none.
+     * (the story its actors were placed for, read when the turn was queued and kept on it: `scene <id> of story <story>`),
+     * or the one of the turn a question's answer or a person's decision continues. Undefined: none.
      */
     async turnStory(n: number, _signal?: AbortSignal): Promise<string | undefined> {
       const store = await stories();
       let at: number | undefined = n;
       for (let hops = 0; hops < 4 && at !== undefined; hops++) {
         const about: string = (await store.getTurn(at))?.about ?? "";
-        const m = /^(story|scene|question|approval) (\S+)$/.exec(about);
+        const scene = /^scene \S+ of story (\S+)$/.exec(about);
+        if (scene) return scene[1];
+        const m = /^(story|question|approval) (\S+)$/.exec(about);
         if (!m) return undefined;
         const [, kind, what] = m as unknown as [string, string, string];
         if (kind === "story") return what;
-        if (kind === "scene") {
-          const kept = await store.kvGet(SCENE_KEY(what));
-          const story = kept ? (JSON.parse(kept) as { story?: string }).story : undefined;
-          return typeof story === "string" ? story : undefined;
-        }
         if (kind === "question") {
           const kept = await store.kvGet(`ask:${what}`);
           const turn = kept ? Number((JSON.parse(kept) as { turn?: unknown }).turn) : NaN;
@@ -2122,6 +2226,14 @@ export function createGm(d: GmDeps) {
         at = (await store.getApproval(Number(what)))?.turn;
       }
       return undefined;
+    },
+
+    /**
+     * The story an actor a scene placed serves, as the service has it now (#543): read when a turn its moment wakes is
+     * queued, and kept on the turn. Undefined: no scene of this server placed it in this run of the game, or it is gone.
+     */
+    async actorStory(oid: string, signal?: AbortSignal): Promise<string | undefined> {
+      return (await actorPlaced(oid, signal).catch(() => undefined))?.story;
     },
 
     questItem,
@@ -2450,7 +2562,10 @@ export function createGm(d: GmDeps) {
       // A waypoint is taken out of the datapad by the verb that put it there, not destroyed as an object.
       if (target.tool === "waypoint") return verbs.waypointUndo(target, signal);
       const oids = target.objects.join(",");
-      return asyncVerb("destroy", { oids }, { tool: "undo", player: target.player, detail: `destroy ${oids} (${target.detail})`, undoable: false, undoes: target.id }, signal);
+      const undone = await sentVerb("destroy", { oids }, { tool: "undo", player: target.player, detail: `destroy ${oids} (${target.detail})`, undoable: false, undoes: target.id }, signal);
+      // a scene's actors taken out: whom they were placed for goes with them (#543)
+      if (target.tool === "scene" && undone.ok !== false) await forgetActors(target.objects);
+      return undone.text;
     },
 
     async history(limit: unknown, signal?: AbortSignal): Promise<string> {
@@ -2687,7 +2802,13 @@ export function createGm(d: GmDeps) {
         }
         return runner.start(plan, player);
       }
-      if (action === "restage") return runner.restage(nameArg(p.story, STORY_ID, "story: a story id from story"));
+      if (action === "restage") {
+        const id = nameArg(p.story, STORY_ID, "story: a story id from story");
+        // a protected character's running story is set up again only with a person behind it (#543)
+        const run = await runner.run(id);
+        if (run && run.state === "running" && !run.rehearsal) guardProtected(run.player, `restaging story ${id} for ${run.player}`);
+        return runner.restage(id);
+      }
       // A rehearsal (#334): a story of the lore, a draft too, played for one test or team character, nothing paid or kept.
       if (action === "rehearse") {
         const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of a story of the lore, a draft too (lore kind=story drafts=true)");
@@ -2765,6 +2886,8 @@ export function createGm(d: GmDeps) {
       const stops = isService() || !by || by.person !== undefined || by.role === DEVELOPER_NAME || by.role === "gamemaster";
       const running = await runner.run(story.id);
       if (!stops && running && running.state === "running" && !running.rehearsal) throw new Refusal(`story ${story.id} is run by this server for ${running.player}: closing it stops it, which only the Game master or a person does. Write a note instead`);
+      // stopping a protected character's running story waits for a person, as starting one does (#543)
+      if (running && running.state === "running" && !running.rehearsal) guardProtected(running.player, `closing story ${story.id} of ${running.player}, which stops it`);
       await store.addNote(story.id, "outcome", p.text.trim(), d.iso());
       // a story the server runs ends through its runner (#543): what it placed is taken out and its quest leaves the
       // journal, so that nothing more is paid; its record is closed as abandoned, whatever outcome was given
@@ -3174,6 +3297,7 @@ export function createGm(d: GmDeps) {
         if (!scene.objects?.length) continue;
         try {
           await asyncVerb("destroy", { oids: scene.objects.join(",") }, { tool: "undo", player: scene.player, detail: `destroy ${scene.objects.join(",")} (${scene.detail}; ${why})`, undoable: false, undoes: scene.id }, signal);
+          await forgetActors(scene.objects);
           actors += scene.objects.length;
         } catch (e) {
           failed.push(`${scene.id} (${e instanceof Error ? e.message : String(e)})`);
@@ -3833,7 +3957,7 @@ export function createGm(d: GmDeps) {
     },
 
     /** scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */
-    async scene(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    async scene(p: Record<string, unknown>, signal?: AbortSignal, out?: Partial<Placed>): Promise<string> {
       const player = playerArg(p.player);
       const scene = nameArg(p.scene, SCENE_ID, "scene: a short id of a-z, 0-9, _ and - (up to 32), e.g. cantina-ambush");
       if (typeof p.mobile !== "string" || !ITEM_NAME.test(p.mobile.trim())) {
@@ -3850,19 +3974,23 @@ export function createGm(d: GmDeps) {
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       guardProtected(player, `a scene at ${player}`);
       const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min`;
-      const cast = await asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
-      await logToStory(story, "scene", `cast ${detail}; ${cast.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
-      // whom the scene and each of its actors was placed for, and the story they serve (#543): read when an actor is
-      // directed, and when a turn the game started for this scene stages more
-      try {
-        const kept = JSON.stringify({ player, scene, ...(story ? { story } : {}) });
-        const store = await stories();
-        await store.kvSet(SCENE_KEY(scene), kept);
-        for (const oid of /objects=([0-9,]+)/.exec(cast)?.[1]?.split(",").filter(Boolean) ?? []) await store.kvSet(ACTOR_KEY(oid), kept);
-      } catch (e) {
-        console.error(`[swg-gamemaster] scene ${scene}: whom its actors were placed for was not kept: ${e instanceof Error ? e.message : String(e)}`);
+      const placedAt = d.iso();
+      const cast = await sentVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
+      await logToStory(story, "scene", `cast ${detail}; ${cast.text.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
+      // whom each actor was placed for, and the story it serves (#543): read when an actor is directed and when a turn its
+      // moment wakes is queued. The objects are the game's result's own, never read out of the text (the name is a
+      // model's); each row holds for this run of the game and the scene's minutes, and goes when the actor does.
+      if (cast.objects.length) {
+        try {
+          const boot = await d.gameBoot?.(signal).catch(() => undefined);
+          const row: ActorRow = { player, scene, ...(story ? { story } : {}), ...(boot ? { boot } : {}), until: new Date(Date.parse(placedAt) + minutes * 60_000).toISOString() };
+          const store = await stories();
+          for (const oid of cast.objects) await store.kvSet(ACTOR_KEY(oid), JSON.stringify(row));
+        } catch (e) {
+          console.error(`[swg-gamemaster] scene ${scene}: whom its actors were placed for was not kept: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
-      return cast;
+      return into(out, cast);
     },
 
     /** The planets' maps as the game has them: for the web application's place picker. */
@@ -3944,7 +4072,7 @@ export function createGm(d: GmDeps) {
      * the start as separate bridge calls (one console line cannot hold a whole quest); the game checks
      * every relic before anything is created.
      */
-    async chronicle(p: Record<string, unknown>, signal?: AbortSignal, as?: Giver): Promise<string> {
+    async chronicle(p: Record<string, unknown>, signal?: AbortSignal, as?: Giver, out?: Partial<Placed>): Promise<string> {
       const player = playerArg(p.player);
       const action = oneOf(p.action, CHRONICLE_ACTIONS, "action");
       if (action === "status") return readVerb("chronicle", { player, action }, signal);
@@ -3957,7 +4085,7 @@ export function createGm(d: GmDeps) {
         if (action === "advance" && !(await (await stories()).kvGet(`chronicle:${oid}`)) && (await capsNow())) {
           needsPerson(`chronicle advance may complete ${oid}, a quest this server did not write, and the game then pays its experience and its rewards, which cannot be read`);
         }
-        return asyncVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal);
+        return into(out, await sentVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal));
       }
       const spec = chronicleSpec(p, 0, await capsNow());
       const { title, text, by, tasks } = spec;
@@ -4003,10 +4131,13 @@ export function createGm(d: GmDeps) {
         }
       }
       const detail = `chronicle "${title}" by ${by} for ${player}, ${tasks.length} task(s)`;
-      const started = await asyncVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
+      const sent = await sentVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
+      if (out) Object.assign(out, sent);
+      const started = sent.text;
       await logToStory(story, "chronicle", `${detail}: ${tasks.map((t, i) => `${i + 1}. ${t.title}`).join("; ")}; ${started.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
-      // Remember it by the quest's object id: the game's events about it are matched to this.
-      const oid = /objects=(\d+)/.exec(started)?.[1];
+      // Remember it by the quest's object id: the game's events about it are matched to this. The id is the game's
+      // result's own (#543), never read out of the text, which carries the title a model wrote.
+      const oid = sent.objects[0];
       const promised =
         spec.rewards.length || spec.choose || spec.then
           ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.choose ? `asks ${player} in a list window to choose one of ${spec.choose.map((c) => `"${c.label}" (${rewardText(c)})`).join(", ")}, and pays the one chosen` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed`
@@ -4045,7 +4176,7 @@ export function createGm(d: GmDeps) {
     },
 
     /** prop: place an object for one player to find. Journalled; undo removes it. */
-    async prop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    async prop(p: Record<string, unknown>, signal?: AbortSignal, got?: Partial<Placed>): Promise<string> {
       const player = playerArg(p.player);
       const name = oneLine(p.name, "name (what the object is called, e.g. A dusty crate)", 40);
       const text = p.text === undefined || p.text === null || p.text === "" ? "" : block(p.text, "text (what the finder is told)", 300);
@@ -4090,8 +4221,11 @@ export function createGm(d: GmDeps) {
       // bridge 7 takes the template's scripts off a prop, unless the developer keeps them for a template that does something
       if (await keepScriptsOf(template, signal)) params.scripts = "keep";
       const detail = `prop "${name}" for ${player}${placed === 2 ? ` at ${params.x} ${params.z}` : " next to them"}${quest ? `, completing task ${params.task} of chronicle ${params.chronicle}` : ""}, ${minutes} min${params.scripts ? ", its template's scripts kept" : ""}`;
-      const out = await asyncVerb("prop", params, { tool: "prop", player, detail, undoable: true }, signal);
-      const oid = /objects=(\d+)/.exec(out)?.[1];
+      const sent = await sentVerb("prop", params, { tool: "prop", player, detail, undoable: true }, signal);
+      if (got) Object.assign(got, sent);
+      const out = sent.text;
+      // the game's result's own object, never read out of the text, which carries the name a model wrote (#543)
+      const oid = sent.objects[0];
       if (oid && story) {
         try {
           await (await stories()).kvSet(`prop:${oid}`, JSON.stringify({ story, name, player }));
@@ -4122,6 +4256,8 @@ export function createGm(d: GmDeps) {
           await reportTaken(ev, signal);
           continue;
         }
+        // an actor defeated or gone: whom it was placed for goes with it (#543), so an id the game gives again is nobody's
+        if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) await forgetActors([ev.actor]);
         if (ev.type === "scene" && ev.kind === "heard") {
           // not waited for: a model takes seconds, and the events behind this one are not held up by it.
           // A placed character's is answered here; a story's scene is the runner's, below.

@@ -11,7 +11,7 @@
  * (the limits every role has, a role's view of the server, the settings of the modes in
  * modes.ts, the approvals in mode-approvals.ts, the turns in desk.ts) is the same for both.
  */
-import type { ApprovalPolicy } from "./approvals.js";
+import { NeedsApproval, type ApprovalPolicy } from "./approvals.js";
 import type { Autonomy } from "./autonomy.js";
 import type { McpOptions } from "./mcp.js";
 import type { ToolDefinition } from "./tool.js";
@@ -197,6 +197,16 @@ export interface CallFacts {
   story?: string;
   /** Why it cannot be decided in a turn: the service does not know what it acts on (an actor no scene of its placed). */
   unknown?: string;
+  /**
+   * It acts on what the game already holds for its character (`for`): a story the server runs, an actor a scene placed
+   * (#543). From outside a turn only a person makes such a call: a key that no turn binds has no authority over them.
+   */
+  existing?: boolean;
+  /**
+   * It is a request whatever its class (#543): it can complete a quest's task, as chronicle action=advance does (a story
+   * restaged on a plain message, or on a scene with nobody to defeat), so it is held by the same rules.
+   */
+  request?: boolean;
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
@@ -267,13 +277,20 @@ export type ClassSpec = CallClass | { arg: string; values: Readonly<Record<strin
  * for another story or none, a request: a model names any story it likes, so naming one proves nothing.
  */
 export function asCalled(book: Pick<RoleBook, "classes">, tool: string, args: Record<string, unknown>, of: TurnOf | undefined, facts?: CallFacts, ours = false): Exclude<CallClass, "staged"> {
-  const kind = stagedBy(classOf(book, tool, args) ?? "request", facts);
+  const kind = classed(book, tool, args, facts);
   if (kind !== "staged") return kind;
   return of !== undefined && !of.asked && ours ? "story" : "request";
 }
 
-/** A story that stages creatures anyone can fight is held as a scene is (#543). */
-const stagedBy = (kind: CallClass, facts: CallFacts | undefined): CallClass => (kind === "story" && facts?.stages ? "staged" : kind);
+/**
+ * A call's class with what the service read of it (#543): one that can complete a quest's task is a request, as an
+ * advance is; a story that stages creatures that fight is held as a scene is.
+ */
+const classed = (book: Pick<RoleBook, "classes">, tool: string, args: Record<string, unknown>, facts: CallFacts | undefined): CallClass => {
+  if (facts?.request) return "request";
+  const kind = classOf(book, tool, args) ?? "request";
+  return kind === "story" && facts?.stages ? "staged" : kind;
+};
 
 /** A call's class in a driver's table; undefined when the tool, or the value of its action, has none. */
 export function classOf(book: Pick<RoleBook, "classes">, tool: string, args: Record<string, unknown>): CallClass | undefined {
@@ -444,6 +461,10 @@ const listed = (names: readonly string[]) => (names.length ? names.join(", ") : 
  * the approved call is run through here again. `planned`: the call is the next call of a support
  * ticket's approved plan (or is being checked as a call of a plan that is being written).
  * `turn`: the turn of this application's runner the call is made in (`TurnOf`); only a turn's token sets it.
+ * `person`: a person stands behind this run (the operator, or whoever approved the parked call).
+ *
+ * It throws `NeedsApproval` for a call outside a turn that acts on what the game holds for a character (#543): a story
+ * the server runs, an actor a scene placed. A person decides it; no key decides it alone.
  */
 export async function refusal(
   book: RoleBook,
@@ -454,6 +475,7 @@ export async function refusal(
   signal?: AbortSignal,
   planned = false,
   turn?: string | TurnOf,
+  person?: string,
 ): Promise<string | undefined> {
   const of: TurnOf | undefined = typeof turn === "string" ? { asker: turn, asked: true } : turn;
   const only = role.only?.[tool];
@@ -467,14 +489,23 @@ export async function refusal(
   if (more !== undefined) return more;
   const changes = book.changes(tool, args);
   // What the call does beyond its arguments (#543): who a story, an actor or a chronicle acts on, what it stages and
-  // pays. Read for a role reached in game, and for any call in a turn; the developer's own key is not held by it.
+  // pays. Read for every role but the developer's own key (mode-approvals.ts holds that one), and for any call in a turn.
   let facts: CallFacts | undefined;
-  if (ctx.callFacts && changes && (of !== undefined || (role.inside && role.tools !== "all"))) {
+  if (ctx.callFacts && changes && (of !== undefined || role.tools !== "all")) {
     try {
       facts = await ctx.callFacts(tool, args, signal);
     } catch (e) {
       return `what ${tool} acts on cannot be read now (${e instanceof Error ? e.message : String(e)}): nothing was done`;
     }
+  }
+  // A key that no turn binds acts on no character's running story or placed actor by itself (#543): the character it acts
+  // on is the one the service read, whatever the arguments name, and a person decides. A role that keeps only a story's
+  // notes (`group` "reads") is refused by the tool itself.
+  // An actor whose placement the service does not know is held so too: whom it acts on is not known.
+  if (of === undefined && !planned && person === undefined && (facts?.existing || facts?.unknown !== undefined) && role.tools !== "all" && book.group?.(tool, role) !== "reads") {
+    const what = `${tool}${typeof args.action === "string" ? ` action=${args.action}` : typeof args.do === "string" ? ` do=${args.do}` : ""}`;
+    const on = facts.unknown !== undefined ? `: ${facts.unknown}` : ` acts on ${facts.for ?? "a character"}${facts.story ? ` (story ${facts.story})` : ""}`;
+    throw new NeedsApproval(`${what}${on}, and it came from outside a turn of the game or of a player's tell: the ${role.name} role does that only in a turn that is for the character it acts on, or with a person behind it`);
   }
   const ruled = await givingRefusal(book, role, tool, args, ctx, planned, of, facts);
   if (ruled !== undefined) return ruled;
@@ -541,7 +572,7 @@ export function ruleNamed(rules: Pick<RulesetNow, "ruleset" | "switches">, id: S
 async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext, of: TurnOf, planned: boolean, facts: CallFacts | undefined, signal?: AbortSignal): Promise<string | undefined> {
   const asker = of.asker;
   if (facts?.unknown) return `${facts.unknown}: who it acts on cannot be held, so it is refused, and not kept for approval`;
-  const staged = stagedBy(classOf(book, tool, args) ?? "request", facts) === "staged";
+  const staged = classed(book, tool, args, facts) === "staged";
   // A staged call in a turn the game started is story work for the story that woke it, and for no other (#543).
   let ours = false;
   let woke: string | undefined;
@@ -681,7 +712,7 @@ export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: Role
         return TOOLS_UNREAD_REFUSAL;
       }
       if (off.includes(tool)) return switchedOffRefusal(tool);
-      return refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker !== undefined ? { asker: by.asker, asked: by.asked === true, ...(by.team ? { team: true } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) } : undefined);
+      return refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker !== undefined ? { asker: by.asker, asked: by.asked === true, ...(by.team ? { team: true } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) } : undefined, by?.person);
     },
     // What cannot be read is not guessed: the whole list is told, and `limits` refuses every call until it can be.
     offered: async () => {

@@ -155,18 +155,26 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
   // The Developer key under a ruleset whose code switch is "test characters only" (#323): a change that names a
   // character names one on the test list, or is refused; a change that names nobody (code, a database write, a
   // console command) cannot be held to a character, so it waits for a person. The operator's calls are not the key's.
-  const developerLimits = async (tool: string, args: Record<string, unknown>, by?: { role?: string; person?: string }): Promise<string | undefined> => {
+  // A story closed or restaged, or an actor directed, acts on the character the service reads from its records (#543),
+  // whatever the arguments name: that character is held to the test list too.
+  const developerLimits = async (tool: string, args: Record<string, unknown>, signal: AbortSignal | undefined, by?: { role?: string; person?: string }): Promise<string | undefined> => {
     if (by?.role !== DEVELOPER_NAME || !book.changes(tool, args)) return undefined;
     const rules = await rulesetNow(settings);
     if (rules.switches.code !== "test") return undefined;
-    const who = playersNamed(args);
+    let facts;
+    try {
+      facts = await context.callFacts?.(tool, args, signal);
+    } catch (e) {
+      return `what ${tool} acts on cannot be read now (${e instanceof Error ? e.message : String(e)}): nothing was done`;
+    }
+    const who = [...new Set([...playersNamed(args), ...(facts?.for ? [facts.for.trim().toLowerCase()] : [])])];
     const test = (await context.testCharacters()).map((n) => n.toLowerCase());
     const others = who.filter((n) => !test.includes(n));
     if (others.length) return `${rulesetNamed(rules)} lets a Developer key change test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${test.length ? test.join(", ") : "nobody yet"}). It is refused, not kept for approval`;
     if (!who.length && by.person === undefined) throw new NeedsApproval(`${rulesetNamed(rules)} lets a Developer key change test characters only, and ${tool} names no character: code, a database write or a console command waits for a person`);
     return undefined;
   };
-  const limits: McpOptions["limits"] = async (tool, args, signal, by) => (await options.limits?.(tool, args, signal, by)) ?? developerLimits(tool, args, by);
+  const limits: McpOptions["limits"] = async (tool, args, signal, by) => (await options.limits?.(tool, args, signal, by)) ?? developerLimits(tool, args, signal, by);
   gated = { ...options, limits, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked } };
   return { options: gated, approvals, plans: desk, whenDecided: (fn) => void (decidedHook = fn) };
 }

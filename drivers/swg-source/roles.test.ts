@@ -687,6 +687,50 @@ describe("the story tools under who-is-affected and gifts (#543)", () => {
   });
 });
 
+describe("the story tools after the review of #548: the target the service reads, and what a restage can do (#543)", () => {
+  const gm = role("gamemaster");
+  type Facts = Record<string, { for?: string; story?: string; existing?: boolean; request?: boolean; gives?: boolean | "earned"; stages?: boolean } | undefined>;
+  const under = (switches: Partial<typeof OFFICIAL>, facts: Facts = {}, woke?: string) => ({
+    testCharacters: () => ["Testa"],
+    rules: async () => ({ ruleset: "custom" as const, switches: { ...OFFICIAL, askedGifts: "yes" as const, agentGives: "anything" as const, ...switches }, from: "saved" as const }),
+    callFacts: async (tool: string, args: Record<string, unknown>) => facts[`${tool} ${String(args.action ?? args.do ?? "")}`],
+    turnStory: async (n: number) => (n === 7 ? woke : undefined),
+  });
+  const running = { "story close": { for: "kira", story: "st-pell", existing: true }, "story restage": { for: "kira", story: "st-pell", existing: true }, "actor say": { for: "kira", story: "st-pell", existing: true } };
+
+  it("S1: a key that no turn binds closes, restages or directs nobody's running story or actor by itself: a person decides", async () => {
+    const rules = under({ forSelf: "everyone", forOthers: "everyone" }, running);
+    for (const [tool, args] of [["story", { action: "close", story: "st-pell", text: "x" }], ["story", { action: "restage", story: "st-pell" }], ["actor", { actor: "501", do: "say", text: "x" }]] as const) {
+      await expect(refusal(gm, tool, args, rules)).rejects.toThrow(/^this needs a person's approval: .* acts on kira \(story st-pell\), and it came from outside a turn/);
+      // with a person behind it (the operator, an approval), and in a turn for kira, it is decided as before
+      expect(await refusal(gm, tool, args, rules, undefined, false, undefined, "operator")).toBeUndefined();
+      expect(await refusal(gm, tool, args, rules, undefined, false, { asker: "kira", asked: true })).toBeUndefined();
+    }
+    // a story's notebook that no run holds is not held so; and the narrator, who keeps only notes, is refused by the tool itself
+    expect(await refusal(gm, "story", { action: "close", story: "st-notes", text: "x" }, under({}, { "story close": { for: "kira", story: "st-notes" } }))).toBeUndefined();
+    expect(await refusal(role("narrator"), "story", { action: "close", story: "st-pell", text: "x" }, rules)).toBeUndefined();
+  });
+
+  it("S6: a quest written with a reward to choose and no fixed reward is a gift", async () => {
+    const choose = { player: "kira", action: "create", title: "x", text: "x", tasks: [], rewards: [], choose: [{ label: "A", kind: "credits", count: 100 }] };
+    expect(BOOK.gives?.("chronicle", choose)).toBe("earned");
+    expect(await refusal(gm, "chronicle", choose, under({ askedGifts: "never" }), undefined, false, { asker: "kira", asked: true })).toMatch(/gives nothing because it was asked/);
+  });
+
+  it("S6: a restage that can complete a task is held as an advance is: a request, and a gift", async () => {
+    const restage = { action: "restage", story: "st-pell" };
+    const completes = { "story restage": { for: "kira", story: "st-pell", existing: true, request: true, gives: true } };
+    // a turn the game started for that very story: nobody asked, so it is refused
+    expect(await refusal(gm, "story", restage, under({ forSelf: "everyone" }, completes, "st-pell"), undefined, false, { asker: "kira", asked: false, turn: 7 })).toMatch(/^story action=restage is a request a player makes for a character, and this turn was started by the game about kira/);
+    // a player's turn: by who may ask for themselves, and by what may be given because it was asked
+    expect(await refusal(gm, "story", restage, under({ forSelf: "nobody" }, completes), undefined, false, { asker: "kira", asked: true })).toMatch(/^story action=restage for kira is a request for themselves/);
+    expect(await refusal(gm, "story", restage, under({ forSelf: "everyone", askedGifts: "never" }, completes), undefined, false, { asker: "kira", asked: true })).toMatch(/gives nothing because it was asked/);
+    expect(await refusal(gm, "story", restage, under({ forSelf: "everyone" }, completes), undefined, false, { asker: "kira", asked: true })).toBeUndefined();
+    // one that completes nothing is the story's work in the turn its story woke
+    expect(await refusal(gm, "story", restage, under({ forSelf: "nobody" }, running, "st-pell"), undefined, false, { asker: "kira", asked: false, turn: 7 })).toBeUndefined();
+  });
+});
+
 describe("tokens", () => {
   const T = (c: string) => c.repeat(32);
 
