@@ -731,6 +731,10 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio, where the composer shows it beside the model's name (claude-sonnet-5-5 · Low). Example: a story on high effort, a quick question on low.",
       },
       {
+        word: "Provider",
+        means: "The company or server a model comes from: Anthropic, OpenAI, xAI, another OpenAI-compatible server, or Ollama on your own machine. One is set up on the Settings page with its key, or its address; only those set up are offered in the Studio's chat, and with one set up the chat shows it without a choice. Example: a conversation that starts on Anthropic and moves to another OpenAI-compatible server for one question.",
+      },
+      {
         word: "Thinking",
         means: "Whether a model reasons to itself before it answers. Where a provider has a switch for it (Anthropic), the Studio's chat offers on, off, or the model's default; with the others the effort decides. Some Claude models always think: off is refused for them, and a lower effort is the way to make them quicker. What it thinks is shown in the chat as it happens, and not kept. Example: thinking on for a long story, the model's default for a short question.",
       },
