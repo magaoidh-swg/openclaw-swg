@@ -360,7 +360,9 @@ running arc, write a line of its ledger.
 | **Ground quest engine as a target** | Signals: an agent could wake a `wait_for_signal` task of a shipped quest (`groundquests.sendSignal`) and so steer the 1,699 shipped quests, not only grant and complete them | `dsrc/script/library/groundquests.java:464-482` |
 | **Quest task types Chronicles lacks** | Escort, timer, wave events, encounter, give item, talk to NPC exist only for ground quests | `dsrc/script/quest/task/ground/` (41 scripts) |
 | **Chronicles perform and retrieve relics** | Two relic kinds the `chronicle` verb refuses today | `pgc_quests.java:47, 51`; refusal at `gm_bridge_player.java:1783-1785` |
-| **Dungeon sequencer** | Timed, table-driven encounter sequences for a scene's fight | `dsrc/script/systems/dungeon_sequencer/`, `dsrc/script/library/sequencer.java`, `dsrc/datatables/sequencer/` |
+| **Dungeon sequencer** | Authored instance and GCW invasion encounters, driven by controller tables | `dsrc/script/systems/dungeon_sequencer/sequence_controller.java:60–93,390–426` |
+| **Cutscene sequencer** | Table-driven staging for registered actors | `dsrc/script/content_tools/sequencer_master_object.java:95–106,209–392`, `dsrc/script/library/sequencer.java:26–36`, `dsrc/datatables/sequencer/` |
+| **Ground quest waves** | Enemies and utterances defined by an active quest task | `dsrc/script/quest/task/ground/wave_event_controller.java:219–355` |
 | **Loot tables** | A reward rolled from the game's own loot, instead of a named item | `dsrc/datatables/loot/` (538 tables), `dsrc/script/library/loot.java` |
 | **Quest reward window with a choice** | "Pick one of these" rewards (the `QUEST_REWARD_EXCLUSIVE_LOOT_NAME` columns) | `dsrc/script/library/groundquests.java:113-121` |
 | **Space quests** | 1,013 quest tables no tool reads or grants | `shared/datatables/questlist/spacequest/` |

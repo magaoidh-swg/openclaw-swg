@@ -15,8 +15,9 @@ master writes quests with. Its limits:
   stock "retrieve item" task has no code; "kill and loot" gives no item, it is a counter with a
   message; perform relics hold a value the code cannot read.
 - **A kill counts** when the player or their group did the most damage, is within 128 m of the
-  corpse, and NPCs did not do more than 65 % of the damage. Creatures the game master spawns
-  count. Creatures spawned through the Storyteller system never count.
+  corpse, and NPCs did not do more than 65 % of the damage. Ordinary creatures the game master spawns can count.
+  The combat-results path skips targets tagged with `storytellerid` before granting quest
+  kill credit (`script/library/xp.java:738–741,835–842`).
 - **Level and planet requirements are display only.** They stop nobody.
 - **A message task does not survive a logout**: the six-second completion of a comm call and an
   open window are lost. `advance` recovers each.

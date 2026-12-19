@@ -74,6 +74,15 @@ in `swgsource-src`.
 | [Which war regions and which resource classes the game really has](war-score-regions-and-resource-classes.md) | A region's planet can be only in a `GcwGroup` column; the game names every region in its string file `gcw_regions`, which the server ships; types are made of the tree's leaves |
 | [What the game's database says about resources and the market](game-database-resources-and-market.md) | A type ends on the game's clock, its planets are packed text, a listing's `active` is a set of flags, and a listing's place holds a player's words |
 
+## SWG Source: encounters and events
+
+| Finding | In one line |
+|---|---|
+| [Storyteller scenery and player-owned placement](storyteller-ownership-and-lifetime.md) | Template checks, token ownership, city rules and lifetime |
+| [Storyteller combat depends on ownership and the creature row](storyteller-combat-and-creature-rows.md) | Membership, kill results, NPC defaults and engine difficulty |
+| [Storyteller effects have two delivery paths](storyteller-effects.md) | Immediate client messages, audience checks and static effect hosts |
+| [Dungeon spawning, cutscenes and quest waves](dungeon-sequencer-and-quest-waves.md) | Authored encounter tables, session cleanup and separate wave and cutscene systems |
+
 ## SWG Source: places
 
 | Finding | In one line |
