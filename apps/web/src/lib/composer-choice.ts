@@ -56,6 +56,22 @@ export function modelLabel(choice: ChatChoice | undefined, providers: ProviderLi
 /** The providers the model's menu offers: the ones that are set up, and the conversation's own even when it no longer is. */
 export const offered = (choice: ChatChoice | undefined, providers: ProviderLike[]): ProviderLike[] => providers.filter((p) => usable(p) || p.id === choice?.provider);
 
+/**
+ * The one provider there is to choose, when only one is set up and the conversation names it or none: the menu shows
+ * it as text, not as a choice. A conversation that names another (one no longer set up) still gets the choice.
+ */
+export function onlyProvider(choice: ChatChoice | undefined, providers: ProviderLike[]): ProviderLike | undefined {
+  const all = offered(choice, providers);
+  return all.length === 1 && (!choice?.provider || choice.provider === all[0].id) ? all[0] : undefined;
+}
+
+/** The choice the model's menu works on: with one provider set up and none named yet, that provider. */
+export function inMenu(choice: ChatChoice | undefined, providers: ProviderLike[]): ChatChoice {
+  const current = choice ?? NOTHING_CHOSEN;
+  const only = onlyProvider(choice, providers);
+  return only && !current.provider ? { ...current, provider: only.id } : current;
+}
+
 /** Which of the four choices the menu shows for a provider: an effort when it takes more than one, thinking when it has the switch. */
 export function shown(choice: ChatChoice | undefined, providers: ProviderLike[]): { model: boolean; effort: string[]; thinking: boolean } {
   const p = providers.find((x) => x.id === choice?.provider);

@@ -96,8 +96,12 @@ const GIFT_COLUMNS: Column<Gift>[] = [
     cell: (g) => (
       <>
         {giftText(g)}
-        {g.state !== "given" ? (
-          <Badge variant="outline" className="ml-2 no-underline" title={g.state === "promised" ? "The reward of a quest that is in their journal and not finished. It counts against the budgets already." : "Never paid: the quest was abandoned, or the game refused it. It does not count."}>
+        {g.unsettledRequest ? (
+          <Badge variant="outline" className="ml-2 no-underline" title="This grant counts against the budgets while the service waits for its result.">
+            Unsettled · {g.unsettledRequest}
+          </Badge>
+        ) : g.state !== "given" ? (
+          <Badge variant="outline" className="ml-2 no-underline" title={g.state === "promised" ? "A promised reward counts against the budgets." : "The promise was released."}>
             {stateWord(g)}
           </Badge>
         ) : null}

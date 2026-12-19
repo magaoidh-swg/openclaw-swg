@@ -84,6 +84,16 @@ export const STARTS_WORDS: Record<Starts, { label: string; means: string }> = {
 
 export const startsWords = (starts: string) => STARTS_WORDS[starts === "words" ? "words" : "stories"];
 
+/** Whether a name is switched on, as a list's select reads it. */
+export const nameOnWords = (on: boolean): string => (on ? "switched on" : "switched off");
+
+/** Whether a name answers, as a list's select reads it. */
+export const nameAnswersWords = (answers: boolean): string => (answers ? "answers" : "waiting for a person");
+
+/** What a names list's text filter looks in. */
+export const nameFindText = (name: { name: string; greeting: string; access: string; characters: readonly string[]; level?: number }): string =>
+  `${name.name} ${name.greeting} ${accessText(name)} ${accessWords(name.access).label}`;
+
 /** Who may use this name, as one phrase: "everyone", "the server's team", "kira and tobin". */
 export function accessText(name: { access: string; characters: readonly string[]; level?: number }): string {
   if (name.access === "staff") return name.level ? `the server's team, admin level ${name.level} and above` : "the server's team";

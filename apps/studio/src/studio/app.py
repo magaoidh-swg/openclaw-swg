@@ -62,6 +62,7 @@ from studio.models import (
     AGENT_KEY,
     AGENT_ROLE,
     AGENT_ROLES,
+    CHAT_JOBS,
     ELSEWHERE,
     JOBS,
     PROVIDERS,
@@ -190,6 +191,11 @@ class ChatMessage(BaseModel):
             value = output.get("value") if isinstance(output, dict) and "value" in output else output
             found[part.call_id] = PageAnswer(answer_text(value), is_error=kind.startswith("error"))
         return found
+
+
+# The jobs a turn of the chat runs as without a choice: what a person makes, and a suggestion for one field (#433).
+TURN_JOBS: tuple[JobId, ...] = (*CHAT_JOBS, "suggest")
+NOT_A_CHAT_JOB = "the chat runs anything (chat), a story, an arc or a suggestion for one field, and no other job"
 
 
 class ChatRequest(BaseModel):
@@ -1223,6 +1229,40 @@ def go_on(turn: FormTurn | None, messages: Sequence[ChatMessage]) -> DataStreamR
     return DataStreamResponse(create_run(serve))
 
 
+async def chat_model(
+    request: Request, settings: Settings, body: ChatRequest, conversation: Conversation
+) -> ModelChoice:
+    """The model a turn of the chat runs on: the person's choice, checked and kept, else the job's from Settings.
+
+    Anything the service cannot run is refused with one sentence (422), and nothing is run or kept.
+    """
+    if body.choice is None:
+        if body.job not in TURN_JOBS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, NOT_A_CHAT_JOB)
+        return await choice_for(request, settings, body.job)
+    db = _database(request)
+    vault: Vault = request.app.state.vault
+    try:
+        choice = picked(settings, vault, body.choice, (await stored(db))[1])
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    # The conversation keeps what the person chose in the composer. A form of something else (a story's, an arc's)
+    # says what is made only while it is open: its turn runs on that choice and the conversation still holds the
+    # person's, which the composer goes back to when the form has gone (#481).
+    making = (conversation.choice or {}).get("job", "chat")
+    if body.form is None or choice.job == making:
+        # kept as it was checked (the model's name trimmed), so that it is opened again as it ran
+        kept = ChatChoice(
+            job=choice.job,
+            provider=choice.provider,
+            model=choice.model,
+            effort=choice.effort,
+            thinking=choice.thinking,
+        )
+        await db.choose_for_conversation(conversation.id, kept.model_dump(mode="json"))
+    return choice
+
+
 def chat_routes(api: APIRouter, settings: Settings) -> None:
     @api.post("/chat")
     async def chat(request: Request, _: Operator, body: Annotated[ChatRequest, Body()]) -> DataStreamResponse:
@@ -1245,20 +1285,7 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         prompt = last_user_text(body.messages)
         if not prompt:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the message is empty")
-        if body.choice is None:
-            choice = await choice_for(request, settings, body.job)
-        else:
-            vault: Vault = request.app.state.vault
-            try:
-                choice = picked(settings, vault, body.choice, (await stored(db))[1])
-            except ValueError as error:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-            # The conversation keeps what the person chose in the composer. A form of something else (a story's, an
-            # arc's) says what is made only while it is open: its turn runs on that choice and the conversation still
-            # holds the person's, which the composer goes back to when the form has gone (#481).
-            making = (conversation.choice or {}).get("job", "chat")
-            if body.form is None or body.choice.job == making:
-                await db.choose_for_conversation(conversation.id, body.choice.model_dump(mode="json"))
+        choice = await chat_model(request, settings, body, conversation)
         # The stored conversation is the history the agent reads, not what the browser sent.
         earlier = await db.messages(conversation.id, settings.history_limit)
         history = [

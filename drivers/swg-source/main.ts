@@ -173,13 +173,15 @@ async function main(): Promise<void> {
     mapPlaces: (signal) => game?.gm.mapPlaces(signal) ?? Promise.resolve(undefined),
     holds: (player, item, signal) => game?.gm.holds(player, item, signal) ?? Promise.resolve(undefined),
     templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
+    objectFitRefusal: (name, use, signal) => game?.gm.objectFitRefusal(name, use, signal) ?? Promise.resolve(`${name}: not known: refused (name: the game is not configured)`),
     // who is on the team, for the Rules that decide by who a call touches (#510): the game's admin table, as inspect reads it
     team: teamCheck(async (player, signal) => (game ? parseStaffFlags(await game.gm.inspect({ player }, signal)).admin : undefined)),
     // what a story, an actor or a quest acts on, stages and pays, and the story a game's turn was woken for (#543): from the service's own records
     callFacts: (tool, args, signal) => game?.gm.callFacts(tool, args, signal),
     turnStory: (turn, signal) => game?.gm.turnStory(turn, signal),
   });
-  const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
+  const { options, approvals, tickets, refreshStoryCaller, whenDecided } = withApprovals(plain, settings, undefined, context);
+  game?.gm.onStoryStartApproval(approvals.park, refreshStoryCaller);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
   // exit: 0 complete, 1 not complete, 2 the game cannot be asked. Nothing is changed (bridge/README.md).
   if (process.argv.includes("--bridge-check")) {

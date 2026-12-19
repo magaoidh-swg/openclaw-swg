@@ -1,5 +1,6 @@
 // Arcs: phases checked with the content, a run that moves by the clock and by count, on both stores.
 import { afterAll, describe, expect, it } from "vitest";
+import { openArcTestDatabase } from "./arc-db.fixture.ts";
 import { advanceArc, audienceOf, checkAudience, checkOutcomes, checkPhases, correctOutcome, followersStarted, outcomeByRule, OutcomeProblem, phaseOver, phasesOf, queuePayouts, standing, tickArcs } from "./arc.ts";
 import { checkContent, ContentProblem } from "./content.ts";
 import { openStore, type Store } from "./store.ts";
@@ -318,5 +319,5 @@ function behaves(name: string, open: () => Promise<Store>) {
 
 behaves("arcs on SQLite", () => openStore({}));
 const url = process.env.TEST_DATABASE_URL;
-if (url) behaves("arcs on PostgreSQL", () => openStore({ databaseUrl: url }));
+if (url) behaves("arcs on PostgreSQL", () => openArcTestDatabase(url));
 else describe.skip("arcs on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));

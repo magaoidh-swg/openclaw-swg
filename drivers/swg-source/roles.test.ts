@@ -565,7 +565,7 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     expect(missing).toEqual([]);
     expect(wrong).toEqual([]);
     // the discriminators the tools have now, each with every value classed
-    for (const [tool, arg] of [["actor", "do"], ["narrate", "how"], ["grant", "kind"], ["player", "action"], ["story", "action"]] as const) {
+    for (const [tool, arg] of [["actor", "do"], ["narrate", "how"], ["grant", "action"], ["player", "action"], ["story", "action"]] as const) {
       expect((CLASSES[tool] as { arg: string }).arg, tool).toBe(arg);
     }
     // the countdown bar is storytelling for the character it names, as a box is; reading a war region's score is a read (#396, #499)
@@ -574,14 +574,14 @@ describe("the Game Master's requests, held by who they touch (#510)", () => {
     expect(classOf(BOOK, "world", { action: "gcw_status", planet: "tatooine" })).toBe("read");
     // a tool the table does not know is the narrowest: a request
     expect(classOf(BOOK, "a_new_tool", {})).toBeUndefined();
-    // a new variant of what a tool does, with no class, fails: a new kind of grant, a new thing an actor does, a new enum
+    // a new variant of what a tool does, with no class, fails: a new grant action, a new thing an actor does, a new enum
     const grow = (tool: string, arg: string, value: string) =>
       base.tools.map((t) => {
         if (t.name !== tool) return t;
         const props = (t.parameters as { properties: Record<string, { enum?: string[] }> }).properties;
         return { ...t, parameters: { ...t.parameters, properties: { ...props, [arg]: { ...props[arg], enum: [...(props[arg]?.enum ?? []), value] } } } };
       });
-    expect(classGaps(BOOK, grow("grant", "kind", "starship"), names, PARAMETERS).missing).toEqual(["grant kind=starship: no class"]);
+    expect(classGaps(BOOK, grow("grant", "action", "repeat"), names, PARAMETERS).missing).toEqual(["grant action=repeat: no class"]);
     expect(classGaps(BOOK, grow("actor", "do", "strip"), names, PARAMETERS).missing).toEqual(["actor do=strip: no class"]);
     expect(classGaps(BOOK, grow("narrate", "how", "sky"), names, PARAMETERS).missing).toEqual(["narrate how=sky: no class"]);
     expect(classGaps(BOOK, grow("spawn", "mode", "swarm"), names, PARAMETERS).missing).toEqual(["spawn: its argument mode (swarm) is neither what its class is read from nor a value of the call"]);

@@ -52,6 +52,7 @@ new one, add a row, and change the section below that covers it in the same pull
 
 | In the game | Used for | Not used yet |
 |---|---|---|
+| Regions (`datatables/region/region_<planet>.tab`: municipal, buildable, `storytellerblocked`), player cities' reach (`datatables/city/city_rank.tab`), templates' `moveFlags` and `noTrade`, the static item factory's no-trade tables | Whether an object may be placed or given, and where (`catalog kind=fit`, #557) | The city and blocked region at a point read from the planet's game server (`getCityAtLocation`; a bridge verb) |
 | Chronicles (player-made quests): tasks, waypoints, relics, the journal | Quests the game master writes; the steps of a playable story | A perform task |
 | Ground quests the game ships (1,699), space quests | Support: list, grant, complete, clear a ground quest; which items a quest gives, asks for or pays, from its tables, and a lost quest item given back (`catalog kind=quest_item`) | Restoring one step; a shipped quest as a step of a story; space quests |
 | What the game pays: quest experience by level and tier, mission pay by level, each quest's own credits | A chronicle's experience | The reward table a budget needs (issue #137) |

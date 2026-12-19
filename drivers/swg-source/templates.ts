@@ -37,6 +37,10 @@ export interface TpfLines {
   scripts?: { add: boolean; list: string[] };
   shared?: string;
   type?: string;
+  /** Its moveFlags line (issue #557): `add` for `moveFlags = +[…]`, which keeps its base's flags. */
+  moveFlags?: { add: boolean; list: string[] };
+  /** Its objvars set noTrade (to anything but 0). */
+  noTrade?: boolean;
 }
 
 /** One .tpf, read. */
@@ -55,10 +59,60 @@ export function readTpf(text: string): TpfLines {
   if (shared) out.shared = shared;
   const type = /^[ \t]*gameObjectType[ \t]*=[ \t]*(GOT_[A-Za-z0-9_]+)/m.exec(clean)?.[1];
   if (type) out.type = type;
+  const moves = /^[ \t]*moveFlags[ \t]*(=[ \t]*\+|\+[ \t]*=|=)[ \t]*\[([^\]]*)\]/m.exec(clean);
+  if (moves) out.moveFlags = { add: (moves[1] ?? "").includes("+"), list: (moves[2] ?? "").split(",").map((f) => f.trim()).filter((f) => /^MF_[A-Za-z]+$/.test(f)) };
+  if (/"noTrade"[ \t]*=[ \t]*(?!0\b)\d/.test(clean)) out.noTrade = true;
   return out;
 }
 
+/** The moveFlags of a chain read from the template up: the first file's that sets them, with its bases' while it adds. */
+export function chainMoveFlags(chain: readonly TpfLines[]): string[] | undefined {
+  const out: string[] = [];
+  let seen = false;
+  for (const f of chain) {
+    if (!f.moveFlags) continue;
+    seen = true;
+    out.push(...f.moveFlags.list);
+    if (!f.moveFlags.add) break;
+  }
+  return seen ? [...new Set(out)] : undefined;
+}
+
 const tpf = (root: string, iff: string) => `${root}/${iff.replace(/\.iff$/, "")}.tpf`;
+
+/** The server's and the shared templates' roots, under the game's main folder. */
+export const TEMPLATE_ROOTS = { server: GAME, shared: SHARED } as const;
+
+/**
+ * The chain of one template under one root, from the template up its @base lines: each file's lines, or why it
+ * stopped. `file` reads a path under the game's main folder; undefined when it cannot.
+ */
+export async function tpfChain(file: (relative: string) => Promise<string | undefined>, root: string, first: string): Promise<TpfLines[] | string> {
+  const out: TpfLines[] = [];
+  let next: string | undefined = first;
+  while (next) {
+    if (out.length >= DEPTH) return `${first} has more than ${DEPTH} bases`;
+    if (!TEMPLATE_PATH.test(next)) return `${next} is not a template path`;
+    const text = await file(tpf(root, next));
+    if (text === undefined) return out.length ? `its base ${next} could not be read` : `the game has no readable template ${next}`;
+    const lines = readTpf(text);
+    if (!lines.isTemplate) return `${next} is not a template the service can read`;
+    out.push(lines);
+    next = lines.base;
+  }
+  return out;
+}
+
+/** What a chain says its object does: the scripts it gets, each file's up to one that replaces its base's. */
+export function chainScripts(chain: readonly TpfLines[]): string[] {
+  const scripts: string[] = [];
+  for (const f of chain) {
+    if (!f.scripts) continue;
+    scripts.push(...f.scripts.list);
+    if (!f.scripts.add) break;
+  }
+  return scripts;
+}
 
 export interface TemplateReaderDeps {
   /** An exec in the cluster container, as the game master has it. */
@@ -79,34 +133,14 @@ export function createTemplateReader(d: TemplateReaderDeps): (template: string, 
     return r.code === 0 ? r.stdout : undefined;
   }
 
-  /** The chain of one root, from the template up: each file's lines, or why it stopped. */
-  async function chain(root: string, first: string, signal?: AbortSignal): Promise<TpfLines[] | string> {
-    const out: TpfLines[] = [];
-    let next: string | undefined = first;
-    while (next) {
-      if (out.length >= DEPTH) return `${first} has more than ${DEPTH} bases`;
-      if (!TEMPLATE_PATH.test(next)) return `${next} is not a template path`;
-      const text = await file(tpf(root, next), signal);
-      if (text === undefined) return out.length ? `its base ${next} could not be read` : `the game has no readable template ${next}`;
-      const lines = readTpf(text);
-      if (!lines.isTemplate) return `${next} is not a template the service can read`;
-      out.push(lines);
-      next = lines.base;
-    }
-    return out;
-  }
+  const chain = (root: string, first: string, signal?: AbortSignal) => tpfChain((relative) => file(relative, signal), root, first);
 
   async function facts(template: string, signal?: AbortSignal): Promise<TemplateFacts | string> {
     if (!d.mainPath) return "this server cannot read the game's files";
     const server = await chain(GAME, template, signal);
     if (typeof server === "string") return server;
     // the scripts its object gets: each file's, up to one that replaces its base's
-    const scripts: string[] = [];
-    for (const f of server) {
-      if (!f.scripts) continue;
-      scripts.push(...f.scripts.list);
-      if (!f.scripts.add) break;
-    }
+    const scripts = chainScripts(server);
     const shared = server.find((f) => f.shared)?.shared;
     if (!shared) return { scripts };
     const look = await chain(SHARED, shared, signal);

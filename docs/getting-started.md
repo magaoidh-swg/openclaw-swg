@@ -1,305 +1,287 @@
 # Getting started on your own test server
 
-For someone who runs their own SWG Source (NGE) server in Docker and wants to try swg-gamemaster
-beside it. It has two parts: the steps for a person, and one prompt you can give to your own
-coding agent so that it does the same steps with you.
+swg-gamemaster gives a Star Wars Galaxies server a web application and an MCP endpoint, which lets
+an external coding agent call the server's tools. This guide is for SWG Source (NGE). Run it on a
+private test server that you can rebuild. The service can use the Docker socket to reach the game,
+and its developer token can change characters and stop the server.
 
-**Use a test server.** A server with nobody on it but you, that you can rebuild, with a backup
-of its database. The game master service gets the host's Docker socket and, with the main token,
-can change any character and stop the game.
-
-Steps marked **rough** have not been done by anyone but the project's author, or need a file
-edited by hand. If one fails for you, that is worth an issue.
-
-## What you end up with
-
-| | |
-|---|---|
-| A web application at `http://<host>:8080/` | See what agents did, write and approve the world's lore, chat with an authoring agent, approve what waits |
-| An MCP endpoint at `http://<host>:8080/mcp` | The application's own agents use it; your coding agent can too, with a key that carries its mode |
-| Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
-| Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
-| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Agents page (step 7) |
+You can also [start without a game](#2-download-the-stack). The web application, its own database,
+and Studio start on their own. Game data and game tools require a running game. Studio chat and
+in-game replies also need a model and its API key.
 
 ## What you need
 
-- A host with Docker and Docker Compose: Linux, or Docker Desktop (the service mounts
-  `/var/run/docker.sock`, which Docker Desktop provides too), or WSL2 (**rough**).
-- `curl` and `openssl` on that host (the downloads and the tokens below), and `git` (the bridge's install step).
-- Your SWG Source server running **on the same Docker host**, as one cluster container with the
-  server checkout at `/swg-main`, and an Oracle container with `sqlplus` in it. That is what the
-  `docker/` folder of upstream [SWG-Source/swg-main](https://github.com/SWG-Source/swg-main)
-  builds (its `README.md` there): if you have no server yet, build that first. Another path can be
-  set in a settings file (`swgMainDir`, [mcp-server.md](mcp-server.md#settings)); the compose file
-  does not mount one, so that is **rough**.
-- A test account and character you can log in with.
-- A model: an API key for Anthropic (recommended), xAI or OpenAI. A subscription cannot be used
-  ([why](proposals/subscription-sign-in.md)). A local Ollama with a model that supports tools can be
-  used, but the models one machine runs were not good enough for this server's jobs
-  ([stack.md](stack.md#models-the-settings-page)).
-- Time: the game's own build from source takes hours (it compiles the whole C++ server), and
-  compiling the bridge into it a while more. The stack itself is up in minutes: its three images
-  are pulled without signing in.
+- Docker running Linux containers and the `docker compose` plugin, on Linux or Docker Desktop.
+  Run the commands in a shell with `curl`, `openssl` and `git`. For the bridge archive you also
+  need `tar` and `sha256sum`.
+- For the game steps, an SWG Source test cluster and Oracle on the **same Docker host**, a
+  database backup, and a test character. The supported layout has `/swg-main` in the cluster
+  container and `sqlplus` in the Oracle container. If you need a stock game, start with the
+  [upstream Docker instructions](https://github.com/SWG-Source/swg-main/tree/master/docker).
+  The game's first build compiles the C++ server and can take hours.
+- For model calls, an API key for Anthropic, xAI, or OpenAI. A consumer subscription does not
+  supply an API key. You can also use an Ollama model with tool support.
+  See [model settings](stack.md#models-the-settings-page).
 
-## Part 1: the steps, for a person
+## Part 1 — Set it up
 
-### 1. The bridge in your game (rough)
+### 1. Put the GM bridge in the game
 
-The **GM bridge** is the game's side of the product: eight Java scripts in the game's own script
-folder, edits to five of the game's files, and (only for players' `/tell`s to an agent) a change
-to the C++ chat server. It is not in upstream SWG Source. It comes as a **release**,
-`gm-bridge-<version>`, with an install step: what it holds and how it is made are in
-[bridge/README.md](../bridge/README.md). This service needs **GM bridge 6**, and knows **bridge 8**:
-bridge 7 also takes a template's scripts off what the game master places
-([the protocol](design/gm-bridge-protocol.md#what-a-placed-object-keeps-bridge-7)), and bridge 8
-shows a story's plain message with an OK button and says whether the game hands out the character
-builder. The steps name `gm-bridge-6`; use the newest release published (`gm-bridge-8`) the same way.
+Skip to step 2 for a preview without a game.
 
-1. **Get the release.** Download `gm-bridge-6.tar.gz` and `gm-bridge-6.tar.gz.sha256` from the
-   [releases of magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc/releases).
-2. **Install it** where your `swg-main` checkout is (inside the cluster container, or on the host
-   if it is mounted), with `git`. The patches apply to upstream `SWG-Source/dsrc` as it is on
-   `master` today, and to the commit the forks started from:
+The **GM bridge** is the Java code the service calls inside the game. The optional C++ chat
+server patch hands in-game tells to the service. Stock SWG Source needs the release archive.
+A game built from the forks already includes both parts.
 
-   ```bash
-   sha256sum -c gm-bridge-6.tar.gz.sha256 && tar -xzf gm-bridge-6.tar.gz && cd gm-bridge-6
-   ./install.sh --check /swg-main     # what is there; changes nothing
-   ./install.sh /swg-main             # adds the scripts and the edits; changes nothing if one would not apply
+Match the game to the service image you plan to run. The published `gm-bridge-9` archive matches
+service 0.58.0. Set `GM_VERSION=0.58.0` in step 2 to pin that service version. The fork's `magaoidh` branch carries bridge 10. Its game processes require a
+**lease**, a permission the service renews for events and placements. Put a service release that
+supports bridge 10 in place before starting a bridge 10 game. A successful `hello` alone does
+not confirm that the service renews the lease. See [the bridge release guide](../bridge/README.md).
+
+#### Option A — Install the published bridge on stock SWG Source
+
+1. Download `gm-bridge-9.tar.gz` and `gm-bridge-9.tar.gz.sha256` from the
+   [bridge release](https://github.com/magaoidh-swg/swgsource-dsrc/releases/tag/gm-bridge-9).
+   Run these commands from the download directory:
+
+   ```sh
+   sha256sum -c gm-bridge-9.tar.gz.sha256 && tar -xzf gm-bridge-9.tar.gz
+   cd gm-bridge-9 && sha256sum -c SHA256SUMS
    ```
 
-3. **Compile** from `/swg-main`: `ant compile_java compile_tab compile_tpf`.
-4. Leave `[GameServer] gmBridgeEval` unset. It lets an agent run code inside the game, and nothing
-   in this guide needs it.
-5. **Restart the game, with nobody online, after a backup.** If your game runs from an image, the
-   installed files must be in the image you run: install into the checkout the image is built from,
-   and rebuild it.
+2. In the unpacked release, point the installer at the checkout that will be compiled.
+   Replace `/swg-main` with that checkout's path if needed.
 
-Another way is to build your test server from the forks (**rough**):
-[magaoidh-swg/swgsource-main](https://github.com/magaoidh-swg/swgsource-main), branch `magaoidh`,
-is upstream `swg-main` with its submodules pointed at the forks. Its `docker/Dockerfile` takes the
-repository and the branch as build arguments (`SWG_MAIN_REPO`, `SWG_MAIN_REF`); the compose file
-beside it passes only the branch, so add the repository to its `args`. Its `build.properties` on
-`magaoidh` names the forks' `magaoidh` branches of `src` and `dsrc`, so the bridge comes with
-that build, at the version those branches carry (`hello` says which).
+   ```sh
+   sh ./install.sh --check /swg-main
+   sh ./install.sh /swg-main
+   sh ./install.sh --check /swg-main
+   ```
 
-Every input of that build was checked to resolve on another machine (the clone, the five forks'
-branches, the base images `ubuntu:18.04` and `gvenzl/oracle-free:23-slim`, the CMake and Oracle
-client downloads); the build itself, hours of compiling, was not run there.
+   The first command changes no files. Exit 1 with “parts to add” is expected on a clean
+   checkout. If it reports a conflict or a different version of a file, resolve that before
+   installing. The last check should report that the bridge is installed. Add `--with-src`
+   to all three commands if you want in-game tells.
+3. Run `ant compile_java compile_tab compile_tpf` from `/swg-main`. With `--with-src`,
+   also run `ant compile_src compile_chat` to rebuild the C++ server.
+   Keep `[GameServer] gmBridgeEval` unset. See step 7 for the chat server setting.
+4. If you use upstream's Dockerfile, it clones a fresh tree inside the image. Put the unpacked
+   archive in its `docker/` build context, and apply it inside the image after
+   `ant git_update_submods` and before compilation:
 
-**Check it.** From the Docker host, with your cluster container's name:
+   ```dockerfile
+   COPY gm-bridge-9/ /tmp/gm-bridge/
+   RUN cd /tmp/gm-bridge && sha256sum -c SHA256SUMS \
+       && sh ./install.sh /swg-main
+   ```
 
-```bash
-docker exec <cluster container> sh -c 'cd /swg-main/exe/linux && printf "%s\n" "game any runScript gm.gm_bridge hello id=h1" | timeout 20 ./bin/ServerConsole -- -s ServerConsole serverAddress=127.0.0.1 serverPort=61000'
+   Add `--with-src` here too if you want tells. The Dockerfile's compile steps then use those
+   files. Rebuild the image and restart the test game with nobody online and a database backup.
+
+#### Option B — Build from the forks with the bridge included
+
+Use this with a service that supports the bridge version on the fork. Clone the fork and
+follow its [Docker README](https://github.com/magaoidh-swg/swgsource-main/tree/magaoidh/docker)
+for the game address and database setup:
+
+```sh
+git clone --branch magaoidh https://github.com/magaoidh-swg/swgsource-main.git
+cd swgsource-main/docker
+cp .env.example .env
 ```
 
-The answer holds `OK h1 protocol=2 bridge=6 verbs=…`: the version and every verb the bridge
-answers. Nothing, after the game has started, means the scripts are not in the running game. Once
-the stack runs (step 5), `docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check`
-says the same and whether it is everything this service uses.
+Set `SWG_PUBLIC_IP` in `.env` to the address your game client connects to, and add
+`SWG_MAIN_REF=magaoidh`. Use a unique `COMPOSE_PROJECT_NAME` for this game if the Docker
+host already has a stack. Build the image from the fork and start that image:
 
-### 2. The stack
+```sh
+docker compose build --build-arg SWG_MAIN_REPO=https://github.com/magaoidh-swg/swgsource-main.git swg
+docker compose up -d --no-build
+```
 
-```bash
+The Dockerfile otherwise clones upstream. The fork's
+[`build.properties`](https://github.com/magaoidh-swg/swgsource-main/blob/magaoidh/build.properties)
+selects `magaoidh` for both `dsrc` (the game scripts) and `src` (the C++ server).
+[`build.xml`](https://github.com/magaoidh-swg/swgsource-main/blob/magaoidh/build.xml) applies
+those choices during `ant git_update_submods` in the Dockerfile. The image records the revisions
+it compiled in `/swg-main/BUILD-REVISIONS.txt`. You can see them with
+`docker compose exec swg cat /swg-main/BUILD-REVISIONS.txt` from the game's Compose directory.
+Use the same build command for future rebuilds, adding `--no-cache` when you want the latest
+commits from the branches.
+
+#### Check the running game
+
+After the cluster is ready, set `GAME_CONTAINER` in your shell to its container name from
+`docker ps`, then ask the game for its protocol, bridge version and supported commands:
+
+```sh
+docker exec "$GAME_CONTAINER" sh -c 'cd /swg-main/exe/linux && printf "%s\n" "game any runScript gm.gm_bridge hello id=h1" | timeout 20 ./bin/ServerConsole -- -s ServerConsole serverAddress=127.0.0.1 serverPort=61000'
+```
+
+The reply starts with `OK h1 protocol=2 bridge=9` for the published archive. Bridge 10 reports
+`bridge=10`, lease status, and `reserved=gm:1,support:1` when the game's name table has both
+entries. Step 5 checks compatibility from the service.
+
+### 2. Download the stack
+
+From a directory outside the game checkout:
+
+```sh
 mkdir swg-gamemaster && cd swg-gamemaster
 curl -fsSLO https://raw.githubusercontent.com/magaoidh-swg/swg-gamemaster/main/deploy/compose.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/magaoidh-swg/swg-gamemaster/main/deploy/.env.example
 ```
 
-The three images are public: `docker compose pull` needs no sign-in.
+Check `docker compose ls` first. Add `COMPOSE_PROJECT_NAME` to `.env` with a name unique to
+this installation. Compose uses it to name the containers, network, and volumes. Choose an
+unused port. Set `GM_PORT=127.0.0.1:8080` to open it on the Docker host alone, and replace
+`8080` in the commands below if you chose another port.
 
-**One stack of this name per Docker host.** The compose file names its project `swg-gamemaster`.
-If `docker compose ls` already shows a project of that name on this host (another stack of this
-product), do not start this one under it: give this one its own name and port, with `-p <name>`
-on every `docker compose` command (or `COMPOSE_PROJECT_NAME=<name>` in `.env`) and another
-`GM_PORT`. Its containers, network and volumes then carry that name.
+### 3. Set tokens and the game's containers
 
-### 3. Tokens and the game's containers
-
-Edit `.env`:
+Edit `.env` and keep it private. Run each token command separately and copy its result into
+the indicated variable. Each token is a secret used by one part of the service.
 
 | Value | Set it to |
 |---|---|
-| `GM_TOKEN` | `openssl rand -hex 32`. The developer's token: every tool, and nobody is asked. Give it only to an agent you would give a shell on this host |
-| `GM_TOKEN_AUTHOR` | Another `openssl rand -hex 32`. The Studio's token. The saved API keys are encrypted with it: do not change it later |
-| `GM_RUNNER_KEY` | Another `openssl rand -hex 32`. The runner's own key: it answers players' tells and reads their kept conversations. Empty, the author token does it, and the Settings page warns |
-| `GM_DB_PASSWORD` | `openssl rand -hex 24`. The stack's own PostgreSQL, not the game's database |
-| `GAME_SERVER_CONTAINER`, `GAME_DATABASE_CONTAINER` | The names `docker ps` shows for your cluster and Oracle containers |
-| `GAME_DB_CONNECT` | The `sqlplus` connect string as it works inside the Oracle container: `<user>/<password>@localhost/FREEPDB1` |
-| `GM_SERVER_NAME` | What the authoring agent calls your server |
-| `GM_WEB_ACTIONS` | `on` for a test server on a network you trust: you can then make agents' tokens, approve, and run tools from the pages. The pages have no sign-in unless you set a password ([stack.md](stack.md#sign-in)) |
+| `GM_TOKEN` | `openssl rand -hex 32`. The developer's key can run every tool. Keep it for yourself |
+| `GM_TOKEN_AUTHOR` | A separate `openssl rand -hex 32`. The Studio token also protects saved API keys. Keep the same value while using this database |
+| `GM_RUNNER_KEY` | A separate `openssl rand -hex 32`. Studio uses this key when it claims and answers in-game turns |
+| `GM_DB_PASSWORD` | `openssl rand -hex 24` for this stack's PostgreSQL |
+| `GAME_SERVER_CONTAINER`, `GAME_DATABASE_CONTAINER` | The cluster and Oracle container names from `docker ps` |
+| `GAME_DB_CONNECT` | The Oracle connect string as it works inside the Oracle container, in the form `<user>/<password>@localhost/FREEPDB1` |
+| `GM_SERVER_NAME` | The name the Writer uses for your server |
 
-Leave the other tokens empty: step 6 makes tokens on a page.
+For a preview, set `GAME_SERVER_CONTAINER` to an unused name, such as your Compose project name
+with `-no-game` appended. Set `GAME_DATABASE_CONTAINER=` and `GAME_DB_CONNECT=`. Leave the other
+tokens empty. You can add a Tester key in step 6.
 
-### 4. A model
+For a preview, leave `GM_WEB=open` and `GM_WEB_ACTIONS=off`. To use the operator controls and
+run tools from the web application, set `GM_WEB_ACTIONS=on` after setting up
+[access to the web application](stack.md#sign-in).
 
-The recommended set-up is Claude with an API key. Leave `GM_MODEL_PROVIDER=anthropic` and
-`GM_MODEL_ID` empty as `.env.example` has them, and enter the key on the Settings page after the
-start: it is stored encrypted and never shown again. Each job then uses its recommended model:
-Claude Haiku 5.5 at low effort where players wait for an answer, Claude Sonnet 5.5 at low effort for
-the Studio's writing. Another provider, until you choose on the Settings page:
+### 4. Set up a model if you want to call one
 
-| Provider | Set |
+For a preview, leave `GM_MODEL_API_KEY` empty. For a model call, use an API key for the provider
+you choose. On an open deployment, set `GM_MODEL_API_KEY` in `.env`; on a private or
+password-protected deployment, you can enter it on the Settings page, where it is stored
+encrypted. Restart the affected service with `docker compose up -d` after editing `.env`.
+
+| Provider | Initial configuration in `.env` |
 |---|---|
-| Anthropic | `GM_MODEL_PROVIDER=anthropic`; the key on the Settings page or in `GM_MODEL_API_KEY` |
-| xAI | `GM_MODEL_PROVIDER=xai`, `GM_MODEL_API_KEY` |
-| OpenAI, or a compatible server | `GM_MODEL_PROVIDER=openai`, `GM_MODEL_API_KEY`, `GM_MODEL_ID`, and `GM_MODEL_BASE_URL` for a compatible server |
-| Ollama, a model on your own machine | `GM_MODEL_PROVIDER=ollama`, `GM_MODEL_BASE_URL=http://<address the containers can reach>:11434`, `GM_MODEL_ID=<a model with tool support>`. Not recommended: see the warnings on the Settings page |
+| Anthropic | `GM_MODEL_PROVIDER=anthropic`. Leave `GM_MODEL_ID` empty to use the recommended model per job |
+| xAI | `GM_MODEL_PROVIDER=xai`. Leave `GM_MODEL_ID` empty to use the recommended model per job |
+| OpenAI or compatible server | `GM_MODEL_PROVIDER=openai`, `GM_MODEL_ID`, and `GM_MODEL_BASE_URL` for a compatible server |
+| Ollama | `GM_MODEL_PROVIDER=ollama`, `GM_MODEL_BASE_URL` at the address reachable from the containers, and `GM_MODEL_ID` for a model with tool support |
 
-### 5. Start it, and check it
+### 5. Start it and check it
 
-```bash
+Run these commands from the directory containing this stack's `compose.yml` and `.env`.
+The three service images are public and can be pulled without signing in.
+
+```sh
+docker compose pull
 docker compose up -d
 docker compose ps
 curl -fsS http://localhost:8080/healthz
 curl -fsS http://localhost:8080/studio/health
+curl -fsS http://localhost:8080/
 ```
 
-Both answer when their service is up. `healthz` says nothing about the game. Then the bridge:
+Wait for the containers to finish starting before retrying a health request. A first
+`/studio/health` request can return HTTP 502 while Studio starts. The core service answers
+`ok`. Studio reports `"ok":true` and `"database":true`; `"agent":false` is expected when you
+have not configured a model. The last command returns the web application's HTML. Open the
+same address in a browser to use it. A new installation opens **Set this server up**.
 
-```bash
+In **Set this server up**, choose the Rules profile for your test server. You can change it
+later on **Rules**.
+
+| Profile | What a player can ask the Game master to do |
+|---|---|
+| Official | Player requests do not authorize game changes; the team manages world changes and reward caps apply |
+| Personal | Player requests can affect themselves, others or the world, with reward caps and budgets off |
+| Testing | Anyone can ask for themselves. Requests affecting another player or the world are for the team |
+| Custom | Choose the rules and enabled tools yourself |
+
+If you started without a game, the setup page will report that the game is missing. You can
+stop here, or configure Studio to try the Writer. For a running game, also run:
+
+```sh
 docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check
 ```
 
-It prints the bridge the running game reports and ends with `ok` when it is everything this
-service uses; exit code 1 names what is missing, 2 means the game cannot be asked (a wrong
-`GAME_SERVER_CONTAINER`, or the game is not up). The check came after release 0.39.0: with that
-image the command starts a second service, which stops with `EADDRINUSE`; ask `hello` by hand
-instead (step 1).
+Exit 0 means the game answers with the bridge capabilities this service checks. Exit 1 names
+missing capabilities. Exit 2 means the game did not answer. Check the cluster container name and
+whether the game is ready. For bridge 10, also confirm that the service supports its lease and
+that each process listed by `game enumerate` reports an active lease. See
+[checking the lease](design/gm-bridge-protocol.md#lease-the-services-lease-on-a-game-server-bridge-10).
 
-Then open `http://<host>:8080/`:
+Log in with your test character. Under **Connect a coding agent → Tools**, run `status` for
+the containers and cluster, then `inspect` with your test character's first name. An answer with
+the character's level, profession and location confirms that the request reached the game
+through the bridge. With a model configured, the **Settings** page's **Try it** for **Studio
+chat** checks the model connection.
 
-| Page | What you should see |
-|---|---|
-| Now | Who is online, once you log in with your test character |
-| Tools, then `status` | Run it (needs `GM_WEB_ACTIONS=on`). It reports your two containers, whether the cluster is ready, and the last save. A part it cannot read says `unknown` with the reason: a wrong container name shows here |
-| Tools, then `inspect` | With your test character online, give its first name. An answer with level, profession and place has gone through the bridge and back. "Is the GM bridge deployed?" means step 1 is not done |
-| Settings | "Try it" beside Studio chat: the model answers one sentence |
-| Studio | Ask for a short theme for your server. The agent looks at the lore and saves a draft; the Lore page shows it for you to approve |
-| Glossary | Every term the pages use |
+### 6. Connect an external coding agent (optional)
 
-### 6. Connect an agent of your own (optional)
+On **Connect a coding agent**, make a Tester key and copy it. The page shows it once.
+Put the test character on the test list on **Rules** to allow the Tester to act on it.
+On an open deployment you can set `GM_TOKEN_QA` in `.env` instead with `openssl rand -hex 32`,
+then run `docker compose up -d core`. Use your client's instructions for an MCP server over
+**Streamable HTTP** at `http://localhost:8080/mcp` with an `Authorization: Bearer` header
+using that key. See [client examples](mcp-server.md#connect-a-client).
 
-On **Connect a coding agent**, make a key and copy it: it is shown once.
-For a first try make a **Tester key**, and put your test character on the test list on the Rules page:
-that agent can change only that character. A QA or Developer key can run code in the game, so the
-page makes one only behind a password (`SWG_MCP_WEB_PASSWORD`), and asks for it again. With the
-web application open, set `GM_TOKEN_QA` in `.env` instead (`openssl rand -hex 32`) and run
-`docker compose up -d core`: that value is the key.
+### 7. Let players tell the Game master (optional)
 
-```bash
-claude mcp add --transport http swg http://<host>:8080/mcp --header "Authorization: Bearer <the token>"
-```
+1. Build the chat server from the forks or install the archive with `--with-src` and compile
+   it. In the game's `exe/linux/localOptions.cfg`, set `[ChatServer] agentChatName=GM,Support`.
+   This hands tells for those two names to the service. Bridge 10 reserves `gm` and `support`
+   at character creation so players cannot take them.
+2. In **Set this server up**, use the offered **GM** name for the Game master, or add it on
+   **Names** and choose who can use it. **Support** is a separate agent and is optional.
+3. In **Settings**, configure **Answering a player in game** and use **Try it**. The stack
+   uses the `GM_RUNNER_KEY` you set in step 3.
+4. From your test character, send `/tell gm hello`. Find the incoming tell and the reply
+   under **Records**. What the Game master may do in a turn follows the server's Rules.
 
-Any MCP client that speaks Streamable HTTP with a header works the same way
-([mcp-server.md](mcp-server.md#connect-a-client)). Ask it for the server's status. Its calls are
-on the Agent activity page under the name you gave it.
+See [Tells and names](stack.md#tells-and-names).
 
-### 7. Players talking to an agent in game (rough, and not needed to try the product)
+### Stop the stack
 
-A player's `/tell` reaches the game master when three more things are there:
+`docker compose down` stops this project and keeps its data. For a disposable preview,
+`docker compose down -v` also removes this project's database and state volumes. For bridge
+removal on a game, [hand back the world and remove the files](../bridge/README.md#take-it-out).
 
-1. A chat server built with the change in
-   [magaoidh-swg/swgsource-src](https://github.com/magaoidh-swg/swgsource-src) (branch
-   `magaoidh`, the commits that add the agent chat inbox), and `[ChatServer] agentChatName=<a
-   name>` in the game's configuration. This is C++: it needs a build of the server.
-2. On the **Names** page, that name, bound to a mode (the game master, or Support) and to who may
-   use it. This application's own agent answers it: nothing else is installed.
-3. On the **Settings** page, a model and its key for **Answering a player in game** (**Try it**
-   says whether it works), and `GM_RUNNER_KEY` in `.env` ([stack.md](stack.md#tells-and-names)).
-
-How it works: [a tell's way in](design/game-master.md#a-tells-way-in).
-
-### Stopping, and removing it
-
-`docker compose down` stops the stack and keeps its data. `docker compose down -v` also deletes
-its database and the change journal. Neither touches the game. The bridge scripts do nothing
-unless they are called; to take them out, remove the files and the marked lines and rebuild.
-
-## Part 2: give this to your coding agent
-
-Copy everything in the box into a coding agent that can run commands on the Docker host (Claude
-Code, or another). It is written so that the agent asks before it changes anything.
+## Part 2 — Give this to your coding agent
 
 ```text
-You are helping me try swg-gamemaster (https://github.com/magaoidh-swg/swg-gamemaster), an
-add-on that lets AI agents work inside a Star Wars Galaxies server, on my own TEST server. Read
-docs/getting-started.md in that repository first and follow it; this prompt is the order of
-work and the rules. If the document and this prompt disagree, stop and tell me.
+Help me try swg-gamemaster on my own private test setup. Follow
+https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/getting-started.md.
 
-RULES
-- This is for a test server only. First ask me: is this a test server, is anyone but me playing
-  on it, and do I have a backup of its database? If players use it or there is no backup, stop.
-- Ask me before every command that installs something, writes or edits a file, builds an image,
-  or starts, stops or restarts a container. Show the command and say what it does. Commands that
-  only read (docker ps, docker inspect, curl to a health address, reading a file) need no
-  question.
-- Never restart or rebuild the game server without my yes in this conversation, and never while
-  someone is online.
-- Never print a token, a password or an API key back to me after it is written to a file, and
-  never put one in a command that is saved to shell history when a file will do.
-- Never set gmBridgeEval, never give the main token (GM_TOKEN) to anything but me, and never
-  open port 8080 to the internet.
-- Never run docker compose down -v, never delete a volume, never write to the game's database.
-- Do not claim a step worked until you have run its check and shown me the output. If a step is
-  marked rough in the document and fails, say so and stop; do not work around it.
-
-STEP 0: LOOK
-- docker version and docker compose version. Stop if either is missing. Check that curl, openssl
-  and git are there; say which are missing and ask before installing any.
-- docker ps: find the game's cluster container and its Oracle container. Ask me to confirm both
-  names. Check that the cluster container has /swg-main/exe/linux/bin/ServerConsole. If the
-  layout is different, tell me what you found and stop. If there is no game at all, tell me that
-  this needs a SWG Source server first (the document's "What you need") and stop.
-- docker compose ls: if a project named swg-gamemaster is already there, this stack needs its own
-  project name (-p, on every docker compose command) and its own port; ask me for both.
-- Check that port 8080 on this host is free, or ask me for another (GM_PORT).
-- Ask me which model I will use: an API key for Anthropic (recommended), xAI or OpenAI; a local
-  Ollama and its address only if I have no key. Do not ask me to paste the key into this chat: tell me which line of .env to fill in
-  myself, or to enter it later on the Settings page.
-
-STEP 1: THE BRIDGE
-- Run the check from the document (docker exec ... gm.gm_bridge hello id=h1). If the answer holds
-  "OK h1" and "bridge=6" (or higher), the bridge is there: go to step 2.
-- If not, explain the two ways in the document (install the release gm-bridge-6 with its
-  install.sh, or build the test server from the forks) and let me choose. Run install.sh --check
-  first and show me its output. Both need a compile or a rebuild, and a restart of the game. Do
-  nothing here without my yes for each command. After the restart, run the check again.
-- If I do not want to change the game today, go on without it: the reading tools work, and say
-  clearly at the end that the tools that act in the game will not.
-
-STEP 2: THE STACK
-- Make a folder, download deploy/compose.yml and deploy/.env.example (as .env) from the
-  repository's main branch, and show me both before anything is started.
-- Fill .env: make GM_TOKEN, GM_TOKEN_AUTHOR, GM_RUNNER_KEY and GM_DB_PASSWORD with openssl rand, set the two
-  container names and the database connect string (ask me for the game database's user and
-  password; test it with sqlplus inside the Oracle container before you write it), the server's
-  name, the model, and GM_WEB_ACTIONS=on only if I say this network is trusted. Set the file's
-  permissions so only I can read it.
-- docker compose pull (the images are public: no sign-in). If they cannot be pulled, tell me; do
-  not build from source without asking.
-- docker compose up -d (with -p <name> if step 0 found another swg-gamemaster project).
-
-STEP 3: CHECK
-- docker compose ps: four services, all running, the database healthy.
-- curl http://localhost:8080/healthz and http://localhost:8080/studio/health (the port of GM_PORT).
-- Ask me to open http://<host>:8080/ and run "status" on the Tools page, or connect yourself
-  over MCP if I give you a QA key (GM_TOKEN_QA in .env, not the main token), and call status.
-  Read every line of the answer: a part that says unknown has a reason; fix what it names.
-- docker compose exec core bun /app/swg-source-mcp.mjs --bridge-check, and show me its output.
-- If the bridge is there: ask me to log in with my test character, then run "inspect" for it.
-  An answer with its level and place has been through the bridge.
-- Ask me to click "Try it" on the Settings page for Studio chat.
-
-STEP 4: REPORT
-Tell me, in a short list: what is running and at which address; where the tokens are (the file,
-never the values); which checks passed, with their output; what does not work yet and why
-(in-game tells are not part of this set-up); and how to stop it (docker compose down, which
-keeps the data).
+1. Check Docker, Compose, curl, openssl and git. Ask whether I want a service-only
+   preview or want to connect a test game. For a game, confirm the cluster and Oracle
+   containers, the /swg-main layout, and that I have a database backup.
+2. In a separate directory, download the stack. Pick a unique Compose project name
+   and an unused local port. Before changing files or creating containers, show me
+   the commands and get my approval. Keep tokens in the private .env file and never
+   print secret values or ask me to paste a secret into chat.
+3. For a preview, skip the game and model configuration. For a test game, follow the
+   bridge path that matches my service image and show me the read-only checks. Get
+   my approval before any compile, rebuild, or restart. Restart only with nobody
+   online. Keep gmBridgeEval unset and never write directly to the game database.
+4. Start the stack. Confirm the Compose service status, both health responses and the
+   first page. For a game, show the bridge check and use inspect on my test character
+   after I log in. If I configured a model, guide me through its Try it check.
+5. Report the local address, checks and any steps that still need a game or model.
+   Give me the stop command for this Compose project. Keep its volumes unless I
+   explicitly ask to remove this disposable preview.
 ```
 
 ## Where to go next
 
-- [stack.md](stack.md): every page, the models, sign-in, backup.
-- [mcp-server.md](mcp-server.md): the modes, approvals, budgets, every setting.
-- [design/game-master.md](design/game-master.md): how it works, and what survives a restart.
-- [design/gm-bridge-protocol.md](design/gm-bridge-protocol.md): what the bridge answers.
+- [Running the stack](stack.md)
+- [MCP tools and settings](mcp-server.md)
+- [The game master's design](design/game-master.md)
+- [GM bridge protocol](design/gm-bridge-protocol.md)

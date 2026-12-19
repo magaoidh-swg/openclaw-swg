@@ -9,6 +9,7 @@
  * API is open: for a server that is only reachable on a trusted network. Declared private
  * (`SWG_MCP_WEB=private`, #386), the controls an open one refuses go on, sent as JSON.
  */
+import { giftsWithRequests } from "../core/gifts.js";
 import { OFFERS_SWITCH_KEY } from "../core/offers.js";
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -50,7 +51,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { castTitles, storyCastProblems } from "../core/cast.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_SORTS, APPROVAL_STATES, CALL_SORTS, CONTENT_ID, CONTENT_STATES, EVENT_SORTS, isRetired, GIFT_SORTS, GIFT_SOURCES, LEDGER_PAID, LEDGER_SORTS, PAGE_LIMIT_MAX, PAGE_TEXT_MAX, SCHEMA_VERSION, storyId, storyStartCutoff, storyStartExpires, STORY_ID, STORED_KINDS, TELL_SORTS, TURN_SORTS, type Agent, type Approval, type ApprovalState, type CallFilter, type Content, type ContentKind, type ContentState, type EventFilter, type GiftSource, type GiftState, type LedgerPaid, type PageAsk, type Store, type TellFilter, type Turn, type TurnFilter, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import type { WaitsView } from "../core/held.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
@@ -78,7 +79,7 @@ async function outlineOf(store: Store, kind: string, data: string): Promise<stri
 /** Where a story the server runs stands, from what the runner keeps in the store. */
 async function runOf(store: Store, story: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const raw = await store.kvGet(`run:${story}`);
+    const raw = await store.storyRunData(story);
     if (!raw) return undefined;
     const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; branch?: number; staged?: { ask?: { state: "open" | "closed" | "answered" }; scene?: { played: boolean; fighters: string[] } }; waiting?: { task: number; zone: string; why: string; since: string } };
     // the quest that is in the journal: the plan's own, or the branch of the answer the player gave at its choice
@@ -1761,7 +1762,7 @@ export function createWeb(o: WebOptions): WebHandler {
         days,
         since,
         totals: givenTotals(gifts, now(), days),
-        gifts: gifts.slice(0, limit(q, 300, 2000)),
+        gifts: await giftsWithRequests(store, gifts.slice(0, limit(q, 300, 2000))),
         budgets: b,
         // false: the ruleset's reward caps and budgets are off, and the budgets above limit nothing
         capped: await capsOn(),
@@ -1782,7 +1783,8 @@ export function createWeb(o: WebOptions): WebHandler {
       // what a budget counts, as the totals: a promise and a gift, never one the game refused
       const page = paging(q, GIFT_SORTS, { source: GIFT_SOURCES, state: ["promised", "given"] }, { days: /^([1-9]|[1-8]\d|90)$/ }, true);
       if (!page || "error" in page) return json(res, 400, page ?? { error: "offset: how many rows to skip" });
-      return json(res, 200, await store.giftsPage(scope, { ...(page.narrow.source ? { source: page.narrow.source as GiftSource } : {}), ...(page.narrow.state ? { state: page.narrow.state as GiftState } : {}) }, page.ask));
+      const gifts = await store.giftsPage(scope, { ...(page.narrow.source ? { source: page.narrow.source as GiftSource } : {}), ...(page.narrow.state ? { state: page.narrow.state as GiftState } : {}) }, page.ask);
+      return json(res, 200, { ...gifts, rows: await giftsWithRequests(store, gifts.rows) });
     }
 
     if (path === "/api/tools") {
@@ -1848,7 +1850,7 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/runs") {
-      const ids = JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[];
+      const ids = await store.activeStoryRuns();
       const out: Array<Record<string, unknown>> = [];
       for (const id of ids) {
         const run = await runOf(store, id);
@@ -1884,7 +1886,7 @@ export function createWeb(o: WebOptions): WebHandler {
         w.changes += 1;
         if (c.arc && !w.arcs.includes(c.arc)) w.arcs.push(c.arc);
       }
-      for (const id of JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[]) {
+      for (const id of await store.activeStoryRuns()) {
         const run = await runOf(store, id);
         const w = run?.waiting as { zone: string } | undefined;
         if (w) at(w.zone).stories.push(id);
@@ -2185,7 +2187,7 @@ export function createWeb(o: WebOptions): WebHandler {
           // capped false: the ruleset's reward caps and budgets are off, and this budget stops no payout
           return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases), capped: await capsOn() };
         })(),
-        given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
+        given: await giftsWithRequests(store, await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 })),
         world: await (async () => {
           const changes = await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] });
           return changes.map(await namedRows(changes));
@@ -2197,6 +2199,10 @@ export function createWeb(o: WebOptions): WebHandler {
       const since = new Date(now() - 24 * 60 * 60 * 1000).toISOString();
       const info = await o.info().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
       return json(res, 200, { ...info, store: { kind: store.kind, where: store.where, schema: SCHEMA_VERSION }, last24h: await store.counts(since), heads: await store.heads() });
+    }
+    if (path === "/api/story-starts") {
+      const starts = await store.queuedStoryStarts(undefined, storyStartCutoff(new Date(now()).toISOString()));
+      return json(res, 200, starts.map(({ plan, player, ts }) => ({ plan, player, expires: storyStartExpires(ts) })));
     }
     if (path === "/api/stories") {
       const status = q.get("status");
@@ -2260,7 +2266,7 @@ export function createWeb(o: WebOptions): WebHandler {
         events: await store.events({ player: name, limit: 300 }),
         ledger: await store.participation({ player: name, limit: 500 }),
         payouts: await store.payouts({ player: name }),
-        given: await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 }),
+        given: await giftsWithRequests(store, await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 })),
         budget: await (async () => {
           const spent = await store.giftSum({ player: name, since: dayStart(now()) });
           return { budget: budgets().characterDay, spent, left: left(budgets().characterDay, spent) };

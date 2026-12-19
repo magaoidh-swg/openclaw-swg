@@ -324,7 +324,7 @@ export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
 export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), held (a reaction for one character did not run: someone else brought the moment about, who can be a pet or an NPC, or the character was out of reach; or an attack held for one character stood down), expired, left_scene";
 
-export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive", "start", "restage", "rehearse", "rehearsal"] as const;
+export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive", "start", "cancel", "restage", "rehearse", "rehearsal"] as const;
 export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
 /**
  * A find task rides on a hunt for a creature that does not exist: the game never completes it by

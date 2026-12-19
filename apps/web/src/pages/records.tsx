@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DataTable, type Column } from "@/components/data-table";
 import { serveOf } from "@/lib/serve";
 import type { TableFilter } from "@/lib/table";
-import { api, studio, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
+import { api, studio, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type QueuedStoryStart, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { activityAddress, scopeOf, SERVED } from "@/lib/served";
@@ -23,7 +23,7 @@ import { useHas } from "@/lib/server";
 import { useWaitingApprovals } from "./approvals";
 import { waitingNamesText } from "@/lib/names";
 import { agentAddress, roleWord } from "@/lib/team";
-import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
+import { act, CharacterActions, StopSwitch, StoryActions, useTools } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
 import { FeedbackBox } from "@/components/feedback";
 import { BudgetCard, GiftsTable } from "@/pages/given";
@@ -268,6 +268,7 @@ export function NowPage() {
       {there("stories") ? (
         <Section title="Stories in play">
           <Loading of={stories}>{(s) => <StoriesTable stories={s} empty="No open stories." />}</Loading>
+          <QueuedStories />
         </Section>
       ) : null}
       <StopSwitch />
@@ -280,6 +281,37 @@ export function NowPage() {
         </Section>
       ) : null}
     </Page>
+  );
+}
+
+function QueuedStories() {
+  const starts = useLoad(() => api.get<QueuedStoryStart[]>("story-starts"), []);
+  const tools = useTools();
+  const [busy, setBusy] = useState(false);
+  const canCancel = tools?.actions && tools.tools.some((tool) => tool.name === "story");
+  const cancel = async ({ plan, player }: QueuedStoryStart) => {
+    setBusy(true);
+    const result = await act("story", { action: "cancel", plan, player }, "Queued start cancelled");
+    setBusy(false);
+    if (result && !result.isError) starts.reload();
+  };
+  return (
+    <Loading of={starts}>
+      {(rows) => rows.length > 0 && (
+        <Section title="Waiting for login">
+          <ul className="divide-y rounded-lg border">
+            {rows.map((row) => (
+              <li key={`${row.plan}/${row.player}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/lore/${row.plan}`}>{row.plan}</Link>
+                <PlayerLink player={row.player} />
+                <span className="text-muted-foreground">Expires {when(row.expires)}</span>
+                {canCancel ? <Button className="ml-auto" variant="outline" size="sm" disabled={busy} onClick={() => void cancel(row)}>Cancel start</Button> : null}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </Loading>
   );
 }
 
@@ -317,6 +349,7 @@ export function StoriesPage() {
       }
     >
       <Loading of={stories}>{(s) => <StoriesTable list stories={s} note={s.length >= STORIES_READ ? `The ${STORIES_READ} with the latest activity` : undefined} />}</Loading>
+      {status === "open" || status === "all" ? <QueuedStories /> : null}
     </Page>
   );
 }

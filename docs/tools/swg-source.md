@@ -212,6 +212,7 @@ kind=quest_item: which items a ground quest gives, asks for, counts or pays, fro
 - quest: the game's own ground quests → quest name=<name>
 - mood: animation moods the game's own tables use (not every mood the client has) → a placed character's mood
 These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.
+kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. World objects, props and gifts use the catalog's decision, reading missing game data on demand. Only the developer's mode can bypass the object use restrictions.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name grant or spawn needs. Always look the name up; do not guess it.
 Examples:
 - "What rifles can I hand out?" → {"query":"rifle","kind":"item"}
@@ -220,13 +221,17 @@ Examples:
 - "Which item did the quest A Speeder For Me give kira, and may support give it back?" → {"query":"A Speeder For Me","kind":"quest_item"}
 - "Which lair types are there for a bantha hunting ground?" → {"query":"bantha","kind":"lair"}
 - "What tent can a phase of an arc place?" → {"query":"tent","kind":"prop","max":20}
+- "May I put this crate beside the cantina in Mos Eisley?" → {"query":"object/tangible/container/drum/large_plain_crate_s01.iff","kind":"fit","use":"place","at":"tatooine 3470 -4850"}
+- "Can kira be given this pistol, and why?" → {"query":"weapon_pistol_02_01","kind":"fit","use":"give"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` / `fit` |  | Which table, or fit (whether one name may be placed or given, and why). Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
+| `use` | `place` / `give` |  | fit: place (world kind=object, prop) or give (grant). Default place. |
+| `at` | string |  | fit: where it would be placed, planet x z, such as tatooine 3470 -4850. Without it, only the object is judged. |
 
 ## grant
 
@@ -242,15 +247,17 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - buff: name = buff name (catalog kind=buff).
 - badge: name = the badge's collection slot (bdg_community_live_event); a badge is held once, so count is 1.
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
-A blue frog, or a template that is a terminal (its own files say so), is given by the developer's mode only, and no approval changes that: a terminal works from an inventory for whoever holds it.
+An item or template must pass catalog kind=fit use=give, including quest and arc rewards. The service reads its files on demand and refuses what is still unknown. The developer's mode can give working objects and the blue frog.
+An identical grant waits while its result is unknown. Read history for its request id, or repeat the call to settle a late result. The developer's mode can use action=clear_unsettled with player and request to read the inventory and clear the claim without sending a grant.
 Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 Rewards are small and fit the character's level. This server holds every gift to the reward table (in credits, three destroy missions' top pay at that level; in experience, what one of the game's tier 3 quests pays: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.
 A crate of a resource (a template under object/resource_container/) is refused for every mode but the developer's, and no approval changes that: the game master does not add resources to the economy.
 Journalled. Objects (static_item, template, frog) can be removed with undo; credits, skills, xp and buffs are NOT undoable.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
-Names are checked against the game before anything is sent (the item, object template, skill, xp type or buff). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
+Names are checked against the game before anything is sent (the skill, xp type or buff). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (history shows what is left of a character's day).
 Examples:
+- "I checked an unsettled grant. Read the inventory and clear its claim." → {"player":"kira","action":"clear_unsettled","request":"request-123"}
 - "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_02_01"}
 - "Give kira 2,000 credits for the delivery." → {"player":"kira","kind":"credits","count":2000}
 - "Give kira the blue frog." → {"player":"kira","kind":"frog"}
@@ -259,7 +266,9 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` | yes |  |
+| `action` | `give` / `clear_unsettled` |  | Give (the default) or, in the developer's mode, clear an unsettled grant after reading the player's inventory. |
+| `request` | string |  | clear_unsettled: the request id in history under Unsettled grants. |
+| `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` |  | give: what to give (required). |
 | `name` | string |  | static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog. |
 | `count` | integer |  | How many objects, or the amount for credits and xp. |
 
@@ -762,11 +771,12 @@ Your memory of a story, kept by this server so that it outlasts this conversatio
 - open: start a story for a character with a title and your brief. Returns the story id.
 - note: add one line to a story's log: a beat that happened, a promise an NPC made, a name, what should come next.
 - read: the brief and the log of one story.
-- list: open stories (all, or one character's), newest first, with who is online now. Start every session here.
+- list: open stories (all, or one character's), newest first, with who is online now and any queued starts. Start every session here.
 - brief: replace the brief when the plan changes.
 - close: end a story with its outcome in `text`, and `result`: done (default), failed (it broke down or went wrong) or abandoned (the player walked away).
 - archive: put a closed story away, out of the lists. It is kept. restore=true brings it back.
-- start: start an approved story of the lore (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts at their next login. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
+- start: start an approved story of the lore (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts if they log in within seven days. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
+- cancel: cancel a queued start by its plan and player, releasing its reserved payout.
 - restage: set the open step of a story the server runs up again (story=<id>), when its characters or the thing to find are gone and the player is stuck.
 - rehearse: play a story of the lore, a draft too (plan=<its id>), for one character of the test list or of the team (player), with nothing paid and nothing kept: no reward, nothing in the character's history, the news, the Given page or an arc's ledger. Without quest and step, the whole story from its first quest, in the journal; with quest and step (from 1), that one step alone, placed as a run would place it, with no quest in the journal. Refused when the server's ruleset has rehearsals off, for any other character, and while another player is within 32 m. It ends by itself after two hours.
 - rehearsal: steer the running rehearsal of player with move: again (the step once more, a scene's cast where the character stands now), next, back (one step alone only), end (everything it placed is taken out, and its quest out of the journal).
@@ -777,6 +787,7 @@ Examples:
 - "Start the story about Pell's debt for kira." → {"action":"start","plan":"what-pell-owes-k3f9","player":"kira"}
 - "Kira says the men at the cantina are gone and her quest will not move." → {"action":"restage","story":"what-pell-owes-x2b7"}
 - "What stories are in progress?" → {"action":"list"}
+- "Cancel the queued story about Pell for kira." → {"action":"cancel","plan":"what-pell-owes-k3f9","player":"kira"}
 - "Start a story for kira." → {"action":"open","player":"kira","title":"The Well at Dusk","brief":"For: kira, smuggler 34, neutral, Twi'lek. Here: Mos Eisley, contested, night. Premise: a farmer who once hid her cargo is being bled by raiders. Hook: his comm call. Journey: the old well, then the raider camp. Turn: the raiders are paid by a rival smuggler. Ending A: she drives them off and learns the name. Ending B: she walks away; the farmer sells her out. Witnesses: none expected. Limits: no rewards beyond the chronicle's own."}
 - "Record what just happened." → {"action":"note","story":"the-well-at-dusk-k3f9","text":"Kira spared the last raider. He named Dravis as the one paying them. Next: Dravis sends a warning by mail."}
 - "Pick the story up again." → {"action":"read","story":"the-well-at-dusk-k3f9"}
@@ -784,9 +795,9 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` / `rehearse` / `rehearsal` | yes |  |
-| `player` | string |  | open, start, rehearse: the character the story is for. rehearsal: the character whose rehearsal is steered. list: only this character's stories. |
-| `plan` | string |  | start: the id of an approved story of the lore (lore kind=story). rehearse: the id of a story of the lore, a draft too. |
+| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `cancel` / `restage` / `rehearse` / `rehearsal` | yes |  |
+| `player` | string |  | open, start, cancel, rehearse: the character the story is for. rehearsal: the character whose rehearsal is steered. list: only this character's stories. |
+| `plan` | string |  | start, cancel: the id of an approved story of the lore (lore kind=story). rehearse: the id of a story of the lore, a draft too. |
 | `quest` | integer |  | rehearse: with step, the quest (from 1) of the one step to try alone. Leave both out to rehearse the whole story. |
 | `step` | integer |  | rehearse: the step (from 1) of that quest to try alone, such as 2. |
 | `move` | `again` / `next` / `back` / `end` |  | rehearsal: again, next, back or end. |
@@ -883,7 +894,8 @@ A character that answers (answers=true) speaks for itself: you are not told what
 weather sets a planet's weather (clear, mild, heavy, severe) for every player there, and always waits for a person. The game does not save the weather and cannot be asked what it is: this server sets it again after a restart, and remove sets back what the game said was there before. A weather set in game with an admin command is not seen by this server. One weather change a planet at a time. Needs the game's bridge 3.
 lair places the game's own hunting ground: a lair of a type from the game's datatables/npc_lair/ (lair) whose creatures spawn at level, come back when killed, and count for a quest's kill task of their creature or social group. Players can destroy its den, and it ends by itself after many respawns or when nobody visits it for hours: then it is not placed again until the planet starts again. It is placed where a player can stand, away from players' structures and outside towns (one in a mission city or on a battlefield destroys itself at once, and is said to); a phase that ends takes it out with its creatures. Needs the game's bridge 5.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
-Names are checked against the game before anything is sent (place: the creature (a cast entry's too) or the object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
+Objects need the same template and site checks as catalog kind=fit. The service reads maps and region tables on demand. Player-building bounds, player cities, blocked regions and unknown sites refuse placement.
+Names are checked against the game before anything is sent (place: the creature (a cast entry's too) or lair type). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, why a change is not in the game, and who holds a war region now (gcw_status). For one player's encounter use scene; for something one player should find, prop.
 Examples:
 - "What have we changed in the world?" → {"action":"list"}
@@ -967,7 +979,7 @@ Examples:
 
 ```text
 Read-only. What this game master knows a character has done, from its own records: their stories and how each ended, the quests of yours they finished or abandoned, what they found, the planets the game reported them arriving on, the arc phases they took part in, and what they were paid. The character need not be online.
-It ends with what they were GIVEN (each grant, quest reward and arc payout, with what it is worth in credits and where it came from; promised = the reward of a quest still in their journal) and BUDGET TODAY: how much of the character's budget for the day is used and how much is left. Read it before you plan a reward: one that goes over what is left waits for a person.
+It ends with what they were GIVEN (each grant, quest reward and arc payout, with what it is worth in credits and where it came from; promised = a quest reward or a grant awaiting its result) and BUDGET TODAY: how much of the character's budget for the day is used and how much is left. Read it before you plan a reward: one that goes over what is left waits for a person.
 With arc=<id> instead: who took part in each phase of that arc, with what each counted, and how many payouts are paid or waiting.
 It knows only what passed through this game master. For the character as the game has them now (level, gear, quests of the game's own) use situation full=true and inspect.
 Use when: Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc.
@@ -1259,12 +1271,11 @@ Examples:
 
 ```text
 Place an object in the world for one online character to find: a crate, a datapad, wreckage. When they open or use it they are shown your text, the game reports it (a prop event, logged in the story you give), and the quest task it belongs to completes.
-- By default it appears a few metres from the character. Give x and z to put it at a place on their planet: the destination of a journey, placed before they set out.
+- With x and z, the prop uses that exact point on the player's planet. Leave both out to check a point two metres from a character standing outdoors. The same site check as catalog kind=fit refuses player-building bounds, player cities, blocked regions and sites the game master cannot read.
 - template is a thing under object/static/ or object/tangible/ (find); the default is a small crate (object/tangible/container/loot/loot_crate.iff). Its own files are read first: only scenery, a container or a sign is placed. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode, and no approval changes that: it would work for anyone who reaches it.
 - For a quest: write a task with find=true in chronicle, then place the prop with chronicle=<the quest's id> and task=<the find task's number>. Used before that task is the current one, it tells the player "not yet".
 - Only the character it was placed for can find it. It removes itself once found, or after minutes (default 60, up to 720).
 A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled; undo removes it. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
-Names are checked against the game before anything is sent (the object template, when you give one). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use scene or spawn; for an item straight into the inventory use grant.
 Examples:
 - "Leave a crate next to kira with a clue in it." → {"player":"kira","name":"A dusty crate","text":"Inside: a datapad with one name on it. Pell."}

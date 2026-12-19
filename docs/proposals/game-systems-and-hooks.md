@@ -8,6 +8,10 @@ Study for [#554](https://github.com/magaoidh-swg/swg-gamemaster/issues/554) · 1
 
 **Keep the other four edits where their features are installed.** Reduce the number of future edits by choosing stories around facts the game already sends. Reduce the cost of removing the bridge by testing cleanup on existing characters. A smaller patch that needs a replacement script dispatcher would be harder to own.
 
+Two later studies check these limits against bridge 10. [Fishing](fishing.md) separates
+junk from a verified catch. [Gambling](gambling.md) follows the bank's reply back to
+one machine and explains why to omit the announcement.
+
 ## How to check the findings
 
 The [systems index](game-systems.md) and [game map](../game-map/model.c4) describe the available systems. This study follows a particular action to the object that learns its result. The difference matters even when two handlers have the same name.

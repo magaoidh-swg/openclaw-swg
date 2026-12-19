@@ -106,11 +106,14 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Which item did the quest A Speeder For Me give kira, and may support give it back?", args: { query: "A Speeder For Me", kind: "quest_item" } },
       { ask: "Which lair types are there for a bantha hunting ground?", args: { query: "bantha", kind: "lair" } },
       { ask: "What tent can a phase of an arc place?", args: { query: "tent", kind: "prop", max: 20 } },
+      { ask: "May I put this crate beside the cantina in Mos Eisley?", args: { query: "object/tangible/container/drum/large_plain_crate_s01.iff", kind: "fit", use: "place", at: "tatooine 3470 -4850" } },
+      { ask: "Can kira be given this pistol, and why?", args: { query: "weapon_pistol_02_01", kind: "fit", use: "give" } },
     ],
   },
   grant: {
     when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (history shows what is left of a character's day).",
     examples: [
+      { ask: "I checked an unsettled grant. Read the inventory and clear its claim.", args: { player: "kira", action: "clear_unsettled", request: "request-123" } },
       { ask: "Give kira a DLT-20 rifle.", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } },
       { ask: "Give kira 2,000 credits for the delivery.", args: { player: "kira", kind: "credits", count: 2000 } },
       { ask: "Give kira the blue frog.", args: { player: "kira", kind: "frog" } },
@@ -293,6 +296,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Start the story about Pell's debt for kira.", args: { action: "start", plan: "what-pell-owes-k3f9", player: "kira" } },
       { ask: "Kira says the men at the cantina are gone and her quest will not move.", args: { action: "restage", story: "what-pell-owes-x2b7" } },
       { ask: "What stories are in progress?", args: { action: "list" } },
+      { ask: "Cancel the queued story about Pell for kira.", args: { action: "cancel", plan: "what-pell-owes-k3f9", player: "kira" } },
       {
         ask: "Start a story for kira.",
         args: {
